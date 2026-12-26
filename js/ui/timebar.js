@@ -231,7 +231,7 @@ export function mountTimebar(root, ctx) {
     }, ...kids);
     const btnBack = stepBtn('tb-back', ',', icon('step-back', { size: 20 }), unitBack);
     const btnFwd = stepBtn('tb-fwd', '.', unitFwd, icon('step-fwd', { size: 20 }));
-    const btnPlay = iconBtn('tb-play icon-btn--primary', t('Pause'), 'pause', 20, 'Space');
+    const btnPlay = iconBtn('tb-play icon-btn--primary', t('Pause'), 'pause', 20, 'P');
     const btnSlower = iconBtn('icon-btn--sm', t('Slower'), 'minus', 16, '[');
     const rateOut = h('output', { class: 'tb-rate__value', 'aria-live': 'off' }, t('Real time'));
     const btnFaster = iconBtn('icon-btn--sm', t('Faster'), 'plus', 16, ']');

@@ -82,15 +82,16 @@ export function resolveSpecifier(spec, fromPath, importMap, context = 'window') 
  * @param {string} root repo root
  * @param {{path:string, context?:'window'|'worker'}[]} entries site-relative entry modules
  * @param {object|null} importMap
+ * @param {string[]} [skip] modules left out, with all that only they lead to
  * @returns {{modules:string[], assets:string[], missing:{path:string, from:string}[], unresolved:{spec:string, from:string, reason:string}[], external:{url:string, from:string}[]}}
  */
-export function crawlModules(root, entries, importMap) {
+export function crawlModules(root, entries, importMap, skip = []) {
     const seen = new Map();   // path → context
     const queue = entries.map((e) => ({ path: e.path, context: e.context ?? 'window', from: '(entry)' }));
     const out = { modules: [], assets: [], missing: [], unresolved: [], external: [] };
     while (queue.length) {
         const { path: p, context, from } = queue.shift();
-        if (seen.has(`${context}:${p}`)) continue;
+        if (seen.has(`${context}:${p}`) || skip.includes(p)) continue;
         seen.set(`${context}:${p}`, true);
         const abs = path.join(root, p);
         if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
@@ -170,12 +171,13 @@ export function pageEntries(doc) {
  * graph (scripts/check-size.mjs) and the service worker precaches it (scripts/stage-site.mjs →
  * sw-manifest.json), so both see the same files.
  * @param {string} root site root
+ * @param {string[]} [skip] as for crawlModules
  * @returns {{doc:ReturnType<typeof parseHtml>, entries:{path:string, context:'window'}[], modules:string[], missing:{path:string, from:string}[], external:string[]}}
  */
-export function pageModules(root) {
+export function pageModules(root, skip = []) {
     const doc = parseHtml(fs.readFileSync(path.join(root, PRELOAD_HTML), 'utf8'));
     const { entries, external } = pageEntries(doc);
-    const g = crawlModules(root, entries, doc.importMap);
+    const g = crawlModules(root, entries, doc.importMap, skip);
     return { doc, entries, modules: g.modules, missing: g.missing, external: [...external, ...g.external.map((x) => x.url)] };
 }
 

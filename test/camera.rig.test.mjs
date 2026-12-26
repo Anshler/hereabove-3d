@@ -8,8 +8,9 @@ import fs from 'node:fs';
 import { register } from 'node:module';
 import { createSnapshot, computeSnapshot } from '../js/astro/snapshot.js';
 import { BODY_INDEX } from '../js/astro/bodies.js';
+import { seeNow } from '../js/astro/visibility.js';
 import { createStore } from '../js/core/store.js';
-import { createActions, selectionLook, viewModeLook, eventFraming } from '../js/app/actions.js';
+import { createActions, selectionLook, viewModeLook, openingLook, eventFraming } from '../js/app/actions.js';
 import { localSolarEclipseAt, upcomingEvents } from '../js/astro/events.js';
 
 register('./helpers/three-hooks.mjs', import.meta.url);
@@ -171,14 +172,51 @@ test('viewModeLook: entering sky view turns to the selected body, except after a
     // The jump has already aimed the rig at the event's instant: no second look from this frame.
     assert.equal(viewModeLook('sky', 'event', 'jupiter', snap), undefined);
     assert.equal(viewModeLook('orbit', 'actions', 'jupiter', snap), undefined);
-    // Nothing selected, an unknown id, or a body below the horizon: the rig's default look.
-    assert.equal(viewModeLook('sky', 'actions', null, snap), undefined);
-    assert.equal(viewModeLook('sky', 'actions', 'pluto', snap), undefined);
+    // Nothing selected, an unknown id, or a body below the horizon: where the user last looked from
+    // here, else the opening look; the rig's default without a snapshot to choose from.
+    assert.deepEqual(viewModeLook('sky', 'actions', null, snap), openingLook(snap));
+    assert.deepEqual(viewModeLook('sky', 'actions', 'pluto', snap), openingLook(snap));
+    const last = { azDeg: 12, altDeg: 30 };
+    assert.equal(viewModeLook('sky', 'actions', null, snap, last), last);
+    assert.deepEqual(viewModeLook('sky', 'actions', 'jupiter', snap, last), selectionLook('jupiter', snap), 'a selection wins');
+    assert.equal(viewModeLook('sky', 'event', null, snap, last), undefined);
+    assert.equal(viewModeLook('orbit', 'actions', null, snap, last), undefined);
+    assert.equal(viewModeLook('sky', 'actions', null, null), undefined);
     const down = ['sun', 'moon', 'mercury', 'venus', 'mars', 'saturn', 'uranus', 'neptune']
         .find((id) => !snap.bodies[BODY_INDEX[id]].above);
     assert.ok(down, 'some body is below the horizon');
     assert.equal(selectionLook(down, snap), undefined);
     assert.equal(selectionLook('jupiter', null), undefined);
+});
+
+test('openingLook: the first sky view faces something worth seeing, with the horizon in the picture', () => {
+    const at = (iso, latDeg, lonDeg) => snapAt(Date.parse(iso), { latDeg, lonDeg, elevM: 0 });
+    const faces = (snap, id, note) => {
+        const look = openingLook(snap), b = snap.bodies[BODY_INDEX[id]];
+        assert.ok(look, note);
+        assert.equal(look.azDeg, b.azDeg, `${note}: faces ${id}`);
+        assert.ok(look.altDeg >= 15 && look.altDeg <= 20, `${note}: look ${look.altDeg}° up keeps the ground in a 70° field`);
+        return b.altDeg - look.altDeg;
+    };
+    // The three evenings where the due-south look had no world in it.
+    const hanoi = faces(at('2026-12-26T14:20:00Z', 21.0285, 105.8542), 'moon', 'Hanoi, evening');
+    assert.ok(Math.abs(hanoi) < 30, `in frame: ${hanoi}° from the centre`);
+    faces(at('2027-01-08T20:00:00Z', 51.5074, -0.1278), 'saturn', 'London, Jupiter still in the haze');
+    faces(at('2027-01-08T22:00:00Z', 51.5074, -0.1278), 'jupiter', 'London, two hours later');
+    const day = at('2026-12-27T02:00:00Z', 21.0285, 105.8542);
+    assert.ok(Math.abs(faces(day, 'sun', 'Hanoi, morning')) < 30);
+    // An eclipsed Sun is worth more than the horizon.
+    const ecl = snapAt(Date.parse('2027-08-02T10:05:00Z'), LUXOR), sun = ecl.bodies[0];
+    assert.deepEqual(openingLook(ecl), { azDeg: sun.azDeg, altDeg: sun.altDeg });
+    // Every hour of a day, four seasons, five latitudes: always in range, never a body that is down or hard to see.
+    for (const lat of [-34, 0, 21, 51.5, 70]) for (const d of ['2026-03-20', '2026-06-21', '2026-09-23', '2026-12-21']) for (let h = 0; h < 24; h++) {
+        const s = at(`${d}T${String(h).padStart(2, '0')}:00:00Z`, lat, 10), look = openingLook(s);
+        if (!look) continue;
+        const b = s.bodies.find((x) => x.azDeg === look.azDeg);
+        assert.ok(look.altDeg >= 15 && look.altDeg <= 20);
+        assert.ok(b.id === 'sun' ? b.altDeg > -10 : b.altDeg > 5 && b.mag < 3 && seeNow(b, s) === 'eye', `${d} ${h}h ${lat}°: ${b.id}`);
+    }
+    assert.equal(openingLook(null), undefined);
 });
 
 test('main.js: the view.mode subscriber takes its look from viewModeLook (with the store source)', () => {
@@ -295,8 +333,18 @@ test('an eclipse jump inside sky view turns and zooms in one look (lunar eclipse
 
 // ---- bug-center-behind-camera ---------------------------------------------------------------------
 
+/** The actions on a rig without a loop, flights cut (reduced motion). */
+function flyActions({ rig, snap, observer, layers = {} }) {
+    const store = createStore({ observer, layers, view: { mode: 'orbit', earthLock: true }, status: { reducedMotion: true } });
+    return createActions({
+        store, clock: { pause() {}, setTime() {} }, bus: { emit() {} },
+        prefs: { load: (_k, d) => d, save() {}, remove() {} }, render: { rig }, getSnap: () => snap,
+    });
+}
+
 /**
- * Checks the 'Center' framing of body `id`, made the way the UI asks for it (actions.flyToBody).
+ * Checks the far-side 'Center' framing of body `id`, as actions.flyToBody asks for it when the body
+ * is down or its beam is off.
  * Bodies are checked where they are drawn: the Moon's mesh at snap.moonPosS (~60 R, so parallax
  * from the camera counts), the others at infinity along dirS.
  * @returns {{off:number, r:number, px:number, py:number, cx:number, cy:number}} the body's angle
@@ -307,13 +355,8 @@ function checkFrame({ w, h, insets, observer, iso, id }) {
     const snap = snapAt(Date.parse(iso), observer);
     rig.update(0, snap);
     if (insets) rig.setViewInsets(insets);
-    const store = createStore({ observer, view: { mode: 'orbit', earthLock: true }, status: { reducedMotion: true } });
-    const actions = createActions({
-        store, clock: { pause() {}, setTime() {} }, bus: { emit() {} },
-        prefs: { load: (_k, d) => d, save() {}, remove() {} }, render: { rig }, getSnap: () => snap,
-    });
     const b = snap.bodies[BODY_INDEX[id]];
-    actions.flyToBody(id);
+    flyActions({ rig, snap, observer, layers: { beams: false } }).flyToBody(id);
     run(32, snap);
     const dir = vec(b.dirS).normalize();
     const fwd = camera.getWorldDirection(new THREE.Vector3());
@@ -396,6 +439,68 @@ test("'Center' on a portrait phone uses the tall side for a body above or below 
     const { r, px, py, cx, cy } = checkFrame({ w: 390, h: 844, insets: { bottom: 340 }, observer: LUXOR, iso: '2027-08-02T10:05:00Z', id: 'sun' });
     assert.ok(Math.abs(py - cy) > 2 * Math.abs(px - cx), 'the Sun is above or below the globe');
     assert.ok(r < 7.1, `distance ${r.toFixed(2)}`);
+});
+
+/** Where the pin and the beam of body `id` are on screen (CSS px) after picking it with fly. */
+function pickFrame({ w = 1440, h = 900, insets, observer, iso, id, layers }) {
+    const { rig, camera, run } = makeRig({ w, h });
+    const snap = snapAt(Date.parse(iso), observer);
+    rig.update(0, snap);
+    if (insets) rig.setViewInsets(insets);
+    flyActions({ rig, snap, observer, layers }).select(id, { fly: true });
+    run(32, snap);
+    const ins = { left: 0, right: 0, top: 0, bottom: 0, ...insets };
+    const O = vec(snap.observer.posS), D = vec(snap.bodies[BODY_INDEX[id]].dirS).normalize(), C = camera.position.clone().normalize();
+    const px = (v) => { const p = v.clone().project(camera); return { x: (p.x + 1) / 2 * w, y: (1 - p.y) / 2 * h }; };
+    const free = (p, m) => p.x > ins.left + m && p.x < w - ins.right - m && p.y > ins.top + m && p.y < h - ins.bottom - m;
+    // The free beam: how far along it the screen point stays clear of the panels, in px from the pin.
+    const pin = px(O);
+    let room = 0;
+    for (let d = 0.02; d < 40; d *= 1.02) {
+        const P = O.clone().addScaledVector(D, d);
+        if (P.clone().sub(camera.position).dot(C) > -0.05) break;
+        const p = px(P);
+        if (!free(p, 30)) break;
+        room = Math.hypot(p.x - pin.x, p.y - pin.y);
+    }
+    return { alt: snap.bodies[BODY_INDEX[id]].altGeomDeg, above: snap.bodies[BODY_INDEX[id]].above, facing: C.dot(O.normalize()), toBody: C.dot(D), r: camera.position.length(), pinFree: free(pin, 12), room };
+}
+
+test('picking a world that is up shows the pin, and its beam running free across the screen', () => {
+    const PHONE = { w: 390, h: 844, insets: { top: 64, bottom: 190 } }, DESK = { insets: { right: 412, bottom: 140 } };
+    const HANOI = { ...HCMC, latDeg: 21.03, lonDeg: 105.85, name: 'Hanoi' };
+    const NYC = { ...HCMC, latDeg: 40.71, lonDeg: -74.01, name: 'New York' };
+    const POLE = { ...HCMC, latDeg: 90, lonDeg: 0, name: 'North Pole' };
+    let n = 0;
+    for (const [observer, isos] of [[HANOI, ['2026-12-26T14:20:00Z', '2026-12-27T04:30:00Z']], [NYC, ['2026-12-26T23:30:00Z', '2026-06-21T17:00:00Z']],
+        [LUXOR, ['2027-08-02T10:05:00Z']], [POLE, ['2026-06-21T12:00:00Z']]]) {
+        for (const iso of isos) {
+            for (const id of ['sun', 'moon', 'mercury', 'venus', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']) {
+                for (const vp of [PHONE, DESK]) {
+                    const f = pickFrame({ ...vp, observer, iso, id });
+                    if (!f.above) continue;
+                    n++;
+                    const at = `${id} from ${observer.name} ${iso} at ${f.alt.toFixed(0)}°, ${vp.w ?? 1440} px`;
+                    assert.ok(f.facing > 0.4, `${at}: the pin faces the camera (${f.facing.toFixed(2)})`);
+                    assert.ok(f.pinFree, `${at}: the pin is clear of the panels`);
+                    assert.ok(f.room > (vp === PHONE ? 100 : 200), `${at}: ${f.room.toFixed(0)} px of beam on screen`);
+                    near(f.toBody, 0.5, 1e-6, `${at}: 60° off the body`);
+                    assert.ok(f.r >= 4.2 - 1e-6 && f.r < 7, `${at}: ${f.r.toFixed(2)} R out`);
+                }
+            }
+        }
+    }
+    assert.ok(n > 40, `${n} framings checked`);
+});
+
+test('picking a world that is down, or with the beams off, keeps the far-side framing', () => {
+    const c = { observer: HCMC, iso: '2026-11-03T14:00:00Z' };
+    const mars = pickFrame({ ...c, id: 'mars' });
+    assert.equal(mars.above, false);
+    assert.ok(mars.toBody < -0.8, 'Mars is down: behind the globe, just past the limb');
+    assert.equal(pickFrame({ ...c, id: 'saturn' }).toBody.toFixed(3), '0.500', 'Saturn is up: its beam');
+    assert.ok(pickFrame({ ...c, id: 'saturn', layers: { beams: false } }).toBody < -0.8, 'no beam to show');
+    assert.ok(pickFrame({ observer: PARIS, iso: '2026-11-03T12:00:00Z', id: 'sun', layers: { sunMoonBeams: false } }).toBody < -0.8);
 });
 
 test("'View from <body>' keeps the old pose: the camera on the body's direction", () => {
@@ -816,12 +921,30 @@ test('tracking ends by itself when the aim sets below −8° (listeners told), a
     assert.equal(h.rig.tracking, 'none');
 });
 
-test('telescope zoom: the field reaches 0.2°, deep links keep it, and telescope() frames a tracked body', () => {
+test('sky view looks down to 60° below the horizon: links, looks and drags', () => {
     const h = makeRig({ dom: true });
     const s0 = snapAt(T_SAT, PARIS);
-    h.rig.setView('s:150,30,0.05');
+    h.rig.setView('s:150,-45,70');
     h.rig.update(0, s0);
-    near(h.rig.getView().fovDeg, 0.2, 1e-12, 'the floor');
+    near(h.rig.getView().altDeg, -45, 1e-9);
+    h.rig.setView({ mode: 'sky', azDeg: 150, altDeg: -80, fovDeg: 70 });
+    h.rig.update(0, s0);
+    near(h.rig.getView().altDeg, -60, 1e-9, 'the floor');
+    h.rig.nudge(0, -30);
+    h.run(500, s0);
+    near(h.rig.getView().altDeg, -60, 1e-6, 'and no further');
+    h.rig.nudge(0, 30);
+    h.run(800, s0);
+    assert.ok(h.rig.getView().altDeg > -45, 'and back up');
+    near(zenithRoll(h.camera, s0), 0, 1e-6, 'level');
+});
+
+test('telescope zoom: the field reaches 0.02°, deep links keep it, and telescope() frames a tracked body', () => {
+    const h = makeRig({ dom: true });
+    const s0 = snapAt(T_SAT, PARIS);
+    h.rig.setView('s:150,30,0.005');
+    h.rig.update(0, s0);
+    near(h.rig.getView().fovDeg, 0.02, 1e-12, 'the floor');
     h.rig.setView('s:150,30,60');
     h.rig.update(16, s0);
     h.rig.telescope(0.3);
@@ -846,6 +969,27 @@ test('telescope zoom: the field reaches 0.2°, deep links keep it, and telescope
     h.run(1500, s0);
     const dAz = angDiff(h.rig.getView().azDeg, v0.azDeg);
     assert.ok(dAz > 0.01 && dAz < 0.1, `a narrow field nudges by a fraction of a degree (${dAz})`);
+});
+
+test('telescope zoom: at the 0.02° floor a drag still follows the finger and glides on after a flick', () => {
+    const h = makeRig({ dom: true });
+    const s0 = snapAt(T_SAT, PARIS);
+    h.rig.setView('s:150,30,0.02');
+    h.run(100, s0);
+    const v0 = h.rig.getView();
+    const drag = { pointerId: 1, pointerType: 'mouse', button: 0, clientY: 450 };
+    h.el.send('pointerdown', { ...drag, clientX: 800 });
+    for (let x = 790; x >= 700; x -= 10) {
+        h.el.send('pointermove', { ...drag, clientX: x });
+        h.run(16, s0);
+    }
+    const v1 = h.rig.getView();
+    const px = 0.02 / 900;   // degrees per CSS px
+    near(angDiff(v1.azDeg, v0.azDeg) * Math.cos(30 * D), 100 * px, 2 * px, 'the sky under the finger');
+    h.el.send('pointerup', { ...drag, clientX: 700 });
+    h.run(2000, s0);
+    const glide = angDiff(h.rig.getView().azDeg, v1.azDeg) * Math.cos(30 * D);
+    assert.ok(glide > 10 * px && glide < 450 * px, `glides ${(glide / px).toFixed(0)} px`);
 });
 
 // ---- ar-sky-pointing ---------------------------------------------------------------------------------

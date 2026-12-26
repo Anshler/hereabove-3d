@@ -7,7 +7,7 @@ import {
 } from '../js/app/actions.js';
 import { createSnapshot, computeSnapshot } from '../js/astro/snapshot.js';
 import { localSolarEclipseAt, upcomingEvents } from '../js/astro/events.js';
-import { createStore } from '../js/core/store.js';
+import { createStore, isGuessedPlace } from '../js/core/store.js';
 import { distanceKm } from '../js/geo/coords.js';
 
 const LUXOR = { latDeg: 25.7, lonDeg: 32.6, elevM: 0, tz: 'Africa/Cairo', name: 'Luxor', country: 'Egypt', source: 'url' };
@@ -194,7 +194,7 @@ test('standInPath moves the observer onto the centre line and frames the eclipse
     assert.equal(store.get().observer, before);
 });
 
-test('telescopeFov: Jupiter with all four moons, the Moon whole, small planets at the 0.2° floor; portrait fits the width', () => {
+test('telescopeFov: Jupiter with all four moons, the Moon whole, small planets a sixth of the view, never under the floor; portrait fits the width', () => {
     const s = createSnapshot();
     computeSnapshot(Date.parse('2026-11-04T03:00:00Z'), { latDeg: 48.85, lonDeg: 2.35, elevM: 0 }, s);
     const jup = s.bodies[5];
@@ -211,7 +211,9 @@ test('telescopeFov: Jupiter with all four moons, the Moon whole, small planets a
     assert.ok(telescopeFov('jupiter', s, 0.5) > fov * 1.9, 'portrait: the width decides');
     const moon = telescopeFov('moon', s);
     assert.ok(moon > s.bodies[1].angDiamArcsec / 3600 && moon < 1, `the Moon ${moon}`);
-    assert.equal(telescopeFov('mars', s), TELESCOPE_FOV_MIN);
+    const venus = telescopeFov('venus', s);
+    assert.ok(Math.abs(venus / (s.bodies[3].angDiamArcsec / 3600) - 6) < 1e-9 && venus > TELESCOPE_FOV_MIN, `Venus ${venus}`);
+    assert.equal(telescopeFov('neptune', s), TELESCOPE_FOV_MIN);
     assert.equal(telescopeFov('pluto', s), null);
 });
 
@@ -440,4 +442,24 @@ test('normalizeObserver: a link\'s cc= before the city index is in gives no coun
     const late = { countryName: (cc) => (cc === 'VN' ? 'Vietnam' : cc), nearest: () => null };
     assert.equal(normalizeObserver(hanoi, { cities: late }).country, 'Vietnam');
     assert.equal(normalizeObserver({ ...hanoi, country: 'Viet Nam' }, { cities: late }).country, 'Viet Nam', 'a given name is kept');
+});
+
+test('choosing the very place the app guessed settles it: saved, and no longer a guess', () => {
+    const saved = {};
+    const guess = { latDeg: 21.0285, lonDeg: 105.8542, elevM: 0, tz: 'Asia/Ho_Chi_Minh', name: 'Hanoi', country: 'Vietnam', tzApprox: false, source: 'tzguess' };
+    const store = createStore({ observer: guess, status: { webgl: false } });
+    const actions = createActions({
+        store, clock: { pause() {}, setTime() {} }, bus: { emit() {} }, render: {},
+        prefs: { load: (_k, d) => d, save(k, v) { saved[k] = v; }, remove() {} },
+    });
+    assert.equal(isGuessedPlace(store.get().observer), true);
+    actions.setObserver({ ...guess, source: 'saved' });
+    assert.equal(store.get().observer.source, 'tzguess', 'only a choice settles it');
+    actions.setObserver({ ...guess, source: 'city' });
+    assert.equal(store.get().observer.source, 'city');
+    assert.equal(isGuessedPlace(store.get().observer), false);
+    assert.equal(saved.observer.name, 'Hanoi');
+    const before = store.get().observer;
+    actions.setObserver({ ...guess, source: 'geo' });
+    assert.equal(store.get().observer, before, 'the same spot again changes nothing');
 });

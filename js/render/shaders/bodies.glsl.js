@@ -193,7 +193,11 @@ void main() {
 #ifdef SUN_ECLIPSE
     ecl = eclipseLight(uv, qt, rt) * win;
 #endif
-    gl_FragColor = vec4(uCoreColor * (disc * limb) + uGlowColor * glow + ecl, uOcclude * disc * limb);
+    float cover = disc * limb;
+#ifdef TONE_MAPPING
+    cover = disc * (1.0 - 0.3 * (1.0 - limb));     // straight to the canvas the sky is added as shown: the rim outshone the middle
+#endif
+    gl_FragColor = vec4(uCoreColor * (disc * limb) + uGlowColor * glow + ecl, uOcclude * cover);
     ${TONE}
 }
 `;
@@ -376,6 +380,7 @@ uniform float uAlbedo;
 uniform float uEarthshine;
 uniform vec3 uTint;
 uniform float uUmbraGain;
+uniform float uGlare;       // 0…1: the small night Moon, far above the bloom threshold (bodies.js)
 uniform float uSunR;        // the Sun's true angular radius (astro/bodies.js sunAngularRadius)
 uniform float uNearZ;       // > 0 in lunar orbit: the close-up relief below
 varying vec2 vUv;
@@ -467,30 +472,34 @@ void main() {
     col += albedo * vec3(0.80, 0.88, 1.0) * uEarthshine * earthPhase * (0.25 + 0.75 * max(dot(N, -mdir), 0.0));
     col *= uTint;
     // Soft highlight knee (asymptote 0.85): the Moon never crosses the bloom threshold, so the
-    // texture's bright polar smear cannot flare.
+    // texture's bright polar smear cannot flare. A disc too small to show it blooms on purpose.
     float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    vec3 glare = col * 8.0;
     if (lum > 0.55) col *= (0.55 + (lum - 0.55) / (1.0 + (lum - 0.55) / 0.3)) / lum;
+    col = mix(col, glare, uGlare);
     gl_FragColor = vec4(col, 1.0);
     ${TONE}
 }
 `;
 
 /**
- * Lens flare quads in NDC (SPEC E.5): element 0 is the starburst at the Sun, the rest are ghosts
- * along the Sun→centre axis (three.js Lensflare convention: position = sun·(1 − 2·distance)).
- * aElem: x = element index, y = size (CSS px), z = axis distance (<0: at the Sun), w = ghost hue (1…4).
+ * Lens flare quads in NDC (SPEC E.5): element 0 is the starburst at the Sun, 2 the sky view's long
+ * streak across it, the rest are ghosts along the Sun→centre axis (three.js Lensflare convention:
+ * position = sun·(1 − 2·distance)). aElem: x = kind, y = size (CSS px), z = axis distance (<0: at the
+ * Sun), w = ghost hue (1…4).
  */
 export const FLARE_VERT = /* glsl */`
 uniform vec2 uSunNdc;
 uniform vec2 uViewport;
 uniform float uDpr;
+uniform float uSkyK;       // 0 from space, 1 on the ground: no ghosts there
 attribute vec4 aElem;
 varying vec2 vUv;
 varying float vIdx;
 varying float vTint;
 void main() {
     vec2 centre = aElem.z < 0.0 ? uSunNdc : uSunNdc * (1.0 - 2.0 * aElem.z);
-    vec2 halfNdc = vec2(aElem.y * uDpr) / uViewport;
+    vec2 halfNdc = vec2(aElem.y * uDpr * (aElem.x > 0.5 ? 1.0 - uSkyK : 1.0)) / uViewport;
     gl_Position = vec4(centre + position.xy * halfNdc, 0.0, 1.0);
     vUv = position.xy * 0.5 + 0.5;
     vIdx = aElem.x;
@@ -499,15 +508,15 @@ void main() {
 `;
 
 /**
- * @see FLARE_VERT. Procedural, no textures. The starburst is a bright core and halo, six fine
- * diffraction spikes (a six-blade aperture) with six fainter ones between them, and a faint
- * spectral ring (each channel at a slightly different radius). A ghost is an image of the
- * hexagonal aperture: a faint, evenly lit hexagon with a brighter rim whose red, green and blue
- * edges sit at slightly different sizes (lateral colour), lightly tinted by the coatings.
+ * @see FLARE_VERT. Procedural, no textures. From orbit: a bright core and halo, six fine diffraction
+ * spikes with six fainter ones between them and a faint spectral ring; ghosts are images of the hexagonal
+ * aperture, faint with a brighter rim whose red, green and blue edges sit at slightly different sizes. In the
+ * sky view: hair-thin rays of uneven length, small pale discs and one long level streak, pink to cyan.
  */
 export const FLARE_FRAG = /* glsl */`
 uniform vec3 uTint;
 uniform float uIntensity;
+uniform float uSkyK;       // 1 on the ground: an eye there, no lens and no ring of its own
 varying vec2 vUv;
 varying float vIdx;
 varying float vTint;
@@ -544,7 +553,7 @@ void main() {
         vec3 iris = vec3(exp(-0.5 * (r - 0.372) * (r - 0.372) / 0.0003),
                          exp(-0.5 * (r - 0.360) * (r - 0.360) / 0.0003),
                          exp(-0.5 * (r - 0.348) * (r - 0.348) / 0.0003));
-        c = uTint * ((core + 0.55 * spikes * smoothstep(0.0, 0.03, r)) * (win * win) + 0.035 * iris + 0.004 * ring);
+        c = uTint * ((core + 0.55 * spikes * smoothstep(0.0, 0.03, r)) * (win * win) + (0.035 * iris + 0.004 * ring) * (1.0 - uSkyK));
     } else {
         float d = hexDist(p, 0.2);
         float aa = max(fwidth(d), 0.012);

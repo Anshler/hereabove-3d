@@ -125,6 +125,16 @@ test('fovOutline: the field’s outline surrounds the view centre, east of the z
     assert.ok(out[0] < 0, 'looking up: east is on the left');
 });
 
+test('fovOutline: looking down, only the part above the horizon is drawn, and nothing below it', () => {
+    const out = new Float32Array(64);
+    assert.equal(fovOutline({ azDeg: 90, altDeg: -50, fovDeg: 70, aspect: 1.5 }, 1, out, 8), 0, 'the ground alone');
+    // Past the nadir at the lower edge, over the horizon at the upper one: one patch due east.
+    const n = fovOutline({ azDeg: 90, altDeg: -45, fovDeg: 100, aspect: 1.5 }, 1, out, 8);
+    assert.equal(n, 32);
+    for (let i = 0; i < n; i++) assert.ok(out[2 * i] > 0, `point ${i} is in the east (${out[2 * i].toFixed(2)})`);
+    assert.ok(Math.hypot(out[8], out[9]) < 1 && Math.hypot(out[40], out[41]) > 1);
+});
+
 const it = (x, y, r, w, extra = {}) => ({ id: '', name: '', x, y, r, w, h: 12, star: false, lx: 0, ly: 0, ok: false, ...extra });
 
 test('placeLabels: labels go right, then left, above or below, and never overlap a dot or each other', () => {

@@ -36,9 +36,12 @@ vec3 refractLift(vec3 d) {
     vec3 hz = d - uRefrUp * s;
     float l = length(hz);
     if (l < 1e-6) return d;
-    float h = degrees(asin(s));
-    float a = radians(min(h + uRefrK * refractionDeg(h), 90.0));
-    return hz * (cos(a) / l) + uRefrUp * sin(a);
+    // Turned by e itself (at most 0.011 rad: two series terms are exact in float32), never by way of
+    // sin and cos of an altitude: GPU inverse trigonometry is good to ~1e-4 rad, which put low
+    // planets 14 arcsec, many pixels in the telescope, off their labels.
+    float e = radians(uRefrK * refractionDeg(degrees(atan(s, l))));
+    float ce = 1.0 - 0.5 * e * e, se = e * (1.0 - e * e / 6.0);
+    return hz * (ce - s * se / l) + uRefrUp * (s * ce + l * se);
 }
 `;
 

@@ -133,7 +133,9 @@ function manifest() {
 
 /** Fetches one file into this version's cache; with a hash, only bytes that match it. */
 async function fetchInto(cache, rel, sha) {
-    for (const mode of ['no-cache', 'reload']) {
+    // With a hash the bytes prove themselves, so the HTTP cache may answer: the page has just downloaded most
+    // of these, and asking again costs a round trip per file.
+    for (const mode of [sha ? 'default' : 'no-cache', 'reload']) {
         const res = await fetch(keyOf(rel), { cache: mode });
         if (!cacheable(res)) throw new Error(`${rel}: HTTP ${res.status}`);
         if (!sha || await sha256Hex(res.clone()) === sha) {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createBus, BUS_EVENTS } from '../js/core/bus.js';
 
 test('the six spec event types', () => {
-    assert.deepEqual([...BUS_EVENTS], ['readout', 'toast', 'announce', 'almanac', 'events', 'intro']);
+    assert.deepEqual([...BUS_EVENTS], ['readout', 'toast', 'announce', 'almanac', 'events', 'intro', 'scenery', 'eye', 'weather']);
     assert.ok(Object.isFrozen(BUS_EVENTS));
 });
 

@@ -1,0 +1,113 @@
+// Drawing the plants (js/render/flora.js, flora-atlas.js, shaders/flora.glsl.js): the pictures on the cards,
+// the season's colours, and that nothing moves by itself or under reduced motion.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { register } from 'node:module';
+import { CELLS, PLANT_IDS } from '../js/geo/flora.js';
+import { atlasSteps } from '../js/render/flora-atlas.js';
+
+register('./helpers/three-hooks.mjs', import.meta.url);
+const THREE = await import('three');
+const { createFlora } = await import('../js/render/flora.js');
+const S = await import('../js/render/shaders/flora.glsl.js');
+const H = await import('../js/render/shaders/scenery.glsl.js');
+
+const run = (steps) => { let r; do r = steps.next(); while (!r.done); return r.value; };
+const UNIT = 64, atlas = run(atlasSteps(UNIT));
+const share = (level, c, u, from = 127) => { const w = 8 * u, data = atlas.levels[level]; let n = 0; for (let y = c.y * u; y < (c.y + c.h) * u; y++) for (let x = c.x * u; x < (c.x + c.w) * u; x++) if (data[4 * (y * w + x) + 3] > from) n++; return n / (c.w * c.h * u * u); };
+
+test('the atlas: every picture is there, inside its own cell, and none overlaps another', () => {
+    const used = new Set();
+    for (const c of CELLS) {
+        const s = share(0, c, UNIT);
+        assert.ok(s > 0.03 && s < 0.95, `${c.name}: ${(s * 100).toFixed(0)} % covered`);
+        for (let y = c.y * 2; y < (c.y + c.h) * 2; y++) for (let x = c.x; x < c.x + c.w; x++) { assert.ok(!used.has(`${x},${y}`) && x < 8 && y < 8, `${c.name} overlaps`); used.add(`${x},${y}`); }
+        // An empty border, so no picture shows a line of its neighbour.
+        for (let x = c.x * UNIT; x < (c.x + c.w) * UNIT; x++) for (const y of [c.y * UNIT, (c.y + c.h) * UNIT - 1]) assert.equal(atlas.levels[0][4 * (y * 8 * UNIT + x) + 3], 0, `${c.name} touches its edge`);
+    }
+});
+
+test('foliage does not thin out with distance: the mipmaps keep each picture\'s covered share', () => {
+    assert.equal(atlas.levels.length, Math.log2(UNIT / 8) + 1);
+    for (const c of CELLS) for (const l of [1, 2]) {
+        const a = share(0, c, UNIT), b = share(l, c, UNIT >> l);
+        assert.ok(Math.abs(b - a) < 0.35 * a + 0.05, `${c.name} level ${l}: ${a.toFixed(2)} → ${b.toFixed(2)}`);
+    }
+});
+
+test('the atlas is the same every time', () => assert.deepEqual(run(atlasSteps(16)).levels, run(atlasSteps(16)).levels));
+
+test('shaders: the scenery\'s light and air, every position through sceneryClip last, shadows cut out by the leaves', () => {
+    for (const f of [S.CARD_FRAG, S.WOOD_FRAG, S.DRIFT_FRAG]) {
+        assert.ok(f.includes(H.FRAG_HEAD) && f.includes(H.VIEW_CHUNK));
+        assert.match(f, /finish\(/);
+        assert.match(f, /#include <tonemapping_fragment>\s*#include <colorspace_fragment>\s*\}\s*$/);
+    }
+    for (const v of [S.CARD_VERT, S.WOOD_VERT, S.DRIFT_VERT]) assert.match(v, /gl_Position = [^;]*sceneryClip\((p|vP)\)[^;]*;\s*\}\s*$/);
+    assert.match(S.CARD_CAST_FRAG, /discard;/);
+    assert.match(S.CARD_VERT, /#ifdef CAST/);
+});
+
+/** The part in a scenery that draws nothing; the atlas is set by hand (there are no workers in Node). */
+async function part({ reducedMotion = false, tier = 'high', life = { green: 1, water: 0, blossom: 1, leaves: 1 } } = {}) {
+    const V = (x, y, z) => ({ value: new THREE.Vector3(x, y, z) });
+    const uniforms = { uOpaque: { value: 1 }, uSunAltDeg: { value: 40 }, uKeyCol: V(5, 4.6, 4), uSunDir: V(0.6, 0.64, 0.48), uUp: V(0, 1, 0), uNorth: V(0, 0, -1), uEast: V(1, 0, 0) }, made = [];
+    const rc = { tier: { name: tier, composer: true, msaa: 4 }, invalidate() {}, camera: new THREE.PerspectiveCamera(60, 16 / 9), renderer: {} };
+    const f = createFlora({ rc, uniforms, reducedMotion, tier: () => tier, material(name, vertexShader, fragmentShader, more) { const m = new THREE.ShaderMaterial({ name, vertexShader, fragmentShader, ...more }); made.push(m); return m; } });
+    const n = 14, groups = Array.from({ length: 7 }, (_, i) => [2 * i, 2]), cards = { n, groups, pos: new Float32Array(3 * n), axis: new Int8Array(4 * n), crown: new Int8Array(4 * n), look: new Uint8Array(4 * n), tint: new Uint8Array(4 * n) };
+    f.install({ lat: 35.66, lon: 139.7, groundM: 30, tier, flora: { cards, cast: { ...cards, n: 3 }, wood: null, life, counts: {} } });
+    const u = made[0].uniforms;
+    for (let i = 0; i < 400 && !u.uAtlas.value; i++) await new Promise((r) => setTimeout(r, 5));
+    assert.ok(u.uAtlas.value, 'without a worker the atlas is drawn here');
+    return { f, u, made, frame: (iso, dtMs = 16) => f.update({ tMs: Date.parse(iso), dtMs, camera: rc.camera }, 1.7) };
+}
+const W = { windMs: 6, windDeg: 270, rainMmH: 0, snowCmH: 0, tempC: 15 };
+
+test('the season dresses the trees: pink in blossom, bare in winter, golden in autumn; evergreens never change', async () => {
+    const { f, u, frame } = await part({ tier: 'low' }), i = (n) => PLANT_IDS.indexOf(n);
+    frame('2026-04-02T03:00:00Z');
+    const pink = u.uLight.value[i('cherry')].clone();
+    assert.ok(u.uBloom.value > 0.9 && pink.r > pink.g && pink.b > pink.g && pink.g > 0.6 && u.uSeason.value[i('cherry')].x > 0.9);
+    frame('2026-07-20T03:00:00Z');
+    const green = u.uLight.value[i('cherry')], pine = u.uLight.value[i('pine')].clone();
+    assert.ok(green.g > green.r && u.uBloom.value === 0);
+    frame('2026-01-20T03:00:00Z');
+    assert.equal(u.uSeason.value[i('broad')].x, 0);
+    assert.equal(u.uSeason.value[i('pine')].x, 1);
+    assert.ok(pine.equals(u.uLight.value[i('pine')]));
+    f.dispose();
+});
+
+test('wind: only in drawn frames, the real one\'s way; petals in the air; reduced motion keeps all of it still', async () => {
+    const { f, u, frame } = await part({ tier: 'low' });
+    f.setWeather(W);
+    frame('2026-04-05T03:00:00Z', 5000);
+    const w = u.uWind.value;
+    assert.ok(w.x > 0.99 && Math.abs(w.y) < 1e-6 && w.z > 0.1, 'a west wind blows to the east');
+    assert.ok(w.w > 0 && w.w < 0.1, 'a long pause does not make it jump');
+    assert.ok(f.animating && u.uShare.value.x > 0.1, 'petals');
+    f.setWeather({ ...W, windMs: 0 });
+    frame('2026-08-05T12:00:00Z');
+    assert.equal(f.animating, false, 'a calm day: nothing asks for frames');
+    f.dispose();
+    const still = await part({ tier: 'low', reducedMotion: true });
+    still.f.setWeather(W);
+    still.frame('2026-04-05T03:00:00Z', 40);
+    assert.ok(still.u.uWind.value.z === 0 && still.u.uWind.value.w === 0 && !still.f.animating);
+    assert.ok(still.f.object3d.children.every((m) => m.name !== 'scenery.drift' || !m.visible));
+    still.f.dispose();
+});
+
+test('no more than eight draw calls, only the sectors in view, and the shadow meshes are nobody\'s children', async () => {
+    const { f, frame } = await part({ tier: 'low' });
+    frame('2026-07-05T03:00:00Z');
+    const drawn = f.object3d.children.filter((m) => m.visible).length;
+    assert.ok(drawn >= 2 && drawn <= 6, `${drawn} draws`);
+    for (const { mesh } of f.casters) assert.equal(mesh.parent, null);
+    f.clear();
+    assert.ok(f.object3d.children.every((m) => !m.visible));
+    f.dispose();
+    const js = fs.readFileSync(new URL('../js/render/flora.js', import.meta.url), 'utf8'), update = js.slice(js.indexOf('function update(fi)'), js.indexOf('return {\n        object3d'));
+    assert.doesNotMatch(update, /new THREE|new Float32Array/, 'no allocation per frame');
+});

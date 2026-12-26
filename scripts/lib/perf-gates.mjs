@@ -26,11 +26,16 @@ import { TWINKLE_FRAME_MS } from '../../js/app/loop.js';
  *
  * 2026-11-04 baseline (measured → budget): low 48 programs → 52, 21 / 12 draws → 24 / 14;
  * medium 59 → 64, 38 / 28 → 42 / 31; high 59 → 64, 40 / 29 → 44 / 32.
+ * 2026-12-26: the clouds, rain and snow (render/weather.js), the screen-space air (render/air.js) and the
+ * scenery's three materials: low 51 programs → 56, medium and high 66 → 72. The draw calls held.
+ * 2026-12-27: counted once the view has settled, no longer while programs were still being compiled in the
+ * background, and each view for itself. The globe held (50 and 63: the old budgets stay, they guard the opening);
+ * the sky view has the town, the plants, the cloud map and the light probes (none on low): 67 → 74, 82 → 90.
  */
 export const PERF_BUDGETS = Object.freeze({
-    low: Object.freeze({ programs: 52, drawCalls: Object.freeze({ globe: 24, sky: 14 }) }),
-    medium: Object.freeze({ programs: 64, drawCalls: Object.freeze({ globe: 42, sky: 31 }) }),
-    high: Object.freeze({ programs: 64, drawCalls: Object.freeze({ globe: 44, sky: 32 }) }),
+    low: Object.freeze({ programs: Object.freeze({ globe: 56, sky: 74 }), drawCalls: Object.freeze({ globe: 24, sky: 14 }) }),
+    medium: Object.freeze({ programs: Object.freeze({ globe: 72, sky: 90 }), drawCalls: Object.freeze({ globe: 42, sky: 31 }) }),
+    high: Object.freeze({ programs: Object.freeze({ globe: 72, sky: 90 }), drawCalls: Object.freeze({ globe: 44, sky: 32 }) }),
 });
 
 /** The quiet windows (ms): frames are counted over this long with nothing moving. */
@@ -90,15 +95,17 @@ export const PERF_SHIM = `(() => {
  * Runs in the page (smoke evaluates `(${perfProbe})(opts)`), so it must not close over anything.
  * Pauses the clock, waits for the globe to settle (supersampling done, no frame for quietMs),
  * counts; then a time-lapse at 1 h/s; then the sky view, settled, counted. The clock is put back.
- * @param {{windowMs:number, quietMs?:number, settleMs?:number, shortMs:number}} opts
+ * @param {{windowMs:number, quietMs?:number, settleMs?:number, shortMs:number, twinkling?:string[]}} opts `twinkling`: the tiers whose paused sky keeps drawing
  * @returns {Promise<object>} the measurements, or {error}
  */
-export async function perfProbe({ windowMs, quietMs = 1500, settleMs = 90000, shortMs }) {
+export async function perfProbe({ windowMs, quietMs = 1500, settleMs = 90000, shortMs, twinkling = [] }) {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     const A = window.__app, R = A && A.internals, P = window.__perf || null;
     if (!R || !R.rc || !R.loop || !R.rig) return { error: 'no render context (text mode?)' };
     const c = A.clock;
     const frames = () => A.stats().frames;
+    // (A place still being asked for ends in one more frame, whatever the answer.)
+    const asked = () => R.mods?.ground?.scenery?.state === 'loading';
     const ssDone = () => { const s = R.loop.supersample; return !(s && s.cap > 1) || s.samples >= s.cap; };
     const counts = () => { const s = A.stats(); return { programs: s.programs, drawCalls: s.drawCalls }; };
     const settle = async () => {
@@ -107,7 +114,7 @@ export async function perfProbe({ windowMs, quietMs = 1500, settleMs = 90000, sh
         while (performance.now() - t0 < settleMs) {
             await sleep(100);
             const g = frames(), now = performance.now();
-            if (g !== f) { f = g; since = now; } else if (now - since >= quietMs && ssDone()) return Math.round(now - t0);
+            if (g !== f) { f = g; since = now; } else if (now - since >= quietMs && ssDone() && !asked()) return Math.round(now - t0);
         }
         return null;
     };
@@ -136,10 +143,12 @@ export async function perfProbe({ windowMs, quietMs = 1500, settleMs = 90000, sh
         const inSky = () => A.store.get().view.mode === 'sky' && R.rig.skyBlend === 1 && !R.rig.tweening;
         while (performance.now() - ts < 30000 && !inSky()) await sleep(100);
         out.skyEnterMs = inSky() ? Math.round(performance.now() - ts) : null;
-        // The new view's supersampling history fills first; a twinkling tier then keeps drawing.
+        // The new view's supersampling history fills first, and the mist of the way down clears. A
+        // twinkling tier never goes quiet: it gets a few seconds instead.
         const tq = performance.now();
         while (performance.now() - tq < settleMs && !ssDone()) await sleep(100);
-        await sleep(500);
+        if (twinkling.includes(A.tier)) await sleep(4500);
+        else await settle();
         out.sky = counts();
         const marks = [];
         let last = frames(), on = true;
@@ -171,7 +180,7 @@ export async function perfProbe({ windowMs, quietMs = 1500, settleMs = 90000, sh
 }
 
 /** The probe's options for a run: the windows, and the twinkle interval floor. */
-export const PROBE_OPTIONS = Object.freeze({ windowMs: PERF_WINDOW_MS, shortMs: TWINKLE_MIN_INTERVAL_MS });
+export const PROBE_OPTIONS = Object.freeze({ windowMs: PERF_WINDOW_MS, shortMs: TWINKLE_MIN_INTERVAL_MS, twinkling: Object.keys(TIERS).filter((t) => TIERS[t].twinkle) });
 
 /**
  * Turns a probe result into smoke checks. Budgets apply to the tiers that have one; frame and
@@ -190,8 +199,7 @@ export function judgePerf(m, { budgets = PERF_BUDGETS, windowMs = PERF_WINDOW_MS
 
     const b = budgets[m.tier];
     if (b) {
-        const programs = Math.max(m.globe?.programs ?? 0, m.sky?.programs ?? 0);
-        add(`programs (${m.tier})`, programs <= b.programs, `${programs} ≤ ${b.programs}`);
+        for (const v of ['globe', 'sky']) add(`programs, ${v} (${m.tier})`, (m[v]?.programs ?? 0) <= b.programs[v], `${m[v]?.programs ?? 0} ≤ ${b.programs[v]}`);
         add(`draw calls, globe (${m.tier})`, m.globe.drawCalls <= b.drawCalls.globe, `${m.globe.drawCalls} ≤ ${b.drawCalls.globe}`);
         add(`draw calls, sky (${m.tier})`, m.sky.drawCalls <= b.drawCalls.sky, `${m.sky.drawCalls} ≤ ${b.drawCalls.sky}`);
     } else {

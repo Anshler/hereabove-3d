@@ -10,12 +10,13 @@
  *   everything below the horizon. By day it is lit (mid-grey land fading into the horizon haze),
  *   dim blue-grey through civil and nautical twilight, silvered by a bright Moon, near-black on a
  *   moonless night, and a solar eclipse darkens it together with the sky.
- * - The illustrative landscape (layer 'landscape', on by default): the shared horizon profile
- *   (geo/horizon.js) is built here once per observer change — urban character from the city list,
- *   sea sectors from the ocean mask the globe loads (read back once through a small 2D canvas) —
- *   and uploaded as a HORIZON_SAMPLES×1 float texture. The ground shader draws its silhouette; the
- *   flare, picking and the labels read the same object, so they agree with the drawing. Sea
- *   sectors reflect the sky and carry the Sun's and Moon's glitter path (medium tier up).
+ * - The real surroundings (layer 'landscape', on by default): terrain, buildings, streets and water
+ *   from open map data, in render/scenery.js, imported the first time the sky view is entered with
+ *   the layer on. This module hands it the place, the light and the eye height, and puts its
+ *   skyline into the shared horizon profile (geo/horizon.js) that the flare, picking and the labels
+ *   read. Without data or network the plain ground stays, flat, with sea sectors from the ocean
+ *   mask the globe loads (read back once through a small 2D canvas) that reflect the sky and carry
+ *   the Sun's and Moon's glitter path (medium tier up).
  * - Sky-view exposure (SPEC E.5) is applied display-referred inside the shaders (skyViewExposure in
  *   sky.js) rather than through rc.setExposure, so the bloom pass only catches the Sun.
  */
@@ -28,10 +29,13 @@ import { maskKeyFor } from './textures.js';
 import { AU_KM, BODIES, sunAngularRadius } from '../astro/bodies.js';
 import { umbraHorizonGlow, createHorizonGlow } from '../astro/totality.js';
 import { liftByRefraction } from '../astro/photometry.js';
-import { HORIZON_SAMPLES, buildHorizon, createHorizon, urbanIndex } from '../geo/horizon.js';
+import { HORIZON_SAMPLES, buildHorizon, createHorizon, setSkyline } from '../geo/horizon.js';
 import { createSkyglowUniforms, applySkyglow } from './skyglow.js';
+import { FILM } from './film.js';
 
 const DEG = Math.PI / 180;
+/** What the light probe sees: the sky dome and the clouds (render/weather.js puts its dome on it too). */
+export const PROBE_LAYER = 5;
 const LOW_SUN_TURBIDITY = 3.5;
 const LOW_SUN_RAYLEIGH = 1.0;
 // Solar eclipse display model (sky view). The light left is (1 − obscuration)^1.4 (limb darkening
@@ -118,12 +122,17 @@ function waterSampler(tex, latDeg, lonDeg, scratch) {
  * Creates the ground/atmosphere module.
  * @param {object} rc RenderContext (SPEC C.6)
  * @param {{textures?:object|null, horizon?:import('../geo/horizon.js').HorizonProfile|null,
- *   cities?:{ready?:boolean, list?:ArrayLike<object>}|null}} [deps] `horizon`: the shared landscape
- *   profile this module builds (created here when absent); `cities`: the city index (urban character)
+ *   reducedMotion?:boolean, online?:boolean, onScenery?:((s:object)=>void)|null,
+ *   clouds?:(() => {sunVeil:number, moonVeil:number, sunThin:number, moonThin:number, shade:object, serial:number}|null)|null}} [deps] `horizon`: the
+ *   shared profile this module builds (created here when absent); `online`: false keeps the plain
+ *   ground (Save-Data); `onScenery` hears every change of `scenery`; `clouds`: the weather module, whose
+ *   clouds shade the surroundings when they pass the Sun or the Moon
  * @returns {object} RenderModule
  */
 export function createGround(rc, deps = {}) {
-    const { textures = null, cities = null } = deps;
+    /** Without the weather module no cloud shades the land (cloudscape.glsl.js cloudShade). */
+    const NO_SHADE = { uShadeMap: { value: null }, uShadeA: { value: new THREE.Vector4() }, uShadeB: { value: new THREE.Vector4() }, uShadeK: { value: new THREE.Vector2() } };
+    const { textures = null, reducedMotion = false, online = true, onScenery = null, clouds = null } = deps;
     const horizon = deps.horizon || createHorizon();
     const group = new THREE.Group();
     group.name = 'ground';
@@ -161,6 +170,7 @@ export function createGround(rc, deps = {}) {
     su.mieCoefficient.value = 0.005;
     su.mieDirectionalG.value = 0.8;
     su.uFloor = { value: 1 };
+    su.uHumid = { value: 0 };
     su.uDayGain = { value: 1 };
     su.uFade = { value: 0 };
     su.uSunAltDeg = { value: -90 };
@@ -174,10 +184,10 @@ export function createGround(rc, deps = {}) {
     su.uEclH2 = { value: new THREE.Vector4(0, 1, 0, 0) };
     // The night sky's own light (moonlit sky, city light dome), shared by the dome and the ground.
     const sg = createSkyglowUniforms();
-    Object.assign(su, sg);
+    Object.assign(su, sg, FILM);
     group.add(sky);
 
-    // --- Landscape profile (geo/horizon.js) as a float texture: far, near, sea, silhouette ---------
+    // --- The plain ground's profile (geo/horizon.js) as a float texture: b = sea, a = Mars's ridge ---
     const hData = new Float32Array(HORIZON_SAMPLES * 4);
     const hTex = new THREE.DataTexture(hData, HORIZON_SAMPLES, 1, THREE.RGBAFormat, THREE.FloatType);
     hTex.name = 'ground.horizon';
@@ -186,17 +196,28 @@ export function createGround(rc, deps = {}) {
     hTex.generateMipmaps = false;
     hTex.needsUpdate = true;
     const maskScratch = { canvas: null };
-    const built = { la: NaN, lo: NaN, mask: '', cities: false };
-    let uploaded = -1;
+    const built = { la: NaN, lo: NaN, mask: '' };
 
     // --- Ground + haze ----------------------------------------------------------------------------
     const gUniforms = {
+        ...FILM,
         uUp: { value: new THREE.Vector3(0, 1, 0) },
         uNorth: { value: new THREE.Vector3(0, 0, -1) },
         uEast: { value: new THREE.Vector3(1, 0, 0) },
         uSunDir: { value: new THREE.Vector3(1, 0, 0) },
         uMoonDir: { value: new THREE.Vector3(0, -1, 0) },
         uLandscape: { value: 0 },
+        uVeil: { value: 0 },
+        uFall: { value: 0 },
+        // The light probe and the air (render/scenery.js fills the air's; both materials read them).
+        uSky: { value: null },
+        uProbe: { value: 0 },
+        uMist: { value: new THREE.Vector3(1e-3, 20, 5e-5) },
+        uMistCol: { value: new THREE.Vector3() },
+        uMistKey: { value: new THREE.Vector3() },
+        uBeams: { value: 0 },
+        uKeyW: { value: new THREE.Vector3(0, 1, 0) },
+        uEyeM: { value: 1.7 },
         uHorizon: { value: hTex },
         uMoonLight: { value: 0 },
         uSunGlint: { value: new THREE.Vector3(0, 0, 0) },
@@ -233,7 +254,7 @@ export function createGround(rc, deps = {}) {
 
     let sunAltDeg = -90;
     let obscuration = 0;
-    let lastBlend = 0;
+    let lastBlend = 0, waiting = 0;                           // (waiting: 0…1, the place under the mist is not there yet)
     const ext = [1, 1, 1];
     const glow = createHorizonGlow();
     const lift = new Float64Array(3);
@@ -249,39 +270,135 @@ export function createGround(rc, deps = {}) {
         const k = maskKeyFor(cfg);
         return !!(textures && k && textures.isReady?.(k));
     };
-    const citiesReadyNow = () => !!(cities && cities.size > 0);
-    let lastLat = NaN, lastLon = NaN, maskWas = false, citiesWere = false;
+    let lastLat = NaN, lastLon = NaN, maskWas = false;
 
-    /** Rebuilds the shared profile when the place, the mask or the city list changed. */
+    /** Rebuilds the shared profile when the place or the mask changed. */
     function refreshProfile(latDeg, lonDeg) {
         if (!Number.isFinite(latDeg) || !Number.isFinite(lonDeg)) return;
         lastLat = latDeg;
         lastLon = lonDeg;
         const maskKey = maskKeyFor(cfg);
         const maskReady = maskWas = maskReadyNow();
-        const citiesReady = citiesWere = citiesReadyNow();
-        // Same place (to 0.01°), mask and city list: keep the profile (no string built per apply).
+        // Same place (to 0.01°) and mask: keep the profile (no string built per apply).
         const la = Math.round(latDeg * 100), lo = Math.round(lonDeg * 100);
         // On Mars: no sea and no town, whatever the Earth's mask says at those coordinates.
         const src = marsHost ? 'mars' : maskReady ? maskKey : '';
-        if (la === built.la && lo === built.lo && src === built.mask && citiesReady === built.cities) return;
-        built.la = la; built.lo = lo; built.mask = src; built.cities = citiesReady;
+        if (la === built.la && lo === built.lo && src === built.mask) return;
+        built.la = la; built.lo = lo; built.mask = src;
         let water = null;
         try { water = maskReady && !marsHost ? waterSampler(textures.get(maskKey), latDeg, lonDeg, maskScratch) : null; } catch { water = null; }
-        const urban = citiesReady && !marsHost ? urbanIndex(cities.list, latDeg, lonDeg) : 0;
-        buildHorizon(horizon, latDeg, lonDeg, { water, urban, barren: marsHost });
-    }
-
-    function uploadProfile() {
-        if (uploaded === horizon.version) return;
-        uploaded = horizon.version;
+        buildHorizon(horizon, latDeg, lonDeg, { water, ridge: marsHost });
         for (let i = 0; i < HORIZON_SAMPLES; i++) {
-            hData[i * 4] = horizon.far[i];
-            hData[i * 4 + 1] = horizon.near[i];
             hData[i * 4 + 2] = horizon.sea[i];
-            hData[i * 4 + 3] = horizon.alt[i];
+            hData[i * 4 + 3] = horizon.far[i];
         }
         hTex.needsUpdate = true;
+        if (skylineNow && !marsHost) setSkyline(horizon, skylineNow);
+    }
+
+    // --- The real surroundings (render/scenery.js), imported when first needed ---------------------
+    let weather = null;
+    let scenery = null, sceneryP = null, skylineNow = null, inSky = false, layerOn = true, eyeM = 1.7, moonK = 0;
+    const place = { lat: NaN, lon: NaN };
+    const light = {
+        sun: gUniforms.uSunDir.value, moon: gUniforms.uMoonDir.value, up: gUniforms.uUp.value, north: gUniforms.uNorth.value,
+        east: gUniforms.uEast.value, sunAltDeg: -90, sunExt: [1, 1, 1], moonK: 0, dayGain: 1, eclFloor: 0,
+        sunVeil: 0, moonVeil: 0, sunThin: 0, moonThin: 0,
+    };
+    const status = { state: 'off', maxEyeM: 90, problem: null };
+    function sceneryChanged() {
+        status.state = scenery ? scenery.state : sceneryP ? 'loading' : 'off';
+        status.maxEyeM = scenery ? scenery.maxEyeM : 90;
+        status.problem = scenery ? scenery.problem : status.problem;
+        onScenery?.(status);
+    }
+
+    // --- Light probe: the sky as drawn (dome and clouds, everything on PROBE_LAYER) in a small cube map ---
+    let probe = null, probeDirty = true, probeKey = 0;
+    function updateProbe(cam, blend) {
+        // (The clouds may change while time stands still: their serial, every fourth step of a crossfade.)
+        const key = blend + su.uDisplay.value * 7 + ((clouds?.()?.serial ?? 0) >> 2);
+        if (!probeDirty && key === probeKey) return;
+        if (!probe) {
+            const gl = rc.renderer.extensions;
+            if (!gl.has('EXT_color_buffer_float') && !gl.has('EXT_color_buffer_half_float')) { probeDirty = false; return; }
+            const rt = new THREE.WebGLCubeRenderTarget(64, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+            probe = new THREE.CubeCamera(0.01, 2000, rt);
+            for (const c of probe.children) c.layers.set(PROBE_LAYER);
+            sky.layers.enable(PROBE_LAYER);
+            gUniforms.uSky.value = rt.texture;
+        }
+        probeDirty = false;
+        probeKey = key;
+        probe.position.copy(cam.position);
+        probe.update(rc.renderer, rc.scene);
+        gUniforms.uProbe.value = 1;
+    }
+
+    const VEILS = ['sunVeil', 'moonVeil', 'sunThin', 'moonThin'];
+    // The light probe goes with a lost context, and is drawn again after it.
+    const offLost = rc?.onContextLost?.(() => { probe?.renderTarget.dispose(); probeDirty = true; });
+
+    /** A cloud drifting in front of the Sun or the Moon takes its light off the land within half a second. */
+    function followClouds(dtMs) {
+        // (…Veil: all that stands before it, for the viewer; …Thin: without the heaps, whose shadows wander over the land.)
+        const c = clouds?.(), k = 1 - Math.exp(-Math.min(dtMs || 16, 100) / 180);
+        let far = 0;
+        for (const q of VEILS) far = Math.max(far, Math.abs((c ? c[q] : 0) - light[q]));
+        if (far < 0.01) return;
+        for (const q of VEILS) light[q] += ((c ? c[q] : 0) - light[q]) * k;
+        scenery.setLight(light);
+        rc.invalidate?.();
+    }
+
+    /** Fetches and starts the module that draws the surroundings, once. */
+    function loadScenery() {
+        sceneryP ??= import('./scenery.js').then((m) => {
+            scenery = m.createScenery(rc, {
+                shared: { ...gUniforms, ...(clouds?.()?.shade.uniforms ?? NO_SHADE) }, reducedMotion, onChange: sceneryChanged,
+                onSkyline(alt) {
+                    skylineNow = alt;
+                    if (!marsHost) setSkyline(horizon, alt);
+                    rc.invalidate?.();
+                },
+            });
+            scenery.setQuality(cfg);              // before warm(): the tier picks the shader variants
+            group.add(scenery.object3d);
+            clouds?.()?.standIn();
+            scenery.warm();
+            scenery.setEye(eyeM);
+            scenery.setWeather(weather);
+            scenery.setLight(light);
+            syncScenery();
+        });
+        return sceneryP;
+    }
+
+    /** Asks for the surroundings of the current place, or none; cheap when nothing changed. */
+    function syncScenery() {
+        const wish = inSky && layerOn && !marsHost && Number.isFinite(lastLat), need = wish && online;
+        if (wish && !online && status.problem !== 'saver') { status.problem = 'saver'; status.state = 'none'; onScenery?.(status); }
+        if (!need) {
+            scenery?.want(null);
+            if (!scenery && status.state === 'loading') { status.state = 'off'; onScenery?.(status); }
+            return;
+        }
+        if (!scenery) {
+            if (status.state === 'loading') return;
+            loadScenery().catch((err) => {
+                console.warn('[ground] the real surroundings could not start', err);
+                sceneryP = null;                  // the next entry tries again
+                status.state = 'none';
+                status.problem = 'none';
+                onScenery?.(status);
+            });
+            status.state = 'loading';
+            onScenery?.(status);
+            return;
+        }
+        if (!scenery || (place.lat === lastLat && place.lon === lastLon && scenery.state !== 'off')) return;
+        place.lat = lastLat; place.lon = lastLon;
+        scenery.want({ ...place });
     }
 
     /**
@@ -291,7 +408,7 @@ export function createGround(rc, deps = {}) {
      */
     function moonTerms(snap, up) {
         const mo = snap.bodies && snap.bodies[1];
-        if (!mo || !mo.dirS) { gUniforms.uMoonLight.value = 0; gUniforms.uMoonGlint.value.set(0, 0, 0); return; }
+        if (!mo || !mo.dirS) { moonK = gUniforms.uMoonLight.value = 0; gUniforms.uMoonGlint.value.set(0, 0, 0); return; }
         liftByRefraction(mo.dirS, up, 1, lift);
         gUniforms.uMoonDir.value.set(lift[0], lift[1], lift[2]);
         const sinA = lift[0] * up[0] + lift[1] * up[1] + lift[2] * up[2];
@@ -300,7 +417,8 @@ export function createGround(rc, deps = {}) {
         const lit = snap.eclipse && Number.isFinite(snap.eclipse.moonLitFraction) ? clamp(snap.eclipse.moonLitFraction, 0.05, 1) : 1;
         const dark = 1 - smooth(-6, 2, sunAltDeg);
         const up01 = smooth(-0.01, 0.07, sinA);
-        gUniforms.uMoonLight.value = flux * Math.sqrt(Math.max(sinA, 0)) * up01 * lit * dark;
+        moonK = flux * up01 * lit * dark;
+        gUniforms.uMoonLight.value = moonK * Math.sqrt(Math.max(sinA, 0));
         extinctionRGB(sinA, ext);
         const g = MOON_GLINT * flux * lit * up01 * (1 - smooth(-8, 0, sunAltDeg) * 0.85);
         gUniforms.uMoonGlint.value.set(0.82 * ext[0] * g, 0.88 * ext[1] * g, 1.0 * ext[2] * g);
@@ -324,7 +442,7 @@ export function createGround(rc, deps = {}) {
             gUniforms.uSunDir.value.set(lift[0], lift[1], lift[2]);
         }
         refreshProfile(o.latDeg, o.lonDeg);
-        uploadProfile();
+        syncScenery();
         gUniforms.uLandscape.value = horizon.enabled ? 1 : 0;
         sunAltDeg = Number.isFinite(o.sunAltDeg) ? o.sunAltDeg : -90;
         obscuration = snap.eclipse && Number.isFinite(snap.eclipse.obscurationAtObserver)
@@ -369,6 +487,13 @@ export function createGround(rc, deps = {}) {
             su.uEclH1.value.set(0, 0, 0, 1);
             su.uEclH2.value.w = 0;
         }
+        light.sunAltDeg = sunAltDeg;
+        extinctionRGB(Math.sin(sunAltDeg * DEG), light.sunExt);
+        light.moonK = moonK;
+        light.dayGain = gUniforms.uDayGain.value;
+        light.eclFloor = gUniforms.uEclFloor.value;
+        scenery?.setLight(light);
+        probeDirty = true;
     }
 
     /**
@@ -405,12 +530,27 @@ export function createGround(rc, deps = {}) {
         gUniforms.uDisplay.value = e;
         lastBlend = blend;
         eclipseGains(blend);
-        // The ocean mask or the city list arrived since the profile was built (a paused clock
-        // applies no new snapshot): rebuild it for the same place.
-        if (on && (maskReadyNow() !== maskWas || citiesReadyNow() !== citiesWere)) {
-            refreshProfile(lastLat, lastLon);
-            uploadProfile();
+        // The ocean mask arrived since the profile was built (a paused clock applies no new
+        // snapshot): rebuild it for the same place.
+        if (on && maskReadyNow() !== maskWas) refreshProfile(lastLat, lastLon);
+        // From the first moment of the way down, so that the place is there on landing.
+        const down = blend > 0.3 || fi.viewMode === 'sky';
+        if (down !== inSky) {
+            inSky = down;
+            syncScenery();
         }
+        if (scenery && blend > 0.5) followClouds(fi.dtMs);
+        scenery?.update(fi, blend, light);
+        if (scenery && scenery.veil > 0 && cam) updateProbe(cam, blend);
+        m.depthTest = groundMaterial.depthTest = !!rc.covered;
+        gUniforms.uVeil.value = scenery ? scenery.veil : 0;
+        // Down through the cloud; and while the place is on its way (scenery.js), the land stays under it.
+        const coming = !marsHost && scenery && (scenery.state === 'loading' || (scenery.state === 'ready' && scenery.veil < 0.999)) ? 1 : 0;
+        if (waiting !== coming) {
+            waiting = blend > 0.9 ? clamp(waiting + (coming ? 1 : -1) * Math.min(fi.dtMs || 16, 60) / 900, 0, 1) : coming;
+            if (waiting !== coming) rc.invalidate?.();
+        }
+        gUniforms.uFall.value = marsHost ? 0 : Math.max(blend >= 1 ? 0 : 1 - smooth(0.62, 0.97, blend), smooth(0, 1, waiting) * (1 - gUniforms.uVeil.value));
     }
 
     function setViewMode(mode, blend) {
@@ -423,8 +563,9 @@ export function createGround(rc, deps = {}) {
 
     function setLayers(l) {
         if (!l) return;
-        horizon.enabled = l.landscape !== false;
+        layerOn = horizon.enabled = l.landscape !== false;
         gUniforms.uLandscape.value = horizon.enabled ? 1 : 0;
+        syncScenery();
     }
 
     function setQuality(c) {
@@ -435,6 +576,7 @@ export function createGround(rc, deps = {}) {
             groundMaterial.defines = landscapeDefines(c);
             groundMaterial.needsUpdate = true;
         }
+        scenery?.setQuality(c);
     }
 
     /** The world the observer stands on ('earth' | 'mars'): Mars colours and no Preetham dome. */
@@ -444,10 +586,14 @@ export function createGround(rc, deps = {}) {
         marsHost = mars;
         groundMaterial.defines = landscapeDefines(cfg);
         groundMaterial.needsUpdate = true;
-        built.la = NaN;   // rebuild the landscape (dry, no towns) at the next apply
+        built.la = NaN;   // rebuild the profile (Mars: dry, with a ridge) at the next apply
+        syncScenery();
     }
 
     function dispose() {
+        scenery?.dispose();
+        offLost?.();
+        probe?.renderTarget.dispose();
         sky.geometry.dispose();
         m.dispose();
         groundGeometry.dispose();
@@ -455,5 +601,42 @@ export function createGround(rc, deps = {}) {
         hTex.dispose();
     }
 
-    return { object3d: group, apply, update, setViewMode, setLayers, setQuality, setHost, dispose, horizon };
+    return {
+        object3d: group, apply, update, setViewMode, setLayers, setQuality, setHost, dispose, horizon,
+        /** The eye's height above the ground (m) in the real surroundings (app/lift.js). */
+        setEye(m) { eyeM = m; scenery?.setEye(m); },
+        /** The real weather of the place and moment (geo/weather.js sample), or null. */
+        setWeather(w) {
+            weather = w;
+            probeDirty = true;
+            // Damp or hazy air pales the blue (ground.glsl.js).
+            su.uHumid.value = w ? clamp(0.6 * smooth(0.5, 0.95, w.humidity) + 0.8 * (1 - smooth(4000, 24000, w.visM ?? 24000)), 0, 1) : 0;
+            scenery?.setWeather(w);
+            scenery?.setLight(light);
+        },
+        /** True while something of the surroundings moves by itself (leaves, water): the loop then keeps drawing. */
+        get alive() { return !!scenery && scenery.alive; },
+        /**
+         * Gets everything but the place itself ready while the globe is shown: the module, its shaders, the worker and
+         * its code. Asks no map service for anything.
+         */
+        prepare() {
+            if (!online || !layerOn || marsHost) return;
+            loadScenery().then(() => scenery.rehearse()).catch(() => { sceneryP = null; });
+        },
+        /** Asks again for surroundings that failed (the notice's Retry). */
+        retryScenery() { scenery?.retry(); if (!scenery) syncScenery(); },
+        /**
+         * The real surroundings: {state: 'off'|'loading'|'ready'|'none', problem: null or what could not be had
+         * ('offline', 'saver', 'none', 'map', 'terrain', 'colour'), maxEyeM, counts, shown, revealing, serial}.
+         */
+        get scenery() {
+            status.counts = scenery?.counts ?? null;
+            status.shown = !!scenery && scenery.veil > 0;
+            status.groundM = scenery ? scenery.groundM : null;
+            status.revealing = !!scenery && scenery.revealing;
+            status.serial = scenery ? scenery.serial : 0;
+            return status;
+        },
+    };
 }

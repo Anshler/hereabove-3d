@@ -22,6 +22,8 @@ import { icon } from './icons.js';
 import { mountTopbar } from './topbar.js';
 import { mountTimebar } from './timebar.js';
 import { mountViewSwitch } from './view-switch.js';
+import { mountLift } from './lift.js';
+import { mountLightRow } from './light-row.js';
 import { mountSkyNow } from './sky-now.js';
 import { mountBodyCard } from './body-card.js';
 import { mountEventsPanel } from './events-panel.js';
@@ -65,6 +67,8 @@ export function mountShell(root, ctx) {
 
     const topbarEl = h('header', { class: 'topbar' });
     const viewbarEl = h('div', { class: 'viewbar' });
+    const liftEl = h('div', { class: 'lift' });
+    const lightEl = h('div', { class: 'light' });
     const timebarEl = h('section', { class: 'timebar glass', 'aria-label': t('Time controls') });
     const hudEl = h('section', { class: 'ecl glass' });
     const overlay = h('div', { class: 'ui-overlay' });
@@ -118,7 +122,7 @@ export function mountShell(root, ctx) {
     children.push(mountTopbar(topbarEl, ctx), modes);
     const timebar = mountTimebar(timebarEl, ctx);
     children.push(timebar);
-    children.push(mountViewSwitch(viewbarEl, ctx));
+    children.push(mountViewSwitch(viewbarEl, ctx), mountLift(liftEl, ctx), mountLightRow(lightEl, ctx));
     const hud = mountEclipseHud(hudEl, ctx);
     children.push(hud);
     for (const tb of TABS) {
@@ -183,7 +187,13 @@ export function mountShell(root, ctx) {
         root.classList.toggle('has-rail', railed);
         requestAnimationFrame(placeInk);
     }
-    offs.push(on(collapseBtn, 'click', () => setRail(!railed)));
+    // The panel keeps to each view as the user leaves it there: open beside the globe, folded in the sky view.
+    const folded = { sky: true, globe: false };
+    const place = () => (store.get().view?.mode === 'sky' || store.get().ui?.trip ? 'sky' : 'globe');
+    offs.push(on(collapseBtn, 'click', () => { setRail(!railed); folded[place()] = railed; }));
+    // A trip begins and ends without it.
+    offs.push(store.subscribe((s) => !!s.ui?.trip, (on_) => { if (on_) { folded.sky = true; if (ui.layout === 'desktop') setRail(true); } }));
+    offs.push(store.subscribe(place, (p) => { if (ui.layout === 'desktop') setRail(folded[p]); }));
 
     // ------------------------------------------------------------------ open a panel
     /**
@@ -356,13 +366,17 @@ export function mountShell(root, ctx) {
             sheetHead.append(timebarEl);
             sheetBody.append(panelEl);
             nav.append(tablist);
-            root.append(skip, topbarEl, modes.el, hudEl, viewbarEl, sheet, nav, overlay);
+            root.append(skip, topbarEl, modes.el, hudEl, viewbarEl, liftEl, lightEl, sheet, nav, overlay);
         } else {
             sheetBody.inert = false;
             panelHead.prepend(tablist);
             // Text mode: the Eclipse Companion inline, then the toolbar, above Up now.
             if (mode === 'text') root.append(skip, topbarEl, modes.el, timebarEl, hudEl, viewbarEl, panelEl, overlay);
-            else root.append(skip, topbarEl, modes.el, hudEl, viewbarEl, timebarEl, panelEl, overlay);
+            else {
+                viewbarEl.prepend(lightEl);
+                root.append(skip, topbarEl, modes.el, hudEl, viewbarEl, liftEl, timebarEl, panelEl, overlay);
+                setRail(folded[place()]);
+            }
             sheet.remove();
             nav.remove();
         }

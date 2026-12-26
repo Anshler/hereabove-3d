@@ -79,7 +79,9 @@ vec3 skyglowSky(vec3 d) {
     float lp = sgLp(d, cz);
     float sum = m.x + m.y + lp;
     if (sum <= 1e-4) return vec3(0.0);
-    return sgDisplay(m.x * vec3(0.62, 1.0, 1.75) + m.y * vec3(1.0, 0.98, 0.94) + lp * vec3(1.32, 1.0, 0.68), sum);
+    // City light is warm where it is thick, near the horizon, and lets the night's blue through overhead.
+    vec3 town = mix(vec3(1.28, 0.97, 0.76), vec3(0.60, 0.80, 1.28), smoothstep(0.0, 0.36, cz));
+    return sgDisplay(m.x * vec3(0.62, 1.0, 1.75) + m.y * vec3(1.0, 0.98, 0.94) + lp * town, sum);
 }
 // The land under that sky: lit by the Moon (neutral) and the city lights (orange).
 vec3 skyglowGround() {

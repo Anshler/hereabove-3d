@@ -24,7 +24,7 @@ test('every layer in the links and the defaults has a switch, and only those', (
     const codes = LAYER_CODES.map(([, key]) => key);
     assert.deepEqual([...keys].sort(), [...codes].sort());
     assert.deepEqual([...keys].sort(), Object.keys(DEFAULT_STATE.layers).sort());
-    assert.equal(keys.length, 25);
+    assert.equal(keys.length, 26);
 });
 
 test('layersFor: a view lists its own layers and puts the other view\'s in one group, each once', () => {
@@ -38,7 +38,7 @@ test('layersFor: a view lists its own layers and puts the other view\'s in one g
         assert.deepEqual(groups.map(([t]) => t), LAYER_GROUPS.map((g) => g.title), 'groups keep their order');
     }
     assert.deepEqual(layersFor('sky').other, ['beams', 'ghostBeams', 'sunMoonBeams', 'clouds', 'atmosphere', 'horizon', 'footprint', 'subpoints']);
-    assert.deepEqual(layersFor('globe').other, ['altAzGrid', 'landscape', 'meteors']);
+    assert.deepEqual(layersFor('globe').other, ['altAzGrid', 'landscape', 'weather', 'meteors']);
 });
 
 test('Display\'s groups: a unique id each, and none empty in either view (mountDisplay never hides one)', () => {

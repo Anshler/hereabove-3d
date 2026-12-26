@@ -143,6 +143,11 @@ float cloudAt(sampler2D tex, vec2 uv) {
 const vertex = SURFACE_VERTEX;
 
 const fragment = /* glsl */ `
+#ifdef BUMP
+#define GRAIN_OCTAVES 4
+#else
+#define GRAIN_OCTAVES 2
+#endif
 uniform sampler2D uDay;
 uniform sampler2D uNight;
 uniform sampler2D uDayPrev;     // the 512 px previews the maps sharpen in from
@@ -246,6 +251,70 @@ vec3 nightLights(vec2 uv) {
     return lights;
 }
 
+// The day map at uv (rgb) and a grain for its land (a, zero mean). Magnified, bilinear sampling
+// showed the JPEG's 8 px blocks as squares: the 4-tap B-spline, mixed with a softer mip, dissolves
+// them, and value noise finer than a texel (never finer than a pixel) gives the eye the mottle the
+// map lacks. Invented like the city lights' grain, so faint and gone by lod -1. The globe seen whole
+// (lod > 0.5) pays only the plain fetch.
+vec4 dayMap(vec2 uv) {
+    vec2 sz = vec2(textureSize(uDay, 0));
+    vec2 dx = dFdx(uv) * sz, dy = dFdy(uv) * sz;
+    float px = sqrt(max(max(dot(dx, dx), dot(dy, dy)), 1e-12));   // a pixel, in texels
+    float lod = log2(max(px, 1e-6));
+    vec3 c = texture(uDay, uv).rgb;
+    if (lod >= 0.5) return vec4(c, 0.0);
+    float near = 1.0 - smoothstep(-2.5, -1.0, lod);
+    c = mix(mix(pcTextureBSpline(uDay, uv).rgb, textureLod(uDay, uv, 1.5).rgb, 0.35 * near), c, smoothstep(-0.5, 0.5, lod));
+    // Off the smeared polar rows, and never on the preview.
+    near *= (1.0 - smoothstep(0.75, 0.9, abs(uv.y - 0.5) * 2.0)) * step(2048.0, sz.x);
+    float g = 0.0;
+    if (near > 0.0) {
+        vec2 p = vec2(fract(uv.x), uv.y) * sz * 0.7;
+        float a = 0.36, cell = 0.7;   // amplitude; cells per texel
+        for (int k = 0; k < GRAIN_OCTAVES; k++) {
+            vec2 i = floor(p), f = p - i;
+            f = f * f * (3.0 - 2.0 * f);
+            float n = mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x),
+                          mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+            g += a * (n - 0.5) * (1.0 - smoothstep(0.35, 0.6, px * cell));
+            p = mat2(1.76, 1.27, -1.27, 1.76) * p + 17.3;   // turned, x 2.17
+            a *= 0.6;
+            cell *= 2.17;
+        }
+    }
+    return vec4(c, g * near);
+}
+
+// The way down to the street and back up (camera/rig.js) leads through cloud: nearer than the globe can be zoomed
+// (MIN_DIST) its maps have nothing left to show. The octaves pass one into the next with the height, so the puffs
+// keep streaming outward however long one falls.
+float puffs(vec2 q, float alt) {
+    float L = -log2(max(alt, 1e-4)), f = fract(L), sum = 0.0, all = 0.0;
+    for (int k = 0; k < 5; k++) {
+        float o = floor(L) + float(k), w = sin(3.14159265 * (float(k) + 1.0 - f) / 6.0) * exp2(-0.45 * (float(k) - f));
+        vec2 p = q * exp2(o) * 0.9 + o * vec2(17.3, 5.9), i = floor(p), s = p - i;
+        s = s * s * (3.0 - 2.0 * s);
+        sum += w * mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), s.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), s.x), s.y);
+        all += w;
+    }
+    return sum / all;
+}
+vec3 throughCloud(vec3 col, vec2 uv, vec3 L, vec3 M, vec3 sunT, float mu, float nightW) {
+    float alt = length(cameraPosition) - 1.0, dive = 1.0 - smoothstep(0.020, 0.074, alt);
+    if (dive <= 0.0 || uMapK > 0.0) return col;
+    vec3 up = normalize(cameraPosition), ex = normalize(cross(uPoleW, up) + vec3(1e-5, 0.0, 0.0)), ny = cross(up, ex);
+    vec2 q = vec2(dot(vPosW, ex), dot(vPosW, ny)), side = vec2(dot(L, ex), dot(L, ny));
+    float n = puffs(q, alt), toSun = puffs(q + side / max(length(side), 1e-3) * alt * 0.10, alt);
+    float cover = smoothstep(0.0, 0.34, dive * 1.34 - 1.0 + smoothstep(0.22, 0.74, n));
+    float lit = clamp(0.62 + 3.4 * (n - toSun), 0.18, 1.25), thick = smoothstep(0.30, 0.72, n);
+    vec3 c = sunT * uSunE * (0.20 + 0.80 * smoothstep(-0.05, 0.5, mu)) * smoothstep(-0.10, 0.04, mu) * lit * 0.62;
+    c += mix(vec3(0.34, 0.26, 0.44), vec3(0.42, 0.55, 0.80), smoothstep(-0.02, 0.2, mu)) * (mu > 0.0 ? 1.0 : exp(mu / 0.05)) * 0.16 * (0.6 + 0.6 * thick);
+    c += vec3(0.42, 0.56, 1.0) * (0.010 + 0.055 * uMoonK * max(dot(up, M), 0.0)) * (0.45 + 0.9 * thick);
+    // From below the town shines into it.
+    c += textureLod(uNight, uv, 2.5).rgb * vec3(1.0, 0.66, 0.36) * nightW * 0.55 * (1.15 - 0.75 * thick);
+    return mix(col, c, cover);
+}
+
 void main() {
     vec3 pl = normalize(vPosL);
     vec3 Ng = normalize(vNw);
@@ -258,7 +327,8 @@ void main() {
 
     // Both day maps are the same image (day2k is day4k at half size), so they share
     // one colour and one derived-mask window.
-    vec3 albedo = texture(uDay, uv).rgb;
+    vec4 day = dayMap(uv);
+    vec3 albedo = day.rgb;
     if (uSharpen.x < 1.0) albedo = mix(texture(uDayPrev, uv).rgb, albedo, uSharpen.x);
     vec4 maskTex = texture(uMask, uv);
 
@@ -269,6 +339,7 @@ void main() {
     float derived = smoothstep(0.02, 0.10, albedo.b - albedo.r)
                   * (1.0 - smoothstep(0.25, 0.45, lum));   // bright = ice or cloud, not water
     float ocean = uMaskMode < 0.5 ? derived : 1.0 - smoothstep(0.25, 0.45, maskTex.g);
+    albedo *= 1.0 + day.a * (1.0 - max(ocean, derived));
 
     float cloud = cloudAt(uClouds, uv);
 
@@ -415,6 +486,8 @@ void main() {
             col += uSubCol[i] * (dotK * 2.0 + halo);
         }
     }
+
+    col = throughCloud(col, uv, L, M, sunT, mu, nightW);
 
     // --- the map's twilight contours (sunset, civil, nautical, astronomical) ---
     if (uMapK > 0.0) col += twilightLines(mu) * uMapK;

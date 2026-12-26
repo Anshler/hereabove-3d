@@ -11,7 +11,7 @@
 Planet Location Marker is a real-time 3D globe. It draws a beam of light from wherever you stand
 to the Sun, the Moon and every planet, and shows the real star sky around them. Step outside onto
 the ground to see the same beams become your line of sight. All the astronomy is computed in your
-browser, and nothing needs the network.
+browser, and nothing needs the network but the map of the real surroundings in Sky view.
 
 ## [→ Open Planet Location Marker](https://anshler.github.io/planet-location-marker/)
 
@@ -44,7 +44,30 @@ browser, and nothing needs the network.
   Totality ends, Ends) and jumps to just before totality.
 - **Sky view.** Press <kbd>V</kbd> to drop down to the ground. You stand under a daylight sky
   driven by the real Sun, the stars fade in with twilight, and there are cardinal points and an
-  alt-az grid.
+  alt-az grid. Around you are the **real surroundings**: terrain, buildings, water and roads from
+  open map data (this needs internet; heights are partly estimated, and the lit windows and street
+  lamps are decoration). Hold <kbd>Space</kbd> to rise above the rooftops and <kbd>Shift</kbd> to sink
+  back to the ground. The **weather** is real too: clouds, rain, snow and wet streets from the
+  forecast (15 days ahead) or the record (back to 1940) for that place and moment. Clouds are drawn
+  thinner than they are, so that the planets stay findable, and their shapes are not data.
+- **A place with a mood.** Light bounces from the sunlit street into the shade and takes the walls'
+  colour with it; shops and lamps light the pavement after dark; hills throw shadows into their
+  valleys while the peaks still glow. Trees blossom, turn and lose their leaves with the season and
+  the climate, grass and branches move in the wind, wet streets mirror the signs, but only when it
+  has really rained. (Façades, plants and street furniture are decoration, fitted to the region, the
+  map and the satellite picture; the streets, houses, water and hills are the real ones.)
+- **The light of the day.** One press takes you to the next dawn, golden hour, blue hour or deep
+  night where you stand, and the light travels over the land on the way. **Chase the sunset** flies
+  you to a city where the Sun is setting right now.
+- **Beautiful places.** Twelve spots at a day and hour worth seeing (Explore): blossom in Tokyo, the
+  Seine in June, first light on the Matterhorn, each under the weather there really was.
+- **Weather to taste.** If you would rather see your street in rain, fog or snow, choose it; it is
+  marked as imagined and one press brings the real weather back.
+- **Sound, if you want it.** Wind, rain as hard as it falls, birds at dawn, crickets on warm nights
+  and a few slow notes, all made in code. Off until you press the button.
+- **It opens like a film.** The first visit is one shot: the globe, the beams, then down through the
+  clouds to a street near you. Any key or click skips it, and later visits open where you left.
+  Leave the mouse alone for a few seconds and the interface steps back; move it and it returns.
 - **A time machine.**
   - Live mode, or any speed from −1 year/s to +1 year/s.
   - Step buttons that show their step (`1 h`): a minute, an hour, a day, a sidereal day, a lunar
@@ -62,8 +85,9 @@ browser, and nothing needs the network.
 - **Up now.** A short summary first: day, twilight or night, when it is fully dark, sunset and
   sunrise, the Moon, and the light pollution in plain words ("City sky: stars to magnitude 4.1
   (Bortle 8)"), with an ⓘ that explains each term and a Change link to the sky conditions. Then
-  every body, above the horizon first: where it stands with a compass arrow, its rise or set,
-  magnitude, a countdown to the next rise and a 24-hour altitude sparkline. Then one **Charts**
+  every body, those above the horizon first: where it stands with a compass arrow, its rise or set,
+  what it takes to see it ("easy to see", "needs binoculars", "hidden by daylight"), a countdown to
+  the next rise and a 24-hour altitude sparkline. Then one **Charts**
   card with two charts:
   - **Sky dome:** the whole sky in one round chart (horizon, compass points, bright stars and
     constellation figures, the ecliptic, the Moon at its phase and every planet where it stands),
@@ -138,8 +162,8 @@ browser, and nothing needs the network.
   screen awake (also in Sky view on a phone). It is a setting of the device, never part of a
   shared link.
 - **Made for the device in your hand.** On a touch screen the tips talk in taps and drags, Help
-  opens on the gestures (⋯ → Gestures and help), and a first visit ends with three short
-  interface tips (⋯ → Interface tips replays them). It installs as an app: ⋯ → Install the
+  opens on the gestures (⋯ → Gestures and help), and small tips come one at a time, each when it
+  helps (⋯ → Interface tips starts them over). It installs as an app: ⋯ → Install the
   app or Display → About this app, or Share → Add to Home Screen on an iPhone, with shortcuts to Sky view and Events.
 - **In English or Vietnamese.** The interface follows the browser's language (Vietnamese for
   `vi…`, else English); Display → Language · Ngôn ngữ changes it, and `#lang=vi` or `#lang=en`
@@ -149,7 +173,8 @@ browser, and nothing needs the network.
 
 | Key | Action |
 |---|---|
-| <kbd>Space</kbd> | Play / pause |
+| <kbd>P</kbd> or <kbd>Space</kbd> | Play / pause (<kbd>Space</kbd> rises instead in Sky view, over the real surroundings) |
+| <kbd>Space</kbd> · <kbd>Shift</kbd> (or <kbd>PgUp</kbd> · <kbd>PgDn</kbd>) | Sky view: hold to rise above the rooftops · hold to sink back to the ground |
 | <kbd>[</kbd> / <kbd>]</kbd> | Slower / faster |
 | <kbd>R</kbd> | Reverse time (also Time → Time runs) |
 | <kbd>,</kbd> / <kbd>.</kbd> | Step −/+ 1 hour |
@@ -164,7 +189,9 @@ browser, and nothing needs the network.
 | <kbd>K</kbd> · <kbd>A</kbd> | Sky view: follow the selection, then the stars, then look freely · the angle ruler |
 | <kbd>B</kbd> <kbd>C</kbd> <kbd>Shift</kbd>+<kbd>C</kbd> <kbd>Shift</kbd>+<kbd>M</kbd> <kbd>E</kbd> <kbd>G</kbd> <kbd>O</kbd> <kbd>T</kbd> | Beams, constellation lines, constellation names, Milky Way, ecliptic, equatorial grid, visibility footprint, path of the selected body |
 | <kbd>/</kbd> or <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> | Search places and the sky |
+| <kbd>D</kbd> | Sky view: the next light of the day (dawn, golden hour, blue hour, night …) |
 | <kbd>S</kbd> | Share a link to this view |
+| <kbd>Shift</kbd>+<kbd>S</kbd> | Sound of the place on or off |
 | <kbd>F</kbd> | Fullscreen |
 | <kbd>H</kbd> | Hide the interface |
 | <kbd>Shift</kbd>+<kbd>N</kbd> | Night vision (dim red screen, kept awake) |
@@ -217,6 +244,9 @@ Useful URL options (in the hash):
 - `#q=low` forces a quality tier (`low`, `medium`, `high` or `max`).
 - `#lang=vi` (or `en`) shows the interface in that language for this visit.
 - `#t=2027-02-06T16:00:00Z&p=0` freezes time at a moment.
+- `#wx=rain` in a Sky view link shows that weather instead of the real one (Share writes it only when asked).
+- `#view=sky&up=60` stands in Sky view with your eyes 60 m above the ground (from 1.7 m to a ceiling set
+  by the place's tallest buildings, 90 to 320 m).
 - `#tab=events` opens a panel tab (`sky`, `details`, `events`, `explore` or `display`; the old
   `layers`, `settings` and `about` open Display at their part).
 - `#sw=1` registers the service worker on `localhost` too (it registers by itself only on https
@@ -236,7 +266,8 @@ uncertain, and the app marks those years "Reduced accuracy".
 - **What the tables show.** The tables give the *apparent* positions an observer would measure:
   of date, with aberration and atmospheric refraction.
 - **The difference** is at most about 20″, plus refraction near the horizon.
-- **Clouds** are illustrative, not live weather.
+- **Clouds** on the globe are illustrative, not live weather. In Sky view their amount and height come from
+  the weather service; their shapes are made up.
 
 [docs/ASTRONOMY.md](docs/ASTRONOMY.md) covers the frames, formulas, error budget and sources.
 
@@ -282,6 +313,23 @@ Planet Location Marker is MIT-licensed (see [LICENSE](LICENSE)). It bundles:
 Online place search, which is optional, uses [Open-Meteo](https://open-meteo.com/),
 [Photon](https://photon.komoot.io/) and [Nominatim](https://nominatim.openstreetmap.org/), all
 built on OpenStreetMap data.
+
+Sky view's real surroundings are drawn from map tiles fetched as you stand there:
+
+| What | From | Licence |
+|---|---|---|
+| Buildings, water and roads | © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), via [OpenFreeMap](https://openfreemap.org/) and OpenMapTiles; backup: [VersaTiles](https://versatiles.org/) | ODbL |
+| Terrain heights | [Mapterhorn](https://mapterhorn.com/attribution); backup: [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) | various open licences |
+| Ground colours | [Sentinel-2 cloudless](https://cloudless.eox.at) 2016 by EOX (contains modified Copernicus Sentinel data 2016) | CC BY 4.0 |
+| Weather | [Open-Meteo](https://open-meteo.com/): national weather services' forecasts and the ERA5 archive (Copernicus Climate Change Service, ECMWF) | CC BY 4.0 |
+
+**Privacy.** Everything is computed on your device and nothing is tracked. Standing in Sky view, where
+a first visit ends too (at the largest city of your time zone; it does not ask where you are),
+downloads map tiles for the place shown, so OpenFreeMap, Mapterhorn and EOX (or their backups, VersaTiles
+and Amazon) can see roughly which place that is; turning **Real surroundings** off (Display → Earth) stops it. Its weather comes from Open-Meteo,
+which can see the place to about 10 km and the days you look at; turning **Weather** off stops that.
+A place search is sent to
+the online geocoders only when you type one.
 
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) has the full notices, and
 [vendor/VENDOR.json](vendor/VENDOR.json) records the exact versions and hashes.

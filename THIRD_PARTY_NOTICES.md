@@ -1,7 +1,8 @@
 # Third-party notices
 
-Planet Location Marker bundles the software, data and imagery listed below. Everything is served
-from this site; nothing is loaded from a CDN at run time. Exact source URLs, versions and SHA-256
+Planet Location Marker bundles the software, data and imagery listed below, all served from this
+site. Only the map tiles of Sky view's real surroundings are fetched from others at run time (see
+[Map data fetched at run time](#map-data-fetched-at-run-time)). Exact source URLs, versions and SHA-256
 hashes of every vendored file are recorded in [`vendor/VENDOR.json`](vendor/VENDOR.json)
 (regenerate or verify with `node scripts/fetch-vendor.mjs [--check]`). Textures re-encoded from
 those files are recorded, with their source, recipe and hash, in
@@ -205,6 +206,36 @@ subject to copyright in the United States). The
 three.js repository states no separate licence for it beyond its MIT licence above.
 
 Courtesy: NASA Visible Earth / Goddard Space Flight Center — <https://visibleearth.nasa.gov/>.
+
+## Map data fetched at run time
+
+Sky view's real surroundings (the layer "Real surroundings") are drawn from map tiles that the
+browser downloads from the services below for the place shown; none are part of this site. Those
+services can therefore see roughly which place that is. Turning the layer off stops it.
+
+- **OpenStreetMap** (buildings, water, roads): © OpenStreetMap contributors, under the
+  [Open Database License](https://www.openstreetmap.org/copyright) (ODbL), as vector tiles in the
+  OpenMapTiles schema served by [OpenFreeMap](https://openfreemap.org/), or, when it does not answer, in
+  the Shortbread schema served by [VersaTiles](https://versatiles.org/).
+- **Mapterhorn** (terrain heights): elevation models under various open licences, listed at
+  <https://mapterhorn.com/attribution>. When it does not answer: the Terrain Tiles on AWS (Tilezen,
+  Mapzen), whose sources are listed at
+  <https://github.com/tilezen/joerd/blob/master/docs/attribution.md>.
+- **Sentinel-2 cloudless 2016 by EOX** (ground colours): <https://cloudless.eox.at> by EOX IT
+  Services GmbH (contains modified Copernicus Sentinel data 2016), under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+## Weather data fetched at run time
+
+The weather in Sky view (the layer "Weather") is downloaded by the browser from
+[Open-Meteo](https://open-meteo.com/) (`api.open-meteo.com`, `archive-api.open-meteo.com`) under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); none is part of this site. It combines the
+forecasts of national weather services with, for the past back to 1940, the ERA5 reanalysis
+(contains modified Copernicus Climate Change Service information; Hersbach et al., ECMWF). Changes
+made here: values are interpolated between hours, the temperature is adjusted to the ground's
+height where that is known, and how wet the streets are is estimated from the rain, the air and
+the wind. The service can see the place rounded to 0.1° and the dates asked for. Turning the layer
+off stops it.
 
 ## Satellite element sets and the SGP4 test vectors
 

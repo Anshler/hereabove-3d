@@ -1,5 +1,6 @@
 // Offline-first: nothing the page loads may come from another origin (SPEC §H, ADDENDUM A6).
-// Allowed: credit/provider links in js/geo/geocode.js, js/ui/about.js and the fixed
+// Allowed: the optional online services in js/geo/geocode.js (place search), js/geo/scenery-source.js and
+// js/geo/weather.js (the sky view's map tiles and weather; everything works without them), credit links in js/ui/about.js and the fixed
 // js/version.js; XML namespace URIs; <meta> content, <link rel="canonical"> and <a href>.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +11,7 @@ import { scanJs, lineAt } from '../scripts/lib/jsscan.mjs';
 import { parseHtml } from '../scripts/lib/modgraph.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const ALLOWED_FILES = new Set(['js/geo/geocode.js', 'js/ui/about.js', 'js/version.js']);
+const ALLOWED_FILES = new Set(['js/geo/geocode.js', 'js/geo/scenery-source.js', 'js/geo/weather.js', 'js/ui/about.js', 'js/version.js']);
 const NAMESPACES = /^https?:\/\/www\.w3\.org\/(2000\/svg|1999\/xlink|1999\/xhtml|XML\/1998\/namespace|2000\/xmlns)\/?$/;
 const URL_RE = /https?:\/\/[^\s'"`)<>\\]+/g;
 

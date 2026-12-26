@@ -16,7 +16,7 @@ import { SKYGLOW_CHUNK } from './skyglow.glsl.js';
  * f = level · (1 + h1·d̂ + a2·(2(d2·d̂)² − 1)) for the horizontal direction d̂ = dH / dl, at least
  * 15 % of the level. uEclH1 = (h1, level), uEclH2 = (d2, a2).
  */
-const ECLIPSE_RING_CHUNK = /* glsl */`
+export const ECLIPSE_RING_CHUNK = /* glsl */`
 uniform vec4 uEclH1;
 uniform vec4 uEclH2;
 float eclipseRing(vec3 dH, float dl) {
@@ -64,12 +64,17 @@ vec3 twilightSky(vec3 dir) {
     // navy by −3°.)
     float k = smoothFall(4.0, -1.0, uSunAltDeg) * exp(-max(s, 0.0) / 4.2);
     // Deep blue twilight dome, a little brighter on the Sun's side and toward the horizon.
-    vec3 col = vec3(0.075, 0.13, 0.30) * (0.55 + 0.45 * sunward) * (1.0 - 0.35 * hp) * k;
-    // Sunward horizon glow, flattening and reddening with depression.
-    float glowH = exp(-hp / mix(0.13, 0.05, smoothstep(0.0, 9.0, s)));
-    float glowAz = pow(max(sunward, 0.0), mix(2.5, 6.0, smoothstep(0.0, 10.0, s)));
-    vec3 warm = mix(vec3(1.0, 0.60, 0.28), vec3(0.95, 0.30, 0.10), smoothstep(-1.0, 7.0, s));
-    col += warm * glowH * glowAz * 1.3 * k;
+    vec3 col = vec3(0.066, 0.128, 0.315) * (0.55 + 0.45 * sunward) * (1.0 - 0.35 * hp) * k;
+    // Where the Sun went down the light lies in bands: ember and gold low down, rose and then violet above.
+    // They sink, narrow and redden with it, and outlast the blue.
+    float kg = smoothFall(4.0, -1.0, uSunAltDeg) * exp(-max(s, 0.0) / 5.6) * (1.0 - smoothstep(11.0, 17.0, s));
+    float glowAz = pow(max(sunward, 0.0), mix(2.2, 5.0, smoothstep(0.0, 10.0, s))), sink = smoothstep(0.0, 9.0, s);
+    vec3 ember = mix(vec3(1.0, 0.45, 0.14), vec3(1.0, 0.27, 0.05), smoothstep(-1.0, 7.0, s)) * exp(-hp / mix(0.085, 0.050, sink));
+    vec3 gold = mix(vec3(0.86, 0.58, 0.27), vec3(0.78, 0.42, 0.12), smoothstep(0.0, 7.0, s)) * exp(-hp / mix(0.20, 0.12, sink));
+    col += (ember * 1.35 + gold * 0.95) * glowAz * kg;
+    // The purple light: high dust still in the Sun reddens the blue above the glow into rose and violet.
+    float rose = smoothstep(-1.5, 2.0, s) * (1.0 - smoothstep(7.0, 11.0, s)), rh = (hp - mix(0.24, 0.15, sink)) / 0.12, vh = (hp - mix(0.46, 0.30, sink)) / 0.17;
+    col += (vec3(0.52, 0.17, 0.27) * exp(-rh * rh) * 0.40 + vec3(0.20, 0.10, 0.34) * exp(-vh * vh) * 0.30) * (0.18 + 0.82 * sunward * sunward) * rose * kg;
     // Earth's shadow rising in the anti-solar sky, the Belt of Venus just above it.
     float anti = pow(max(1.0 - sunward, 0.0), 1.5);
     float edge = 1.0 + 1.1 * clamp(s, 0.0, 9.0);
@@ -86,6 +91,11 @@ vec3 twilightSky(vec3 dir) {
     col += skyglowNight(hp) * night;
     // The moonlit sky and the light dome of nearby cities (skyglow.glsl.js; 0 by day).
     col += skyglowSky(dir);
+    // The darkest sky's own light, deep blue-black (~11, 16, 31 in sRGB): even a moonless sky is
+    // plainly lighter than the land against it. A soft maximum, so it neither greys a city's or the
+    // Moon's sky nor makes the sky brighten again as twilight ends.
+    vec3 dark = vec3(0.0070, 0.0115, 0.0260) * smoothFall(-4.0, -10.0, uSunAltDeg);
+    col = sqrt(max(col * col + dark * dark, 0.0));
     // Solar eclipse: totality's deep-blue sky fades in as the daylight goes (uEclFloor, set by
     // ground.js together with uDayGain so their sum falls steadily to the totality level instead
     // of dipping to black around 2nd/3rd contact): indigo at the zenith, paler toward the horizon.
@@ -100,14 +110,38 @@ vec3 twilightSky(vec3 dir) {
     }
     return col * smoothstep(-0.03, 0.0, h);
 }
-// Golden-hour grading. Preetham keeps a low Sun's Mie glow nearly white, but light near a low Sun
-// has crossed hundreds of kilometres of air: warm it around the Sun and toward the horizon.
+// The clear sky's colours by the hour. Preetham's model has no ozone and no light scattered twice, and
+// without them the day has no depth and a low Sun's sky is grey and beige: cobalt overhead by day over pale
+// cyan; teal over peach toward a low Sun, blue over rose across from it. At four sines of the altitude.
+vec3 skyRamp(vec3 a, vec3 b, vec3 c, vec3 e, float h) {
+    return mix(mix(mix(a, b, smoothstep(0.0, 0.11, h)), c, smoothstep(0.05, 0.40, h)), e, smoothstep(0.26, 0.98, h));
+}
+uniform float uHumid;      // haze of the real air, 0…1
 vec3 goldenHour(vec3 c, vec3 dir) {
-    float gold = (1.0 - smoothstep(0.0, 12.0, uSunAltDeg)) * smoothstep(-5.0, -0.5, uSunAltDeg);
-    float near = pow(max(dot(dir, vSunDirection), 0.0), 4.0);
-    float low = exp(-max(dot(dir, up), 0.0) / 0.22);
-    float w = gold * clamp(0.2 + 0.8 * near, 0.0, 1.0) * low;
-    return c * mix(vec3(1.0), vec3(1.30, 0.80, 0.48), w);
+    float h = clamp(dot(dir, up), 0.0, 1.0), cs = clamp(dot(dir, vSunDirection), -1.0, 1.0);
+    vec3 dH = dir - up * h, sH = vSunDirection - up * dot(vSunDirection, up);
+    float cAz = clamp(dot(dH, sH) / max(length(dH) * length(sH), 1e-5), -1.0, 1.0), w = clamp(0.5 + 0.5 * cAz, 0.0, 1.0);
+    w = w * w * (3.0 - 2.0 * w) * (1.0 - 0.45 * h);
+    float high = smoothstep(6.0, 30.0, uSunAltDeg), low = 1.0 - smoothstep(-1.0, 6.0, uSunAltDeg);
+    float haze = uHumid * exp(-h / 0.30);
+    vec3 day = skyRamp(vec3(1.15, 1.72, 2.05), vec3(0.72, 1.38, 2.05), vec3(0.30, 0.86, 1.86), vec3(0.085, 0.40, 1.28), h);
+    day = mix(day, vec3(1.45, 1.75, 1.95), 0.55 * haze);
+    vec3 gold = mix(skyRamp(vec3(0.92, 0.72, 0.78), vec3(0.70, 0.74, 0.92), vec3(0.34, 0.64, 1.02), vec3(0.12, 0.36, 0.84), h),
+        skyRamp(vec3(1.90, 1.02, 0.44), vec3(1.55, 1.10, 0.62), vec3(0.62, 0.90, 0.94), vec3(0.14, 0.40, 0.84), h), w);
+    vec3 set = mix(skyRamp(vec3(0.36, 0.28, 0.40), vec3(0.46, 0.34, 0.46), vec3(0.22, 0.30, 0.52), vec3(0.07, 0.17, 0.42), h),
+        skyRamp(vec3(0.95, 0.38, 0.13), vec3(0.78, 0.44, 0.24), vec3(0.32, 0.34, 0.44), vec3(0.08, 0.18, 0.42), h), w);
+    vec3 r = mix(mix(gold, day, high), set, low);
+    // The glare round the Sun, in what is left of its light.
+    float g1 = 0.4816 / pow(max(1.5184 - 1.44 * cs, 1e-3), 1.5), g2 = 0.1536 / pow(max(1.8464 - 1.84 * cs, 1e-3), 1.5);
+    r += uSunTint * (0.050 * g1 + 0.014 * g2) * (1.0 + 0.5 * exp(-h / 0.16) * (1.0 - high) + haze);
+    return mix(r, c, 0.12) * smoothstep(-4.0, 2.5, uSunAltDeg);
+}
+// Day grade: a little more chroma, which ACES' shoulder takes back. 0 below a 4° Sun, and only on daylight,
+// never on twilightSky's totality.
+vec3 skyGrade(vec3 c) {
+    float dk = smoothstep(4.0, 16.0, uSunAltDeg);
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    return max(mix(vec3(l), c, 1.0 + 0.14 * dk), 0.0);
 }
 // Soft highlight knee (asymptote ~0.88): Preetham's Mie column under the Sun would otherwise sit
 // above the bloom threshold and bloom into a white slab; only the Sun billboard should bloom.
@@ -153,7 +187,7 @@ ${TWILIGHT_CHUNK}`],
     ['L0 += ( vSunE * 19000.0 * Fex ) * sundisk;', 'L0 += ( vSunE * 19000.0 * Fex ) * sundisk * 0.0;'],
     ['vec3( 0.0, 0.0003, 0.00075 );', 'vec3( 0.0, 0.0003, 0.00075 ) * uFloor;'],
     ['gl_FragColor = vec4( retColor, 1.0 );',
-        'gl_FragColor = vec4( pcFinite( skyKnee( ( goldenHour( retColor, direction ) * uDayGain + twilightSky( direction ) ) * uDisplay ) * uFade ), 1.0 );'],
+        'gl_FragColor = vec4( pcFinite( skyKnee( ( skyGrade( goldenHour( retColor, direction ) ) * uDayGain + twilightSky( direction ) ) * uDisplay ) * uFade ), 1.0 );'],
 ];
 
 /** Ground hemisphere at infinity (inverted sphere), with the horizon haze, in one draw. */
@@ -167,10 +201,10 @@ void main() {
 `;
 
 /**
- * The illustrative landscape's profile (geo/horizon.js), uploaded by ground.js as an N×1 RGBA float
- * texture: r = far ridge, g = near band (trees, roofs), b = sea fraction, a = silhouette (degrees).
+ * The plain ground's profile (geo/horizon.js), uploaded by ground.js as an N×1 RGBA float texture:
+ * b = sea fraction, a = far ridge (Mars), degrees.
  * Sample i sits at azimuth i·360°/N; between samples the profile is linear — the same interpolation
- * as horizonAltDeg in JS, so the drawn hills and every JS horizon test agree.
+ * as horizonAltDeg in JS, so the drawn ridge and every JS horizon test agree.
  * @type {string}
  */
 export const LANDSCAPE_CHUNK = /* glsl */`
@@ -224,50 +258,33 @@ vec3 seaColor(vec3 d, float h, vec3 hazeH, vec3 groundCol) {
 `;
 
 /**
- * Premultiplied output (blend ONE, ONE_MINUS_SRC_ALPHA): the ground covers everything below the
- * horizon with normal-blend alpha, while the haze above it is purely additive. Drawn without a
- * depth test so the Moon, planets and Sun below the horizon are hidden too.
- *
- * By day the ground is lit like the land it stands for: albedo ~0.3 under skylight plus direct
- * Sun growing with its altitude, at the sky's own exposure, so it reads mid-grey under a blue sky
- * (it used to stay near-black, and the globe-to-sky descent dipped through a black screen).
- * Toward the horizon it fades into the haze (aerial perspective from the 3 km eye). Through civil
- * and nautical twilight it stays a readable dim blue-grey (twilight-lit-ground: display-referred,
- * ~0.025 at −3°, ~0.015 at −6°, ~0.003 at −12°, gone by −17°, about half the horizon band), and a
- * moonlit night silvers it (uMoonLight, ground.js: phase, altitude and eclipse). uDayGain/uEclFloor
- * are the sky's eclipse terms (ground.js), so a solar eclipse darkens the land with the sky instead
- * of brightening it with the rising exposure. During a globe ↔ sky transition uCover reaches 1
- * ahead of the sky blend, so the ground hides the globe before the camera tilts its rim into view.
- *
- * With uLandscape the edge is the illustrative landscape's silhouette (LANDSCAPE_CHUNK), anti-
- * aliased with fwidth: a hazy far ridge and (LANDSCAPE_DETAIL: medium tier up) a dark near band of
- * trees or roofs; sea sectors stay flat and reflect the sky (SEA_CHUNK). The low tier draws one
- * flat-shaded silhouette and a plain sea.
+ * The light on the land at a place and time, shared by the plain ground and the real surroundings
+ * (scenery.glsl.js) so both meet the same horizon. landLight(d, h) (d: view direction, h: its sine of
+ * altitude) sets the globals: the lit bare ground, the haze above the horizon, the haze the far
+ * ground dissolves into (hazeH), and the day and twilight factors. Needs SMOOTH_FALL, ECLIPSE_RING
+ * and SKYGLOW chunks.
+ * @type {string}
  */
-export const GROUND_FRAG = /* glsl */`
+export const LAND_LIGHT_CHUNK = /* glsl */`
 uniform vec3 uUp;
 uniform vec3 uNorth;
 uniform vec3 uEast;
 uniform vec3 uSunDir;     // the Sun as drawn (refracted)
-uniform vec3 uMoonDir;    // the Moon as drawn (refracted)
 uniform float uSunAltDeg;
 uniform float uCover;     // groundCover(skyBlend) in ground.js: 0 in orbit view, 1 in sky view
 uniform float uDisplay;
 uniform float uDayGain;
 uniform float uEclFloor;
 uniform float uObscuration;
-uniform float uLandscape; // 1: the silhouette in uHorizon; 0: the flat mathematical horizon
 uniform float uMoonLight; // moonlight on the land, 0…1 (display-referred)
-uniform vec3 uSunGlint;   // glitter colour × gain (ground.js)
-uniform vec3 uMoonGlint;
-varying vec3 vDir;
-${SMOOTH_FALL_CHUNK}
-${ECLIPSE_RING_CHUNK}
-${SKYGLOW_CHUNK}
-${LANDSCAPE_CHUNK}
-#ifdef LANDSCAPE_DETAIL
-${SEA_CHUNK}
-#endif
+uniform samplerCube uSky; // the sky as drawn, clouds included (ground.js light probe), times uDisplay
+uniform float uProbe;     // 1 when uSky is there
+uniform vec3 uMist;       // the mist's density at the ground (1/m) and depth (m); the clear air's haze (1/m)
+uniform vec3 uMistCol;    // a little light of the mist's own (town glow, the hour)
+uniform vec3 uMistKey;    // the Sun's or the Moon's beam in it
+uniform float uBeams;     // 1 while render/air.js adds that beam, past the shadows
+uniform vec3 uKeyW;       // … and where that comes from
+uniform float uEyeM;
 #ifdef MARS
 // Standing on Mars (render/mars-sky.js): rust-brown land under a butterscotch haze, a blue glow
 // toward a low Sun, a browner twilight (illustrative, tuned to rover imagery).
@@ -285,10 +302,10 @@ const vec3 H_DAY = vec3(0.6, 0.7, 0.85);
 const vec3 H_SUNSET = vec3(1.0, 0.55, 0.28);
 const vec3 H_TWI = vec3(0.066, 0.088, 0.143);
 #endif
-void main() {
-    vec3 d = normalize(vDir);
-    float h = clamp(dot(d, uUp), -1.0, 1.0);
-    float dayK = smoothstep(-6.0, 6.0, uSunAltDeg);
+vec3 groundCol, hazeCol, hazeH, dH, skyFoot;
+float dayK, tw, nightK, dl;
+void landLight(vec3 d, float h) {
+    dayK = smoothstep(-6.0, 6.0, uSunAltDeg);
     // Daylight on the ground (before exposure): skylight, which fades through civil twilight (the
     // land stays far darker than the glowing horizon at dusk), plus the direct Sun with its altitude.
     float sunS = sin(radians(clamp(uSunAltDeg, 0.0, 90.0)));
@@ -298,19 +315,20 @@ void main() {
     // with a slower 5.5° e-fold) keeps the land a readable blue-grey through civil and nautical
     // twilight — ~0.025 at −3°, ~0.015 at −6°, ~0.003 at −12°, gone by −17° — while the haze
     // band above the horizon (below) stays about twice as bright, so the horizon still reads.
-    float tw = smoothFall(4.0, -1.0, uSunAltDeg) * exp(-max(-uSunAltDeg, 0.0) / 5.5)
+    tw = smoothFall(4.0, -1.0, uSunAltDeg) * exp(-max(-uSunAltDeg, 0.0) / 5.5)
         * smoothstep(-17.0, -10.0, uSunAltDeg) * (1.0 - smoothstep(2.0, 12.0, uSunAltDeg)) * uDayGain;
-    vec3 groundCol = vec3(0.0022, 0.0026, 0.0036) * (1.0 - dayK) + G_DAY * light
+    groundCol = vec3(0.0022, 0.0026, 0.0036) * (1.0 - dayK) + G_DAY * light
         + G_TWI * tw + vec3(0.010, 0.0125, 0.017) * uMoonLight
         + vec3(0.006, 0.009, 0.014) * uEclFloor;
     groundCol += skyglowGround();   // moonlight and city light on the land (skyglow.glsl.js)
-    vec3 hazeCol = H_NIGHT * (1.0 - dayK) + H_DAY * dayK * uDayGain
+    hazeCol = H_NIGHT * (1.0 - dayK) + H_DAY * dayK * uDayGain
         + vec3(0.03, 0.04, 0.07) * uEclFloor;
     // Warm haze toward the Sun's azimuth around sunrise/sunset.
     vec3 sunH = uSunDir - uUp * dot(uSunDir, uUp);
-    vec3 dH = d - uUp * h;
-    float sl = length(sunH), dl = length(dH);
-    float cAz = (sl > 1e-5 && dl > 1e-5) ? clamp(dot(dH / dl, sunH / sl), -1.0, 1.0) : 0.0;
+    dH = d - uUp * h;
+    float sl = length(sunH);
+    dl = length(dH);
+    float cAz = (sl > 1e-5 && dl > 1e-5) ? clamp(dot(dH / max(dl, 0.5), sunH / sl), -1.0, 1.0) : 0.0;     // (no side straight down)
     float low = 1.0 - smoothstep(0.0, 7.0, abs(uSunAltDeg + 1.0));
     float sw = clamp(0.5 + 0.5 * cAz, 0.0, 1.0);
     sw *= sw;
@@ -326,42 +344,122 @@ void main() {
     }
     // Aerial perspective: the far ground fades into the horizon haze (faintly at night, a little
     // more in twilight, so the land lightens toward the horizon instead of darkening).
-    float night = max(tw, uMoonLight);
-    vec3 hazeH = hazeCol * mix(mix(0.25, 0.7, night), 1.5, dayK);
-    float aer = exp(min(h, 0.0) / 0.07) * mix(mix(0.2, 0.45, night), 0.85, dayK);
+    nightK = max(tw, uMoonLight);
+    hazeH = hazeCol * mix(mix(0.25, 0.7, nightK), 1.5, dayK);
+    skyFoot = hazeH;
+    if (uProbe < 0.5) skyFoot += skyglowSky(dl > 1e-4 ? dH / dl : uNorth) * 0.9 + skyglowNight(0.01) * smoothFall(-8.0, -16.0, uSunAltDeg);
+}
+// The sky toward d as it is drawn behind everything, blurred by lod; no lower than its foot. (Without a probe the
+// horizon's light, worked out once: this is called many times, and every call is compiled in again.)
+vec3 skyAt(vec3 d, float lod) {
+    vec3 c = skyFoot;
+    if (uProbe > 0.5) c = textureLod(uSky, d + uUp * max(0.05 - dot(d, uUp), 0.0), lod).rgb / max(uDisplay, 1e-3);
+    return c;
+}
+// Clear air takes the blue of what lies behind it first, and gives back the light of the very sky it
+// stands in front of: with distance the land turns into that sky, never into something brighter.
+const vec3 CLEAR_AIR = vec3(0.62, 0.95, 1.50);
+// (Down from the horizon the air no longer copies the sky behind it: every gap in the clouds would hang there as a curtain.)
+float below(vec3 d) { return smoothstep(0.0, 0.10, -dot(d, uUp)); }
+vec3 throughAir(vec3 c, vec3 d, float haze) {
+    vec3 T = exp(-haze * CLEAR_AIR);
+    return c * T + skyAt(d, 1.6 + 2.6 * below(d)) * (1.0 - T);
+}
+// The mist between the eye and the sky at this sine of altitude (all of it, up through its top).
+float mistToSky(float s) { return uMist.x * uMist.y * exp(-uEyeM / uMist.y) / (max(s, 0.0) + 0.015); }
+// A drop of mist is lit by the whole sky round it, and by the Sun's or the Moon's beam, mostly onward. Low
+// mist never outshines the sky at the horizon behind it (toward a low Sun it glared white below a gold
+// sky); fog deep enough to hide the sky has nothing behind it to compare with.
+vec3 mistLight(vec3 d) {
+    vec3 f = d - uUp * dot(d, uUp);
+    f = f / max(length(f), 0.3);                     // (straight down every side is the same)
+    float deep = (1.0 - exp(-mistToSky(0.15))) * smoothstep(110.0, 250.0, uMist.y);   // fog, not haze
+    vec3 round = 0.55 * skyAt(uUp * 0.75 + f * 0.65, 4.6) + 0.40 * skyAt(f, 3.6 + 1.4 * max(deep, below(d))), back = skyAt(f, 2.0 + 3.0 * below(d));
+    float c = clamp(dot(d, uKeyW), -1.0, 1.0);
+    float beam = 0.11 / pow(max(1.36 - 1.2 * c, 0.05), 1.5) + 0.03;
+    const vec3 Y = vec3(0.2126, 0.7152, 0.0722);
+    vec3 m = round + uMistKey * beam * (1.0 - uBeams * 0.85);
+    float x = dot(m, Y) / max(dot(back, Y), 1e-4);
+    x *= x;
+    vec3 held = mix(m, back, 0.8 * x / (1.0 + x)) / sqrt(max(sqrt(max(1.0 + x * x, 1.0)), 1.0)) * 1.05;
+    // Light goes from drop to drop so often in deep fog that it forgets most of its colour.
+    return mix(held, mix(m, vec3(0.97, 1.0, 1.05) * dot(m, Y) * 1.12, 0.78), deep) + uMistCol;
+}
+`;
+
+/**
+ * Premultiplied output (blend ONE, ONE_MINUS_SRC_ALPHA): the ground covers everything below the
+ * horizon with normal-blend alpha, while the haze above it is purely additive. Drawn without a
+ * depth test so the Moon, planets and Sun below the horizon are hidden too.
+ *
+ * By day the ground is lit like the land it stands for: albedo ~0.3 under skylight plus direct
+ * Sun growing with its altitude, at the sky's own exposure, so it reads mid-grey under a blue sky
+ * (it used to stay near-black, and the globe-to-sky descent dipped through a black screen).
+ * Toward the horizon it fades into the haze (aerial perspective from the 3 km eye). Through civil
+ * and nautical twilight it stays a readable dim blue-grey (twilight-lit-ground: display-referred,
+ * ~0.025 at −3°, ~0.015 at −6°, ~0.003 at −12°, gone by −17°, about half the horizon band), and a
+ * moonlit night silvers it (uMoonLight, ground.js: phase, altitude and eclipse). uDayGain/uEclFloor
+ * are the sky's eclipse terms (ground.js), so a solar eclipse darkens the land with the sky instead
+ * of brightening it with the rising exposure. During a globe ↔ sky transition uCover reaches 1
+ * ahead of the sky blend, so the ground hides the globe before the camera tilts its rim into view.
+ *
+ * This is the plain ground, all there is without map data; the real surroundings are drawn over it
+ * (render/scenery.js). With uLandscape, sectors that look out over water (LANDSCAPE_CHUNK) reflect
+ * the sky (SEA_CHUNK, medium tier up), and Mars has its hazy far ridge.
+ */
+export const GROUND_FRAG = /* glsl */`
+uniform vec3 uMoonDir;    // the Moon as drawn (refracted)
+uniform float uLandscape; // 1: sea sectors and Mars's ridge from uHorizon; 0: bare ground
+uniform float uVeil;      // 1 behind the real surroundings: all mist, no sea sectors
+uniform float uFall;      // 1 while falling from the globe, and until the place is there: nothing but cloud below, lit by its sky
+uniform vec3 uSunGlint;   // glitter colour × gain (ground.js)
+uniform vec3 uMoonGlint;
+varying vec3 vDir;
+${SMOOTH_FALL_CHUNK}
+${ECLIPSE_RING_CHUNK}
+${SKYGLOW_CHUNK}
+${LAND_LIGHT_CHUNK}
+${LANDSCAPE_CHUNK}
+#ifdef LANDSCAPE_DETAIL
+${SEA_CHUNK}
+#endif
+void main() {
+    vec3 d = normalize(vDir);
+    float h = clamp(dot(d, uUp), -1.0, 1.0);
+    landLight(d, h);
+    float aer = exp(min(h, 0.0) / 0.07) * mix(mix(0.2, 0.45, nightK), 0.85, dayK);
     vec3 land = mix(groundCol, hazeH, aer);
     vec3 ground = land;
-    float a;
+    float hDeg = degrees(asin(clamp(h, -1.0, 1.0))), top = 0.0;
+    // The edge is a pixel or so wide at any field (the telescope's 0.2° included).
+    float w = clamp(0.75 * fwidth(hDeg), 0.003, 0.3);
     if (uLandscape > 0.5) {
-        float hDeg = degrees(asin(clamp(h, -1.0, 1.0)));
-        float az = dl > 1e-6 ? degrees(atan(dot(dH, uEast), dot(dH, uNorth))) : 0.0;
-        vec4 P = horizonAt(az);
-        float w = clamp(0.75 * fwidth(hDeg), 0.003, 0.3);
-        a = 1.0 - smoothstep(-w, w, hDeg - P.a);
-        // Trees and roofs stand on ground nearer than the horizon (a couple of km out, about 0.06°
-        // below it): their silhouette carries on down to there, so a telescope field does not cut
-        // a roof or crown in two at the mathematical horizon.
-        float above = smoothstep(-w, w, hDeg + min(P.g, 0.06));
+        vec4 P = horizonAt(dl > 1e-6 ? degrees(atan(dot(dH, uEast), dot(dH, uNorth))) : 0.0);
+        top = P.a;
 #ifdef LANDSCAPE_DETAIL
-        // The far ridge, tens of km out, is washed into the haze; the near band of trees or roofs
-        // is a dark, backlit silhouette.
-        vec3 ridge = mix(groundCol, hazeH, mix(0.4, 0.8, dayK));
-        vec3 trees = mix(groundCol * 0.5, hazeH, 0.08);
-        vec3 sil = mix(ridge, trees, 1.0 - smoothstep(-w, w, hDeg - P.g));
-        vec3 below = P.b > 0.002 ? mix(land, seaColor(d, h, hazeH, groundCol), P.b) : land;
+        if (P.b > 0.002) land = mix(land, seaColor(d, h, hazeH, groundCol), P.b);
 #else
-        vec3 sil = mix(groundCol * 0.5, hazeH, 0.08);
-        vec3 below = mix(land, hazeH * 0.35, 0.6 * P.b);
+        land = mix(land, hazeH * 0.35, 0.6 * P.b);
 #endif
-        ground = mix(below, sil, above);
-    } else {
-        // The flat horizon's edge, a pixel or so wide at any field (the telescope's 0.2° included).
-        float hDeg = degrees(asin(clamp(h, -1.0, 1.0)));
-        float w = clamp(0.75 * fwidth(hDeg), 0.003, 0.3);
-        a = 1.0 - smoothstep(-w, w, hDeg);
+        // The far ridge (Mars), tens of km out, is washed into the haze.
+        ground = mix(land, mix(groundCol, hazeH, mix(0.4, 0.8, dayK)), smoothstep(-w, w, hDeg));
     }
-    vec3 haze = exp(-max(h, 0.0) / 0.03) * hazeCol * 0.25 * (1.0 - a);
-    gl_FragColor = vec4((ground * a + haze) * uCover * uDisplay, a * uCover);
+    float a = 1.0 - smoothstep(-w, w, hDeg - top);
+    float veil = 0.0;
+    vec3 mist = vec3(0.0);
+    if (uVeil > 0.0) {
+        // Behind the real surroundings: the same air as in front of them, and the same mist over the sky, so a
+        // hill in the fog and the sky beside it are lost in one light.
+        mist = mistLight(d);
+        float low = 1.0 - exp(-mistToSky(abs(h)));
+        ground = mix(ground, mix(skyAt(d, 1.6 + 2.6 * below(d)), mist, low), uVeil);
+        veil = low * 0.94 * uVeil * (1.0 - a);
+    }
+#ifndef MARS
+    if (uFall > 0.0) ground = mix(ground, mistLight(d), uFall);
+#endif
+    vec3 haze = exp(-max(h, 0.0) / 0.03) * hazeCol * 0.25 * (1.0 - a) * (1.0 - uVeil) * (1.0 - uFall);
+    gl_FragColor = vec4((ground * a + haze + mist * veil) * uCover * uDisplay, (a + veil) * uCover);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 }

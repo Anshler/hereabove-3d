@@ -34,7 +34,7 @@ import { compareImages, goldenUsable, domSummary, diffLines, LUMA_THRESHOLD, MAX
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** The default layers (url-state DEFAULT_LAYER_CODE) without labels (l) and satellites (i). */
+/** The default layers (url-state DEFAULT_LAYER_CODE) without labels (l), satellites (i) and the weather (W: data from another host). */
 const LAYERS = 'bgoscCnmkazhdxw';
 const HCMC = 'loc=10.8231,106.6297&n=Ho%20Chi%20Minh%20City&tz=Asia/Ho_Chi_Minh&t=2026-11-04T15:00:00Z';
 // 2 Aug 2027: greatest totality at Luxor 10:05:08 UT, the Sun 82° up at azimuth 196°.

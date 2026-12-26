@@ -172,9 +172,9 @@ moonPhaseDeg  = AE.MoonPhase(time)
 - **Up.** The Sun and Moon count as up while their upper limb clears the horizon: refracted
   altitude plus the semi-diameter, above 0. The beams, the Sky panel and the labels in both views
   use this flag. The sky view draws bodies refracted (§6), so at the almanac's sunset the drawn
-  Sun's upper limb touches the horizon while the panel still says "up". With the illustrative
-  landscape on, sky-view labels test the same apparent altitude against the silhouette instead of
-  0 (§6, *Illustrative landscape*).
+  Sun's upper limb touches the horizon while the panel still says "up". In the real
+  surroundings, sky-view labels test the same apparent altitude against the skyline instead of 0
+  (§6, *Real surroundings*).
 
 ### Why the drawing uses astrometric J2000 and the tables use apparent of-date
 
@@ -522,6 +522,9 @@ libration = AE.Libration(t)                               // 'full' only: it fee
   planets, Baily's beads, the selection reticle) is lifted toward the zenith by `k·R(h)`, keeping its
   azimuth: `refractLift` in `REFRACT_CHUNK` (`shaders/sky.glsl.js`), with `k` the view blend (0 in
   orbit view), and `liftByRefraction` in JS for picking, labels and the flare, the same formula.
+  The shader turns the direction by `k·R` itself instead of going through the sine and cosine of an
+  altitude: GPU inverse trigonometry is good to about 10⁻⁴ rad, which drew low planets some 14″ (17
+  pixels in a 0.2° telescope field) off their labels.
   The alt-az grid is not lifted: it is drawn in apparent coordinates already. The Moon, a 3D mesh,
   is lifted vertex by vertex about the camera, which also flattens it near the horizon. The Sun's
   disc is flattened per fragment: each fragment's apparent altitude goes back to true altitude
@@ -572,6 +575,10 @@ libration = AE.Libration(t)                               // 'full' only: it fee
   (dark only at night). The frame loop uses the same star exposure to decide whether twinkle
   needs frames.
 
+- **Daylight colour** (display grade). Preetham's clear sky lands high on ACES's curve, which
+  bleached it to a grey-blue of about 30 % saturation. `skyGrade` (`TWILIGHT_CHUNK`) takes the
+  daylight term to 0.72/0.72/0.80 of its light with 35 % more chroma, fading in from a Sun 4° up to
+  16°. Lower Suns, twilight and totality (where the daylight term is 0) are untouched.
 - **Low Sun.** Preetham keeps the forward-scattered (Mie) glow of a setting Sun nearly white,
   and on screen that glow washed the reddened disc out to cream. The sky view corrects it:
   - below 12°, the Mie lobe is tinted with the Sun's own extinction colour (`extinctionRGB` in
@@ -579,8 +586,9 @@ libration = AE.Libration(t)                               // 'full' only: it fee
   - below 12°, the sky's highlight knee drops toward luminance 0.4, so the aureole keeps its hue
     under ACES. It lets go again between 0° and −3°, where the twilight model takes over;
   - the Sun's disc covers the sky behind it, as the real disc outshines the air in front of it;
-  - the lens flare dims with the Sun's green transmission, at 3× by day easing to 1× below 6°,
-    with no floor.
+  - there is no lens flare on the ground (from space only; the diamond ring keeps its starburst): nothing
+    lies over the Sun there. Light far past white gives up its hue (`filmOf`, render/film.js), so the Sun is
+    never shown darker than the glare round it.
 
   The disc then reads amber at +1.5°, orange at +1° and deep orange to red below +0.5°.
 
@@ -594,26 +602,51 @@ libration = AE.Libration(t)                               // 'full' only: it fee
   measured. On a portrait screen the sky view's default look is 25° up (15° otherwise) when the
   link carries no camera, so the ground takes less of the screen.
 
-- **Illustrative landscape** (`js/geo/horizon.js`, layer "Illustrative landscape", on by default).
-  The sky view's horizon is a made-up silhouette for each place, not surveyed terrain:
-  - a far ridge from periodic value noise, at most 0.5° (a 1.5° ridge would move sunset by
-    minutes against the panel);
-  - a near band of tree crowns, or of rooftops (flat or gabled, chimneys, the odd tower or dome)
-    where the cities within 30 km (data/cities.json, weighted by `e^(−d/6 km)`) add up to a town,
-    at most 1.2°. Trees thin out past the Arctic tree line (66–72° N) and stop south of 60° S, where
-    the far ridge of ice or rock is the horizon. Deserts still get trees: there is no land-cover
-    data;
-  - flat sea in the azimuths whose far ground (6–30 km out) is water on the ocean mask the globe
-    already loads, with a Fresnel sky reflection and an analytic glitter path under the Sun and the
-    Moon (Cox–Munk slopes, variance 0.02: one calm wind).
+- **Real surroundings** (`js/geo/scenery.js`, `js/render/scenery.js`; layer "Real surroundings", on by
+  default). The ground is the place itself, from open map data fetched when the sky view opens there:
+  - *terrain*: Mapterhorn elevation. At 45° latitude it has 27 m per sample to at least 14 km (7 km on
+    the low tier), then 220 m per sample to at least 55 km; the mesh ends at 105 km and holds the last
+    known height past the data. Heights drop by `d² / (2·(7/6)·R)` for the Earth's curvature with
+    standard refraction;
+  - *buildings*: OpenStreetMap outlines extruded to their mapped heights within 0.9–2.4 km (per
+    tier); a roof's shape is invented and stays within the mapped height. Where nobody mapped a height the tiles say 5 m for all; those get an **estimate**
+    from the footprint and from how much of the ground around is built on (a shed one storey, a dense
+    old quarter four or five);
+  - *water, woods, parks and streets*: OpenStreetMap areas and street lines with a typical width per
+    street class; farther out, the colour of the Sentinel-2 cloudless 2016 mosaic;
+  - *weather*: §6b, "Weather in the sky view".
 
-  Everything random is seeded by the place rounded to 0.1°, so a place keeps its horizon. The
-  profile has 2048 azimuth samples, linear in between, uploaded as a float texture; the flare,
-  picking and the labels read the same array, so nothing is drawn behind a hill and still clickable
-  or flaring. The almanac, the rise and set times, the Sky panel's up/down and the beams keep the
-  mathematical horizon: with the landscape on, the Sun disappears behind a 0.3° ridge about two
-  minutes before the printed sunset at mid-latitudes. Turn the layer off to see the flat horizon
-  (the old look).
+  **Decoration, not data**, made plausible by region, climate and season and placed only where map or satellite leave
+  room: façades, roof shapes, balconies, shops and their (wordless) signs, which windows are lit, street lamps, poles and
+  wires, road paint, fences and other street furniture; every single tree, shrub, blade of grass and flower (mapped woods,
+  parks and lawns and Sentinel-2's greenness say where green is, not which plants); petals, leaves, dust, fireflies and
+  birds; the everyday mist; the plaster colours (leaning toward a mapped building colour). The real air's fog and haze
+  (§6b) veil the land and the sky behind it alike.
+
+  The viewer stands 1.7 m above the ground at the nearest open spot (at most about 155 m from the given
+  coordinates, never inside a building) and can rise. The sky stays computed for the given coordinates:
+  the difference is at most 5″. Key light is the Sun or, after dusk, the Moon, at its true direction,
+  with shadows of buildings and trees to 2.6 km whose edges soften with the caster's distance (about 1.7 times
+  as wide as the Sun's own disc makes them, for the look), and of the mountains everywhere: a spot is in shade while the light stands below the terrain's
+  horizon as seen from there, 16 directions, about ±0.4° soft. Higher ground sees farther round the Earth: 0.032°·√h (m),
+  so peaks catch the Sun first and keep it longest; their rose is a palette, not computed extinction. On the medium tier and up light
+  probes carry sky light and light off sunlit ground, walls (in their drawn colours), lamps and open shops into the shade (one height per place, so nothing passes
+  under bridges or through windows), and a screen-space pass adds soft ambient occlusion where surfaces meet (at most
+  30 %, less in sunlight), reflections in water and in streets the real rain has wetted, and beams of light in the mist. The colours of each hour (sky
+  light, mist, the grade of the picture) are artistic, keyed to the Sun's altitude. So is the cloud one falls through
+  between the globe and the street: it stands for no weather, and is lit by that place's Sun, Moon and city.
+
+  The skyline (terrain and roofs from the current eye height, 2048 azimuths, linear in between)
+  replaces the flat horizon for the labels, picking and the flare, so nothing behind a building is still
+  clickable or flaring. **The almanac, the rise and set times, the Sky panel's up/down and the beams
+  keep the mathematical horizon**: in Zermatt the Sun goes behind the mountains long before the
+  printed sunset. Turn the layer off for the flat horizon.
+
+- **Plain ground** (`js/geo/horizon.js`). Without data, network or the layer, and past ±85° latitude,
+  the ground is flat and unadorned. The one shape in it is open water in the azimuths whose
+  far ground (6–30 km out) is water on the ocean mask the globe already loads, with a Fresnel sky
+  reflection and an analytic glitter path under the Sun and the Moon (Cox–Munk slopes, variance 0.02:
+  one calm wind).
 
 ## 6a. Night-sky brightness, light pollution and night vision (`js/astro/skyglow.js`)
 
@@ -679,6 +712,13 @@ natural-sky units R = B / B_nat, where B_nat ≈ 54 nL is a dark site's moonless
   (sodium/LED orange) as `0.0029·R^0.6` in display units. A city's R ≈ 100 reads as a dim orange sky;
   a full Moon's R ≈ 40 reads as a deep slate blue; R ≲ 5 vanishes in ACES's toe. The ground takes
   the Moon's and the cities' light at the same scale. Both fade out between h☉ = −12° and −4°.
+  Under them lies the darkest sky's own light, (0.0065, 0.0085, 0.0140) or about sRGB (10, 11, 16),
+  so a moonless sky stays lighter than the land; it joins as a root of squares, so it adds nothing
+  visible to a city's or a full Moon's sky, and dusk fades into it without brightening again.
+- **The Moon's glare** (illustrative). While its disc is under 8 CSS pixels in radius, the night Moon
+  is drawn at 8× without the highlight knee, inside a close halo (0.5° e-folding), so it outshines
+  the planets as it does to the eye. Both ease out by 30 pixels, where its face shows, by day and in
+  a total lunar eclipse.
 - **Night vision** (illustrative). `adaptingLuminance` adds three parts:
   - the twilight sky's zenith luminance, interpolated in log10 cd/m² through −4.6, −2.6, 0 and 2.2
     at h☉ = −18°, −12°, −6° and 0° (dimmed by a solar eclipse);
@@ -723,6 +763,13 @@ into grain: invented detail, faint, and gone before the texels shrink to a coupl
 Texels whose brightest channel is near 1 (clipped cores, about 4.6 % of the lit texels) get up to
 2.5× more light, so city centres bloom harder than suburbs. A per-cell jitter of ±0.015 in the Sun's
 cosine (about ±0.9°) switches lights on progressively across the terminator.
+
+### Land at close zoom (illustrative below a texel)
+
+Magnified, the day map is read with the same B-spline, mixed with up to 35 % of mip 1.5, which
+dissolves the JPEG's 8-pixel blocks. From lod −1 to −2.5 the land gets value-noise grain (four
+octaves on high and max, two below, each gone before it is finer than a pixel): invented detail, faint,
+and never on water, on the smeared polar rows or in the luminance and water masks.
 
 ### Sculpted clouds (illustrative relief)
 
@@ -771,6 +818,21 @@ landscape. The ground's cloud shadows use the unmodified density, so they stay r
   limb; it takes over from the face-on term as n·V falls from 0.45 to 0.15. Only on the night side
   (Sun more than about 2° below the point's horizon). Brightness is perceptual and stays under the
   bloom threshold except in the storm setting and at the limb.
+
+### Weather in the sky view (`js/geo/weather.js`, `render/weather.js`, `render/cloudscape.js`): real amounts, invented shapes
+
+- **Data.** Hourly values from Open-Meteo: forecasts of national weather services to 15 days ahead, and the ERA5 reanalysis back
+  to 1940; none outside that, and none is invented: without data the sky is clear and says so. Linear between hours. The
+  temperature is moved to the ground's real height with 6.5 °C/km. A grid cell is 9 to 25 km wide, so a shower on one side
+  of a town shows over all of it.
+- **Clouds.** The cover of the low, middle and high layer, the wind, rain, snowfall, lying snow and visibility are data. The clouds'
+  forms and places are not: noise, seeded by place and hour, its threshold fitted so that the drawn low cover matches the
+  number (within about 5 points in tests). The base of heaps is the lifting condensation level, 125 m per degree between the air and its dew
+  point (Magnus formula, from the humidity), between 0.45 and 3 km. Towers appear only for weather codes 80–86 and 95 and up, or heavy rain.
+  They drift with the wind at 10 m, sped up for height by a rule of thumb.
+- **On the ground.** Streets are wet after rain for as long as Penman's drying rate needs in that air and wind. Snow lies where the
+  service says so and the air at the real height is below about 4 to 8 °C. Fog and haze follow the visibility.
+- **Decoration.** An occasional contrail; the city's glow on clouds is the modelled one of §6a.
 
 ## 6c. The world map and two places (`js/geo/mapview.js`, `js/astro/parallax.js`)
 
@@ -872,7 +934,7 @@ The true-scale Sun, Moon and Earth geometry gives eclipses without special cases
   scaled by `1 / (1 + lit / 0.015)` (`lit` = `eclipse.moonLitFraction`), so during the partial
   phases the sunlit cap stays grey-white and the umbra reads dark, as the eye sees it.
 - **One geometry at the observer.** The obscuration at the observer, the discs drawn in sky view,
-  the lens flare and the Sky panel all use the same two discs:
+  the beads and the Sky panel all use the same two discs:
   - the Sun's and the Moon's `dirS` (WGS84 topocentric; their separation is the apparent one, §4);
   - the radii `asin(R / d)` at the topocentric distances.
 
@@ -1033,6 +1095,17 @@ and AE's contacts to 0.1 s; the shapes are illustrative.
   right is the horizontal direction 90° clockwise of its azimuth, up is toward the zenith, and the
   direction words come from the 45° sector of `atan2(up, right)`, the count from the true
   separation.
+- **When not to look** (`js/astro/visibility.js` `seeNow`, the one rule behind 'Find it', Up now's
+  words, the first tip and the opening Sky look). Within 15° of the Sun nothing is pointed at, nor
+  used as a neighbour, while the Sun is up, in civil dawn (it is about to rise: down to −6°) and at
+  dusk until it is 3° down (past the dip of a 5 km mountain); an unknown Sun or separation counts as
+  near. Beyond that, 7° (Moon, Venus) or 12° is the glare limit in twilight, as for tonight's verdicts.
+  In daylight only the Moon and bodies of mag ≤ −3.7 show, from 20° (hard to see; the Moon is easy
+  from 40°). Else a body is easy when its magnitude plus the haze at its altitude (0.2 mag per
+  airmass above the zenith's) is 0.5 brighter than the eye's limit: −3.5 at sunset, 1.5 with the
+  Sun at −6°, 5 at −12°, 6.5 at −18° (interpolated, illustrative), never fainter than the night
+  sky's own `limitMag`, and `eclipseStarLimitMag` in a solar eclipse. Otherwise it needs
+  binoculars (Uranus, fainter than 5.5) or a telescope (Neptune, fainter than 9).
 - **The ruler** measures between the drawn, refraction-lifted places, the angle a hand held up to
   the real sky would span; it differs from the astrometric separation by at most ~0.5° near the
   horizon. Ends on bodies follow their topocentric direction; ends on stars or empty sky are
@@ -1171,8 +1244,8 @@ over three sols is at azimuth 180–360°) and crosses the sky in ~4.5 h, twice 
 brightening toward the horizon and the Sun, a narrow blue forward-scattering lobe around a low Sun,
 and a long blue-then-brown twilight, tuned by eye to rover images, not a radiative-transfer model.
 The dust extinction of the Sun and planets (0.20–0.23 mag per airmass, nearly grey) is chosen so the
-setting Sun stays a disc as in rover sunsets. The landscape is the procedural ridge without trees or
-roofs, in Mars colours. The light-time beam is a guide, not a ray.
+setting Sun stays a disc as in rover sunsets. The landscape is an invented low ridge (at most
+0.5°, periodic value noise seeded by the site) in Mars colours. The light-time beam is a guide, not a ray.
 
 ---
 
@@ -1199,10 +1272,12 @@ roofs, in Mars colours. The light-time beam is a guide, not a ray.
 | Deep-sky objects | position ≤ 0.05°; distance 10–30 %; drawing illustrative | §5f. |
 | Precession circle beyond 1000–3000 | 1–7° | Fixed obliquity and rate; labelled illustrative (§5d). Within 1000–3000 the track is Astronomy Engine's. |
 | Refraction model | several ′ near the horizon | Real refraction depends on temperature and pressure. Rise and set times are good to about a minute. The sky view draws the same model (§6). |
+| Light of the day buttons, "Where is the Sun setting now" (`js/astro/light.js`) | about 0.02° in the Sun's altitude, refraction left out: a minute or two | A low-precision Sun, quick enough to ask hundreds of cities. The almanac's times are computed separately. |
+| Weather in the sky view | as good as the service: an hour, 9–25 km | Amounts are data, shapes of clouds are not (§6b). |
 | Aurora oval | a few degrees of latitude | Starkov's statistical oval for a chosen Kp, not live activity; centred dipole instead of corrected geomagnetic coordinates; the dipole held at 1900 or 2030 outside those years. Arcs, rays and their motion are illustrative (§6b). |
 | 'Point at the sky' heading | 5–15° until aligned | Phone compasses are magnetic and easily disturbed; 'Align' on a body removes the offset for that place and phone. The UI says 'approximate'. |
 | Hand units ('fists') | ±20 % | Hands and arms differ; the wording says 'about'. |
-| Illustrative landscape | up to 0.5° (ridge), 1.2° (trees, roofs) | Invented per place. Bodies set behind it minutes before the almanac's (mathematical-horizon) times; the layer can be turned off. |
+| Skyline of the real surroundings | about 0.1° for mapped heights nearby; larger where a height is a default | Bodies set behind it before the almanac's (mathematical-horizon) times; the layer can be turned off. |
 | Float32 on the GPU | ≈ 0.01″ | Unit vectors in single precision. |
 | Solar-system zoom: Earth→body line against the beam | ≤ 25″ (planets), ≤ 1° (Moon) | Geocentric against topocentric direction; distances to scale, bodies enlarged (§4). In AU on the GPU the orrery's points are good to ~10⁻⁷ AU (≈ 15 km) near the Earth. |
 | Sub-points, footprint | geocentric | The footprint is the hemisphere where the body's geocentric direction is above the horizon. Parallax and refraction are not applied. It is a guide, not a contact time. |

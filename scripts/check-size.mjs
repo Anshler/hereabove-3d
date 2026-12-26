@@ -8,7 +8,7 @@
 // Raw bytes on disk are budgeted (1 MB = 10⁶ B); gzip "wire" sizes are informational
 // (GitHub Pages compresses JS/CSS/JSON/SVG/HTML).
 //
-//   low ≤ 5.2 MB · medium ≤ 5.975 MB · high ≤ 8 MB · staged site ≤ 32 MB
+//   low ≤ 5.35 MB · medium ≤ 5.9 MB · high ≤ 8 MB · staged site ≤ 32 MB
 //   (Phase 6 historic-skies, Halley and the spacecraft add ≈ 140 KB of shared JS: the extras
 //   selection model, Julian calendar, guest stars, comets and craft, raised by that plus 5 %.)
 //   SPEC §E.6 set 3.0 / 3.6 / 4.8 MB from an estimate of ≈ 1.35 MB of JavaScript. The shipped,
@@ -77,7 +77,21 @@ const MB = 1e6, KB = 1e3;
 // 5.83 MB, budgets + ~2.5 % (low and medium stay under 6 MB).
 // Re-measured 2026-11-05 after the UI redesign, the Vietnamese interface and the Phase 7 review fixes: low 5.16 /
 // medium 5.92 MB, so medium has ≈ 0.9 % headroom left: the next feature that adds shared JS or CSS re-baselines first.
-export const TIER_BUDGETS = { low: 5200 * KB, medium: 5975 * KB, high: 8 * MB };
+// 2026-12-26: the real surroundings in the sky view (geo/scenery.js, mvt.js, its worker, render/scenery.js and GLSL, the
+// eye-height control; ≈ 75 KB of JS, most of it loaded only when the sky view opens) and the visibility rules (≈ 13 KB)
+// raise low by 150 KB. Medium drops by 75 KB: its 4096 day and city-lights maps as WebP gave back 246 KB. The map tiles themselves come from
+// other hosts, only in the sky view, and are not counted.
+// Later the same day: the real weather (geo/weather.js, render/weather.js and its GLSL, ui/weather.js) and the
+// screen-space air (render/air.js), ≈ 60 KB, nearly all of it loaded only with the sky view: measured low 5.41 /
+// medium 5.92 MB. Low gets + ~2.5 %; medium keeps its 6 MB line, so ≈ 1 % is left there.
+// 2026-12-27: the living surroundings (geo/town.js, geo/flora.js, their render modules and GLSL, sunshadow.js,
+// irradiance.js) are ≈ 330 KB of source, ≈ 115 KB gzipped, and a visit that never steps down into the sky view needs none
+// of it at once. So the tiers count what opening the page takes, and what the sky view adds has a line and a budget of
+// its own (SKY_ENTRIES: these modules and all that only they lead to; an idle globe fetches them ahead). Together medium
+// is over the owner's 6 MB line, opening it is not: both numbers are printed, so nobody has to take that on trust.
+export const TIER_BUDGETS = { low: 5550 * KB, medium: 5990 * KB, high: 8 * MB };
+export const SKY_ENTRIES = ['js/render/scenery.js', 'js/geo/weather.js', 'js/audio/soundscape.js'];
+export const SKY_BUDGET = 480 * KB;
 /** Tiers that are measured and printed but have no budget (max: a deliberate, manual choice). */
 export const INFO_TIERS = ['max'];
 // The max tier's 8192 px maps (≈ 15.2 MB) ship with the site; 32 MB keeps headroom (Pages allows 1 GB).
@@ -116,8 +130,8 @@ export const FILE_BUDGETS = {
 /** SPEC §C.5 ASSETS, used only if js/render/textures.js cannot be read. */
 const FALLBACK_ASSETS = {
     dayPreview: 'assets/textures/earth_day_preview.webp', nightPreview: 'assets/textures/earth_night_preview.webp',
-    day4k: 'assets/textures/earth_day_4096.jpg', day2k: 'assets/textures/earth_day_2048.webp',
-    night4k: 'assets/textures/earth_night_4096.jpg', night2k: 'assets/textures/earth_night_2048.webp',
+    day4k: 'assets/textures/earth_day_4096.webp', day2k: 'assets/textures/earth_day_2048.webp',
+    night4k: 'assets/textures/earth_night_4096.webp', night2k: 'assets/textures/earth_night_2048.webp',
     roughness2k: 'assets/textures/earth_roughness_2048.webp', clouds2k: 'assets/textures/earth_clouds_2048.webp',
     brc4k: 'assets/textures/earth_bump_roughness_clouds_4096.jpg', moon: 'assets/textures/moon_1024.jpg',
     milkyway: 'data/milkyway.png',
@@ -204,11 +218,11 @@ export function shellAndModules() {
     }
     const { entries } = pageEntries(doc);
     if (entries.length && entries.every((e) => size(e.path) !== null)) {
-        const g = pageModules(ROOT);
-        return { shell, modules: g.modules, mode: 'module graph from index.html', missing: g.missing, external: g.external };
+        const all = pageModules(ROOT), g = pageModules(ROOT, SKY_ENTRIES);
+        return { shell, modules: g.modules, sky: all.modules.filter((m) => !g.modules.includes(m)), mode: 'module graph from index.html', missing: g.missing, external: g.external };
     }
     const all = siteFiles(ROOT).filter((f) => /\.m?js$/.test(f) && (f.startsWith('js/') || f.startsWith('vendor/')));
-    return { shell, modules: all, mode: 'approximate: all js/ + vendor JS (index.html has no local module entry yet)', missing: [], external: [] };
+    return { shell, modules: all, sky: [], mode: 'approximate: all js/ + vendor JS (index.html has no local module entry yet)', missing: [], external: [] };
 }
 
 const fmt = (b) => (b >= MB ? `${(b / MB).toFixed(2)} MB` : `${(b / KB).toFixed(0)} KB`);
@@ -217,7 +231,7 @@ async function main() {
     const problems = [];
     const { assets, source: assetSource } = readAssets();
     const { tiers, source: tierSource } = await readTiers();
-    const { shell, modules, mode, missing, external } = shellAndModules();
+    const { shell, modules, sky, mode, missing, external } = shellAndModules();
     for (const m of missing) problems.push(`module graph: missing ${m.path} (imported by ${m.from})`);
     if (external.length) {
         console.warn(`warning: ${external.length} module(s) load from the network and are not counted `
@@ -244,6 +258,9 @@ async function main() {
         if (budget !== null && raw > budget) problems.push(`${name} tier: ${fmt(raw)} > budget ${fmt(budget)}`);
     }
 
+    const skyBytes = sum(sky);
+    if (skyBytes > SKY_BUDGET) problems.push(`sky view: ${fmt(skyBytes)} > budget ${fmt(SKY_BUDGET)}`);
+
     const staged = siteFiles(ROOT);
     const stagedBytes = sum(staged);
     if (stagedBytes > STAGING_BUDGET) problems.push(`staged site: ${fmt(stagedBytes)} > ${fmt(STAGING_BUDGET)}`);
@@ -255,7 +272,7 @@ async function main() {
     }
 
     if (process.argv.includes('--json')) {
-        console.log(JSON.stringify({ ok: !problems.length, mode, tiers: rows, staged: { files: staged.length, bytes: stagedBytes },
+        console.log(JSON.stringify({ ok: !problems.length, mode, tiers: rows, sky: { modules: sky, bytes: skyBytes, budget: SKY_BUDGET }, staged: { files: staged.length, bytes: stagedBytes },
             files: fileRows, problems }, null, 2));
     } else {
         console.log(`JS: ${modules.length} modules (${mode}); shell ${shell.join(', ')}`);
@@ -267,6 +284,8 @@ async function main() {
             console.log(`  ${verdict}  ${r.name.padEnd(6)} ${fmt(r.raw).padStart(9)} raw / ${limit}`
                 + `   ≈ ${fmt(r.gz)} wire   [${r.keys.join(', ')}]`);
         }
+        const medium = rows.find((r) => r.name === 'medium');
+        console.log(`  ${skyBytes <= SKY_BUDGET ? 'ok  ' : 'FAIL'}  sky view adds ${fmt(skyBytes)} raw / ${fmt(SKY_BUDGET)}   ≈ ${fmt(sumWire(sky))} wire, ${sky.length} modules (medium with it: ${fmt((medium?.raw ?? 0) + skyBytes)})`);
         console.log(`  ${stagedBytes <= STAGING_BUDGET ? 'ok  ' : 'FAIL'}  staged ${fmt(stagedBytes).padStart(9)} / ${fmt(STAGING_BUDGET)} (${staged.length} files)`);
         for (const r of fileRows) {
             if (r.s === null) continue;

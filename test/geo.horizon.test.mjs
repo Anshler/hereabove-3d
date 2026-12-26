@@ -1,10 +1,10 @@
-// Illustrative landscape (js/geo/horizon.js): a deterministic per-place horizon profile, low enough
-// not to move sunset by minutes, flat over the sea, and one query that every JS horizon test uses.
+// The sky view's horizon (js/geo/horizon.js): flat on Earth unless a real skyline is installed, a low
+// deterministic ridge on Mars, sea sectors, and one query that every JS horizon test uses.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    HORIZON_SAMPLES, FAR_RIDGE_MAX_DEG, NEAR_BAND_MAX_DEG, SEA_SECTORS,
-    createHorizon, buildHorizon, horizonSeed, horizonKey, horizonAltDeg, azimuthDeg, clearanceDeg, urbanIndex, seaSectors,
+    HORIZON_SAMPLES, FAR_RIDGE_MAX_DEG, SEA_SECTORS,
+    createHorizon, buildHorizon, setSkyline, openAzimuth, horizonSeed, horizonAltDeg, azimuthDeg, clearanceDeg, seaSectors,
 } from '../js/geo/horizon.js';
 import { refractionDeg } from '../js/astro/photometry.js';
 
@@ -20,7 +20,7 @@ function dir(altDeg, azDeg) {
 test('an empty profile is flat and disabled: every query is the mathematical horizon', () => {
     const h = createHorizon();
     assert.equal(h.n, HORIZON_SAMPLES);
-    for (const a of [h.far, h.near, h.sea, h.alt]) assert.ok(a instanceof Float32Array && a.length === HORIZON_SAMPLES);
+    for (const a of [h.far, h.sea, h.alt]) assert.ok(a instanceof Float32Array && a.length === HORIZON_SAMPLES);
     assert.equal(h.enabled, false);
     h.alt.fill(1);
     assert.equal(horizonAltDeg(h, 123), 0, 'disabled');
@@ -30,62 +30,39 @@ test('an empty profile is flat and disabled: every query is the mathematical hor
     assert.equal(horizonAltDeg(h, NaN), 0);
 });
 
-test('buildHorizon is deterministic per place (rounded to 0.1°) and differs between places', () => {
-    const a = buildHorizon(createHorizon(), ...PARIS, { urban: 0.5 });
-    const b = buildHorizon(createHorizon(), 48.8601, 2.3540, { urban: 0.5 });
-    assert.deepEqual(a.alt, b.alt, 'same 0.1° cell, same horizon');
-    const c = buildHorizon(createHorizon(), 48.9566, 2.3522, { urban: 0.5 });
-    assert.notDeepEqual(a.alt, c.alt);
+test('nothing on Earth is invented: without map data the horizon is flat everywhere', () => {
+    for (const [lat, lon] of [[48.86, 2.35], [39.74, -104.99], [64.1, -21.9], [-90, 0]]) {
+        const h = buildHorizon(createHorizon(), lat, lon, {});
+        assert.ok(h.alt.every((a) => a === 0) && h.far.every((a) => a === 0), `${lat},${lon}`);
+    }
+});
+
+test('Mars: a low ridge, deterministic per place (rounded to 0.1°), different between places', () => {
+    const at = (lat, lon) => buildHorizon(createHorizon(), lat, lon, { ridge: true });
+    const a = at(18.44, 77.45);
+    assert.deepEqual(a.alt, at(18.4447, 77.4508).alt, 'same 0.1° cell, same horizon');
+    assert.notDeepEqual(a.alt, at(18.6, 77.45).alt);
     assert.equal(horizonSeed(10, 180), horizonSeed(10, -180), 'the date line is one place');
     assert.notEqual(horizonSeed(10, 20), horizonSeed(20, 10));
-    assert.equal(a.version, 1);
-    assert.equal(a.key, horizonKey(...PARIS, { urban: 0.5 }));
-    buildHorizon(a, ...PARIS, { urban: 0.5 });
-    assert.equal(a.version, 2, 'every build bumps the version (the ground re-uploads its texture)');
+    assert.ok(a.alt.every((v) => v > 0 && v <= FAR_RIDGE_MAX_DEG + 1e-6) && Math.max(...a.alt) > 0.1);
 });
 
-test('the profile stays low: far ridge ≤ 0.5°, trees and roofs ≤ 1.2°, silhouette = max of both', () => {
-    for (const [lat, lon, urban] of [[48.86, 2.35, 1], [39.74, -104.99, 0.3], [-33.87, 151.21, 0], [64.1, -21.9, 0.6]]) {
-        const h = buildHorizon(createHorizon(), lat, lon, { urban });
-        let farMax = 0, nearMax = 0, nearSum = 0;
-        for (let i = 0; i < h.n; i++) {
-            assert.ok(h.far[i] >= 0 && h.far[i] <= FAR_RIDGE_MAX_DEG + 1e-6, `far ${h.far[i]}`);
-            assert.ok(h.near[i] >= 0 && h.near[i] <= NEAR_BAND_MAX_DEG + 1e-6, `near ${h.near[i]}`);
-            assert.equal(h.alt[i], Math.max(h.far[i], h.near[i]));
-            farMax = Math.max(farMax, h.far[i]);
-            nearMax = Math.max(nearMax, h.near[i]);
-            nearSum += h.near[i] > 0.05 ? 1 : 0;
-        }
-        assert.ok(farMax > 0.1, `a visible ridge at ${lat},${lon}`);
-        assert.ok(nearMax > 0.2 && nearSum / h.n > 0.15 && nearSum / h.n < 0.95, `a broken near band (${nearSum / h.n})`);
-    }
-});
-
-test('towns are wall-to-wall roofs, open country has fields between the woods', () => {
-    const cover = (urban) => {
-        const h = buildHorizon(createHorizon(), 45.1, 7.3, { urban });
-        return h.near.reduce((s, v) => s + (v > 0.05 ? 1 : 0), 0) / h.n;
-    };
-    assert.ok(cover(1) > cover(0) + 0.15, `urban ${cover(1)} vs rural ${cover(0)}`);
-});
-
-test('no trees beyond the tree line: the polar plateaus keep only the far ridge, towns their roofs', () => {
-    const cover = (lat, lon, urban = 0) => {
-        const h = buildHorizon(createHorizon(), lat, lon, { urban });
-        return h.near.reduce((s, v) => s + (v > 0.05 ? 1 : 0), 0) / h.n;
-    };
-    for (const [lat, lon] of [[-90, 0], [-75.1, 123.3], [-64.8, -64.1], [78.2, 15.6], [82.5, -62.3]]) {
-        assert.equal(cover(lat, lon), 0, `${lat},${lon}`);
-    }
-    assert.ok(cover(78.2, 15.6, 1) > 0.3, 'a polar town still has roofs');
-    for (const [lat, lon] of [[60.2, 24.9], [-54.8, -68.3], [45.1, 7.3]]) assert.ok(cover(lat, lon) > 0.15, `${lat},${lon}`);
+test('setSkyline installs the real skyline for every query and puts the plain one back', () => {
+    const h = buildHorizon(createHorizon(), 48.86, 2.35, {});
+    h.enabled = true;
+    const v = h.version;
+    setSkyline(h, new Float32Array(HORIZON_SAMPLES).fill(12));
+    assert.equal(horizonAltDeg(h, 200), 12);
+    assert.equal(h.version, v + 1, 'a change bumps the version');
+    setSkyline(h, null);
+    assert.equal(horizonAltDeg(h, 200), 0);
 });
 
 test('sea sectors: flat (no hills, no trees) where the far ground is water, land elsewhere', () => {
     // Water east of the observer's meridian (a north–south coast through the observer).
     const lon0 = 151.21;
     const water = (la, lo) => (lo > lon0 + 0.02 ? 1 : 0);
-    const h = buildHorizon(createHorizon(), -33.87, lon0, { water, urban: 0.5 });
+    const h = buildHorizon(createHorizon(), -33.87, lon0, { water });
     h.enabled = true;
     const at = (az) => h.sea[Math.round((az / 360) * h.n) % h.n];
     assert.ok(at(90) > 0.99 && at(60) > 0.99 && at(120) > 0.99, 'east is sea');
@@ -98,21 +75,6 @@ test('sea sectors: flat (no hills, no trees) where the far ground is water, land
     assert.equal(buildHorizon(createHorizon(), 0, 0, { water: () => { throw new Error('x'); } }).seaFrac, 0);
     const sec = seaSectors(-33.87, lon0, water);
     assert.equal(sec.length, SEA_SECTORS);
-});
-
-test('urbanIndex: a city centre is 1, a village or empty land 0, across the date line too', () => {
-    const list = [
-        { lat: 48.8566, lon: 2.3522, pop: 2_100_000 },
-        { lat: 45.0, lon: 7.0, pop: 9_000 },
-        { lat: -17.75, lon: 179.95, pop: 1_000_000 },
-    ];
-    close(urbanIndex(list, 48.86, 2.35), 1, 1e-9);
-    assert.equal(urbanIndex(list, 45.01, 7.0), 0, 'a village');
-    assert.equal(urbanIndex(list, 0, 0), 0);
-    assert.equal(urbanIndex([], 48.86, 2.35), 0);
-    assert.equal(urbanIndex(null, 48.86, 2.35), 0);
-    assert.ok(urbanIndex(list, -17.75, -179.98) > 0.5, 'the city across the date line counts');
-    assert.ok(urbanIndex(list, 49.1, 2.35) < urbanIndex(list, 48.9, 2.35), 'falls off with distance');
 });
 
 test('horizonAltDeg is linear between samples and wraps at north', () => {
@@ -142,4 +104,18 @@ test('azimuthDeg and clearanceDeg: north 0°, east 90°; clearance = refracted a
     close(clearanceDeg(null, d, UP, NORTH, EAST, 1), 0.2 + refractionDeg(0.2), 1e-9, 'no landscape: the mathematical horizon');
     h.enabled = false;
     close(clearanceDeg(h, d, UP, NORTH, EAST, 1), 0.2 + refractionDeg(0.2), 1e-9, 'layer off');
+});
+
+test('openAzimuth keeps an open view, turns from a wall to the nearest gap, and does nothing without a skyline', () => {
+    const h = createHorizon(), n = HORIZON_SAMPLES;
+    h.enabled = true;
+    assert.equal(openAzimuth(h, 200), 200, 'flat');
+    // A street running 40° / 220° between walls 60° high.
+    setSkyline(h, Float32Array.from({ length: n }, (_, i) => { const az = i * 360 / n; return Math.min(Math.abs(az - 40), Math.abs(az - 220)) < 28 ? 8 : 60; }));
+    assert.equal(openAzimuth(h, 42), 42, 'already down the street');
+    const turned = openAzimuth(h, 170);
+    assert.ok(Math.abs(turned - 220) <= 25, `the nearer end of the street (${turned})`);
+    h.enabled = false;
+    assert.equal(openAzimuth(h, 170), 170, 'layer off');
+    assert.equal(openAzimuth(null, 170), 170);
 });

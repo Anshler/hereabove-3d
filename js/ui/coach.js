@@ -1,52 +1,68 @@
 /**
- * Coach marks (ROADMAP first-run-touch-onboarding): three one-sentence tips, each a spotlight cut
- * out of a dimmed screen around what it names: a world (its label, or its row in Up now: the
- * highest up other than the Sun), the time bar's scrubber, the Globe | Sky | Map switch.
+ * Tips without a veil: one small card at a time in the corner, at the moment it helps, and nothing dimmed or blocked.
+ * Each is gone for good once its thing was done or the card dismissed (prefs `tipsDone`), and the next one waits a
+ * while. On the street: is this your place, look around, rise, see another light, listen, and that the interface
+ * steps back. On the globe: meet a world, go down to the street. `ui.showTips()` starts them over; Esc closes one.
  *
- * They run once (prefs `coachSeen`) after the first visit's intro (or when ready under reduced
- * motion), never in text mode, a tour or the hidden interface; `ui.showTips()` replays them. Esc,
- * Skip or a tap outside ends them; the spotlight or Next moves on. The tip is a modal dialog (focus
- * on Next, trapped, restored), each step announced; a missing target skips its step. The geometry
- * helpers (`featuredWorld`, `spotRect`, `placeTip`) are pure. Returning visitors (introSeen,
- * `uiVersion` < 2) get one 'what moved' toast when ready.
+ * Whoever knew the old tabs (introSeen, `uiVersion` < 2) gets one 'what moved' message when ready.
  *
  * @module ui/coach
  */
 
-import { h, on, trapFocus } from './dom.js';
+import { h, on, setText } from './dom.js';
+import { icon } from './icons.js';
 import { load as loadPref, save as savePref } from '../core/prefs.js';
 import { t, N_ } from '../core/i18n.js';
+import { seeNow } from '../astro/visibility.js';
+import { lightNow } from '../astro/light.js';
+import { isGuessedPlace, canLift } from '../core/store.js';
 
-const PAD = 6;
-const GAP = 12;
-const MARGIN = 12;
+/** Between two tips, and from the moment one could help until it shows (ms). */
+const GAP_MS = 9000, SETTLE_MS = 1400;
+/** The interface stays up this long for a new card. */
+const READ_MS = 14000;
+/** What someone who has been here before the cards already knows. */
+const KNOWN = ['place', 'look', 'rise', 'world', 'street'];
 
-/** The steps: [id, title, text with a mouse, text on touch] (English; t() where shown); the world step's text names its target. */
-export const COACH_STEPS = Object.freeze([
-    ['world', N_('Meet a world'), N_('Click a world, at the end of its beam or in Up now, to see where it is, when it rises and how to find it. Keys 1–9 pick one too.'),
-        N_('Tap a world, at the end of its beam or in Up now, to see where it is, when it rises and how to find it.')],
-    ['time', N_('Travel in time'), N_('Drag the time bar to move through hours and days. Space plays and pauses; Now brings you back.'),
-        N_('Drag the time bar to move through hours and days. ▶ plays time; Now brings you back.')],
-    ['view', N_('Choose a view'), N_('Globe, Sky or Map: choose how you look. V switches Globe and Sky; M opens the map.'),
-        N_('Globe, Sky or Map: choose how you look.')],
-]);
+const sky = (s) => s.view?.mode === 'sky' && s.host?.id === 'earth';
+const globe = (s) => s.view?.mode === 'orbit' && (s.view.vantage ?? 'none') === 'none' && !s.view.system;
+const GUESS = N_('This is {city}, a guess from your clock. Your own street is a search away.');
+const LISTEN = N_('Wind, rain, birds or crickets, as the hour and the weather have it.');
+const DOWN = N_('Go down through the air and see this sky from the ground.');
+/** The tips in order: [id, when it can help, title, text with a mouse, text on touch] (English; t() where shown). */
+export const TIPS = Object.freeze([
+    ['place', (s) => isGuessedPlace(s.observer) && (sky(s) || globe(s)), N_('Is this your place?'), GUESS, GUESS],
+    ['look', sky, N_('Look around'), N_('Drag the picture to turn. Scroll to come closer.'), N_('Drag the picture to turn. Pinch to come closer.')],
+    ['rise', (s) => sky(s) && canLift(s) && s.status.scenery === 'ready', N_('Rise above the rooftops'),
+        N_('Hold Space to rise, Shift to come back down.'), N_('Hold ↑ to rise, ↓ to come back down.')],
+    ['light', sky, N_('See it in another light'), N_('One press, and the day runs on to that hour while you watch.'), N_('One tap, and the day runs on to that hour while you watch.')],
+    ['sound', (s) => sky(s) && !!(globalThis.AudioContext ?? globalThis.webkitAudioContext), N_('Listen to the place'), LISTEN, LISTEN],
+    ['still', (s, seen) => sky(s) && !!seen.woke, N_('Sit back'), N_('Leave the mouse alone for a moment and the interface steps back. Any movement brings it back.'),
+        N_('Leave the screen alone for a moment and the interface steps back. A touch brings it back.')],
+    ['world', globe, N_('Meet a world'), N_('Click {world}, at the end of its beam or in Up now, to see where it is and when it rises.'),
+        N_('Tap {world}, at the end of its beam or in Up now, to see where it is and when it rises.')],
+    ['street', globe, N_('Stand on the street'), DOWN, DOWN],
+].map(Object.freeze));
 
-/** A world the eye cannot pick out: lost in the Sun's glare, or fainter than a city sky shows. */
-const hardToSee = (b) => b.id !== 'moon' && b.id !== 'sun' && ((Number.isFinite(b.elongDeg) && b.elongDeg > 0 && b.elongDeg < 15) || (Number.isFinite(b.mag) && b.mag > 4));
+/** The next tip that helps now and is not done, or null. Pure. */
+export function nextTip(state, done, seen = {}) {
+    return TIPS.find(([id, when]) => !done.includes(id) && when(state, seen)) ?? null;
+}
 
 /**
- * The world to point at: the highest above the horizon other than the Sun that can be seen, else
- * the Sun, else one that cannot (Mercury 3° from the Sun, Neptune), else the Moon. Pure.
- * @param {any[]|null|undefined} bodies Snapshot bodies
+ * The world to point at: the highest above the horizon that is easy to see (astro/visibility.js),
+ * else Venus by day, else the Sun, else one that cannot be seen by eye now, else the Moon. Pure.
+ * @param {any} snap Snapshot
  * @param {(b:any) => {alt:number}} altAz
- * @returns {string[]} body ids, best first: the visible ones above the horizon by altitude, the
- *   Sun, then the ones hard to see
+ * @returns {string[]} body ids, best first, each group by altitude
  */
-export function featuredWorld(bodies, altAz) {
+export function featuredWorld(snap, altAz) {
     const up = [];
-    for (const b of bodies || []) {
+    for (const b of snap?.bodies || []) {
         const a = altAz(b)?.alt;
-        if (Number.isFinite(a) && a > 0) up.push([b.id, b.id === 'sun' ? -1 : hardToSee(b) ? a - 1000 : a]);
+        if (!(a > 0)) continue;
+        const see = b.id === 'sun' ? 'sun' : seeNow(b, snap);
+        up.push([b.id, a + (see === 'eye' ? 3000 : see === 'day' ? 2000 : see === 'sun' ? 1000 : 0)]);
     }
     up.sort((p, q) => q[1] - p[1]);
     const ids = up.map((p) => p[0]);
@@ -55,190 +71,106 @@ export function featuredWorld(bodies, altAz) {
 }
 
 /**
- * The spotlight around a target rect: padded, clamped to the viewport. Pure.
- * @param {{left:number, top:number, width:number, height:number}} r
- * @param {{w:number, h:number}} view
- * @param {number} [pad]
- */
-export function spotRect(r, view, pad = PAD) {
-    const x0 = Math.max(2, r.left - pad), y0 = Math.max(2, r.top - pad);
-    const x1 = Math.min(view.w - 2, r.left + r.width + pad), y1 = Math.min(view.h - 2, r.top + r.height + pad);
-    return { left: x0, top: y0, width: Math.max(0, x1 - x0), height: Math.max(0, y1 - y0) };
-}
-
-/**
- * Where the tip goes: below the spotlight when it fits, else above, else whichever side has more
- * room; centred on it and kept inside the viewport. Pure.
- * @param {{left:number, top:number, width:number, height:number}} spot
- * @param {{w:number, h:number}} tip
- * @param {{w:number, h:number}} view
- * @returns {{x:number, y:number, side:'below'|'above'}}
- */
-export function placeTip(spot, tip, view) {
-    const below = view.h - (spot.top + spot.height) - GAP - MARGIN;
-    const above = spot.top - GAP - MARGIN;
-    const side = below >= tip.h || below >= above ? 'below' : 'above';
-    let y = side === 'below' ? spot.top + spot.height + GAP : spot.top - GAP - tip.h;
-    y = Math.max(MARGIN, Math.min(view.h - MARGIN - tip.h, y));
-    let x = spot.left + spot.width / 2 - tip.w / 2;
-    x = Math.max(MARGIN, Math.min(view.w - MARGIN - tip.w, x));
-    return { x: Math.round(x), y: Math.round(y), side };
-}
-
-/** A target that is laid out and wholly on screen. */
-function visible(el) {
-    if (!el || !el.isConnected) return false;
-    const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
-}
-
-/**
- * Mounts the coach marks (nothing is drawn until they start).
+ * Mounts the tips (nothing is drawn until one helps).
  * @param {HTMLElement} root the overlay container inside #ui-root
- * @param {any} ctx UiCtx (store, bus, ui, env)
- * @returns {{start(force?: boolean): void, stop(): void, destroy(): void}}
+ * @param {any} ctx UiCtx (store, bus, clock, ui, env)
+ * @returns {{destroy(): void}}
  */
 export function mountCoach(root, ctx) {
-    const { store, bus, ui } = ctx;
-    const offs = [];
-    const spot = h('div', { class: 'coach__spot', 'aria-hidden': 'true' });
-    const count = h('p', { class: 'coach__count' });
-    const title = h('h2', { class: 'coach__title', id: 'coach-title' });
-    const text = h('p', { class: 'coach__text' });
-    const skipBtn = h('button', { class: 'btn btn--ghost btn--sm', type: 'button' }, t('Skip'));
-    const nextBtn = h('button', { class: 'btn btn--primary btn--sm', type: 'button' }, t('Next'));
-    const tip = h('div', { class: 'coach__tip glass', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'coach-title' },
-        count, title, text, h('div', { class: 'coach__acts' }, skipBtn, nextBtn));
-    const layer = h('div', { class: 'coach', hidden: true }, spot, tip);
-    root.appendChild(layer);
+    const { store, bus, ui, clock } = ctx;
+    const title = h('h2', { class: 'tip__title', id: 'tip-title' }), text = h('p', { class: 'tip__text' }), acts = h('div', { class: 'tip__acts' });
+    const shut = h('button', { class: 'icon-btn icon-btn--sm tip__x', type: 'button', 'aria-label': t('Got it') }, icon('close', { size: 16 }));
+    const card = h('section', { class: 'tip glass', 'aria-labelledby': 'tip-title', hidden: true }, title, shut, text, acts);
+    root.appendChild(card);
 
-    let steps = [];
-    let index = -1;
-    let target = null;
-    let release = null;
-    let poll = 0;
-    let startTimer = 0;
-    const coarse = () => !!store.get().status?.coarse;
-    const view = () => ({ w: innerWidth, h: innerHeight });
+    let done = loadPref('tipsDone', null);
+    if (!Array.isArray(done)) savePref('tipsDone', done = loadPref('coachSeen', false) || loadPref('introSeen', false) ? KNOWN.slice() : []);
+    let cur = null, timer = 0, from = performance.now();
+    const seen = { woke: false, asked: false, drag: null };
+    const quiet = ctx.env?.tips === false;
 
-    /** The step's target element, or null when it is not on screen. */
-    function find(id) {
-        const q = (sel) => root.ownerDocument.querySelector(sel);
-        if (id === 'time') return visible(q('.ui .tb-scrub')) ? q('.ui .tb-scrub') : null;
-        if (id === 'view') return visible(q('.ui .seg--view')) ? q('.ui .seg--view') : null;
-        const ids = featuredWorld(ui.snap?.bodies, ui.altAz);
-        const panel = q('.ui .panel')?.getBoundingClientRect();
-        for (const sel of ['#labels-root .lbl--body[data-id="?"]:not(.is-hidden, .is-below)', '.ui .tabpanel--sky:not([hidden]) .body-row[data-id="?"]']) {
-            for (const b of ids) {
-                const el = q(sel.replace('?', b));
-                // A beam label under the desktop panel does not count.
-                if (visible(el) && !(sel.startsWith('#labels') && panel && el.getBoundingClientRect().right > panel.left && ui.layout === 'desktop')) return el;
-            }
-        }
-        return null;
+    const btn = (label, run, cls = 'btn--soft') => h('button', { class: `btn ${cls} btn--sm`, type: 'button', onClick: run }, label);
+    /** A card's buttons. */
+    const buttons = {
+        place: () => [btn(t('Use my location'), () => ui.act('locateMe')), btn(t('Choose a place'), () => ui.openPalette()), btn(t('Yes, it is'), () => finish('place'), 'btn--ghost')],
+        light: () => {
+            const id = lightNow(clock.tMs, store.get().observer) === 'golden' ? 'dusk' : 'golden';
+            return [btn(id === 'golden' ? t('Golden hour') : t('Blue hour'), () => { ui.act('goToLight', id); finish('light'); }, 'btn--primary')];
+        },
+        sound: () => [btn(t('Turn the sound on'), () => { ui.act('setSound', true); finish('sound'); }, 'btn--primary')],
+        street: () => [btn(t('Take me there'), () => { ui.act('setViewMode', 'sky'); finish('street'); }, 'btn--primary')],
+    };
+
+    const free = () => {
+        const s = store.get(), u = s.ui;
+        return s.status.phase === 'ready' && !s.status.introPlaying && s.status.webgl !== false && ui.layout !== 'text'
+            && !(u.trip || u.tour || u.cinema || u.palette || u.help || u.scope || u.ruler || u.aim || u.expose || u.eclipse) && !(ui.layout === 'mobile' && u.sheet !== 'peek');
+    };
+    /** The rest of the interface makes room for the card (css --tip-h). */
+    const room = () => ui.root.style.setProperty('--tip-h', card.hidden ? '0px' : `${card.offsetHeight + 8}px`);
+
+    function put(tip) {
+        cur = tip;
+        const [id, , head, fine, touch] = tip;
+        setText(title, t(head));
+        setText(text, t(store.get().status.coarse ? touch : fine, { city: ui.placeShort(store.get().observer), world: ui.bodySubject(featuredWorld(ui.snap, ui.altAz)[0], false) }));
+        acts.replaceChildren(...(buttons[id]?.() ?? []));
+        acts.hidden = !acts.children.length;
+        card.dataset.tip = id;
+        card.hidden = false;
+        room();
+        ui.stayUp?.(READ_MS);
+        bus.emit('announce', `${title.textContent}. ${text.textContent}`);
     }
-
-    function measure() {
-        if (!target) return;
-        if (!target.isConnected) { target = null; return; }
-        const v = view();
-        const s = spotRect(target.getBoundingClientRect(), v);
-        spot.style.cssText = `left:${s.left}px;top:${s.top}px;width:${s.width}px;height:${s.height}px`;
-        const p = placeTip(s, { w: tip.offsetWidth, h: tip.offsetHeight }, v);
-        tip.style.left = `${p.x}px`;
-        tip.style.top = `${p.y}px`;
-        tip.dataset.side = p.side;
+    function hide() {
+        cur = null;
+        if (card.contains(document.activeElement)) /** @type {HTMLElement} */ (document.activeElement).blur();
+        card.hidden = true;
+        room();
+        ui.stayUp?.(0);
     }
-
-    function show(i) {
-        while (i < steps.length) {
-            const el = find(steps[i][0]);
-            if (el) {
-                index = i;
-                target = el;
-                const [, head, fine, touch] = steps[i];
-                count.textContent = t('Tip {n} of {total}', { n: i + 1, total: steps.length });
-                title.textContent = t(head);
-                text.textContent = t(coarse() ? touch : fine);
-                nextBtn.textContent = i === steps.length - 1 ? t('Done') : t('Next');
-                measure();
-                bus.emit('announce', `${title.textContent}. ${text.textContent}`);
-                return;
-            }
-            i += 1;
-        }
-        stop();
+    /** Done, or dismissed: gone for good. */
+    function finish(id) {
+        if (!done.includes(id)) { done = [...done, id]; savePref('tipsDone', done); }
+        if (cur?.[0] === id) { hide(); from = performance.now() + GAP_MS - SETTLE_MS; ui.emit('coach', id); }
+        check();
     }
-
-    function start(force = false) {
-        clearTimeout(startTimer);
-        if (!layer.hidden) return;
+    function check() {
+        clearTimeout(timer);
+        if (quiet && !seen.asked) return;
         const s = store.get();
-        if (!force && loadPref('coachSeen', false)) return;
-        if (ui.layout === 'text' || s.status?.webgl === false || s.ui?.tour || s.ui?.cinema || s.status?.introPlaying) return;
-        // The phone's sheet comes down to its peek, where the chips and the time bar are.
-        const wait = ui.layout === 'mobile' && s.ui?.sheet !== 'peek' ? 380 : 0;
-        if (wait) store.set({ ui: { ...s.ui, sheet: 'peek' } });
-        startTimer = setTimeout(() => {
-            steps = COACH_STEPS.slice();
-            layer.hidden = false;
-            document.body.classList.add('is-coaching');
-            show(0);
-            if (layer.hidden) return;   // nothing to point at
-            release = trapFocus(tip, { initial: nextBtn });
-            poll = setInterval(measure, 250);
-        }, wait);
+        if (cur && !(free() && cur[1](s, seen))) hide();
+        if (cur) return;
+        const tip = free() ? nextTip(s, done, seen) : null;
+        if (!tip) return;
+        const wait = from + SETTLE_MS - performance.now();
+        if (wait > 0 || s.ui.still) timer = setTimeout(check, Math.max(wait, 500));
+        else put(tip);
     }
 
-    function stop() {
-        clearTimeout(startTimer);
-        if (layer.hidden) return;
-        layer.hidden = true;
-        document.body.classList.remove('is-coaching');
-        clearInterval(poll);
-        target = null;
-        index = -1;
-        savePref('coachSeen', true);
-        release?.();
-        release = null;
-        ui.emit('coach', 'done');
-    }
-
-    const next = () => show(index + 1);
-    offs.push(on(nextBtn, 'click', next));
-    offs.push(on(skipBtn, 'click', stop));
-    offs.push(on(tip, 'keydown', (e) => {
-        if (e.key !== 'Escape') return;
-        e.preventDefault();
-        e.stopPropagation();
-        stop();
-    }));
-    // A tap on the spotlight is 'next'; anywhere else outside the tip ends the tips.
-    offs.push(on(layer, 'click', (e) => {
-        if (tip.contains(/** @type {Node} */ (e.target))) return;
-        const r = spot.getBoundingClientRect();
-        const inSpot = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
-        if (inSpot) next();
-        else stop();
-    }));
-    offs.push(on(window, 'resize', measure));
-    // A tour, the hidden interface or text mode ends them.
-    offs.push(store.subscribe((s) => `${!!s.ui?.tour}|${!!s.ui?.cinema}|${s.status?.webgl}`, () => {
-        const s = store.get();
-        if (s.ui?.tour || s.ui?.cinema || s.status?.webgl === false) stop();
-    }));
-
-    // The first visit: after the intro, or once ready when reduced motion skips it.
-    if (ctx.env?.firstRun && !loadPref('coachSeen', false)) {
-        let armed = true;
-        const arm = (ms) => {
-            if (!armed) return;
-            armed = false;
-            startTimer = setTimeout(() => start(false), ms);
-        };
-        if (ctx.env.reducedMotion) offs.push(store.subscribe((s) => s.status?.phase, (p) => { if (p === 'ready') arm(1200); }, { immediate: true }));
-        else offs.push(bus.on('intro', (p) => { if (p === 'done') arm(1500); }));
-    }
+    const scene = document.getElementById('scene');
+    const offs = [
+        on(shut, 'click', () => cur && finish(cur[0])),
+        // What they are about, done: no card for it any more.
+        store.subscribe((s) => s.observer, (o) => { if (!isGuessedPlace(o)) finish('place'); }),
+        store.subscribe((s) => s.view.mode, (m) => { if (m === 'sky') finish('street'); }),
+        store.subscribe((s) => s.selection, (id) => { if (id) finish('world'); }),
+        store.subscribe((s) => !!s.display.sound, (v) => { if (v) finish('sound'); }),
+        store.subscribe((s) => s.ui.still, (v, was) => { if (was && !v) { seen.woke = true; check(); } }),
+        bus.on('eye', (e) => { if (e.moving) finish('rise'); }),
+        ui.on('light', () => finish('light')),
+        on(window, 'pointermove', (e) => {
+            if (!e.buttons) { seen.drag = null; return; }
+            if (e.target !== scene || store.get().view.mode !== 'sky' || store.get().status.introPlaying) return;
+            seen.drag ??= [e.clientX, e.clientY];
+            if (Math.hypot(e.clientX - seen.drag[0], e.clientY - seen.drag[1]) > 60) { seen.drag = null; finish('look'); }
+        }, { passive: true }),
+        store.subscribe((s) => s.status.introPlaying, (v) => { if (!v) from = performance.now(); }),
+        // A new place first has the picture to itself.
+        store.subscribe((s) => s.ui.trip, (v) => { if (!v) from = performance.now() + GAP_MS; }),
+        ...[(s) => s.view, (s) => s.status, (s) => s.ui, (s) => s.host].map((sel) => store.subscribe(sel, check)),
+        on(window, 'resize', room),
+    ];
 
     // What moved in the redesign, said once to those who knew the old tabs.
     const moved = (p) => {
@@ -250,16 +182,11 @@ export function mountCoach(root, ctx) {
     };
     offs.push(store.subscribe((s) => s.status?.phase, moved, { immediate: true }));
 
-    ui.showTips = () => start(true);
-    ui.coachOpen = () => !layer.hidden;
-    return {
-        start, stop,
-        destroy() {
-            offs.forEach((off) => off());
-            clearTimeout(startTimer);
-            clearInterval(poll);
-            release?.();
-            layer.remove();
-        },
-    };
+    ui.showTips = () => { done = []; seen.asked = seen.woke = true; from = 0; savePref('tipsDone', done); check(); };
+    ui.coachOpen = () => !card.hidden;
+    /** Esc. @returns {boolean} there was one to close */
+    ui.closeTip = () => { if (!cur) return false; finish(cur[0]); return true; };
+    room();
+    check();
+    return { destroy() { offs.forEach((off) => off()); clearTimeout(timer); card.remove(); } };
 }

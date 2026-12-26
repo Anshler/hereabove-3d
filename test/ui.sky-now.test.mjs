@@ -2,9 +2,10 @@
 // panels name the eclipse from snap.eclipse.moonLitFraction instead.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lunarEclipseState, moonPhaseName, moonEclipseText, solarEclipseState, solarDiscGeometry, shownMag, subText, downText } from '../js/ui/sky-now.js';
+import { lunarEclipseState, moonPhaseName, moonEclipseText, solarEclipseState, solarDiscGeometry, shownMag, subText, downText, rowOrder, SEE } from '../js/ui/sky-now.js';
 import { AE } from '../js/astro/ae.js';
 import { createSnapshot, computeSnapshot } from '../js/astro/snapshot.js';
+import { seeNow } from '../js/astro/visibility.js';
 
 test('lunarEclipseState: total, partial and none', () => {
     assert.deepEqual(lunarEclipseState({ eclipse: { lunar: true, moonLitFraction: 0 } }),
@@ -114,4 +115,20 @@ test('a body that never rises: "stays down" on the right, only its magnitude bel
     assert.equal(subText(never, 'Stays below the horizon', false, 'mag 0.6'), 'mag 0.6');
     assert.equal(subText({ status: 'normal', nextRiseMs: 5e6 }, 'Rises 21:03', false, 'mag 0.6'), 'Rises 21:03 · mag 0.6');
     assert.equal(subText({ status: 'circumpolar', nextRiseMs: null }, 'Up all day', true, ''), 'Up all day');
+});
+
+test('Up now in plain words: a body that is up says what it takes to see it, the easy ones first', () => {
+    assert.equal(subText({ status: 'normal' }, 'Sets 03:52', true, SEE.binoculars), 'Sets 03:52 · needs binoculars');
+    // Hanoi, 26 Dec 2026, 21:20: by altitude alone the list led with Uranus.
+    const snap = computeSnapshot(Date.parse('2026-12-26T14:20:00Z'), { latDeg: 21.0285, lonDeg: 105.8542, elevM: 15 }, createSnapshot(), { detail: 'full' });
+    snap.skyglow.limitMag = 3.2;
+    const rows = snap.bodies.map((b) => {
+        const see = b.above ? seeNow(b, snap) : null;
+        return { id: b.id, up: b.above, easy: !see || see === 'eye', alt: b.altDeg, rise: 9e15, see };
+    }).sort(rowOrder).filter((r) => r.up);
+    assert.deepEqual(rows.map((r) => [r.id, SEE[r.see]]), [['saturn', 'easy to see'], ['moon', 'easy to see'], ['jupiter', 'easy to see'],
+        ['uranus', 'needs binoculars'], ['neptune', 'needs a telescope']]);
+    // Down: the next to rise first, after everything that is up.
+    const down = [{ id: 'a', up: false, easy: true, alt: -5, rise: 9 }, { id: 'b', up: false, easy: true, alt: -50, rise: 3 }, { id: 'c', up: true, easy: false, alt: 1, rise: 0 }];
+    assert.deepEqual(down.sort(rowOrder).map((r) => r.id), ['c', 'b', 'a']);
 });

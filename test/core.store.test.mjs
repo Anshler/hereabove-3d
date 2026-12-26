@@ -1,7 +1,7 @@
 // Tests for js/core/store.js.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createStore, DEFAULT_STATE } from '../js/core/store.js';
+import { createStore, canLift, imaginedWeather, DEFAULT_STATE } from '../js/core/store.js';
 
 test('DEFAULT_STATE matches the spec and is deeply frozen', () => {
     assert.deepEqual(DEFAULT_STATE.observer, {
@@ -9,21 +9,40 @@ test('DEFAULT_STATE matches the spec and is deeply frozen', () => {
         tz: 'Europe/London', tzApprox: false, source: 'default',
     });
     assert.equal(DEFAULT_STATE.selection, null);
-    assert.deepEqual(DEFAULT_STATE.view, { mode: 'orbit', earthLock: true, track: 'none', vantage: 'none', system: false });
+    assert.deepEqual(DEFAULT_STATE.view, { mode: 'orbit', earthLock: true, track: 'none', vantage: 'none', system: false, eyeM: 1.7, wx: 'real' });
     assert.deepEqual(DEFAULT_STATE.layers, {
         beams: true, ghostBeams: true, sunMoonBeams: true, stars: true, constellations: true, constellationNames: true, starNames: true,
         milkyWay: true, clouds: true, atmosphere: true, ecliptic: false, eqGrid: false, altAzGrid: true, horizon: true, footprint: false,
-        subpoints: false, trails: false, labels: true, landscape: true, spacecraft: false, deepSky: true, precession: false, sunPath: false, meteors: true, satellites: true,
+        subpoints: false, trails: false, labels: true, landscape: true, spacecraft: false, deepSky: true, precession: false, sunPath: false, meteors: true, satellites: true, weather: true,
     });
-    assert.deepEqual(DEFAULT_STATE.display, { tzMode: 'observer', hour12: false, skyDark: 'auto', aurora: 'typical', red: false });
+    assert.deepEqual(DEFAULT_STATE.display, { tzMode: 'observer', hour12: false, skyDark: 'auto', aurora: 'typical', red: false, fade: true, lively: true, sound: false, music: true, volume: 70 });
     assert.deepEqual(DEFAULT_STATE.quality, { setting: 'auto', active: 'medium', ceiling: 'medium' });
-    assert.deepEqual(DEFAULT_STATE.ui, { panel: 'sky', sheet: 'peek', cinema: false, help: false, palette: false, eclipse: null, tour: null, scope: null });
+    assert.deepEqual(DEFAULT_STATE.ui, { panel: 'sky', sheet: 'peek', cinema: false, help: false, palette: false, eclipse: null, tour: null, scope: null, chase: null, trip: false, still: false });
     assert.deepEqual(DEFAULT_STATE.status, {
-        phase: 'boot', progress: 0, webgl: true, onlineSearch: 'unknown', reducedMotion: false, coarse: false, introPlaying: false,
+        phase: 'boot', progress: 0, webgl: true, onlineSearch: 'unknown', reducedMotion: false, coarse: false, introPlaying: false, scenery: 'none',
     });
     assert.ok(Object.isFrozen(DEFAULT_STATE));
     assert.ok(Object.isFrozen(DEFAULT_STATE.layers));
     assert.throws(() => { DEFAULT_STATE.layers.beams = false; }, TypeError);
+});
+
+test('canLift: only the 3D sky view on Earth, with its surroundings there or on their way', () => {
+    const at = (view, status, host = {}) => canLift(createStore({ view, status, host }).get());
+    assert.equal(canLift(DEFAULT_STATE), false);
+    assert.equal(at({ mode: 'sky' }, { scenery: 'ready' }), true);
+    assert.equal(at({ mode: 'sky' }, { scenery: 'loading' }), true);
+    for (const scenery of ['off', 'none']) assert.equal(at({ mode: 'sky' }, { scenery }), false, scenery);
+    for (const mode of ['orbit', 'map']) assert.equal(at({ mode }, { scenery: 'ready' }), false, mode);
+    assert.equal(at({ mode: 'sky' }, { scenery: 'ready' }, { id: 'mars' }), false, 'Mars');
+    assert.equal(at({ mode: 'sky' }, { scenery: 'ready', webgl: false }), false, 'text mode');
+});
+
+test('imaginedWeather: only where its weather is drawn, the sky view on Earth with the layer on', () => {
+    const at = (view, more = {}) => imaginedWeather(createStore({ view: { wx: 'snow', ...view }, ...more }).get());
+    assert.equal(at({ mode: 'sky' }), 'snow');
+    assert.equal(at({ mode: 'orbit' }), 'real');
+    assert.equal(at({ mode: 'sky' }, { host: { id: 'mars' } }), 'real');
+    assert.equal(at({ mode: 'sky' }, { layers: { weather: false } }), 'real');
 });
 
 test('createStore merges a partial initial state over the defaults', () => {

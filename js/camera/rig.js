@@ -5,7 +5,7 @@
  *
  *   createRig(rc, {dom, reducedMotion}) → { camera, mode, skyBlend, tweening, dragging,
  *     setMode(mode, {animate, look}) → Promise, setEarthLock(on), flyToDir(dirS, {distance, animate, durationMs}) → Promise,
- *     frameDir(dirS, {animate, durationMs, point}) → Promise, centerAt(ndcX, ndcY, {animate, fovFactor}) → Promise,
+ *     frameDir(dirS, {animate, durationMs, point, show}) → Promise, centerAt(ndcX, ndcY, {animate, fovFactor}) → Promise,
  *     flyToLatLon(latDeg, lonDeg, {distance=3.2, animate, durationMs}) → Promise, home({animate}) → Promise,
  *     update(dtMs, snap) → boolean, getView() → CamView, setView(cam), onInteract(cb) → off, onClick(cb) → off,
  *     nudge(dxDeg, dyDeg), zoom(factor), zoomAt(factor, ndcX, ndcY), setViewInsets({left, right, top, bottom}),
@@ -98,10 +98,13 @@ import {
 const DEG = Math.PI / 180;
 const ORBIT_FOV = 45;
 const SKY_FOV = 70;
-/** Sky-view field-of-view floor: the telescope zoom (Jupiter's disc ~45 px across at 0.2° on 900 px). */
-export const SKY_FOV_MIN = 0.2;
+/**
+ * Sky-view field-of-view floor: the telescope zoom (Mars at 14″ is ~175 px across on 900 px). A pixel
+ * is 0.08″ there, near what float32 directions hold (~0.01″).
+ */
+export const SKY_FOV_MIN = 0.02;
 const SKY_FOV_MAX = 100;
-const SKY_ALT_MIN = -10;
+const SKY_ALT_MIN = -60;
 const SKY_ALT_MAX = 89;
 /** A look tracking left above SKY_ALT_MAX (a body near the zenith) may stay up to this (altCeil). */
 const SKY_ALT_TRACKED_MAX = 89.99;
@@ -125,7 +128,8 @@ const MODE_MS = 1800;
 // in. Up here the globe's rim sits several degrees below the sky-view horizon, so a half-faded
 // globe in view showed a second, polygon-edged horizon (and the atmosphere's limb glow, white on
 // the low tier). With these curves the rim stays out of view until the cover is complete, for any
-// look altitude (−10° … 89°), sky FOV up to 100° and aspect up to 2.4. The pitch still starts as
+// look altitude (−60° … 89°; the lower the look, the wider the margin), sky FOV up to 100° and aspect
+// up to 2.4. The pitch still starts as
 // early as that allows, so at night (near-black ground) the horizon's glow follows within ~0.1 s.
 const DESCENT_BLEND = [0, 0.9];
 const DESCENT_PITCH = [0.31, 0.8];
@@ -141,6 +145,18 @@ const DOUBLE_PX = 10;
 const FRAME_FILL = 0.7;
 const FRAME_LIMB = 0.85;
 const FRAME_FIT = 0.75;
+// The beam framing (beamPos): cos 60° off the body, at least BEAM_DIST out, the globe within BEAM_FIT
+// of the free area's narrower side, the pin facing the camera by BEAM_PIN (cosine) or more. In px:
+// enough beam on screen, and what the body's marker, its name on the right and the top bar take.
+const BEAM_SIN = 0.5;
+const BEAM_COS = Math.sqrt(1 - BEAM_SIN * BEAM_SIN);
+const BEAM_DIST = 4.2;
+const BEAM_FIT = 0.9;
+const BEAM_PIN = 0.45;
+const BEAM_ROOM = 220;
+const BEAM_EDGE = 40;
+const BEAM_TOP = 90;
+const BEAM_NAME = 95;
 // Sky view: a double-click on empty sky glides there and narrows the field by this factor.
 const SKY_DBL_ZOOM = 0.6;
 // follow(): the chase pose (altitude in Earth radii, angles in degrees), the approach from the
@@ -518,7 +534,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
     }
 
     function setFov(f) {
-        if (Math.abs(camera.fov - f) > 1e-6 * f) {   // relative: the telescope zoom reaches 0.2°
+        if (Math.abs(camera.fov - f) > 1e-6 * f) {   // relative: the telescope zoom reaches SKY_FOV_MIN
             camera.fov = f;
             camera.updateProjectionMatrix();
         }
@@ -1742,7 +1758,9 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
             const decay = Math.exp(-dt / 220);
             sky.vAz *= decay;
             sky.vAlt *= decay;
-            if (Math.abs(sky.vAz) < 1e-4 && Math.abs(sky.vAlt) < 1e-4) sky.vAz = sky.vAlt = 0;
+            // Stopped below about a pixel per frame at any field.
+            const vMin = 1e-4 * Math.min(1, sky.fov / SKY_FOV);
+            if (Math.abs(sky.vAz) < vMin && Math.abs(sky.vAlt) < vMin) sky.vAz = sky.vAlt = 0;
             moved = true;
         }
         // Ease the look toward its targets (keyboard nudges, wheel zoom).
@@ -1765,7 +1783,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
             return true;
         }
         const dAz = wrap180(sky.azT - sky.az), dAlt = sky.altT - sky.alt, dF = sky.fovT - sky.fov;
-        // Settled to well under a pixel at any field (1e-4° is half a pixel at the 0.2° floor).
+        // Settled to well under a pixel at any field (1e-4° is half a pixel at 0.2°).
         const eps = Math.min(1e-4, 2e-6 * sky.fov);
         if (Math.abs(dAz) > eps || Math.abs(dAlt) > eps || Math.abs(dF) > eps) {
             sky.az = wrap360(sky.az + dAz * k);
@@ -2422,11 +2440,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         const W = rc.size?.w || 1, H = rc.size?.h || 1;
         const hx = Math.max(1, W - insets.left - insets.right) / 2, hy = Math.max(1, H - insets.top - insets.bottom) / 2;
         const px = (H / 2) / Math.tan(ORBIT_FOV * DEG / 2);    // pixels per unit tangent off the axis
-        // Tilt axis: the observer's zenith, else world north, square to the body's direction.
-        const perp = _v3.copy(upW).addScaledVector(dirW, -upW.dot(dirW));
-        if (perp.lengthSq() < 1e-8) perp.copy(Y).addScaledVector(dirW, -dirW.y);
-        if (perp.lengthSq() < 1e-8) perp.set(1, 0, 0);
-        perp.normalize();
+        const perp = squareTo(dirW, _v3);    // the tilt axis
         // The body's angle from the axis: FRAME_FILL of the free half-extent along its direction on
         // screen (_fG in the camera's north-up basis, as orbitQuat builds it), which turns a little
         // with the angle itself, so two passes; capped so that the globe fits across.
@@ -2467,7 +2481,52 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         _fG.copy(perp).multiplyScalar(c).addScaledVector(dirW, -s);
     }
 
-    function frameDirNow(dirS, { animate = true, durationMs, point } = {}) {
+    /**
+     * World camera position of the beam framing, for a body above the horizon in direction dirW
+     * (unit): from the observer's side, 60° off the body, so the pin, its beam and the body's marker
+     * at the beam's end are in view. The camera turns round that direction, the pin kept in sight, by
+     * the least that gives the beam BEAM_ROOM px of the free area (on a phone: up or down the screen).
+     */
+    function beamPos(dirW, out) {
+        const W = rc.size?.w || 1, H = rc.size?.h || 1;
+        const hx = Math.max(1, W - insets.left - insets.right) / 2, hy = Math.max(1, H - insets.top - insets.bottom) / 2;
+        const px = (H / 2) / Math.tan(ORBIT_FOV * DEG / 2);
+        const dist = clamp(1 / Math.sin(Math.atan(BEAM_FIT * Math.min(hx, hy) / px)), BEAM_DIST, MAX_DIST);
+        const perp = squareTo(dirW, _v3);
+        const side = _v4.crossVectors(dirW, perp);
+        let best = -Infinity;
+        for (let deg = -90; deg <= 90; deg += 15) {
+            const c = Math.cos(deg * DEG) * BEAM_COS, s = Math.sin(deg * DEG) * BEAM_COS;
+            _fF.copy(dirW).multiplyScalar(BEAM_SIN).addScaledVector(perp, c).addScaledVector(side, s);
+            if (deg !== 0 && _fF.dot(posW) < BEAM_PIN) continue;
+            _fR.crossVectors(Y, _fF);
+            if (_fR.lengthSq() < 1e-6) continue;
+            _fR.normalize();
+            _fU.crossVectors(_fF, _fR);
+            // The beam is a straight line on screen: from the pin (x, y), along (gx, gy).
+            const z = dist - _fF.dot(posW), ox = posW.dot(_fR), oy = posW.dot(_fU);
+            const gx = dirW.dot(_fR) * z + ox * BEAM_SIN, gy = dirW.dot(_fU) * z + oy * BEAM_SIN;
+            const ex = hx - (gx > 0 ? BEAM_NAME : BEAM_EDGE) - Math.sign(gx) * ox / z * px;
+            const ey = hy - (gy > 0 ? BEAM_TOP : BEAM_EDGE) - Math.sign(gy) * oy / z * px;
+            const room = Math.hypot(gx, gy) * Math.min(ex / Math.max(Math.abs(gx), 1e-9), ey / Math.max(Math.abs(gy), 1e-9));
+            const score = Math.min(room, BEAM_ROOM) - Math.abs(deg);
+            if (score > best) {
+                best = score;
+                out.copy(_fF);
+            }
+        }
+        return out.multiplyScalar(dist);
+    }
+
+    /** The observer's zenith, else world north, square to the body's direction (unit). */
+    function squareTo(dirW, out) {
+        out.copy(upW).addScaledVector(dirW, -upW.dot(dirW));
+        if (out.lengthSq() < 1e-8) out.copy(Y).addScaledVector(dirW, -dirW.y);
+        if (out.lengthSq() < 1e-8) out.set(1, 0, 0);
+        return out.normalize();
+    }
+
+    function frameDirNow(dirS, { animate = true, durationMs, point, show } = {}) {
         if (!dirS || !hasSnap) return Promise.resolve(false);
         _v1.set(dirS[0], dirS[1], dirS[2]);
         if (!(_v1.lengthSq() > 0)) return Promise.resolve(false);
@@ -2476,7 +2535,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         const p = point && Number.isFinite(point[0]) && Number.isFinite(point[1]) && Number.isFinite(point[2])
             ? _fP.set(point[0], point[1], point[2]) : null;
         // Earth-fixed (local) endpoints while locked; startFly converts back to world otherwise.
-        const targetL = toLocal(framePos(_v1, _v2, p), new THREE.Vector3());
+        const targetL = toLocal(show === 'beam' ? beamPos(_v1, _v2) : framePos(_v1, _v2, p), new THREE.Vector3());
         return startFly(targetL, { earthFixed: earthLock, durationMs, animate });
     }
 
@@ -2572,7 +2631,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         if (vantageOwns()) return;     // a vantage is a fixed point of view
         cancelTween();
         anchor.on = false;
-        // Sky view: steps shrink with a narrow field (a 5° step at the 0.2° floor loses the target).
+        // Sky view: steps shrink with a narrow field (a 5° step in the telescope loses the target).
         const kf = Math.min(1, sky.fov / SKY_FOV);
         if (mode === 'sky' && aiming) {
             return;     // the phone owns the look
@@ -2680,8 +2739,9 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
          * dirS sits just past the limb, the observer's beam crossing the globe toward it. Sky: aims
          * the view at dirS. `point` is where the body is drawn when it is not at infinity (the
          * Moon's snap.moonPosS): orbit framing then places that point, parallax included.
+         * `show: 'beam'` (a body above the horizon) flies to the observer's side instead (beamPos).
          * @param {ArrayLike<number>} dirS world unit vector (read when the flight starts)
-         * @param {{animate?:boolean, durationMs?:number, point?:ArrayLike<number>|null}} [opts]
+         * @param {{animate?:boolean, durationMs?:number, point?:ArrayLike<number>|null, show?:'beam'}} [opts]
          *   point: world position in Earth radii (read when the flight starts)
          * @returns {Promise<boolean>}
          */
@@ -2803,7 +2863,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         /**
          * The telescope framing: the field the next tracking engage zooms to (log-eased), and a
          * re-engage now if already tracking, so a 'Telescope' on the tracked body re-centres it.
-         * @param {number} fovDeg clamped to 0.2–100°
+         * @param {number} fovDeg clamped to SKY_FOV_MIN–100°
          */
         telescope(fovDeg) {
             if (!Number.isFinite(fovDeg)) return;

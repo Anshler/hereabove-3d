@@ -227,7 +227,8 @@ export function scopeGainMag(fovDeg) {
 /**
  * Creates the celestial sphere.
  * @param {object} rc RenderContext (SPEC C.6)
- * @param {{catalog?:object|null, textures?:object|null, reducedMotion?:boolean}} [deps]
+ * @param {{catalog?:object|null, textures?:object|null, reducedMotion?:boolean, clouds?:(() => {veil:number}|null)|null}} [deps]
+ *   `clouds`: the weather module; constellation figures fade behind an overcast sky
  * @returns {object} RenderModule & {setExposure({stars, milkyWay}), setCatalog(catalog), setReducedMotion(on)}
  */
 export function createSky(rc, deps = {}) {
@@ -719,14 +720,15 @@ export function createSky(rc, deps = {}) {
         const consE = Math.max(e, CONS_FLOOR * smooth(0.02, 0.1, e));
         const camDist = cam && cam.position ? cam.position.length() : CONS_ORBIT_REF;
         const orbitA = CONS_ALPHA_ORBIT * Math.min(1, Math.max(CONS_ORBIT_MIN, CONS_ORBIT_REF / Math.max(camDist, 1e-6)));
-        cons.uniforms.uAlpha.value = (orbitA + (CONS_ALPHA_SKY - orbitA) * skyBlend) * consE * strobe;
-        cons.uniforms.uHighlightAlpha.value = CONS_ALPHA_SKY * consE;
+        const overcast = 1 - 0.92 * skyBlend * (deps.clouds?.()?.veil ?? 0);        // no figures drawn on cloud
+        cons.uniforms.uAlpha.value = (orbitA + (CONS_ALPHA_SKY - orbitA) * skyBlend) * consE * strobe * overcast;
+        cons.uniforms.uHighlightAlpha.value = CONS_ALPHA_SKY * consE * overcast;
         cons.mesh.visible = layers.constellations && consCount > 0;
         eqGrid.uniforms.uAlpha.value = 0.18 * (0.5 + 0.5 * e);
         eqGrid.mesh.visible = layers.eqGrid;
         ecliptic.uniforms.uAlpha.value = 0.35 * (0.5 + 0.5 * e);
         ecliptic.mesh.visible = layers.ecliptic;
-        altAz.uniforms.uAlpha.value = 0.16 * skyBlend;
+        altAz.uniforms.uAlpha.value = 0.16 * skyBlend * (1 - 0.72 * (rc.mood?.k ?? 0));   // quiet over the real surroundings
         altAz.mesh.visible = layers.altAzGrid && skyBlend > 0.001;
     }
 

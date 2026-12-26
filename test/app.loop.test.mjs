@@ -6,10 +6,12 @@ import assert from 'node:assert/strict';
 import { createLoop, TWINKLE_FRAME_MS, FINE_FOV_DEG } from '../js/app/loop.js';
 import { createStore } from '../js/core/store.js';
 import { createClock } from '../js/core/clock.js';
+import { SOLAR_FILTER, SOLAR_FILTER_PLAIN } from '../js/astro/photometry.js';
 
 const LUXOR = { latDeg: 25.7, lonDeg: 32.6, elevM: 0, name: 'Luxor', country: 'Egypt', tz: 'Africa/Cairo', tzApprox: false, source: 'url' };
 const NIGHT = Date.parse('2027-08-01T22:00:00Z'); // Sun −46°
 const DAY = Date.parse('2027-08-02T08:00:00Z'); // Sun +62°
+const near = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg}: ${a}`);
 const TOTALITY = Date.parse('2027-08-02T10:07:00Z'); // Sun +82°, fully covered
 
 /**
@@ -21,7 +23,7 @@ const TOTALITY = Date.parse('2027-08-02T10:07:00Z'); // Sun +82°, fully covered
  */
 function run({
     tMs, frameMs = 1000 / 60, ms = 2000, twinkle = true, mode = 'sky', reducedMotion = false, stars = true, headless = false,
-    rate = 1, probeTicks = 0, playing = rate !== 1, fov = 60,
+    rate = 1, probeTicks = 0, playing = rate !== 1, fov = 60, lift = null, alive = null, lively = true,
 }) {
     let queue = [];
     const win = {
@@ -34,6 +36,7 @@ function run({
     const store = createStore({
         observer: LUXOR,
         layers: { stars },
+        display: { lively },
         status: { phase: 'ready', reducedMotion, introPlaying: false },
     });
     const clock = createClock({ tMs, playing, rate });
@@ -47,7 +50,7 @@ function run({
     const rc = { renderer: null, camera: {}, size: { w: 100, h: 100 }, render() { counts.renders++; } };
     const rig = { mode, skyBlend: mode === 'sky' ? 1 : 0, tweening: false, camera: { fov }, update() { return false; } };
     const probe = { object3d: {}, apply() { counts.applies++; } };
-    const render = headless ? {} : { rc, rig, modules: [probe], getTierCfg: () => ({ twinkle, labelCap: 40 }) };
+    const render = headless ? {} : { rc, rig, modules: [probe], getTierCfg: () => ({ twinkle, labelCap: 40 }), lift, alive };
     const loop = createLoop({ clock, store, bus: { emit() {} }, win, doc, governor, ...render });
     loop.start();
     // Let the boot frames (first snapshot, view mode) settle, then count.
@@ -123,6 +126,25 @@ test('the governor\'s cadence probe holds frames back even while animating', () 
     assert.equal(probed.samples.length, lapse.samples.length - 9, 'and the first frame after them is not consecutive');
 });
 
+test('the sky view\'s lift: a frame on every tick while it moves, none at rest', () => {
+    const lift = { left: 0, dts: [], update(dt) { this.dts.push(dt); return this.left-- > 0; } };
+    assert.equal(run({ tMs: DAY, lift }).renders, 0, 'at rest');
+    near(lift.dts.at(-1), 1 / 60, 1e-9, 'seconds, every tick');
+    lift.left = 5 + 30;   // the boot frames, then half a second
+    const r = run({ tMs: DAY, lift });
+    assert.equal(r.renders, 30);
+    // A throwing lift is reported once and dropped: the loop goes on.
+    const err = console.error;
+    let said = 0;
+    console.error = () => { said++; };
+    try {
+        assert.equal(run({ tMs: DAY, lift: { update() { throw new Error('x'); } } }).renders, 0);
+    } finally {
+        console.error = err;
+    }
+    assert.equal(said, 1);
+});
+
 test('telescope zoom: below FINE_FOV_DEG a running clock recomputes the snapshot and draws every frame', () => {
     // Live 1× at a 1° field: the sky turns 15″/s, pixels per second, so every frame moves it.
     const fine = run({ tMs: NIGHT, rate: 1, playing: true, twinkle: false, fov: FINE_FOV_DEG / 2, ms: 1000 });
@@ -135,4 +157,144 @@ test('telescope zoom: below FINE_FOV_DEG a running clock recomputes the snapshot
     const paused = run({ tMs: NIGHT, rate: 1, playing: false, twinkle: false, fov: 1, ms: 1000 });
     assert.equal(paused.applies, 0);
     assert.equal(paused.renders, 0);
+});
+
+/** A sky-view app whose exposure (rc.setExposure) is recorded; `frames(ms)` runs it. */
+function exposureApp({ tMs, fov, bloom = {} }) {
+    let queue = [];
+    let now = 1000;
+    const win = { requestAnimationFrame(fn) { queue.push(fn); return queue.length; }, cancelAnimationFrame() {}, addEventListener() {}, removeEventListener() {} };
+    const doc = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} };
+    const store = createStore({ observer: LUXOR, view: { mode: 'sky' }, selection: 'sun', status: { phase: 'ready' } });
+    const seen = [1];
+    let loop = null, renders = 0;
+    const rc = {
+        renderer: null, camera: {}, size: { w: 100, h: 100 }, render() { renders++; },
+        setExposure(e) { if (Math.abs(seen.at(-1) - e) >= 1e-4) { seen.push(e); loop.invalidate(); } },
+    };
+    const rig = { mode: 'sky', skyBlend: 1, tweening: false, camera: { fov }, update() { return false; } };
+    loop = createLoop({ clock: createClock({ tMs, playing: false }), store, bus: { emit() {} }, win, doc, rc, rig, modules: [], getTierCfg: () => ({ twinkle: false, labelCap: 40, bloom }) });
+    loop.start();
+    const frames = (ms) => {
+        const n = renders;
+        for (let t = 0; t < ms; t += 16) { const fns = queue; queue = []; for (const fn of fns) fn(now); now += 16; }
+        return renders - n;
+    };
+    frames(100);
+    const scope = (s) => store.set({ ui: { ...store.get().ui, scope: s } });
+    return { store, rig, seen, frames, scope, dispose: () => loop.dispose(), exposure: () => seen.at(-1) };
+}
+
+test('the telescope on the Sun eases a solar filter in, and out again when another view or target takes over', () => {
+    const app = exposureApp({ tMs: DAY, fov: 0.7 });
+    assert.deepEqual(app.seen, [1], 'a narrow field alone puts no filter on');
+    app.scope({ id: 'sun', fovDeg: 0.7 });
+    app.frames(1000);
+    const full = app.exposure();
+    assert.ok(full >= SOLAR_FILTER && full < 1.05 * SOLAR_FILTER, `${full}`);
+    assert.ok(app.seen.length > 15, 'eased in');
+    for (let i = 1; i < app.seen.length; i++) assert.ok(app.seen[i] < app.seen[i - 1]);
+    assert.equal(app.frames(1000), 0, 'and the view idles again');
+    // A drag ends the telescope's chip in the same narrow field: no white flash.
+    app.scope(null);
+    app.frames(1000);
+    assert.equal(app.exposure(), full);
+    // Zooming out takes it off; it does not come back without the telescope.
+    app.rig.camera.fov = 20;
+    app.store.set({ layers: { ecliptic: true } });
+    app.frames(1000);
+    assert.equal(app.exposure(), 1);
+    app.rig.camera.fov = 0.7;
+    app.store.set({ layers: { ecliptic: false } });
+    app.frames(1000);
+    assert.equal(app.exposure(), 1);
+    // Another target.
+    app.scope({ id: 'sun', fovDeg: 0.7 });
+    app.frames(1000);
+    app.store.set({ selection: 'moon', ui: { ...app.store.get().ui, scope: { id: 'moon', fovDeg: 0.7 } } });
+    app.frames(1000);
+    assert.equal(app.exposure(), 1, 'the Moon needs none');
+    app.dispose();
+});
+
+test('the solar filter comes off for totality, is lighter without bloom, and only the Sun gets one', () => {
+    const total = exposureApp({ tMs: TOTALITY, fov: 0.7 });
+    total.scope({ id: 'sun', fovDeg: 0.7 });
+    total.frames(1000);
+    assert.deepEqual(total.seen, [1]);
+    total.dispose();
+    const low = exposureApp({ tMs: DAY, fov: 0.7, bloom: null });
+    low.scope({ id: 'sun', fovDeg: 0.7 });
+    low.frames(1000);
+    assert.ok(low.exposure() >= SOLAR_FILTER_PLAIN && low.exposure() < 1.05 * SOLAR_FILTER_PLAIN);
+    low.dispose();
+    const wide = exposureApp({ tMs: DAY, fov: 5 });
+    wide.scope({ id: 'sun', fovDeg: 5 });
+    wide.frames(1000);
+    assert.deepEqual(wide.seen, [1], 'an eclipse framing opened from a link');
+    wide.dispose();
+});
+
+// A host=mars link: app/mars-host.js adds the Mars sky as soon as a renderer exists, often before
+// main.js attaches the stack. Dropped there, the dome kept uFade 0: a black sky over a lit desert.
+test('a module added before the first stack is attached joins it and is drawn', () => {
+    let queue = [];
+    const win = {
+        requestAnimationFrame(fn) { queue.push(fn); return queue.length; },
+        cancelAnimationFrame() {},
+        addEventListener() {},
+        removeEventListener() {},
+    };
+    const doc = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} };
+    const store = createStore({ observer: LUXOR, status: { phase: 'ready', reducedMotion: false, introPlaying: false } });
+    const loop = createLoop({ clock: createClock({ tMs: DAY, playing: false }), store, bus: { emit() {} }, win, doc });
+    const module = () => {
+        const n = { apply: 0, update: 0 };
+        return { n, object3d: {}, apply() { n.apply++; }, update() { n.update++; } };
+    };
+    const step = () => { const fns = queue; queue = []; for (const fn of fns) fn(1000); };
+    const early = module(), a = module(), b = module();
+    loop.start();
+    step();
+    loop.replaceModule(null, early, 'marsSky');
+    const stack = (modules) => ({
+        rc: { renderer: null, camera: {}, size: { w: 100, h: 100 }, render() {} },
+        rig: { mode: 'sky', skyBlend: 1, tweening: false, camera: { fov: 60 }, update() { return false; } },
+        modules, getTierCfg: () => ({ twinkle: false, labelCap: 40 }),
+    });
+    loop.attach(stack([a]));
+    step();
+    for (const m of [early, a]) assert.ok(m.n.apply > 0 && m.n.update > 0, JSON.stringify(m.n));
+    // A later attach replaces the whole stack.
+    const was = early.n.update;
+    loop.attach(stack([b]));
+    step();
+    assert.ok(b.n.update > 0);
+    assert.equal(early.n.update, was);
+    loop.dispose();
+});
+
+test('leaves and water keep the sky view moving at the twinkle\'s pace, unless switched off, slow or still', () => {
+    const alive = () => true;
+    near(run({ tMs: DAY, frameMs: 1000 / 120, alive }).renders, 60, 6, 'about 30 a second for two seconds');
+    assert.equal(run({ tMs: DAY }).renders, 0, 'nothing moves: nothing is drawn');
+    assert.equal(run({ tMs: DAY, alive, lively: false }).renders, 0, 'switched off in Display');
+    assert.equal(run({ tMs: DAY, alive, reducedMotion: true }).renders, 0);
+    assert.equal(run({ tMs: DAY, alive, mode: 'orbit' }).renders, 0, 'only on the street');
+    // 80 ms a frame: after 40 late ones the world stands still, to spare the machine.
+    const slow = run({ tMs: DAY, frameMs: 80, ms: 12000, alive }).renders;
+    assert.ok(slow > 30 && slow < 60, `${slow} frames, then rest`);
+});
+
+test('no error can stop the loop: a throwing predicate, or a throw anywhere in a frame', () => {
+    const errors = [], was = console.error;
+    console.error = (...a) => errors.push(a);
+    try {
+        // (A place that is going away once made this getter throw, and the app froze for good.)
+        const r = run({ tMs: NIGHT, alive: () => { throw new TypeError('null has no waterM'); } });
+        near(r.renders, 60, 6, 'the stars go on twinkling');
+        const l = run({ tMs: NIGHT, lift: { get moving() { throw new Error('boom'); }, update() { throw new Error('boom'); } } });
+        assert.ok(l.renders > 40, `${l.renders} frames with a broken lift`);
+    } finally { console.error = was; }
+    assert.ok(errors.length >= 1 && errors.length < 6, 'said once each, not every frame');
 });

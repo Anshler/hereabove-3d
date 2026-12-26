@@ -352,6 +352,7 @@ export function createBodies(rc, deps = {}) {
         uTint: { value: new THREE.Vector3(1, 1, 1) },
         // Umbra exposure during a lunar eclipse: 1 in totality, dimmer while a sunlit cap remains.
         uUmbraGain: { value: 1 },
+        uGlare: { value: 0 },   // the small night Moon dazzles (MOON_FRAG); 0 once its face can be seen
         // The Sun's angular radius seen from the Moon (sunAngularRadius; within 0.3 % of Earth's).
         uSunR: { value: SUN_ANG_RADIUS_1AU_RAD },
         uNearZ: moonNearZ,
@@ -588,9 +589,11 @@ export function createBodies(rc, deps = {}) {
         sunUniforms.uOcclude.value = skyBlend;
         writeFlattening(cam);
         extinctionRGB(sinAlt[SUN], tint, extK);
+        // Through the telescope's solar filter (app/loop.js) the Sun is yellow-orange.
+        const sf = fi.sunFilter || 0;
         const tr = (1 + (tint[0] - 1) * skyBlend) * display;
-        const tg = (1 + (tint[1] - 1) * skyBlend) * display;
-        const tb = (1 + (tint[2] - 1) * skyBlend) * display;
+        const tg = (1 + (tint[1] - 1) * skyBlend) * display * (1 - 0.4 * sf);
+        const tb = (1 + (tint[2] - 1) * skyBlend) * display * (1 - 0.85 * sf);
         // Orbit view: glare belongs to the visible part of the disc (the glow quad is only depth-
         // clipped by the Earth, which left a large beige disc hanging off the limb when the Sun was
         // behind it), and sunlight grazing the limb crosses the whole atmosphere, so an orbital
@@ -664,10 +667,13 @@ export function createBodies(rc, deps = {}) {
         sunUniforms.uGlowGain.value = gain * keep;
         sunUniforms.uGlowScale.value = SUN_GLOW_SCALE + (SUN_CORONA_SCALE - SUN_GLOW_SCALE) * cw;
         const glow = marsHost ? SUN_GLOW_MARS : SUN_GLOW;
+        // On the ground by day the glare is white: a warm one drew a dull ring into the white sky round the Sun.
+        const pale = marsHost ? 0 : skyBlend * smooth(8, 25, sunAltDeg);
+        const gl = (i) => glow[i] + (1 - glow[i]) * pale;
         sunUniforms.uGlowColor.value.setRGB(
-            (glow[0] + (SUN_CORONA[0] - glow[0]) * cw) * tr,
-            (glow[1] + (SUN_CORONA[1] - glow[1]) * cw) * tg,
-            (glow[2] + (SUN_CORONA[2] - glow[2]) * cw) * tb);
+            (gl(0) + (SUN_CORONA[0] - gl(0)) * cw) * tr,
+            (gl(1) + (SUN_CORONA[1] - gl(1)) * cw) * tg,
+            (gl(2) + (SUN_CORONA[2] - gl(2)) * cw) * tb);
         // Out in the solar-system zoom the orrery draws the Sun and planets where they are, not at
         // infinity (render/orrery.js); the Moon stays, a real mesh 60 R out.
         const atInfinity = !(fi.systemBlend >= 0.5);
@@ -744,10 +750,16 @@ export function createBodies(rc, deps = {}) {
 
         // Aureole: a faint halo of scattered moonlight, only under a dark-ish sky in sky view. It
         // scales with the sunlight actually on the disc, so it goes out in a total lunar eclipse.
+        // While the disc is only a few px across it is the brightest thing in the night, as to the
+        // eye: a dazzling disc in a close halo. From 8 to 30 CSS px of radius (binoculars, the
+        // telescope) both hand over to the toned-down disc that shows its craters.
         const night = 1 - smooth(-8, 2, sunAltDeg);
         const aure = skyBlend * night * Math.pow(clamp(moonPhaseFrac * moonLit, 0, 1), 1.5) * smooth(-0.02, 0.05, sinAlt[MOON]);
         aureoleUniforms.uDir.value.set(moonDirCam[0], moonDirCam[1], moonDirCam[2]);
-        aureoleUniforms.uGlowGain.value = 0.012 * aure;
+        const small = 1 - smooth(8, 30, moonAngR * pxPerRad / dpr);
+        moonUniforms.uGlare.value = small * skyBlend * night * moonLit * smooth(-0.02, 0.05, sinAlt[MOON]);
+        aureoleUniforms.uGlowGain.value = (0.012 + 0.338 * small) * aure;
+        aureoleUniforms.uGlowScale.value = (2.2 - 1.7 * small) * DEG;
         aureoleUniforms.uGlowColor.value.set(0.80 * moonUniforms.uTint.value.x, 0.86 * moonUniforms.uTint.value.y, 1.0 * moonUniforms.uTint.value.z);
         aureole.visible = aure > 0.002 && !marsHost;
 

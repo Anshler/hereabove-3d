@@ -26,6 +26,20 @@ test('modes: activation order, the newest on top; an update keeps its place; Esc
     assert.equal(m.top(), null);
 });
 
+test('modes: Esc passes a passive chip by', () => {
+    const m = createModeStack();
+    let hidden = 0;
+    m.set('dark', { title: 'City lights hide most stars here', passive: true, exit: { label: 'Hide', run: () => { hidden += 1; } } });
+    assert.equal(m.top(), null);
+    assert.equal(m.exitTop(), null, 'alone: Esc deselects, as with no chip');
+    m.set('ruler', { title: 'ruler', exit: { run: () => m.clear('ruler') } });
+    m.set('dark', { title: 'As from a dark site' });
+    assert.equal(m.exitTop().id, 'ruler');
+    assert.equal(m.exitTop(), null);
+    assert.equal(hidden, 0);
+    assert.deepEqual(m.ids(), ['dark']);
+});
+
 test('modes: the exposure guard warns on the first Esc and stops on a second within 3 s', () => {
     let t = 0;
     let frames = 0;

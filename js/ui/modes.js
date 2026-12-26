@@ -2,9 +2,10 @@
  * The status stack (docs/roadmap/UI-REDESIGN.md §4.4): a chip per active mode under the top bar,
  * oldest first, then the shortcut flash, so the flash never covers a chip. `ui.modes`:
  * set(id, {icon, title, detail, live?, actions?: [{label, run, disabled?}], exit: {label, run, done?},
- * guard?}) · update(id, {detail}) · clear(id) · top() · exitTop() · flash(text). Esc (shortcuts.js)
+ * guard?, passive?}) · update(id, {detail}) · clear(id) · top() · exitTop() · flash(text). Esc (shortcuts.js)
  * calls exitTop, which flashes `exit.done`; a `guard()` warning (an exposure with frames) asks for
- * a second Esc within 3 s. The owners set their chips (view-switch.js, sky-tools.js, expose.js,
+ * a second Esc within 3 s. A `passive` chip is a remark, not a mode: above the others, a × for its exit,
+ * and Esc passes it by. The owners set their chips (view-switch.js, sky-tools.js, expose.js,
  * shell.js; the loop's is here, its Edit opens Time › Loop); the actions announce entering and leaving.
  *
  * @module ui/modes
@@ -21,7 +22,7 @@ import { t } from '../core/i18n.js';
 export function createModeStack({ now = () => Date.now() } = {}) {
     const chips = new Map();
     let armed = null;
-    const top = () => [...chips.keys()].pop() ?? null;
+    const top = () => [...chips.keys()].filter((id) => !chips.get(id).passive).pop() ?? null;
     return {
         /** @returns {boolean} the chip is new */
         set(id, spec) {
@@ -67,10 +68,10 @@ export function mountModes(host, ctx) {
     let n = 0;
     let timer = 0;
 
-    function build(id) {
+    function build(id, passive) {
         const d = { title: h('span', { class: 'mode__title', id: `mode-${++n}` }), detail: h('span', { class: 'mode__detail' }),
             acts: h('span', { class: 'mode__acts' }), exit: h('button', { class: 'btn btn--soft mode__btn mode__exit', type: 'button' }), key: '' };
-        d.root = h('div', { class: 'mode glass', role: 'group', 'aria-labelledby': d.title.id, 'data-mode': id },
+        d.root = h('div', { class: passive ? 'mode mode--note glass' : 'mode glass', role: 'group', 'aria-labelledby': d.title.id, 'data-mode': id },
             h('span', { class: 'mode__icon', 'aria-hidden': 'true' }, icon('dot', { size: 18 })),
             h('span', { class: 'mode__text' }, d.title, d.detail), d.acts, d.exit);
         on(d.root, 'click', (e) => {
@@ -78,14 +79,15 @@ export function mountModes(host, ctx) {
             const c = core.get(id);
             (b === d.exit ? c?.exit : c?.actions?.[b?.dataset.i])?.run?.();
         });
-        el.insertBefore(d.root, flashEl);
+        if (passive) more.after(d.root);
+        else el.insertBefore(d.root, flashEl);
         return d;
     }
 
     function set(id, spec) {
         core.set(id, spec);
         const c = core.get(id);
-        const d = doms.get(id) ?? doms.set(id, build(id)).get(id);
+        const d = doms.get(id) ?? doms.set(id, build(id, c.passive)).get(id);
         swapIcon(d.root.firstChild, c.icon || 'dot', 18);
         setText(d.title, c.title);
         fill(d, c.detail);
@@ -95,8 +97,14 @@ export function mountModes(host, ctx) {
         const key = acts.map((a) => a.label) + c.exit?.label;
         if (key !== d.key) {
             d.key = key;
+            const focused = d.acts.contains(document.activeElement);
             d.acts.replaceChildren(...acts.map((a, i) => h('button', { class: 'btn btn--soft mode__btn', type: 'button', 'data-i': i }, a.label)));
-            d.exit.replaceChildren(c.exit?.label ?? '', h('kbd', { class: 'kbd mode__kbd' }, 'Esc'));
+            if (c.passive) {
+                d.exit.classList.add('mode__x');
+                d.exit.setAttribute('aria-label', c.exit.label);
+                d.exit.replaceChildren(icon('close', { size: 16 }));
+            } else d.exit.replaceChildren(c.exit?.label ?? '', h('kbd', { class: 'kbd mode__kbd' }, 'Esc'));
+            if (focused) d.acts.firstElementChild?.focus();
         }
         acts.forEach((a, i) => { d.acts.children[i].disabled = !!a.disabled; });
         syncMore();

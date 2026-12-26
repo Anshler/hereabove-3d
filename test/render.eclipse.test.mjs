@@ -62,7 +62,9 @@ test('sky view: the Moon is drawn along the snapshot dirS at its topocentric dis
     assert.match(stripComments(read('js/render/shaders/bodies.glsl.js')), /uniform float uSunR;/);
     const flare = stripComments(read('js/render/flare.js'));
     assert.match(body(flare, 'apply'), /sunR = sunAngularRadius\(s\.distAU\)/);
-    assert.match(body(flare, 'update'), /\(1 - obscuration - visM\) \* skyBlend/, 'sky view occludes by obscurationAtObserver');
+    assert.match(body(flare, 'update'), /target \*= visM \* \(1 - skyBlend\);/, 'on the ground nothing is laid over the Sun…');
+    assert.match(body(flare, 'update'), /unmooned \* ring/, '… but the diamond ring of a total eclipse');
+    assert.match(read('js/render/shaders/bodies.glsl.js'), /aElem\.x > 0\.5 \? 1\.0 - uSkyK : 1\.0/, 'without ghosts');
 });
 
 test('totality stars come from the pure exposureFor, not a render-side term', () => {

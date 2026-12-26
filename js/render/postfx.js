@@ -11,12 +11,18 @@
  * (the solar-system zoom's orrery) drawn into the same target over a cleared depth buffer, so the
  * stack and the supersampling mean both take it in (render/context.js jitters its camera too).
  *
+ * In the sky view's real surroundings (`setMood`, render/scenery.js) an AirPass (render/air.js) adds contact
+ * occlusion, screen-space reflections and light shafts right after the scene, the bloom softens and the
+ * final pass grades the picture by the hour.
+ *
  * The bloom input and the final pass scrub NaN/Inf (`pcFinite`), so one bad scene pixel stays
  * one pixel instead of being blurred into a screen-sized black block.
  *
- * Only one scene render target is ever bound: every pass is configured with
- * `needsSwap = false`, so EffectComposer's second buffer is never allocated on
- * the GPU (an MSAA half-float buffer at 1.5× DPR is ~150 MB on a 1080p screen).
+ * The scene is drawn into one multisampled target; the AirPass then lays it into the composer's second
+ * buffer, a plain one without depth or samples, and every later pass works there in place (`needsSwap`
+ * false). Drawn back into the multisampled target instead, each of them would cost another resolve of
+ * colour and depth, a quarter of the frame on an integrated GPU. Without MSAA there is nothing to
+ * resolve: the second buffer is then allocated only once the surroundings' air needs it.
  *
  * @module render/postfx
  */
@@ -30,6 +36,8 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { FINITE_CHUNK } from './shaders/common.glsl.js';
 import { AccumPass } from './accum.js';
 import { SupersamplePass } from './supersample.js';
+import { AirPass } from './air.js';
+import { FILM_CHUNK } from './film.js';
 
 /** Accumulated samples after which the final pass's FXAA steps aside (the mean is already smooth). */
 const SS_NO_FXAA_SAMPLES = 4;
@@ -134,10 +142,23 @@ uniform vec2 uResolution;
 uniform float uVignette;
 uniform float uDither;
 uniform float uScotopic;
+uniform float uMood;        // the real surroundings' grade, 0…1
+uniform vec3 uShadowTint;
+uniform vec3 uLightTint;
+uniform vec3 uLift;
+uniform float uSat;
 varying vec2 vUv;
 ${FXAA_CHUNK}
 float ign(vec2 p) {
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+${FILM_CHUNK}// What to hand to three's ACES chunk (exposure 1) for it to show t: that curve, solved backwards.
+vec3 beforeAces(vec3 t) {
+    const mat3 OUT = mat3(0.643038, 0.059269, 0.005962, 0.311187, 0.931436, 0.063929, 0.045776, 0.009295, 0.930118);
+    const mat3 IN = mat3(1.764741, -0.147028, -0.036337, -0.675778, 1.160252, -0.162436, -0.088963, -0.013224, 1.198773);
+    vec3 y = min(OUT * t, vec3(0.9985)), a = 0.983729 * y - 1.0, b = 0.4329510 * y - 0.0245786, k = 0.238081 * y + 0.000090537;
+    vec3 v = (-b - sqrt(max(b * b - 4.0 * a * k, 0.0))) / (2.0 * a);
+    return max(IN * v * 0.6, vec3(0.0));
 }
 
 void main() {
@@ -152,11 +173,21 @@ void main() {
     vec2 q = vUv - 0.5;
     q.x *= uResolution.x / max(uResolution.y, 1.0);
     float r = length(q) / length(vec2(0.5 * uResolution.x / max(uResolution.y, 1.0), 0.5));
-    c *= 1.0 - uVignette * smoothstep(0.35, 1.0, r);
+    if (uMood > 0.0) {
+        // The hour's grade: hue apart in the shadows and the lights, blacks that never quite close.
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        // (More colour never takes more than part of a channel from bright light: the low Sun lost its blue and looked dull.)
+        vec3 g = max(max(mix(vec3(l), c, uSat), c * 0.6 * smoothstep(0.6, 1.0, l)), vec3(0.0)) * mix(uShadowTint, uLightTint, smoothstep(0.015, 0.55, l)) + uLift * exp(-l * 9.0);
+        c = mix(c, g, uMood);
+    }
+    c *= 1.0 - (uVignette + 0.22 * uMood) * smoothstep(0.30, 1.0, r);
+    #ifdef TONE_MAPPING
+    if (uMood > 0.0) c = mix(c, beforeAces(filmOf(c * toneMappingExposure)) / max(toneMappingExposure, 1e-3), uMood);
+    #endif
     gl_FragColor = vec4(max(c, vec3(0.0)), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
-    gl_FragColor.rgb += (ign(gl_FragCoord.xy) - 0.5) * uDither;
+    gl_FragColor.rgb += (ign(gl_FragCoord.xy) - 0.5) * uDither * (1.0 + 5.0 * uMood);   // a little film grain
 }
 `;
 
@@ -188,6 +219,11 @@ function createFinalPass(fxaa) {
             uVignette: { value: 0.12 },
             uDither: { value: 1 / 255 },
             uScotopic: { value: 0 },
+            uMood: { value: 0 },
+            uShadowTint: { value: new THREE.Vector3(1, 1, 1) },
+            uLightTint: { value: new THREE.Vector3(1, 1, 1) },
+            uLift: { value: new THREE.Vector3() },
+            uSat: { value: 1 },
         },
         vertexShader: FINAL_VERT,
         fragmentShader: FINAL_FRAG,
@@ -284,6 +320,9 @@ class OverlayPass extends Pass {
     }
 }
 
+/** No surroundings on screen. */
+const NO_MOOD = Object.freeze({ k: 0, opaque: false });
+
 /**
  * Creates the composer for a tier that has `composer: true`.
  * @param {THREE.WebGLRenderer} renderer
@@ -317,6 +356,11 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
     let accumPass = null;
     /** @type {SupersamplePass|null} */
     let ssPass = null;
+    /** @type {AirPass|null} */
+    let airPass = null;
+    let tierName = '';
+    /** The surroundings' air and grade (setMood), read each frame; null: none. */
+    let mood = null;
     const overlayPass = new OverlayPass();
 
     function makeTarget(samples) {
@@ -327,8 +371,8 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             samples: s,
             depthBuffer: true,
             stencilBuffer: false,
-            // Without MSAA the final pass's FXAA reads depth to find silhouettes.
-            depthTexture: s === 0 ? new THREE.DepthTexture(rw, rh) : null,
+            // Without MSAA the final pass's FXAA reads depth to find silhouettes; the AirPass always does.
+            depthTexture: s === 0 || tierName !== 'low' ? new THREE.DepthTexture(rw, rh) : null,
         });
         rt.texture.name = 'postfx.scene';
         return rt;
@@ -344,6 +388,8 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
         if (pass.highPassUniforms?.smoothWidth) pass.highPassUniforms.smoothWidth.value = 0.5;
         sanitizeBloomInput(pass);
         roundBloomKernels(pass);
+        // (Its own buffers are always half floats, which a few devices cannot draw into.)
+        if (!hdr) for (const t of [pass.renderTargetBright, ...pass.renderTargetsHorizontal, ...pass.renderTargetsVertical]) t.texture.type = THREE.UnsignedByteType;
         // The composer hands passes full drawing-buffer sizes; run the bloom mips at `pcScale`.
         const baseSetSize = pass.setSize.bind(pass);
         pass.setSize = (pw, ph) => baseSetSize(Math.max(2, Math.round(pw * pass.pcScale)), Math.max(2, Math.round(ph * pass.pcScale)));
@@ -369,13 +415,13 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
         composer.addPass(renderPass);
         // The orrery over the scene, before either history pass (and the bloom) takes the frame in.
         if (overlayPass.overlay) composer.addPass(overlayPass);
+        if (airPass) composer.addPass(airPass);
         // One or the other: a long exposure stacks, otherwise idle frames may supersample.
         if (accumPass) composer.addPass(accumPass);
         else if (ssPass) composer.addPass(ssPass);
         if (bloomPass) composer.addPass(bloomPass);
         composer.addPass(finalPass);
-        // The scene renders into readBuffer (needsSwap is false everywhere); its depth, if any.
-        if (finalPass?.uniforms?.tDepth) finalPass.uniforms.tDepth.value = composer.readBuffer.depthTexture ?? null;
+        if (finalPass?.uniforms?.tDepth) finalPass.uniforms.tDepth.value = composer.renderTarget2.depthTexture ?? null;
         if (finalPass?.uniforms?.uScotopic) finalPass.uniforms.uScotopic.value = vision;
         applySize();
     }
@@ -386,11 +432,35 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
         if (finalPass?.uniforms?.uResolution) finalPass.uniforms.uResolution.value.set(w * dpr, h * dpr);
     }
 
+    /** The air pass of a tier: its sample counts are defines, so another tier gets another pass. */
+    function makeAir(name) {
+        airPass?.dispose();
+        airPass = name !== 'low' ? new AirPass(hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, name) : null;
+        if (airPass) airPass.settle = Math.min(msaa, maxSamples) > 0;
+    }
+
+    /** The composer's buffers: the scene's own (read first) and the plain one the passes work in. */
+    function setBuffers(target) {
+        composer.renderTarget1?.dispose();
+        composer.renderTarget2?.dispose();
+        composer.renderTarget2 = target;
+        composer.renderTarget1 = new THREE.WebGLRenderTarget(target.width, target.height, { type: target.texture.type, depthBuffer: false, stencilBuffer: false });
+        composer.renderTarget1.texture.name = 'postfx.work';
+        firstBuffers();
+    }
+    function firstBuffers() {
+        composer.readBuffer = composer.renderTarget2;
+        composer.writeBuffer = composer.renderTarget1;
+    }
+
     function build(nextCfg) {
+        tierName = nextCfg?.name ?? 'medium';
         msaa = Math.max(0, Math.round(nextCfg?.msaa ?? 0));
+        makeAir(tierName);
         bloomCfg = nextCfg?.bloom ? { ...nextCfg.bloom } : null;
         useFinal = nextCfg?.finalPass !== false;
-        composer = new EffectComposer(renderer, makeTarget(msaa));
+        composer = new EffectComposer(renderer, makeTarget(0));
+        setBuffers(makeTarget(msaa));
         renderPass = new RenderPass(scene, camera);
         bloomPass = bloomCfg ? makeBloom(bloomCfg) : null;
         finalPass = makeFinal(useFinal);
@@ -411,7 +481,28 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
                 ssPass.enabled = !!ss && !accumPass;
                 if (ssPass.enabled) ssPass.weight = ss.weight;
             }
+            const g = finalPass?.uniforms?.uMood ? finalPass.uniforms : null, k = mood ? mood.k : 0;
+            airPass?.setMood(mood ?? NO_MOOD, camera, !!ss);
+            // While the picture is being averaged every frame takes other samples; otherwise the noise stands still.
+            if (mood?.seed) mood.seed.value = ss ? (mood.seed.value + 0.61803399) % 1 : 0;
+            if (g) {
+                g.uMood.value = k;
+                if (k > 0) {
+                    g.uShadowTint.value.copy(mood.shadow);
+                    g.uLightTint.value.copy(mood.light);
+                    g.uLift.value.copy(mood.lift);
+                    g.uSat.value = mood.sat;
+                }
+            }
+            if (bloomPass && bloomCfg) {
+                // Bright things bleed wider and sooner in the mist.
+                const s = k * (mood ? mood.glow : 0);
+                bloomPass.threshold = bloomCfg.threshold + (0.42 - bloomCfg.threshold) * s;
+                bloomPass.strength = bloomCfg.strength + 0.10 * s;
+                bloomPass.radius = bloomCfg.radius + (0.85 - bloomCfg.radius) * s;
+            }
             if (fxaa) fxaa.value = ssPass?.enabled && ssPass.samples + 1 >= SS_NO_FXAA_SAMPLES ? 0 : 1;
+            firstBuffers();
             composer.render(0);
         },
         /**
@@ -430,6 +521,8 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
          * has no grade. Cheap: called every rendered frame.
          * @param {number} s 0…1
          */
+        /** The real surroundings' air and grade (render/scenery.js `mood`; the object is kept and read each frame). */
+        setMood(m) { mood = m; },
         setVision(s) {
             vision = Number.isFinite(s) ? Math.min(1, Math.max(0, s)) : 0;
             if (finalPass?.uniforms?.uScotopic) finalPass.uniforms.uScotopic.value = vision;
@@ -496,12 +589,18 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
         get accum() { return accumPass; },
         /** Applies a new tier in place: MSAA, bloom and final-pass changes only. */
         setTier(nextCfg) {
+            const name = nextCfg?.name ?? 'medium';
+            if (name !== tierName) {
+                tierName = name;
+                makeAir(name);
+            }
             const nextMsaa = Math.max(0, Math.round(nextCfg?.msaa ?? 0));
             const nextBloom = nextCfg?.bloom ? { ...nextCfg.bloom } : null;
             const nextFinal = nextCfg?.finalPass !== false;
             if (nextMsaa !== msaa) {
                 msaa = nextMsaa;
-                composer.reset(makeTarget(msaa));
+                setBuffers(makeTarget(msaa));
+                if (airPass) airPass.settle = Math.min(msaa, maxSamples) > 0;
             }
             if (!bloomEquals(bloomCfg, nextBloom)) {
                 if (bloomPass && nextBloom) {
@@ -531,6 +630,8 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             accumPass = null;
             ssPass?.dispose();
             ssPass = null;
+            airPass?.dispose();
+            airPass = null;
             bloomPass?.dispose();
             finalPass?.dispose();
             renderPass?.dispose?.();
@@ -545,6 +646,7 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
          */
         passMaterials() {
             const out = [];
+            for (const m of airPass?.materials ?? []) out.push(m, false);
             for (const m of accumPass?.materials ?? []) out.push(m, false);
             for (const m of ssPass?.materials ?? []) out.push(m, false);
             if (bloomPass) {
@@ -555,7 +657,7 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             return out;
         },
         /** The HDR target the scene is rendered into (used to compile matching shader variants). */
-        get inputTarget() { return composer ? composer.readBuffer : null; },
+        get inputTarget() { return composer ? composer.renderTarget2 : null; },
         get bloomPass() { return bloomPass; },
         get finalPass() { return finalPass; },
         get hdr() { return hdr; },

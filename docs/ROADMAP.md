@@ -262,3 +262,38 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   PHASE 7 DONE. Open: render the goldens once (Actions → CI → Render goldens) and commit them; re-measure the boot and tier
   switch on a real GPU; city names beyond Vietnam's largest stay English data; a native read of the long-form Vietnamese
   (event sentences, tour captions); the deferred items; rebuild the graphify graph (owner's call: once, now).
+- 2026-12-26: v2.2 "living surroundings", on branch `v2.2-living-landscape` (uncommitted when this was written). Owner's
+  request: the sky view's ground was "pretty much empty", but nothing may be invented ("i don't want you to makeup random
+  landscape"); the look should be moody, dreamy, "lonely, liminal"; start at ground level, Space rises, Shift sinks. Built: the
+  real place from OpenStreetMap (OpenFreeMap), Mapterhorn elevation and Sentinel-2 2016 (EOX, CC BY) as 3D meshes with sun and moon
+  shadows, mirror water, low mist, lamplit streets and a few lit windows (the last two are decoration). Rejected after checking:
+  Google Street View / 3D Tiles (billed key, public in a static site), Gaussian splats (the viewer only turns and rises, so they add
+  nothing over geometry), Mapillary (token), street photos from Panoramax (360° photos near 1 of 8 places tried). The invented
+  hills, trees and roofs of `procedural-landscape` are gone. An audit (3 lenses) led to: Sun-safe 'Find it', plain-word
+  visibility, the opening look, a solar filter for the telescope, the city-sky switch, "is this your place?", a bluer day, a proper
+  full Moon, the Mars-link fix, a 0.02° telescope, 4096 maps re-made from the 8192 originals (−246 KB), a calmer LIVE dot (idle CPU),
+  the stylesheet out of the loader's way, and a cheaper service-worker install. Working copies are LF on every platform now
+  (.gitattributes): Windows checkouts failed two tests and the size budgets. Open: audit ideas not done (compile only the first
+  view behind the loader; park the frame loop when idle); landmarks are plain extrusions (the Eiffel Tower is a solid outline).
+- 2026-12-26, later: the look and the weather (same branch, uncommitted when this was written). Owner's requests: "beautiful, moody",
+  Makoto Shinkai's light "but realistic", liminal, nostalgic, lonely; dry roads; occlusion that is soft and barely there (the first two
+  tries read as "an artificial black line"); reflections in screen space; the real weather; far land never brighter than the sky behind it;
+  "for any online data we use, have a fail condition … and an alert on screen". Built: colours keyed to the Sun's altitude (`HOURS`), a
+  sky light probe that the haze, mist, windows and water read, `AirPass`, clouds, rain, snow, fog, wet streets and lying snow from
+  Open-Meteo (amounts are data, cloud shapes are not), lamp posts, backups for the map and the elevation, and one notice per
+  failing source with Retry. Clouds take the Sun's light off the land and hide the flare, the figures and star names. Budgets
+  re-baselined with dated notes: low 5.55 MB, medium 5.99 MB (≈ 1 % left under the 6 MB line), 72 shader programs on medium and high.
+  Not done: lightning, halos, drops hidden by walls nearer than they are.
+- 2026-12-27: another world (same branch, uncommitted when this was written). Owner's request: "it still lack that oomph feeling …
+  global illumination with indirect lighting, some environmental props too … when i open it, i want to feel like i'm in another world".
+  Plants, façades and street furniture are allowed now as decoration that fits the place. Built in two rounds: a shadow atlas, light
+  probes with many bounces (since then with the walls' own colours and the shops' light), marched clouds that shade the land, towns by
+  region, plants by climate and season, wind, a film curve, the depth-first pass and staged loading (a new place: about 2.4 s to the
+  neighbourhood, 4.7 s to the whole on an RTX 4070, no frame over 60 ms); the opening shot, tips without a veil, an interface that
+  steps back, the light of the day, chase the sunset, twelve beautiful places, weather to taste, sound. One review: 16 findings, all fixed.
+  Last pass: the fall through cloud, mist until the place is there, woods dark under snow, spring crowns that thin leaf by leaf, true
+  shores and kerbs, nothing tall within 8 m of the viewer and no lamps in lakes, hedges with ends, no curtains in the mist under a broken sky,
+  bloom without float buffers. Budgets: program counts per view (dated note). Open: never tried on a real phone, Safari or Firefox;
+  the sound was checked by measurement, not by ear; the Vietnamese of the new strings wants a native read; goldens; the graph (on hold).
+  Then the owner on the Sun in sky view: the overlay "make[s] the actual sun look like it has a dark spot". The lens flare is gone from the
+  ground (from space and at the diamond ring it stays), bright light past white gives up its hue, and no reflection outshines the Sun.

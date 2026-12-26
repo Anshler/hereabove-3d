@@ -1,4 +1,4 @@
-// First-visit cinematic (SPEC §F.6), about 4.5 s, skippable.
+// The opening of a first visit: one unbroken shot, about 12 s, skippable at any moment. First space (playIntro):
 //
 //   0.0 s  camera at 9 Earth radii on the night side, direction normalize(−0.7·sun + 0.7·up), so the
 //          observer sits near the limb with city lights below and the Sun hidden behind the planet
@@ -6,10 +6,15 @@
 //          dollying in to 3.4 Earth radii straight above the observer
 //   2.6 s  the pin drops (ripple)
 //   2.9 s  beams launch one by one (120 ms stagger); each body label appears as its beam lands, and
-//          bus 'intro' 'launch' tells the UI to fade in its title card (ui/intro-caption.js)
+//          bus 'intro' 'launch' tells the UI to show its line (ui/film-caption.js)
 //   ≈4.6 s done
 //
-// The flight path is interpolated in Earth-fixed coordinates and mapped through the live Earth
+// then down through the air to the street in the sky view (playDescent): the rig's own globe-to-sky transition,
+// run slower on its time base (createPace) so that it takes DESCENT.ms, hovering high up while the place is still
+// on its way. It starts only once the map service has answered for the place (placeAnswers): offline, with Data
+// Saver or without an answer the opening ends over the globe, as it always did.
+//
+// The flight path of the first part is interpolated in Earth-fixed coordinates and mapped through the live Earth
 // matrix every frame, so it composes with Earth-lock and with time passing during the intro.
 // Any input (the caller aborts `signal`) jumps straight to the final state.
 //
@@ -315,4 +320,100 @@ export function playIntro({ rig, beams = null, pin = null, snap, reducedMotion =
         placeCamera(0);
         handle = raf(step);
     });
+}
+
+/** The way down: how long it takes (the opening's, a trip's), the rig's own length of it (camera/rig.js MODE_MS), and how it waits for the place. */
+export const DESCENT = Object.freeze({
+    ms: 6400,
+    tripMs: 3000,
+    rigMs: 1800,
+    /** Progress (0…1) by which it hovers while the place is not there yet, and the longest it does (ms). */
+    hoverAt: 0.5,
+    hoverMs: 6000,
+    /** The sky view's blend at which the arrival's caption comes. */
+    captionBlend: 0.72,
+    /** After a skip the rest runs this much faster than the rig's own pace. */
+    skipPace: 2.4,
+});
+
+/**
+ * A time base whose speed can change without a jump: the rig reads its tweens' time from it (main.js).
+ * @param {() => number} [real]
+ */
+export function createPace(real = () => performance.now()) {
+    let k = 1, at = 0, base = 0;
+    const now = () => base + (real() - at) * k;
+    return { now, get k() { return k; }, set(next) { base = now(); at = real(); k = next; } };
+}
+
+/**
+ * The speed the descent wants. Pure.
+ * @param {number} u its progress, 0…1 @param {boolean} ready the place is there (or will not come) @param {number} [ms]
+ */
+export function descentPace(u, ready, ms = DESCENT.ms) {
+    // Quicker through the air than at the end, where the camera looks up while the street comes out of the mist.
+    const k = DESCENT.rigMs / ms * (u < 0.6 ? 1.25 : 0.7);
+    return ready ? k : k * Math.min(1, Math.max(0.02, (DESCENT.hoverAt - u) / 0.22));
+}
+
+/**
+ * Flies from the globe down to the street. `start` begins the rig's transition; `ready` says whether the place is
+ * there. Resolves 'landed', or 'skipped' as soon as `signal` aborts (the rest of the way then takes under a second).
+ * @param {{rig:any, pace:ReturnType<typeof createPace>, start:()=>void, ready:()=>boolean, signal?:AbortSignal,
+ *   bus?:{emit(t:string, p:any):void}|null, ms?:number, now?:()=>number, raf?:(cb:(t:number)=>void)=>number}} o
+ *   bus: gets 'intro' 'descend' as it starts and 'land' when the street comes into view
+ * @returns {Promise<'landed'|'skipped'>}
+ */
+export function playDescent({ rig, pace, start, ready, signal, bus = null, ms = DESCENT.ms, now = () => performance.now(), raf = (cb) => requestAnimationFrame(cb) }) {
+    return new Promise((resolve) => {
+        let last = now(), said = false, waited = 0, over = false;
+        bus?.emit?.('intro', 'descend');
+        pace.set(descentPace(0, true, ms));
+        start();
+        const p0 = pace.now();
+        const skip = () => { over = true; pace.set(DESCENT.skipPace); resolve('skipped'); };
+        if (signal?.aborted) skip();
+        else signal?.addEventListener?.('abort', skip, { once: true });
+        const step = () => {
+            const t1 = now(), dt = Math.min(100, t1 - last), u = (pace.now() - p0) / DESCENT.rigMs;
+            last = t1;
+            if (!rig.tweening && u > 0.02) {
+                pace.set(1);
+                signal?.removeEventListener?.('abort', skip);
+                if (!said && !over) bus?.emit?.('intro', 'land');
+                resolve('landed');
+                return;
+            }
+            if (!over) {
+                const here = ready() || waited > DESCENT.hoverMs;
+                if (!here && u > DESCENT.hoverAt - 0.1) waited += dt;
+                const want = descentPace(u, here, ms);
+                pace.set(pace.k + (want - pace.k) * Math.min(1, dt / 260));
+                if (!said && rig.skyBlend > DESCENT.captionBlend) { said = true; bus?.emit?.('intro', 'land'); }
+            }
+            raf(step);
+        };
+        raf(step);
+    });
+}
+
+/**
+ * Does the map service answer for this place? Asks for the one tile under it, which the surroundings need anyway
+ * (geo/scenery-source.js; a tile kept from an earlier visit counts, and so does "nothing there": open sea).
+ * @param {{latDeg:number, lonDeg:number}} at
+ * @param {{timeoutMs?:number, load?:()=>Promise<any>, offline?:boolean}} [o]
+ * @returns {Promise<boolean>}
+ */
+export async function placeAnswers({ latDeg, lonDeg }, { timeoutMs = 5000, load = () => import('../geo/scenery-source.js'), offline = globalThis.navigator?.onLine === false } = {}) {
+    if (!(Math.abs(latDeg) < 85)) return false;
+    const z = 14, n = 2 ** z, tile = { z, x: Math.floor((lonDeg + 180) / 360 * n), y: Math.floor((1 - Math.asinh(Math.tan(latDeg * Math.PI / 180)) / Math.PI) / 2 * n) };
+    let NoTile = null;
+    try {
+        const m = await load();
+        NoTile = m.NoTile;
+        await m.createLoader({ offline }).get('vec', tile, (bytes) => bytes.length, AbortSignal.timeout(timeoutMs));
+        return true;
+    } catch (err) {
+        return !!NoTile && err instanceof NoTile;
+    }
 }

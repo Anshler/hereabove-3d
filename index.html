@@ -57,6 +57,7 @@
 <link rel="modulepreload" href="js/ui/index.js">
 <link rel="modulepreload" href="js/version.js">
 <link rel="modulepreload" href="js/core/store.js">
+<link rel="modulepreload" href="js/core/weather-taste.js">
 <link rel="modulepreload" href="js/core/bus.js">
 <link rel="modulepreload" href="js/core/clock.js">
 <link rel="modulepreload" href="js/core/url-state.js">
@@ -80,15 +81,18 @@
 <link rel="modulepreload" href="js/astro/skyglow.js">
 <link rel="modulepreload" href="js/astro/photometry.js">
 <link rel="modulepreload" href="js/astro/sky-guide.js">
+<link rel="modulepreload" href="js/astro/visibility.js">
 <link rel="modulepreload" href="js/data/catalog.js">
 <link rel="modulepreload" href="js/app/actions.js">
 <link rel="modulepreload" href="js/app/eclipse-chase.js">
 <link rel="modulepreload" href="js/app/loop.js">
+<link rel="modulepreload" href="js/app/lift.js">
 <link rel="modulepreload" href="js/app/tier-switch.js">
 <link rel="modulepreload" href="js/app/labels-feed.js">
 <link rel="modulepreload" href="js/app/capture.js">
 <link rel="modulepreload" href="js/app/expose.js">
 <link rel="modulepreload" href="js/app/intro.js">
+<link rel="modulepreload" href="js/app/sound.js">
 <link rel="modulepreload" href="js/app/fallback.js">
 <link rel="modulepreload" href="js/core/context-loss.js">
 <link rel="modulepreload" href="js/core/diagnostics.js">
@@ -100,7 +104,8 @@
 <link rel="modulepreload" href="js/ui/announcer.js">
 <link rel="modulepreload" href="js/ui/shortcuts.js">
 <link rel="modulepreload" href="js/ui/install.js">
-<link rel="modulepreload" href="js/ui/intro-caption.js">
+<link rel="modulepreload" href="js/ui/film-caption.js">
+<link rel="modulepreload" href="js/ui/still.js">
 <link rel="modulepreload" href="js/ui/coach.js">
 <link rel="modulepreload" href="js/geo/coords.js">
 <link rel="modulepreload" href="js/astro/ae.js">
@@ -117,6 +122,7 @@
 <link rel="modulepreload" href="js/data/starinfo.js">
 <link rel="modulepreload" href="js/astro/eclipse-path.js">
 <link rel="modulepreload" href="js/astro/events.js">
+<link rel="modulepreload" href="js/app/trips.js">
 <link rel="modulepreload" href="js/core/sampling.js">
 <link rel="modulepreload" href="js/astro/disc.js">
 <link rel="modulepreload" href="js/astro/parallax.js">
@@ -124,6 +130,8 @@
 <link rel="modulepreload" href="js/ui/topbar.js">
 <link rel="modulepreload" href="js/ui/timebar.js">
 <link rel="modulepreload" href="js/ui/view-switch.js">
+<link rel="modulepreload" href="js/ui/lift.js">
+<link rel="modulepreload" href="js/ui/light-row.js">
 <link rel="modulepreload" href="js/ui/sky-now.js">
 <link rel="modulepreload" href="js/ui/body-card.js">
 <link rel="modulepreload" href="js/ui/events-panel.js">
@@ -134,16 +142,20 @@
 <link rel="modulepreload" href="js/ui/eclipse-hud.js">
 <link rel="modulepreload" href="js/ui/tour-bar.js">
 <link rel="modulepreload" href="js/ui/modes.js">
+<link rel="modulepreload" href="js/astro/light.js">
+<link rel="modulepreload" href="js/ui/weather.js">
 <link rel="modulepreload" href="vendor/astronomy-engine/astronomy.js">
 <link rel="modulepreload" href="js/astro/lighttime.js">
 <link rel="modulepreload" href="js/astro/almanac.js">
 <link rel="modulepreload" href="js/astro/meteors.js">
+<link rel="modulepreload" href="js/core/places.js">
 <link rel="modulepreload" href="js/astro/mars-clock.js">
 <link rel="modulepreload" href="js/ui/sky-palette.js">
 <link rel="modulepreload" href="js/ui/postcard.js">
 <link rel="modulepreload" href="js/ui/video.js">
 <link rel="modulepreload" href="js/ui/expose.js">
 <link rel="modulepreload" href="js/ui/sky-tools.js">
+<link rel="modulepreload" href="js/ui/sky-picture.js">
 <link rel="modulepreload" href="js/ui/tonight.js">
 <link rel="modulepreload" href="js/ui/sky-dome.js">
 <link rel="modulepreload" href="js/ui/eyepiece.js">
@@ -172,42 +184,51 @@
 })(document);
 </script>
 
-<link rel="stylesheet" href="css/app.css">
+<!-- Loaded early, applied just before main.js (end of the body), so it never holds up the loader. -->
+<link rel="preload" href="css/app.css" as="style">
 
 <style>
 /* Critical CSS: the loader and the bare page, painted before any module has loaded.
    Everything else is styled by css/app.css. */
 html{background:#03060d;color-scheme:dark}
+html.is-red{filter:brightness(.042) sepia(1) saturate(100)}
 body.no-webgl #scene,body.no-webgl #labels-root{display:none!important}
 body.is-intro #ui-root{opacity:0!important;pointer-events:none!important}
 body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
 @keyframes pc-ui-in{from{opacity:0}to{opacity:1}}
 
-#loader{position:fixed;inset:0;z-index:2000;display:grid;place-items:center;overflow:auto;
- padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));
- background:radial-gradient(120% 90% at 50% 38%,#0c1628 0%,#060b16 45%,#03060d 75%);color:#e8edf6;
+/* The loader: the rim of the Earth in the light of the hour it is here. Only transforms and opacity move (the
+   compositor's work), because the main thread is busy for a second at a time behind it. */
+#loader{--lit:#8fb8ff;--glow:rgba(84,140,255,.5);--at:50%;position:fixed;inset:0;z-index:2000;display:grid;place-items:center;overflow:auto;
+ padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));background:#02040a;color:#e8edf6;
  font:15px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
  transition:opacity .7s ease,visibility 0s linear .7s;-webkit-font-smoothing:antialiased}
 #loader.is-done{opacity:0;visibility:hidden;pointer-events:none}
 #loader *{box-sizing:border-box}
-.pc-ld{display:flex;flex-direction:column;align-items:center;width:min(440px,100%);text-align:center}
-.pc-ld__art{width:176px;height:176px;margin-bottom:10px;overflow:visible}
-.pc-ld__ring{fill:none;stroke:rgba(156,196,255,.16);stroke-width:1}
-.pc-ld__beam{stroke:url(#pcBeam);stroke-width:1.6;stroke-linecap:round}
-.pc-ld__beam--a{animation:pc-beam 3.6s ease-in-out infinite}
-.pc-ld__beam--b{animation:pc-beam 3.6s ease-in-out 1.2s infinite}
-.pc-ld__beam--c{animation:pc-beam 3.6s ease-in-out 2.4s infinite}
-@keyframes pc-beam{0%,100%{opacity:.25}50%{opacity:1}}
-.pc-ld__name{margin:6px 0 0;font-size:13px;font-weight:600;letter-spacing:.34em;text-transform:uppercase;color:#e8edf6;padding-left:.34em}
-.pc-ld__tag{margin:6px 0 18px;font-size:14px;color:#9aa6b8}
-.pc-ld__bar{position:relative;width:min(220px,70vw);height:2px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden}
-.pc-ld__fill{position:absolute;inset:0 auto 0 0;width:4%;border-radius:2px;background:linear-gradient(90deg,#4f9dff,#7cc4ff);
- box-shadow:0 0 10px rgba(124,196,255,.8);transition:width .35s ease}
-.pc-ld__status{margin:10px 0 0;min-height:1.45em;font-size:12px;letter-spacing:.02em;color:#9aa6b8;font-variant-numeric:tabular-nums}
-.pc-ld__tip{margin:16px 0 0;min-height:2.9em;max-width:340px;font-size:13px;color:#c2cbda;opacity:0;transition:opacity .45s ease}
-.pc-ld__tip.is-on{opacity:.9}
-.pc-ld__tip kbd{display:inline-block;min-width:1.5em;padding:0 .35em;border:1px solid rgba(255,255,255,.22);border-bottom-width:2px;
- border-radius:4px;font:600 11px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#e8edf6;background:rgba(255,255,255,.05)}
+.pc-sky,.pc-sky i{position:absolute;display:block}
+.pc-sky{inset:0;overflow:hidden}
+.pc-sky__stars{inset:-30%;background:
+ radial-gradient(1px 1px at 12% 22%,#fff,transparent),radial-gradient(1px 1px at 28% 41%,#cfe0ff,transparent),radial-gradient(1.4px 1.4px at 41% 17%,#fff,transparent),
+ radial-gradient(1px 1px at 57% 33%,#ffe9cf,transparent),radial-gradient(1px 1px at 68% 12%,#fff,transparent),radial-gradient(1.4px 1.4px at 79% 37%,#dbe7ff,transparent),
+ radial-gradient(1px 1px at 88% 24%,#fff,transparent),radial-gradient(1px 1px at 7% 47%,#fff,transparent),radial-gradient(1px 1px at 49% 48%,#dfe9ff,transparent);
+ background-size:610px 540px;opacity:.75;animation:pc-turn 240s linear infinite}
+.pc-sky__sun{left:var(--at);top:64%;width:90vmax;height:46vmax;margin:-23vmax 0 0 -45vmax;background:radial-gradient(closest-side,var(--lit),var(--glow) 16%,transparent 72%);opacity:.75;animation:pc-rise 7s cubic-bezier(.2,.7,.2,1) both}
+.pc-sky__rim{left:50%;top:64%;width:300vmax;height:300vmax;margin-left:-150vmax;border-radius:50%;
+ background:radial-gradient(60vmax 14vmax at var(--at) 0,rgba(120,170,255,.2),transparent),#01030a;
+ box-shadow:0 -1px 3px rgba(226,240,255,.95),0 -5px 20px var(--lit),0 -16px 70px var(--glow),inset 0 14px 50px -8px var(--glow)}
+#loader.is-done .pc-sky__rim{transform:translateY(9vh);transition:transform .8s ease-in}
+@keyframes pc-turn{to{transform:rotate(360deg)}}
+@keyframes pc-rise{from{opacity:.25;transform:translateY(5vmax) scale(.86)}to{opacity:.75;transform:none}}
+.pc-ld{position:relative;display:flex;flex-direction:column;align-items:center;width:min(560px,100%);min-height:calc(100vh - 32px);padding-top:19vh;text-align:center}
+/* Everything small stands on the dark Earth, under the rim. */
+.pc-ld__foot{position:absolute;top:calc(71vh - 16px);display:flex;flex-direction:column;align-items:center;width:100%}
+.pc-ld__name{margin:0;font-size:12px;font-weight:600;letter-spacing:.34em;text-transform:uppercase;color:#c9d5e8;padding-left:.34em}
+.pc-ld__tag{margin:14px 0 0;text-wrap:balance;font-size:clamp(24px,4.6vw,38px);font-weight:200;line-height:1.2;letter-spacing:.005em;text-shadow:0 0 26px rgba(2,4,10,.7)}
+.pc-ld__tip{display:grid;place-items:center;margin:0 0 clamp(8px,2.4vh,22px);min-height:2.9em;max-width:400px;font-size:16px;text-wrap:balance;font-weight:300;color:#d5deec;opacity:0;transition:opacity .8s ease}
+.pc-ld__tip.is-on{opacity:1}
+.pc-ld__bar{position:relative;width:min(200px,60vw);height:2px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}
+.pc-ld__fill{position:absolute;inset:0;border-radius:2px;background:var(--lit);transform:scaleX(.04);transform-origin:left;transition:transform .5s ease}
+.pc-ld__status{margin:10px 0 0;min-height:1.45em;font-size:12px;letter-spacing:.03em;color:#9aa6b8}
 .pc-ld__actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:18px}
 .pc-ld button{font:inherit;font-size:13px;line-height:1.2;color:#e8edf6;background:rgba(255,255,255,.06);
  border:1px solid rgba(255,255,255,.16);border-radius:10px;padding:9px 14px;cursor:pointer;transition:background .16s ease,border-color .16s ease}
@@ -223,10 +244,11 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
 .pc-ld__error pre{margin:8px 0 0;max-height:30vh;overflow:auto;padding:10px;border-radius:8px;background:rgba(255,255,255,.04);
  border:1px solid rgba(255,255,255,.08);white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 #loader.is-error .pc-ld__bar,#loader.is-error .pc-ld__tip,#loader.is-error .pc-ld__status{display:none}
+#loader.is-error .pc-ld{padding-top:9vh}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){
- #loader,.pc-ld__fill,.pc-ld__tip{transition:none}
- .pc-ld__beam--a,.pc-ld__beam--b,.pc-ld__beam--c{animation:none;opacity:.7}
+ #loader,.pc-ld__fill,.pc-ld__tip,#loader.is-done .pc-sky__rim{transition:none}
+ .pc-sky i{animation:none}
  body.is-intro-out #ui-root{animation:none}
 }
 .pc-noscript{position:fixed;inset:0;z-index:2100;display:grid;place-items:center;padding:24px;background:#03060d;color:#e8edf6;
@@ -262,8 +284,8 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
     VI = {
       'Planet Location Marker — where every planet is, right now': 'Planet Location Marker — mọi hành tinh đang ở đâu, ngay lúc này',
       'Where every world is, right now': 'Mọi thiên thể đang ở đâu, ngay lúc này',
-      'Loading': 'Đang tải', 'Computing the sky': 'Đang tính bầu trời', 'Preparing the interface': 'Đang chuẩn bị giao diện',
-      'Building the globe': 'Đang dựng địa cầu', 'Loading imagery': 'Đang tải hình ảnh', 'Warming up the shaders': 'Đang chuẩn bị hiệu ứng đồ họa',
+      'Loading': 'Đang tải', 'Asking the sky what time it is': 'Đang hỏi bầu trời xem mấy giờ', 'Finding every planet': 'Đang tìm từng hành tinh',
+      'Turning the Earth to your side': 'Đang xoay Trái Đất về phía bạn', 'Lighting the cities': 'Đang thắp sáng các thành phố', 'Letting the light in': 'Đang đón ánh sáng vào',
       'Ready': 'Sẵn sàng', 'Reload': 'Tải lại', 'Details': 'Chi tiết', '3D view of Earth and the sky': 'Khung nhìn 3D của Trái Đất và bầu trời',
       'Slow connection — continue with low detail': 'Mạng chậm — tiếp tục với mức chi tiết thấp',
       'Continuing with low detail…': 'Đang tiếp tục với mức chi tiết thấp…',
@@ -272,18 +294,16 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
       'Reloading usually fixes it. If it keeps happening, the details below help us find the cause.': 'Tải lại trang thường sẽ khắc phục được. Nếu lỗi vẫn lặp lại, phần chi tiết bên dưới giúp chúng tôi tìm nguyên nhân.',
       '{app} needs a newer browser.': '{app} cần trình duyệt mới hơn.',
       'This browser cannot run modern JavaScript modules. Please update it, or open the page in a current version of Chrome, Edge, Firefox or Safari.': 'Trình duyệt này không chạy được các mô-đun JavaScript hiện đại. Hãy cập nhật nó, hoặc mở trang bằng phiên bản mới của Chrome, Edge, Firefox hay Safari.',
-      'Drag to turn the globe · pinch to zoom': 'Kéo để xoay địa cầu · chụm hai ngón để thu phóng',
-      'Tap a world at the end of its beam to meet it': 'Chạm vào thiên thể ở đầu tia để làm quen với nó',
-      'Tap anywhere on Earth to stand there instead': 'Chạm vào bất kỳ đâu trên Trái Đất để đứng ở đó',
-      'Drag the time bar to travel through time': 'Kéo thanh thời gian để du hành thời gian',
-      'Switch to Sky view to stand on the ground and look up': 'Chuyển sang chế độ Bầu trời để đứng trên mặt đất và nhìn lên',
-      'Drag to orbit the globe · scroll or pinch to zoom': 'Kéo để xoay quanh địa cầu · cuộn hoặc chụm hai ngón để thu phóng',
-      'Press <kbd>V</kbd> to stand on the ground and look up': 'Nhấn <kbd>V</kbd> để đứng trên mặt đất và nhìn lên',
-      'Press <kbd>1</kbd>–<kbd>9</kbd> for the Sun, the Moon and each planet': 'Nhấn <kbd>1</kbd>–<kbd>9</kbd> để chọn Mặt Trời, Mặt Trăng và từng hành tinh',
-      'Click anywhere on Earth to stand there instead': 'Nhấp vào bất kỳ đâu trên Trái Đất để đứng ở đó',
-      '<kbd>Space</kbd> pauses time · <kbd>[</kbd> and <kbd>]</kbd> change its speed': '<kbd>Space</kbd> tạm dừng thời gian · <kbd>[</kbd> và <kbd>]</kbd> đổi tốc độ',
-      'Every position is computed in your browser — no network needed': 'Mọi vị trí đều được tính ngay trong trình duyệt — không cần mạng',
-      'A beam that dives into the Earth points at a world below your horizon': 'Tia nào cắm xuống lòng Trái Đất là đang chỉ tới một thiên thể dưới đường chân trời của bạn'
+      'The sunlight on you now left the Sun eight minutes ago': 'Ánh nắng đang chiếu lên bạn đã rời Mặt Trời từ tám phút trước',
+      'Somewhere on Earth, the Sun is always setting': 'Ở đâu đó trên Trái Đất, Mặt Trời lúc nào cũng đang lặn',
+      'Light from Neptune takes four hours to get here': 'Ánh sáng từ Sao Hải Vương mất bốn giờ mới tới đây',
+      'Stars twinkle; planets shine steadily': 'Sao thì nhấp nháy, còn hành tinh thì sáng đều',
+      'All the other planets would fit side by side between the Earth and the Moon': 'Tất cả các hành tinh khác xếp cạnh nhau vẫn vừa khoảng cách từ Trái Đất đến Mặt Trăng',
+      'A day on Venus is longer than its year': 'Một ngày trên Sao Kim dài hơn một năm của nó',
+      'The Moon has always shown us the same face': 'Mặt Trăng lúc nào cũng chỉ cho ta thấy một mặt',
+      'Every world’s place is worked out right here, on your device': 'Vị trí của mỗi thiên thể được tính ngay tại đây, trên thiết bị của bạn',
+      'A beam that dives into the Earth points at a world below your horizon': 'Tia nào cắm xuống lòng Trái Đất là đang chỉ tới một thiên thể dưới đường chân trời của bạn',
+      'The weather over your street is the real one': 'Thời tiết trên con phố của bạn là thời tiết thật'
     };
     d.documentElement.lang = 'vi';
     d.title = VI[d.title] || d.title;
@@ -331,7 +351,7 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
     /** 0..1 progress; optional status text. */
     progress: function (f, label) {
       var fill = $('pc-ld-fill');
-      if (fill && Number.isFinite(f)) fill.style.width = Math.max(4, Math.min(100, f * 100)).toFixed(1) + '%';
+      if (fill && Number.isFinite(f)) fill.style.transform = 'scaleX(' + Math.max(0.04, Math.min(1, f)).toFixed(3) + ')';
       if (label) { var s = $('pc-ld-status'); if (s) s.textContent = tr(label) + '…'; }
     },
     /** Fades the loader out and removes it. */
@@ -377,57 +397,17 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
 <div id="labels-root"></div>
 
 <div id="loader" role="status" aria-live="polite" aria-busy="true">
+  <div class="pc-sky" aria-hidden="true"><i class="pc-sky__stars"></i><i class="pc-sky__sun"></i><i class="pc-sky__rim"></i></div>
   <div class="pc-ld">
-    <svg class="pc-ld__art" viewBox="0 0 176 176" aria-hidden="true" focusable="false">
-      <defs>
-        <radialGradient id="pcEarth" cx="38%" cy="34%" r="72%">
-          <stop offset="0" stop-color="#bfe3ff"/>
-          <stop offset=".28" stop-color="#4b8fe0"/>
-          <stop offset=".62" stop-color="#143a72"/>
-          <stop offset="1" stop-color="#050c1a"/>
-        </radialGradient>
-        <radialGradient id="pcGlow" cx="50%" cy="50%" r="50%">
-          <stop offset=".55" stop-color="#7cc4ff" stop-opacity=".22"/>
-          <stop offset="1" stop-color="#7cc4ff" stop-opacity="0"/>
-        </radialGradient>
-        <linearGradient id="pcBeam" x1="0" y1="1" x2="1" y2="0">
-          <stop offset="0" stop-color="#ffffff" stop-opacity=".95"/>
-          <stop offset="1" stop-color="#7cc4ff" stop-opacity="0"/>
-        </linearGradient>
-        <clipPath id="pcBack"><rect x="0" y="0" width="176" height="88"/></clipPath>
-        <clipPath id="pcFront"><rect x="0" y="88" width="176" height="88"/></clipPath>
-      </defs>
-      <g transform="rotate(-16 88 88)">
-        <ellipse class="pc-ld__ring" cx="88" cy="88" rx="78" ry="26"/>
-        <ellipse class="pc-ld__ring" cx="88" cy="88" rx="50" ry="17"/>
-        <!-- far halves of the orbits pass behind the planet -->
-        <g clip-path="url(#pcBack)">
-          <circle r="3.4" fill="#ff6a3d"><animateMotion dur="9s" repeatCount="indefinite" path="M166 88a78 26 0 1 1-156 0a78 26 0 1 1 156 0"/></circle>
-          <circle r="2.6" fill="#d8dde6"><animateMotion dur="4.2s" repeatCount="indefinite" path="M138 88a50 17 0 1 1-100 0a50 17 0 1 1 100 0"/></circle>
-        </g>
-      </g>
-      <circle cx="88" cy="88" r="42" fill="url(#pcGlow)"/>
-      <circle cx="88" cy="88" r="24" fill="url(#pcEarth)"/>
-      <circle cx="88" cy="88" r="24.6" fill="none" stroke="#9fd0ff" stroke-opacity=".35" stroke-width=".8"/>
-      <!-- the marker: an observer on the limb, beams to three worlds -->
-      <line class="pc-ld__beam pc-ld__beam--a" x1="99" y1="69" x2="150" y2="22"/>
-      <line class="pc-ld__beam pc-ld__beam--b" x1="99" y1="69" x2="128" y2="10"/>
-      <line class="pc-ld__beam pc-ld__beam--c" x1="99" y1="69" x2="164" y2="54"/>
-      <circle cx="99" cy="69" r="2.2" fill="#ffffff"/>
-      <g transform="rotate(-16 88 88)">
-        <g clip-path="url(#pcFront)">
-          <circle r="3.4" fill="#ff6a3d"><animateMotion dur="9s" repeatCount="indefinite" path="M166 88a78 26 0 1 1-156 0a78 26 0 1 1 156 0"/></circle>
-          <circle r="2.6" fill="#d8dde6"><animateMotion dur="4.2s" repeatCount="indefinite" path="M138 88a50 17 0 1 1-100 0a50 17 0 1 1 100 0"/></circle>
-        </g>
-      </g>
-    </svg>
     <p class="pc-ld__name" id="pc-ld-name"></p>
     <p class="pc-ld__tag">Where every world is, right now</p>
+    <div class="pc-ld__foot">
+    <p class="pc-ld__tip" id="pc-ld-tip" aria-hidden="true"></p>
     <div class="pc-ld__bar" aria-hidden="true"><span class="pc-ld__fill" id="pc-ld-fill"></span></div>
     <p class="pc-ld__status" id="pc-ld-status">Loading…</p>
-    <p class="pc-ld__tip" id="pc-ld-tip" aria-hidden="true"></p>
     <div class="pc-ld__actions" id="pc-ld-actions" hidden>
       <button type="button" id="pc-ld-slow">Slow connection — continue with low detail</button>
+    </div>
     </div>
     <div class="pc-ld__error" id="pc-ld-error" role="alert" hidden>
       <p class="pc-ld__err-title" id="pc-ld-err-title"></p>
@@ -495,24 +475,25 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
     var mods = [/* 3d modules (node scripts/lib/modgraph.mjs --write) */
       'vendor/three/three.module.min.js', 'js/render/context.js', 'js/render/textures.js', 'js/render/streaks.js',
       'js/render/earth.js', 'js/render/atmosphere.js', 'js/render/aurora.js', 'js/render/sky.js', 'js/render/bodies.js',
-      'js/render/totality.js', 'js/render/ground.js', 'js/render/trails.js', 'js/render/meteors.js',
-      'js/render/sunpath.js', 'js/render/eclipse-path.js', 'js/render/beams.js', 'js/render/planets.js',
-      'js/render/pin.js', 'js/render/flare.js', 'js/render/extras.js', 'js/render/dso.js', 'js/render/precession.js',
-      'js/render/comets.js', 'js/render/craft.js', 'js/render/satellites.js', 'js/render/orrery.js',
-      'js/render/long-exposure.js', 'js/render/ruler.js', 'js/render/edge-chips.js', 'js/render/labels.js',
-      'js/camera/rig.js', 'js/camera/picking.js', 'js/render/postfx.js', 'js/render/shaders/earth.glsl.js',
-      'js/render/shaders/clouds.glsl.js', 'js/render/shaders/atmosphere.glsl.js', 'js/render/shaders/aurora.glsl.js',
-      'js/render/shaders/sky.glsl.js', 'js/render/skyglow.js', 'js/render/shaders/bodies.glsl.js', 'js/astro/orrery.js',
-      'js/render/shaders/totality.glsl.js', 'vendor/three/addons/objects/Sky.js', 'js/render/shaders/ground.glsl.js',
-      'js/render/shaders/beam.glsl.js', 'js/render/shaders/planets.glsl.js', 'js/render/shaders/skyglow.glsl.js',
-      'js/astro/precession.js', 'js/astro/satellites.js', 'js/render/shaders/orrery.glsl.js',
-      'vendor/three/addons/controls/OrbitControls.js', 'vendor/three/addons/postprocessing/EffectComposer.js',
-      'vendor/three/addons/postprocessing/RenderPass.js', 'vendor/three/addons/postprocessing/UnrealBloomPass.js',
-      'vendor/three/addons/postprocessing/OutputPass.js', 'vendor/three/addons/postprocessing/ShaderPass.js',
-      'vendor/three/addons/postprocessing/Pass.js', 'js/render/shaders/common.glsl.js', 'js/render/accum.js',
-      'js/render/supersample.js', 'js/astro/sgp4.js', 'vendor/three/addons/shaders/CopyShader.js',
-      'vendor/three/addons/postprocessing/MaskPass.js', 'vendor/three/addons/shaders/LuminosityHighPassShader.js',
-      'vendor/three/addons/shaders/OutputShader.js'
+      'js/render/totality.js', 'js/render/ground.js', 'js/render/weather.js', 'js/render/trails.js',
+      'js/render/meteors.js', 'js/render/sunpath.js', 'js/render/eclipse-path.js', 'js/render/beams.js',
+      'js/render/planets.js', 'js/render/pin.js', 'js/render/flare.js', 'js/render/extras.js', 'js/render/dso.js',
+      'js/render/precession.js', 'js/render/comets.js', 'js/render/craft.js', 'js/render/satellites.js',
+      'js/render/orrery.js', 'js/render/long-exposure.js', 'js/render/ruler.js', 'js/render/edge-chips.js',
+      'js/render/labels.js', 'js/camera/rig.js', 'js/camera/picking.js', 'js/render/postfx.js', 'js/render/film.js',
+      'js/render/shaders/earth.glsl.js', 'js/render/shaders/clouds.glsl.js', 'js/render/shaders/atmosphere.glsl.js',
+      'js/render/shaders/aurora.glsl.js', 'js/render/shaders/sky.glsl.js', 'js/render/skyglow.js',
+      'js/render/shaders/bodies.glsl.js', 'js/astro/orrery.js', 'js/render/shaders/totality.glsl.js',
+      'vendor/three/addons/objects/Sky.js', 'js/render/shaders/ground.glsl.js', 'js/render/shaders/weather.glsl.js',
+      'js/render/cloudscape.js', 'js/render/shaders/cloudscape.glsl.js', 'js/render/shaders/beam.glsl.js',
+      'js/render/shaders/planets.glsl.js', 'js/render/shaders/skyglow.glsl.js', 'js/astro/precession.js',
+      'js/astro/satellites.js', 'js/render/shaders/orrery.glsl.js', 'vendor/three/addons/controls/OrbitControls.js',
+      'vendor/three/addons/postprocessing/EffectComposer.js', 'vendor/three/addons/postprocessing/RenderPass.js',
+      'vendor/three/addons/postprocessing/UnrealBloomPass.js', 'vendor/three/addons/postprocessing/OutputPass.js',
+      'vendor/three/addons/postprocessing/ShaderPass.js', 'vendor/three/addons/postprocessing/Pass.js',
+      'js/render/shaders/common.glsl.js', 'js/render/accum.js', 'js/render/supersample.js', 'js/render/air.js',
+      'js/astro/sgp4.js', 'vendor/three/addons/shaders/CopyShader.js', 'vendor/three/addons/postprocessing/MaskPass.js',
+      'vendor/three/addons/shaders/LuminosityHighPassShader.js', 'vendor/three/addons/shaders/OutputShader.js'
     /* /3d modules */];
     for (var i = 0; i < mods.length; i++) preload('modulepreload', mods[i]);
   }
@@ -537,10 +518,13 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
     var scene = $('scene');
     if (scene) scene.setAttribute('aria-label', T(scene.getAttribute('aria-label')));
   }
-  if (reduced) {
-    var art = d.querySelector('.pc-ld__art');
-    if (art && art.pauseAnimations) art.pauseAnimations();
-  }
+  // The rim's light is the hour's, by this device's clock: gold in the east at dawn, white at noon, rose in the west at
+  // dusk, airglow at night.
+  var hr = new Date().getHours() + new Date().getMinutes() / 60, up = Math.sin((hr - 6) / 12 * Math.PI), ld = $('loader').style;
+  var hue = up > 0.5 ? ['#e4f1ff', 'rgba(110,170,255,.55)'] : up > -0.22 ? (hr < 12 ? ['#ffd9a6', 'rgba(255,158,92,.5)'] : ['#ffc2a0', 'rgba(255,112,104,.5)']) : ['#8fb8ff', 'rgba(70,112,240,.42)'];
+  ld.setProperty('--lit', hue[0]);
+  ld.setProperty('--glow', hue[1]);
+  ld.setProperty('--at', (up > -0.22 ? Math.min(86, Math.max(14, 14 + (hr - 5) / 14 * 72)) : 50) + '%');
   // A version that fails to load must not stay: a newer one waiting in the service worker (sw.js)
   // takes over first, then the page reloads (a plain reload would keep the failing one).
   $('pc-ld-reload').addEventListener('click', function () {
@@ -555,36 +539,32 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
     }, go);
   });
 
-  // Rotating tips: gestures on a touch-first device, keys elsewhere.
-  var tips = (coarse ? [
-    'Drag to turn the globe · pinch to zoom',
-    'Tap a world at the end of its beam to meet it',
-    'Tap anywhere on Earth to stand there instead',
-    'Drag the time bar to travel through time',
-    'Switch to Sky view to stand on the ground and look up'
-  ] : [
-    'Drag to orbit the globe · scroll or pinch to zoom',
-    'Press <kbd>V</kbd> to stand on the ground and look up',
-    'Press <kbd>1</kbd>–<kbd>9</kbd> for the Sun, the Moon and each planet',
-    'Click anywhere on Earth to stand there instead',
-    '<kbd>Space</kbd> pauses time · <kbd>[</kbd> and <kbd>]</kbd> change its speed'
-  ]).concat([
-    'Every position is computed in your browser — no network needed',
-    'A beam that dives into the Earth points at a world below your horizon'
-  ]);
+  // While it loads: small true things about what is coming.
+  var tips = [
+    'The sunlight on you now left the Sun eight minutes ago',
+    'Somewhere on Earth, the Sun is always setting',
+    'Light from Neptune takes four hours to get here',
+    'Stars twinkle; planets shine steadily',
+    'All the other planets would fit side by side between the Earth and the Moon',
+    'A day on Venus is longer than its year',
+    'The Moon has always shown us the same face',
+    'Every world’s place is worked out right here, on your device',
+    'A beam that dives into the Earth points at a world below your horizon',
+    'The weather over your street is the real one'
+  ];
   for (var ti = 0; ti < tips.length; ti++) tips[ti] = T(tips[ti]);
   var tipEl = $('pc-ld-tip');
   var tipIndex = Math.floor(Math.random() * tips.length);
   function showTip() {
     tipEl.classList.remove('is-on');
     w.setTimeout(function () {
-      tipEl.innerHTML = tips[tipIndex];
+      tipEl.textContent = tips[tipIndex];
       tipIndex = (tipIndex + 1) % tips.length;
       tipEl.classList.add('is-on');
     }, reduced ? 0 : 450);
   }
   showTip();
-  if (!reduced) w.__pcTipTimer = w.setInterval(showTip, 3600);
+  if (!reduced) w.__pcTipTimer = w.setInterval(showTip, 4600);
 
   // After 8 s: offer to continue with low detail (main.js listens for 'pc:slow').
   w.setTimeout(function () {
@@ -608,6 +588,8 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
   }, 40000);
 })();
 </script>
+<!-- A module waits for a stylesheet before it, so the interface never mounts unstyled. -->
+<link rel="stylesheet" href="css/app.css">
 <script type="module" src="js/main.js"></script>
 <script nomodule>
   window.__pcLoader && window.__pcLoader.unsupported('This browser cannot run modern JavaScript modules. Please update it, or open the page in a current version of Chrome, Edge, Firefox or Safari.');

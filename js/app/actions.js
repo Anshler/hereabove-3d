@@ -14,13 +14,15 @@ import { APP_NAME } from '../version.js';
 import { BODIES, BODY_INDEX, isBodyId } from '../astro/bodies.js';
 import { isSelectionId, isExtraId } from '../core/selection.js';
 import { createSnapshot, computeSnapshot } from '../astro/snapshot.js';
+import { seeNow } from '../astro/visibility.js';
 import { eclipsePath, citiesInPath, nearestCentrePoint, shadowPoint } from '../astro/eclipse-path.js';
 import { createEclipseChase } from './eclipse-chase.js';
 import { localSolarEclipseAt } from '../astro/events.js';
 import { serializeHash } from '../core/url-state.js';
 import { LOCALES, locale, t, N_ } from '../core/i18n.js';
 import { placeName, compassWord } from '../core/format.js';
-import { SKY_DARK_SETTINGS, AURORA_SETTINGS } from '../core/store.js';
+import { SKY_DARK_SETTINGS, AURORA_SETTINGS, canLift, isGuessedPlace, imaginedWeather } from '../core/store.js';
+import { createTrips } from './trips.js';
 import { EXPOSE_KINDS, TRAILS_RATE, trailsLook, nextDarkMs, analemmaPlan } from './expose.js';
 
 export { shadowPoint };
@@ -34,8 +36,8 @@ export const NEAR_CITY_KM = 300;
 const AT_CITY_KM = 15;
 /** Sources that represent a deliberate user choice (persisted, remembered in recent places). */
 export const USER_SOURCES = Object.freeze(['click', 'city', 'search', 'geo', 'manual']);
-/** 'tour': placed by a guided tour (never persisted; the tour restores the user's observer). */
-const OBSERVER_SOURCES = new Set(['default', 'url', 'saved', 'tzguess', 'click', 'city', 'search', 'geo', 'manual', 'tour']);
+/** 'tour': placed by a guided tour (never persisted; the tour restores the user's observer); 'visit': a trip (app/trips.js). */
+const OBSERVER_SOURCES = new Set(['default', 'url', 'saved', 'tzguess', 'click', 'city', 'search', 'geo', 'manual', 'tour', 'visit']);
 const VIEW_MODES = new Set(['orbit', 'sky', 'map']);
 const TRACK_KINDS = new Set(['none', 'body', 'stars']);
 const VANTAGE_KINDS = new Set(['none', 'l1', 'moon']);
@@ -45,7 +47,7 @@ export const VANTAGES = Object.freeze({
     moon: Object.freeze({ name: N_('Earthrise'), detail: N_('The Earth rising over the Moon’s limb, from a 150 km lunar orbit') }),
 });
 /** The telescope's narrowest framing (the rig's sky-view floor). */
-export const TELESCOPE_FOV_MIN = 0.2;
+export const TELESCOPE_FOV_MIN = 0.02;
 const TZ_MODES = new Set(['observer', 'device', 'utc']);
 const QUALITY_SETTINGS = new Set(['auto', 'low', 'medium', 'high', 'max']);
 const MAX_UNDO = 12;
@@ -57,6 +59,8 @@ export const PASS_LEAD_MS = 30000;
 const EVENT_FLY_EXTRA_MS = 400;
 /** An event link's sky field when the event names none: the rig's default (camera/rig.js SKY_FOV). */
 const LINK_SKY_FOV_DEG = 70;
+/** The opening sky look (degrees): low enough for the ground to show, the body OPEN_LIFT above its centre (past OPEN_FIT, out of view). */
+const OPEN_ALT_MIN = 15, OPEN_ALT_MAX = 20, OPEN_LIFT = 12, OPEN_FIT = 42;
 const DAY_MS = 864e5;
 /** A total or annular eclipse jump lands this long before second contact, playing at 1×. */
 export const ECLIPSE_LEAD_MS = 20e3;
@@ -81,7 +85,7 @@ export const LAYER_LABELS = Object.freeze({
     milkyWay: N_('Milky Way'), deepSky: N_('Deep-sky objects'), clouds: N_('Clouds'), atmosphere: N_('Atmosphere'), ecliptic: N_('Ecliptic'),
     eqGrid: N_('Equatorial grid (RA/Dec)'), precession: N_('The pole’s 26,000-year circle (precession)'), altAzGrid: N_('Horizon grid'),
     horizon: N_('Horizon disc'), footprint: N_('Where it’s up on Earth'), subpoints: N_('Overhead points'), trails: N_('Path ±6 months'),
-    labels: N_('Labels'), landscape: N_('Illustrative landscape'), sunPath: N_('Sun paths and the analemma'), meteors: N_('Meteors'),
+    labels: N_('Labels'), landscape: N_('Real surroundings'), weather: N_('Weather'), sunPath: N_('Sun paths and the analemma'), meteors: N_('Meteors'),
     satellites: N_('Satellites'), spacecraft: N_('Spacecraft'),
 });
 
@@ -347,25 +351,48 @@ export function selectionLook(selection, snap) {
 }
 
 /**
+ * The sky look when nothing is selected, the horizon in the picture: toward the Sun by day, else the
+ * Moon, else the brightest planet that is easy to see (astro/visibility.js), one that fits the view
+ * before one too high for it; in twilight with nothing out, the glow over the Sun. An eclipsed Sun is
+ * centred, however high. Undefined when there is nothing (the rig's default look).
+ * @param {import('../core/types.js').Snapshot|null|undefined} snap
+ * @returns {{azDeg:number, altDeg:number}|undefined}
+ */
+export function openingLook(snap) {
+    if (snap?.eclipse?.obscurationAtObserver > 0) return selectionLook('sun', snap);
+    let best = null, bestScore = -Infinity;
+    for (const b of snap?.bodies ?? []) {
+        const glow = b.id === 'sun' && !b.above;
+        if (glow ? !(b.altDeg > -10) : b.id !== 'sun' && !(b.altDeg > 5 && b.mag < 3 && seeNow(b, snap) === 'eye')) continue;
+        const score = glow ? -99 : (b.altDeg <= OPEN_FIT ? 100 : 0) - b.mag;
+        if (score > bestScore) { bestScore = score; best = b; }
+    }
+    return best ? { azDeg: best.azDeg, altDeg: clamp(best.altDeg - OPEN_LIFT, OPEN_ALT_MIN, OPEN_ALT_MAX) } : undefined;
+}
+
+/**
  * The look a view-mode change asks the rig for (main.js's view.mode subscriber): entering sky view
- * turns to the selected body. An event jump (store source 'event') has already aimed the rig at the
+ * turns to the selected body, else to where the user last looked from this place (`last`), else to
+ * the opening look. An event jump (store source 'event') has already aimed the rig at the
  * event's own instant (jumpToEvent); a look from the pre-sweep frame would queue a second move
  * after it, so it gets none.
  * @param {string} mode the new view.mode
  * @param {string|undefined} source the store.set source of the change
  * @param {string|null|undefined} selection
- * @param {import('../core/types.js').Snapshot|null|undefined} snap
+ * @param {import('../core/types.js').Snapshot|null|undefined} snap at the clock's instant
+ * @param {{azDeg:number, altDeg:number}|null} [last]
  * @returns {{azDeg:number, altDeg:number}|undefined}
  */
-export function viewModeLook(mode, source, selection, snap) {
-    return mode === 'sky' && source !== 'event' ? selectionLook(selection, snap) : undefined;
+export function viewModeLook(mode, source, selection, snap, last = null) {
+    if (mode !== 'sky' || source === 'event') return undefined;
+    return selectionLook(selection, snap) ?? last ?? openingLook(snap);
 }
 
 /**
  * The 'Telescope' field of view (degrees, vertical) for a body: Jupiter with all four moons in the
- * narrower side of the view, Saturn with its rings, the Sun and the Moon with a margin; the small
- * planets go to the 0.2° floor. `aspect` is the view's width / height (portrait phones fit the
- * width). Null without the body.
+ * narrower side of the view, Saturn with its rings, the Sun and the Moon with a margin, the other
+ * planets a sixth of the view (the smallest stop at the floor). `aspect` is the view's width / height
+ * (portrait phones fit the width). Null without the body.
  * @param {string} id
  * @param {import('../core/types.js').Snapshot|null|undefined} snap
  * @param {number} [aspect]
@@ -414,6 +441,7 @@ export function telescopeFov(id, snap, aspect = 16 / 9) {
  *          toggleDebug?:()=>boolean,
  *          tours?:{start:(id:string)=>Promise<boolean>, stop:()=>void, next:()=>void, resume:()=>void},
  *          aim?:{start:()=>Promise<boolean>, stop:(reason?:string)=>void, align:()=>string|null},
+ *          lift?:{press:(d:1|-1)=>void, release:()=>void}, lookNext?:(look:any)=>void, arriving?:(on:boolean)=>void, descend?:(start:()=>void)=>Promise<any>, sound?:(on:boolean)=>void,
  *          win?:Window, doc?:Document, nav?:Navigator}} deps
  *   `aim`: main.js's 'Point at the sky' runner (camera/aim.js, loaded on first use)
  * @returns {object} Actions
@@ -488,12 +516,14 @@ export function createActions(deps) {
             return null;
         }
         const prev = store.get().observer;
-        if (sameSpot(prev, next)) return prev;
+        // Choosing the very place the app guessed settles it.
+        if (sameSpot(prev, next) && !(isGuessedPlace(prev) && USER_SOURCES.includes(next.source))) return prev;
         if (undoable && prev) {
             undoStack.push(prev);
             if (undoStack.length > MAX_UNDO) undoStack.shift();
         }
-        store.set({ observer: next }, 'actions');
+        // (`cc` by name: a place without one must not keep the last one's.)
+        store.set({ observer: { cc: '', ...next } }, 'actions');
         persistObserver(next);
         if (USER_SOURCES.includes(next.source)) rememberPlace(next);
         // The UI shows its own Undo toast for click placements; other undoable moves get one here.
@@ -512,6 +542,18 @@ export function createActions(deps) {
             }
         }
         return next;
+    }
+
+    /**
+     * Sky view, over the real surroundings: holds the eye rising (1) or sinking (−1) until lift(0)
+     * (app/lift.js). @param {1|-1|0} dir
+     * @returns {boolean} it is held; false where there is nothing to rise over (canLift)
+     */
+    function lift(dir) {
+        const ok = !!dir && canLift(store.get());
+        if (ok) deps.lift?.press(dir);
+        else deps.lift?.release();
+        return ok;
     }
 
     /** Restores the observer from before the last undoable move. */
@@ -565,10 +607,10 @@ export function createActions(deps) {
     }
 
     /**
-     * Brings a body into view ('Center'): in sky view the camera turns to it; in globe view the
-     * camera moves to the far side of the globe, so the body sits just past the limb with the
-     * observer's beam crossing the globe toward it. The Moon is framed where its mesh is drawn,
-     * ~60 R out, so parallax from the camera cannot tuck it behind the limb.
+     * Brings a body into view ('Center'): in sky view the camera turns to it; in globe view, a body
+     * that is up is framed from the observer's side, with its beam; any other from the far side of
+     * the globe, just past the limb. There the Moon is framed where its mesh is drawn, ~60 R out, so
+     * parallax from the camera cannot tuck it behind the limb.
      * @param {string} id
      */
     function flyToBody(id) {
@@ -579,7 +621,9 @@ export function createActions(deps) {
             settle(rig().setMode?.('sky', { animate, look: { azDeg: b.azGeomDeg, altDeg: Math.max(-5, b.altGeomDeg) } }));
         } else {
             const point = id === 'moon' ? getSnap()?.moonPosS ?? null : null;
-            settle(rig().frameDir?.(b.dirS, { animate, point }));
+            const l = store.get().layers;
+            const beam = isBodyId(id) && b.above && l.beams && (l.sunMoonBeams || (id !== 'sun' && id !== 'moon'));
+            settle(rig().frameDir?.(b.dirS, { animate, point, show: beam ? 'beam' : undefined }));
         }
     }
 
@@ -1036,8 +1080,9 @@ export function createActions(deps) {
      * event's sky instead (a calendar entry's deep link): paused at the instant a jump lands on
      * (eventFraming), the event's selection (none when it has none) and view, on the Earth, no
      * camera (the app turns to the selection) and no intro. A sky event without a body (a meteor
-     * shower) carries the direction a jump faces (ev.look) as its camera instead.
-     * @param {{event?: AstroEvent}} [opts]
+     * shower) carries the direction a jump faces (ev.look) as its camera instead. With `{weather: true}`,
+     * imagined weather goes along (`wx=`); otherwise a link always shows the real one.
+     * @param {{event?: AstroEvent, weather?: boolean}} [opts]
      */
     function shareUrl(opts) {
         const ev = opts?.event;
@@ -1047,7 +1092,7 @@ export function createActions(deps) {
             const st = store.get();
             const select = ev.select && isSelectionId(ev.select) ? ev.select : null;
             const mode = ev.view && VIEW_MODES.has(ev.view) ? ev.view : st.view.mode;
-            const state = { ...st, host: null, selection: select, view: { ...st.view, mode, vantage: 'none', track: 'none' } };
+            const state = { ...st, host: null, selection: select, view: { ...st.view, mode, vantage: 'none', track: 'none', eyeM: 0 } };
             const at = { live: false, tMs: plan ? plan.tMs : Number(ev.tMs), rate: 1, playing: false };
             let cam = null;
             const look = ev.look;
@@ -1063,7 +1108,7 @@ export function createActions(deps) {
             } catch {
                 cam = null;
             }
-            hash = serializeHash({ state: store.get(), clock, cam });
+            hash = serializeHash({ state: store.get(), clock, cam, extra: opts?.weather ? { wx: imaginedWeather(store.get()) } : undefined });
         }
         const loc = win?.location;
         if (!loc) return hash;
@@ -1098,11 +1143,11 @@ export function createActions(deps) {
      * Shares a deep link to exactly this view (camera included): the native share sheet when
      * available, otherwise the clipboard. Resolves 'shared' | 'copied' | 'failed'. Feedback is the
      * caller's (the UI's view switch shows "Link copied" or a dialog with a selectable link), so
-     * nothing is toasted here. A share sheet the user dismissed counts as 'shared': the system UI
+     * nothing is toasted here. `opts` as for shareUrl. A share sheet the user dismissed counts as 'shared': the system UI
      * was shown and there is nothing left to do.
      */
-    async function share() {
-        const url = shareUrl();
+    async function share(opts) {
+        const url = shareUrl(opts);
         const o = store.get().observer;
         const name = o.name ? placeName(o.name.replace(/^near /, '')) : '';
         const text = name ? t('Where the planets are from {place} — {app}', { place: name, app: APP_NAME }) : t('Where the planets are from here — {app}', { app: APP_NAME });
@@ -1720,15 +1765,21 @@ export function createActions(deps) {
         } catch { /* the tour ends itself on errors */ }
     };
 
+    const trips = createTrips({
+        store, clock, cities, rig, reducedMotion, setObserver, say, toast, lookNext: deps.lookNext, arriving: deps.arriving, descend: deps.descend, sound: deps.sound, before: () => chase.stop(),
+    });
+
     return {
         setObserver, undoObserver, locateMe,
         select, flyToBody, setViewMode, cycleView, setEarthLock, setTracking, cycleTracking, telescope, leaveTelescope, scopeFromLink,
-        setVantage,
+        setVantage, lift,
         // Phase 5: the flat world map, a second place to compare with, the solar-system zoom.
         toggleMap, setObserver2, compareWith, frameObservers, setSystem,
         // Phase 6: stand on Mars (the sky view from an areographic site) and back.
         standOnMars, leaveMars,
         toggleLayer, setQuality, setTzMode, setSkyDark, setAuroraActivity, setNightVision, setLanguage, share,
+        // The light of the day, trips after it and to beautiful places, weather to taste, sound (app/trips.js).
+        ...trips,
         toggleFullscreen, toggleCinema, resetCamera, replayIntro, jumpToEvent,
         // Extensions beyond SPEC §C.9 (used by shortcuts / the shell when present).
         toggleDebug, openPalette, shareUrl, viewFromBody, getView,

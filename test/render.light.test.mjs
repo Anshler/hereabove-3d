@@ -1,0 +1,102 @@
+// The light of the sky view's real surroundings: cached sun shadows (js/render/sunshadow.js), the hills' own
+// horizon (js/geo/scenery.js hillMap), light probes (js/render/irradiance.js) and the street texture.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { HILLS, hillMap, hillV } from '../js/geo/scenery.js';
+import { DETAIL_N, detailTile } from '../js/geo/detail.js';
+
+const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const glsl = read('js/render/shaders/scenery.glsl.js'), shadow = read('js/render/sunshadow.js'), probes = read('js/render/irradiance.js'), scenery = read('js/render/scenery.js');
+
+/** A polar terrain (as geo/scenery.js terrainMesh lays it out) with heights h(e, n). */
+function terrain(h) {
+    const A = 240, radii = [0, 1];
+    for (let r = 1; r < 105000;) radii.push(r *= r < 300 ? 1.2 : 1.04);
+    const K = radii.length, pos = new Float32Array(A * K * 3), normal = new Int8Array(A * K * 4);
+    for (let k = 0; k < K; k++) {
+        for (let a = 0; a < A; a++) {
+            const z = a / A * 2 * Math.PI, e = Math.sin(z) * radii[k], n = Math.cos(z) * radii[k];
+            pos.set([e, n, h(e, n)], 3 * (k * A + a));
+        }
+    }
+    return { mesh: { pos, normal, A, K }, radii };
+}
+
+test('the hill map knows how high the mountains stand from every spot', () => {
+    const { mesh, radii } = terrain((e, n) => 800 * Math.exp(-(((n - 4000) / 500) ** 2)));    // a ridge 4 km north
+    const map = hillMap(mesh, radii);
+    const at = (az, r, dir) => {
+        const i = Math.floor(az / 360 * HILLS.az), j = Math.floor(hillV(r) * HILLS.r), d = Math.floor(dir / 360 * HILLS.dir);
+        return (map[(d * HILLS.r + j) * HILLS.az + i] / 255) ** 2 * HILLS.mostDeg;
+    };
+    assert.equal(map.length, HILLS.az * HILLS.r * HILLS.dir);
+    const seen = at(1, 60, 1);
+    assert.ok(seen > 9 && seen < 14, `11.3° from the viewer, got ${seen}`);
+    assert.ok(at(1, 60, 181) < 1, 'nothing behind the back');
+    assert.ok(at(1, 2000, 1) > 18, 'higher from closer');
+    assert.ok(at(1, 4000, 1) < 4 && at(1, 9000, 181) > 5, 'free on the crest, shaded beyond it');
+    assert.ok(mesh.normal[3] > 115, 'the viewer sees most of the sky');
+    const { mesh: plain, radii: r2 } = terrain(() => 0);
+    assert.ok(hillMap(plain, r2).every((v) => v === 0) && plain.normal[3] === 127, 'a plain hides nothing');
+});
+
+test('the hill map\'s shape is the same in the shader', () => {
+    assert.ok(Math.abs(Math.log2(1 + HILLS.far / HILLS.near) - Number(glsl.match(/length\(p\.xy\) \/ 40\.0, 1\.0\)\) \/ ([\d.]+);/)[1])) < 1e-3);
+    assert.ok(glsl.includes(`h = h * h * ${HILLS.mostDeg}.0;`));
+});
+
+test('shadows are drawn when the light has moved, not every frame, and from the same vertex shader', () => {
+    assert.match(shadow, /if \(!stale && Math\.acos\(Math\.min\(1, S\.dot\(dir\)\)\) \* 57\.2958 < /);
+    assert.match(shadow, /vertexShader: from\.vertexShader/);
+    assert.match(shadow, /defines: \{ \.\.\.from\.defines, CAST: '' \}/);
+    assert.match(glsl, /#ifdef CAST[\s\S]*return uCast \* vec4\(p, 1\.0\);/);
+    const range = Number(shadow.match(/CAST_RANGE = (\d+)/)[1]);
+    assert.ok(glsl.includes(`+ ${range}.0;`) && glsl.includes(`/ ${2 * range}.0, edge`), 'one depth range on both sides');
+});
+
+test('the light probes: one grid on both sides, a few passes after a change, then rest', () => {
+    const n = Number(glsl.match(/export const GI_N = (\d+), GI_LAYERS = (\d+), GI_BOX = (\d+)/)[1]);
+    assert.ok(glsl.includes(`const int GI_N = ${n}, GI_LAYERS = 6;`) && glsl.includes('const float GI_BOX = 240.0;'));
+    assert.match(probes, /active = pass < PASSES\[tier\];/);
+    assert.match(probes, /if \(!active\) return false;/);
+    assert.match(scenery, /if \(light\.update\(\)\) rc\.invalidate\(\);/);
+    // The layers' heights: 3·2^i − 2 m above the ground, and the look-up is its inverse.
+    assert.ok(probes.includes('3.0 * exp2(float(layer)) - 2.0') && glsl.includes('+ 2.0) / 3.0, 1.0))'));
+});
+
+test('the street texture repeats without a seam and is mostly whole asphalt', () => {
+    const a = detailTile(), N = DETAIL_N;
+    assert.equal(a.length, N * N * 4);
+    let seam = 0, inside = 0, cracked = 0;
+    for (let i = 0; i < N; i++) {
+        seam += Math.abs(a[4 * (i * N) + 1] - a[4 * (i * N + N - 1) + 1]);
+        inside += Math.abs(a[4 * (i * N + 200) + 1] - a[4 * (i * N + 199) + 1]);
+    }
+    for (let i = 0; i < N * N; i++) if (a[4 * i + 2] < 128) cracked++;
+    assert.ok(seam < 3 * inside + N, `${seam} across the border, ${inside} inside`);
+    assert.ok(cracked / (N * N) < 0.04 && cracked > 0, `${(100 * cracked / N / N).toFixed(1)} % cracked`);
+});
+
+test('a place on its way out, a lost context and a place without houses leave nothing broken behind', () => {
+    // place is null between two places while the group is still on screen.
+    assert.match(scenery, /\(!!place && place\.waterM < 220/);
+    // What was asked for and what stands are two things: leaving while it loads must not count as loaded.
+    assert.match(scenery, /key = place \? place\.key : '';/);
+    assert.match(scenery, /place = \{ key: of, partial/);
+    // A lost context takes atlas and probes along; both come back without waiting for the light to move.
+    assert.match(scenery, /onContextLost\?\.\(\(\) => \{\s*shadows\.release\(\);\s*light\.release\(\);/);
+    assert.match(shadow, /release\(\) \{[^}]*stale = bare = true; \}/);
+    // Without casters a stale atlas is still wiped once: no towers' shadows over a desert.
+    assert.match(shadow, /\|\| \(!casters\.length && !stale\)/);
+    // The casters' shared geometry is disposed, or three keeps every city's arrays.
+    assert.match(scenery, /shell\?\.dispose\(\);/);
+});
+
+test('colours extrapolated past a triangle\'s corners cannot overflow, and probes never go black', () => {
+    assert.match(glsl, /plaster\(vec3 srgb\) \{ return pow\(clamp\(srgb, 1e-4, 1\.0\)/);
+    assert.match(glsl, /vec4 tone = clamp\(vTone, 0\.0, 1\.0\);/);
+    const terrain = glsl.slice(glsl.indexOf('export const TERRAIN_FRAG'), glsl.indexOf('export const BUILDING_FRAG'));
+    assert.equal(terrain.match(/vTone/g).length, 2, 'the raw one is read nowhere else');
+    assert.match(glsl, /mean \* 0\.32\)/);
+});

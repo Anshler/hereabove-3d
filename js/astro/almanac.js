@@ -12,6 +12,7 @@
 import { AE } from './ae.js';
 import { BODIES, bodyById, AU_KM } from './bodies.js';
 import { SUNRISE_ALT_DEG } from './photometry.js';
+import { glareLimitDeg, daytimeCapable, equipmentFor, DAYTIME_MIN_ELONG_DEG } from './visibility.js';
 import { t, locale, tag } from '../core/i18n.js';
 import { fmtMag, compass16 as compassText } from '../core/format.js';
 
@@ -307,14 +308,6 @@ function runAround(flags, k) {
     return [a, b];
 }
 
-// Closest elongation at which each body can still be seen at all: the Danjon
-// limit (~7°) for the lunar crescent, a similar figure for brilliant Venus,
-// 12° for everything else (SPEC). Daylight sightings need a wider gap.
-const GLARE_LIMIT_DEG = { moon: 7, venus: 7 };
-const DEFAULT_GLARE_LIMIT_DEG = 12;
-const DAYTIME_MIN_ELONG_DEG = 20;
-const DAYTIME_CAPABLE = new Set(['moon', 'venus']);
-
 /**
  * @typedef {{id:string, name:string,
  *   verdict:'excellent'|'good'|'low'|'twilight'|'daytime'|'not-visible',
@@ -378,7 +371,7 @@ function classifySamples(grid, w, darkLimit) {
 }
 
 function decideVerdict(id, elongDeg, c, w) {
-    if (elongDeg < (GLARE_LIMIT_DEG[id] ?? DEFAULT_GLARE_LIMIT_DEG)) {
+    if (elongDeg < glareLimitDeg(id)) {
         return { verdict: 'not-visible', best: -1, flags: null, reason: 'near' };
     }
     if (c.vis >= 0) {
@@ -388,7 +381,7 @@ function decideVerdict(id, elongDeg, c, w) {
         return { verdict, best: c.vis, flags: w.visible, reason: null };
     }
     if (c.tw >= 0) return { verdict: 'twilight', best: c.tw, flags: w.twilit, reason: null };
-    const daytimeOk = DAYTIME_CAPABLE.has(id);
+    const daytimeOk = daytimeCapable(id);
     if (c.day >= 0 && daytimeOk && elongDeg >= DAYTIME_MIN_ELONG_DEG) {
         return { verdict: 'daytime', best: c.day, flags: w.daylit, reason: null };
     }
@@ -396,12 +389,6 @@ function decideVerdict(id, elongDeg, c, w) {
     let reason = 'dark';
     if (c.day >= 0) reason = daytimeOk ? 'glare' : 'day';
     return { verdict: 'not-visible', best: -1, flags: null, reason };
-}
-
-function equipmentFor(id, mag) {
-    if (id === 'neptune') return 'telescope';
-    if (id === 'uranus' || mag > 5.5) return 'binoculars';
-    return 'naked-eye';
 }
 
 function reportFor(b, obs, mid, grid, w, fmt) {

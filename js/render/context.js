@@ -41,6 +41,7 @@
  */
 import * as THREE from 'three';
 import { createPostFx } from './postfx.js';
+import { installFilm, setFilm } from './film.js';
 
 /**
  * Fallback tier table (SPEC §E.6). Used when the caller passes a tier name or a
@@ -113,7 +114,7 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         premultipliedAlpha: true,
         preserveDrawingBuffer: false,
     });
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMapping = installFilm();                    // (ACES, but for the sky view's places on the direct path)
     renderer.toneMappingExposure = 1;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.setClearColor(0x000000, 1);
@@ -201,6 +202,7 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
             try {
                 postfx = createPostFx(renderer, scene, camera, chain, { w: size.w, h: size.h, dpr });
                 if (accumWanted) postfx.setAccumulation(true);
+                postfx.setMood(mood);
                 postfx.setSupersample(ssWanted(chain));
                 postfx.setOverlay?.(overlay);
             } catch (err) {
@@ -337,6 +339,14 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
      */
     function setVision(s) {
         postfx?.setVision?.(s);
+    }
+
+    /** The real surroundings' air and grade (render/scenery.js); kept for a rebuilt chain. On the direct path the materials grade themselves. */
+    let mood = null;
+    function setMood(m) {
+        mood = m;
+        postfx?.setMood?.(m);
+        setFilm(postfx ? null : m);
     }
 
     /**
@@ -642,10 +652,11 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
      * it linked, so the main thread waits for one link at a time instead of a whole batch at once.
      * `paced` also does three's first use of the new programs (firstUse) before resolving.
      * Resolves early when the context is lost.
-     * @param {{paced?:boolean}} [opts]
+     * @param {{paced?:boolean, quiet?:boolean}} [opts] `quiet`: nothing on screen is waiting for this, so
+     *   no frame is requested at the end
      * @returns {Promise<void>} never rejects
      */
-    async function compile({ paced = false } = {}) {
+    async function compile({ paced = false, quiet = false } = {}) {
         if (lost || restoring || disposed || deadGl()) return;
         const parallel = !!renderer.extensions?.has?.('KHR_parallel_shader_compile');
         const n0 = renderer.info.programs?.length ?? 0;
@@ -656,7 +667,7 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
             if (paced && parallel && !lost) firstUse(n0);
         } catch { /* compile errors surface at first render */ }
         offLost();
-        invalidate();
+        if (!quiet) invalidate();
     }
 
     /**
@@ -674,9 +685,10 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         const hidden = [];
         const scenes = overlay ? [scene, overlay.scene] : [scene];
         for (const sc of scenes) sc.traverse((o) => { if (o.visible === false) { hidden.push(o); o.visible = true; } });
-        const run = (root, cam, sc) => (parallel && typeof renderer.compileAsync === 'function'
-            ? renderer.compileAsync(root, cam, sc)
-            : (renderer.compile(root, cam, sc), null));
+        const run = (root, cam, sc) => {
+            const materials = renderer.compile(root, cam, sc);
+            return parallel && materials ? linked(materials) : null;
+        };
         const pending = [];
         try {
             const units = compileUnits(false);
@@ -685,6 +697,25 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
             for (const o of hidden) o.visible = false;
         }
         return Promise.all(pending);
+    }
+
+    /**
+     * Resolves once the programs of these materials are linked, or the context is lost. (three's own
+     * compileAsync goes on asking a material whose program went with the context, and throws.)
+     * @param {Set<THREE.Material>} materials emptied on the way
+     */
+    function linked(materials) {
+        return new Promise((resolve) => {
+            const poll = () => {
+                for (const m of materials) {
+                    const p = renderer.properties.get(m).currentProgram;
+                    if (!p || p.isReady()) materials.delete(m);
+                }
+                if (materials.size === 0 || lost || disposed) resolve();
+                else setTimeout(poll, 10);
+            };
+            poll();
+        });
     }
 
     async function compilePaced() {
@@ -911,6 +942,9 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         setDprCap,
         setExposure,
         setVision,
+        setMood,
+        /** The surroundings' mood object (k: 0…1 on screen), or null. */
+        get mood() { return mood; },
         resize,
         render,
         compile,

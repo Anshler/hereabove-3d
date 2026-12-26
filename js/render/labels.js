@@ -21,7 +21,8 @@
  * `viewport.insets`, CSS px per edge, e.g. rc.size.insets) by at most NUDGE_MAX
  * px is nudged inside, otherwise it is hidden; a label that touches a floating
  * UI element (OCCLUDER_SELECTOR: top bar items, view bar items, time bar,
- * panel, sheet, the phone's tab bar, the mode chips, the Eclipse Companion) is hidden. Those rects
+ * panel, sheet, the phone's tab bar, the mode chips, the Eclipse Companion) is hidden; the selected
+ * body's puts its text on the left (`is-left`) or moves up to NUDGE_SEL px instead. Those rects
  * are re-measured at most every 500 ms while rendering, on resize, and once
  * after rendering goes idle, never per frame; `uiOccluders()` shares them with
  * beams.js so beam labels steer clear. Every 100 ms a greedy rectangle declutter
@@ -62,8 +63,9 @@ const NEW_MS = 600;
 const PAD = 3;            // px of breathing room between labels
 const EDGE = 4;           // label boxes keep this far inside the free area
 const NUDGE_MAX = 12;     // px a label may be shifted to stay inside it; beyond that it hides
+const NUDGE_SEL = 72;     // the same for the selected body
 /** Floating UI chrome that hides labels beneath it (G7's DOM, read-only). */
-const OCCLUDER_SELECTOR = '.ui .topbar > *, .ui .viewbar > *, .ui .timebar, .ui .panel, .ui .sheet, .ui .navbar, .ui .status-stack > *, .ui .ecl';
+const OCCLUDER_SELECTOR = '.ui .topbar > *, .ui :is(.viewbar, .lift) > *, .ui .timebar, .ui .panel, .ui .sheet, .ui .navbar, .ui .status-stack > *, .ui .ecl';
 const OCCLUDER_MS = 500;
 const OCCLUDER_MAX = 32;
 
@@ -201,6 +203,7 @@ export function createLabels(rootEl, { cap = 24, now = nowMs } = {}) {
         it.sel = false;
         it.below = false;
         it.faint = false;
+        it.left = false;
         // A pooled element keeps its last transform; park it at the origin so the first
         // measurement (relative to wx, wy) is right.
         el.style.transform = 'translate3d(0px, 0px, 0)';
@@ -289,7 +292,7 @@ export function createLabels(rootEl, { cap = 24, now = nowMs } = {}) {
                         id, kind, tag, node: acquire(tag), anchor: a, seq: k,
                         text: null, aria: null, color: null, med: null, title: null,
                         rx0: -4, ry0: -9, rx1: 40, ry1: 9, measured: false, tried: false,
-                        sx: 0, sy: 0, ok: false, placed: false,
+                        sx: 0, sy: 0, ok: false, placed: false, left: false, leftNow: false,
                         shown: false, isNew: false, newUntil: 0, sel: false, below: false, faint: false, wx: NaN, wy: NaN,
                     };
                     items.set(id, it);
@@ -342,9 +345,10 @@ export function createLabels(rootEl, { cap = 24, now = nowMs } = {}) {
                 if (r.bottom > y1) y1 = r.bottom;
             }
             if (x1 > x0 && y1 > y0 && x1 - x0 < 2000) {
-                it.rx0 = x0 - ax;
+                // Kept for the text on the right; on the left it is the mirror image.
+                it.rx0 = it.left ? ax - x1 : x0 - ax;
                 it.ry0 = y0 - ay;
-                it.rx1 = x1 - ax;
+                it.rx1 = it.left ? ax - x0 : x1 - ax;
                 it.ry1 = y1 - ay;
                 it.measured = true;
                 measured++;
@@ -472,23 +476,11 @@ export function createLabels(rootEl, { cap = 24, now = nowMs } = {}) {
         const sx = (X / W * 0.5 + 0.5) * w + (off ? off[0] || 0 : 0);
         const sy = (0.5 - Y / W * 0.5) * h + (off ? off[1] || 0 : 0);
         if (!(Number.isFinite(sx) && Number.isFinite(sy))) return false;
-        // Keep the whole box inside the free area: nudge a little, or hide.
-        let nx = 0, ny = 0;
-        if (sx + it.rx0 < fx0) nx = fx0 - (sx + it.rx0);
-        else if (sx + it.rx1 > fx1) nx = fx1 - (sx + it.rx1);
-        if (sy + it.ry0 < fy0) ny = fy0 - (sy + it.ry0);
-        else if (sy + it.ry1 > fy1) ny = fy1 - (sy + it.ry1);
-        if (nx > NUDGE_MAX || nx < -NUDGE_MAX || ny > NUDGE_MAX || ny < -NUDGE_MAX) return false;
-        const qx = sx + nx, qy = sy + ny;
-        // Larger than the free area itself (tiny viewport, tall sheet): hide.
-        if (qx + it.rx0 < fx0 - 0.5 || qx + it.rx1 > fx1 + 0.5 || qy + it.ry0 < fy0 - 0.5 || qy + it.ry1 > fy1 + 0.5) return false;
-        // Under floating UI chrome: hidden.
-        const oc = OCCLUDERS.rects;
-        for (let k = 0, n = OCCLUDERS.count * 4; k < n; k += 4) {
-            if (qx + it.rx0 < oc[k + 2] && qx + it.rx1 > oc[k] && qy + it.ry0 < oc[k + 3] && qy + it.ry1 > oc[k + 1]) return false;
+        if (!fit(it, sx, sy, false, NUDGE_MAX)) {
+            // The selected body, its marker in the free area: the text on the left, or a larger shift.
+            if (it.kind !== 'body' || !isSelected(a) || !(sx >= fx0 && sx <= fx1 && sy >= fy0 && sy <= fy1)) return false;
+            if (!fit(it, sx, sy, true, NUDGE_MAX) && !fit(it, sx, sy, false, NUDGE_SEL) && !fit(it, sx, sy, true, NUDGE_SEL)) return false;
         }
-        it.sx = qx;
-        it.sy = qy;
         // The anchor's below flag (a feed keeps it live); without one, a body with a direction
         // takes it from the live zenith (opts.upS).
         if (typeof a.below === 'boolean') {
@@ -502,6 +494,44 @@ export function createLabels(rootEl, { cap = 24, now = nowMs } = {}) {
         return true;
     }
 
+    /**
+     * Places a label's box (its text left of the anchor when `left`) in the free area, shifted by at
+     * most `max` px, clear of the floating UI. Sets it.sx/sy/leftNow, or returns false.
+     */
+    function fit(it, sx, sy, left, max) {
+        const x0 = left ? -it.rx1 : it.rx0, x1 = left ? -it.rx0 : it.rx1, y0 = it.ry0, y1 = it.ry1;
+        const oc = OCCLUDERS.rects;
+        let qx = sx, qy = sy;
+        for (let pass = 0; pass < 2; pass++) {
+            // Keep the whole box inside the free area: nudge a little, or hide.
+            if (qx + x0 < fx0) qx = fx0 - x0;
+            else if (qx + x1 > fx1) qx = fx1 - x1;
+            if (qy + y0 < fy0) qy = fy0 - y0;
+            else if (qy + y1 > fy1) qy = fy1 - y1;
+            if (Math.abs(qx - sx) > max || Math.abs(qy - sy) > max) return false;
+            // Larger than the free area itself (tiny viewport, tall sheet): hide.
+            if (qx + x0 < fx0 - 0.5 || qx + x1 > fx1 + 0.5 || qy + y0 < fy0 - 0.5 || qy + y1 > fy1 + 0.5) return false;
+            // Under floating UI chrome: hidden.
+            let hit = -1;
+            for (let k = 0, n = OCCLUDERS.count * 4; k < n && hit < 0; k += 4) {
+                if (qx + x0 < oc[k + 2] && qx + x1 > oc[k] && qy + y0 < oc[k + 3] && qy + y1 > oc[k + 1]) hit = k;
+            }
+            if (hit < 0) {
+                it.sx = qx;
+                it.sy = qy;
+                it.leftNow = left;
+                return true;
+            }
+            if (pass > 0 || max <= NUDGE_MAX) return false;
+            // The shortest step clear of it, then the checks again.
+            const l = oc[hit] - (qx + x1), r = oc[hit + 2] - (qx + x0), u = oc[hit + 1] - (qy + y1), d = oc[hit + 3] - (qy + y0);
+            const dx = -l < r ? l : r, dy = -u < d ? u : d;
+            if (Math.abs(dx) < Math.abs(dy)) qx += dx;
+            else qy += dy;
+        }
+        return false;
+    }
+
     // ---- declutter ---------------------------------------------------------------------------------------
 
     function declutter(w, h, capNow) {
@@ -511,8 +541,8 @@ export function createLabels(rootEl, { cap = 24, now = nowMs } = {}) {
             it.placed = false;
             // A label never shown waits (hidden, laid out) for its first measurement after the frame.
             if (!it.ok || n >= capNow || (!it.measured && !it.tried && !it.shown)) continue;
-            const x0 = it.sx + it.rx0 - PAD, y0 = it.sy + it.ry0 - PAD;
-            const x1 = it.sx + it.rx1 + PAD, y1 = it.sy + it.ry1 + PAD;
+            const x0 = it.sx + (it.leftNow ? -it.rx1 : it.rx0) - PAD, y0 = it.sy + it.ry0 - PAD;
+            const x1 = it.sx + (it.leftNow ? -it.rx0 : it.rx1) + PAD, y1 = it.sy + it.ry1 + PAD;
             let free = true;
             for (let k = 0; k < n; k++) {
                 const o = k * 4;
@@ -646,10 +676,14 @@ export function createLabels(rootEl, { cap = 24, now = nowMs } = {}) {
                     it.isNew = true;
                     it.newUntil = t + NEW_MS;
                 }
-                const sel = it.anchor.selected === true || (it.anchor.selected !== false && (it.anchor.priority || 0) >= 100);
+                const sel = isSelected(it.anchor);
                 if (sel !== it.sel) {
                     el.classList.toggle('is-selected', sel);
                     it.sel = sel;
+                }
+                if (it.leftNow !== it.left) {
+                    el.classList.toggle('is-left', it.leftNow);
+                    it.left = it.leftNow;
                 }
                 if (it.belowNow !== it.below) {
                     el.classList.toggle('is-below', !!it.belowNow);
@@ -760,6 +794,10 @@ export function createLabels(rootEl, { cap = 24, now = nowMs } = {}) {
             activateCbs.clear();
         },
     };
+}
+
+function isSelected(a) {
+    return a.selected === true || (a.selected !== false && (a.priority || 0) >= 100);
 }
 
 /** Ray from the camera along a unit direction hits the unit sphere (in front of the camera). */

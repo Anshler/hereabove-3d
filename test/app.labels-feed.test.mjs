@@ -267,7 +267,7 @@ test('mirrored constants match render/bodies.js and the star shader', () => {
     assert.match(shader, /float lim = mix\(-1\.0, uMagLimit, sqrt\(e\)\);/);
     assert.match(shader, /smoothFall\(lim \+ 0\.35, lim - 0\.45, aMag\) \* smoothstep\(0\.0, 0\.04, e\)/);
     assert.match(read('js/render/sky.js'), /const starExp = exposure\.stars;/, 'sky.js draws with exposure.stars');
-    assert.match(read('js/app/loop.js'), /labelView\.starExposure = exposure\.stars;/, 'labels gate on the same exposure');
+    assert.match(read('js/app/loop.js'), /labelView\.starExposure = exposure\.stars \* \(1 - 0\.95 \* skyBlend \* \(overcast \? overcast\(\) : 0\)\);/, 'labels gate on the same exposure, less the cloud');
 });
 
 test('medallions: orbit-view planet labels carry the medallion footprint and a magnified title; sky view does not', () => {

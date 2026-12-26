@@ -34,7 +34,7 @@ export const GATE_SUN_DEG = -8;
  * @param {any} rc render context
  * @param {{rig:any, store:any, clock:any}} deps
  */
-export function createLongExposure(rc, { rig, store, clock }) {
+export function createLongExposure(rc, { rig, store, clock, rising = null, placeSerial = null }) {
     const group = new THREE.Group();
     group.name = 'longExposure';
 
@@ -59,12 +59,13 @@ export function createLongExposure(rc, { rig, store, clock }) {
         // The view offset that centres the view beside the UI panels (rig applyInsets).
         const view = camera?.view;
         const ox = view && view.enabled ? view.offsetX : 0, oy = view && view.enabled ? view.offsetY : 0;
-        let changed = !!(rig?.tweening || rig?.dragging || clock?.tweening) || jumped;
+        let changed = !!(rig?.tweening || rig?.dragging || clock?.tweening || rising?.()) || jumped;
         jumped = false;
         if (key.kind !== kind || key.track !== track || !Object.is(key.az, az) || !Object.is(key.alt, alt)
             || !Object.is(key.fov, fov) || key.layers !== st.layers || key.observer !== st.observer
             || key.dpr !== rc.dpr || key.w !== rc.size.w || key.h !== rc.size.h || key.tier !== tier
-            || !Object.is(key.ox, ox) || !Object.is(key.oy, oy)) {
+            || !Object.is(key.ox, ox) || !Object.is(key.oy, oy) || key.place !== placeSerial?.()) {
+            key.place = placeSerial?.();
             changed = true;
             key.kind = kind;
             key.track = track;

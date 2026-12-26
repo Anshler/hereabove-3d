@@ -167,22 +167,27 @@ export function limbAngle(m, s, o, flip) {
 /**
  * The outline of a sky-view camera's field on the chart: the edges of its image rectangle
  * (vertical field `fovDeg`, `aspect` = width / height, a level camera aimed at `azDeg`, `altDeg`),
- * `steps` points per edge, written as x, y pairs on the unit disc (r > 1 below the horizon).
+ * `steps` points per edge, written as x, y pairs on the unit disc (r > 1 below the horizon). The part
+ * well below the horizon is left out: around the nadir the outline would wrap the whole chart.
  * @param {{azDeg:number, altDeg:number, fovDeg:number, aspect?:number}} v
  * @param {number} flip
  * @param {Float32Array} out at least 8·steps floats
  * @param {number} [steps]
- * @returns {number} the number of points
+ * @returns {number} the number of points; 0 for a field all below the horizon
  */
 export function fovOutline(v, flip, out, steps = 8) {
     const sa = Math.sin(v.azDeg * DEG), ca = Math.cos(v.azDeg * DEG), sl = Math.sin(v.altDeg * DEG), cl = Math.cos(v.altDeg * DEG);
     const tv = Math.tan(Math.min(170, Math.max(0.05, v.fovDeg)) * DEG / 2), th = tv * (v.aspect > 0 ? v.aspect : 1);
+    // The horizon is a level line across the image: the lower edge stops a little under it.
+    const lo = Math.max(-1, (-0.2 - sl) / (tv * cl));
     let k = 0;
+    if (sl + tv * cl <= 0) return 0;
     for (let edge = 0; edge < 4; edge++) {
         for (let i = 0; i < steps; i++) {
             const f = -1 + (2 * i) / steps;
             const sx = edge === 0 ? f : edge === 1 ? 1 : edge === 2 ? -f : -1;
-            const sy = edge === 0 ? 1 : edge === 1 ? -f : edge === 2 ? -1 : f;
+            const y = edge === 0 ? 1 : edge === 1 ? -f : edge === 2 ? -1 : f;
+            const sy = lo + (y + 1) * (1 - lo) / 2;
             // forward (cl·sa, cl·ca, sl), right (ca, −sa, 0), up (−sl·sa, −sl·ca, cl) in ENU
             const e = cl * sa + sx * th * ca - sy * tv * sl * sa;
             const n = cl * ca - sx * th * sa - sy * tv * sl * ca;
@@ -552,7 +557,7 @@ export function mountSkyDome(ctx) {
         up.sort((a, b) => b.alt - a.alt);
         const text = `${mode === 'map' ? t('All-sky chart, as a map, east on the right, north at the top.') : t('All-sky chart, looking up, east on the left, north at the top.')} `
             + (up.length ? t('Above the horizon: {list}.', { list: up.map((u) => `${u.name} ${Math.round(u.alt)}° ${ui.compass(u.az)}`).join(', ') }) : t('Nothing above the horizon but stars.'))
-            + (view ? ` ${t('The camera looks {dir}, {deg}° up.', { dir: ui.compassWords(view.azDeg), deg: Math.round(view.altDeg) })}` : '');
+            + (view ? ` ${t(view.altDeg < 0 ? N_('The camera looks {dir}, {deg}° down.') : N_('The camera looks {dir}, {deg}° up.'), { dir: ui.compassWords(view.azDeg), deg: Math.abs(Math.round(view.altDeg)) })}` : '');
         if (text !== label) { label = text; setAttr(cv, 'aria-label', text); }
     }
 
@@ -608,7 +613,8 @@ export function mountSkyDome(ctx) {
     }
 
     function resize() {
-        const w = Math.round(wrap.clientWidth);
+        // (A panel on its way out of the fold is a sliver for a moment.)
+        const w = wrap.clientWidth < 80 ? 0 : Math.round(wrap.clientWidth);
         const d = Math.min(2, globalThis.devicePixelRatio || 1);
         if (w === W && d === dpr) return;
         W = w; dpr = d;

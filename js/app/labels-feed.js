@@ -688,11 +688,13 @@ function syncRim(live, pin, camera) {
     }
 }
 
-function syncCardinals(live, snap) {
+/** The compass letters stand just above the skyline (`horizon`: the shared profile), or the flat horizon. */
+function syncCardinals(live, snap, horizon) {
     const o = snap.observer;
     const n = o.northS, e = o.eastS, up = o.upS;
-    const cl = Math.cos(CARDINAL_LIFT_RAD), sl = Math.sin(CARDINAL_LIFT_RAD);
     for (let k = 0; k < CARDINALS.length; k++) {
+        const lift = CARDINAL_LIFT_RAD + horizonAltDeg(horizon, CARDINALS[k].az) * Math.PI / 180;
+        const cl = Math.cos(lift), sl = Math.sin(lift);
         const az = CARDINALS[k].az * Math.PI / 180;
         const ca = Math.cos(az), sa = Math.sin(az);
         const out = live.cardinal[k];
@@ -873,7 +875,7 @@ export function createLabelsFeed({ labels, store, snap, getCatalog = () => null,
             live.parallaxAt[2] = m[2] * PARALLAX_ALONG;
             syncRim(live, getPin(), camera);
         } else {
-            syncCardinals(live, snap);
+            syncCardinals(live, snap, view && view.horizon);
             syncHomeLight(live, snap);
             const pm = camera?.projectionMatrix?.elements;
             const h = view && view.viewportH > 0 ? view.viewportH : 0;

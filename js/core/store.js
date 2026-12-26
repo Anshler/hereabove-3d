@@ -58,6 +58,23 @@ export const VANTAGE_SETTINGS = Object.freeze(['none', 'l1', 'moon']);
  */
 export const VIEW_MODES = Object.freeze(['orbit', 'sky', 'map']);
 
+/** view.eyeM, the sky view's eye height in metres (`up=` in the URL): standing, and a link's most. */
+export const EYE_M = Object.freeze({ min: 1.7, max: 400 });
+
+/**
+ * Where the eye can rise (app/lift.js): the 3D sky view on Earth, its real surroundings
+ * (status.scenery, from the ground module) there or on their way.
+ * @param {AppState} s
+ */
+export const canLift = (s) => s.view?.mode === 'sky' && s.host?.id === 'earth' && s.status?.webgl !== false
+    && (s.status?.scenery === 'ready' || s.status?.scenery === 'loading');
+
+/** Weather to taste (core/weather-taste.js) counts only in the sky view on Earth: the id asked for, else 'real'. */
+export const imaginedWeather = (s) => (s.view?.mode === 'sky' && s.host?.id === 'earth' && s.layers?.weather ? s.view.wx ?? 'real' : 'real');
+
+/** The place is the app's guess (the largest city of the device's time zone, or Greenwich). */
+export const isGuessedPlace = (observer) => observer?.source === 'tzguess' || observer?.source === 'default';
+
 /**
  * ui.panel choices: the panel's tabs (ui/shell.js TABS, in display order). `tab=` in the URL opens
  * one (the install shortcut to Events); it is read, never written.
@@ -83,16 +100,19 @@ export const DEFAULT_STATE = deepFreeze({
     // A second place to compare with (ROADMAP two-observers; `loc2` in the URL), or null.
     observer2: null,
     host: HOST_DEFAULT,
-    selection: null, view: { mode: 'orbit', earthLock: true, track: 'none', vantage: 'none', system: false },
+    selection: null, view: { mode: 'orbit', earthLock: true, track: 'none', vantage: 'none', system: false, eyeM: EYE_M.min, wx: 'real' },
     layers: {
         beams: true, ghostBeams: true, sunMoonBeams: true, stars: true, constellations: true, constellationNames: true, starNames: true,
         milkyWay: true, clouds: true, atmosphere: true, ecliptic: false, eqGrid: false, altAzGrid: true, horizon: true, footprint: false,
-        subpoints: false, trails: false, labels: true, landscape: true, spacecraft: false, deepSky: true, precession: false, sunPath: false, meteors: true, satellites: true,
+        subpoints: false, trails: false, labels: true, landscape: true, spacecraft: false, deepSky: true, precession: false, sunPath: false, meteors: true, satellites: true, weather: true,
     },
-    display: { tzMode: 'observer', hour12: false, skyDark: 'auto', aurora: 'typical', red: false }, quality: { setting: 'auto', active: 'medium', ceiling: 'medium' },
-    // scope: the telescope's chip and way back (actions.telescope / leaveTelescope), never in links.
-    ui: { panel: 'sky', sheet: 'peek', cinema: false, help: false, palette: false, eclipse: null, tour: null, scope: null },
-    status: { phase: 'boot', progress: 0, webgl: true, onlineSearch: 'unknown', reducedMotion: false, coarse: false, introPlaying: false },
+    // Device preferences, never in links. fade: the interface steps back while nobody touches it (ui/still.js); lively:
+    // leaves and water move (app/loop.js); sound, music, volume (0–100): app/sound.js, heard only after a click.
+    display: { tzMode: 'observer', hour12: false, skyDark: 'auto', aurora: 'typical', red: false, fade: true, lively: true, sound: false, music: true, volume: 70 }, quality: { setting: 'auto', active: 'medium', ceiling: 'medium' },
+    // scope: the telescope's chip and way back (actions.telescope / leaveTelescope), never in links. chase: where the
+    // Sun is setting or rising (actions.chaseLight: {rising, home}). trip: on the way to another place. still: the interface has stepped back.
+    ui: { panel: 'sky', sheet: 'peek', cinema: false, help: false, palette: false, eclipse: null, tour: null, scope: null, chase: null, trip: false, still: false },
+    status: { phase: 'boot', progress: 0, webgl: true, onlineSearch: 'unknown', reducedMotion: false, coarse: false, introPlaying: false, scenery: 'none' },
 });
 
 /**

@@ -106,6 +106,22 @@ test('close-zoom lights: B-spline when magnified, lod-gated grain, jittered swit
     assert.match(stripComments(CLOUDS_SHADER.fragment), /textureLod\(uNight, uv, blurLod\)/, 'clouds.glsl night lookup unchanged');
 });
 
+test('close-zoom land: the day map goes through the B-spline, its grain is faint, land only and gone by lod -1', async () => {
+    const { EARTH_SHADER } = await shader('earth.glsl.js');
+    const frag = stripComments(EARTH_SHADER.fragment);
+    const fn = frag.split('vec4 dayMap(')[1].split('\nvoid main()')[0];
+    assert.match(fn, /if \(lod >= 0\.5\) return vec4\(c, 0\.0\);/, 'the globe seen whole pays only the plain fetch');
+    assert.match(fn, /pcTextureBSpline\(uDay, uv\)/);
+    assert.doesNotMatch(fn.split('return vec4(c, 0.0);')[1], /\btexture\(/, 'no implicit derivatives behind the branch');
+    assert.match(fn, /float near = 1\.0 - smoothstep\(-2\.5, -1\.0, lod\);/);
+    assert.match(fn, /step\(2048\.0, sz\.x\)/, 'never on the preview');
+    // Luminance and the water mask come from the map itself; the grain is applied after them, off water.
+    const main = frag.split('\nvoid main()')[1];
+    const at = (s) => { const i = main.indexOf(s); assert.ok(i >= 0, s); return i; };
+    assert.ok(at('float derived =') < at('albedo *= 1.0 + day.a * (1.0 - max(ocean, derived));'));
+    assert.ok(at('float lum =') < at('albedo *= 1.0 + day.a'));
+});
+
 test('sculpted clouds: cloudAt untouched (ground shadows stay registered); self-shadow on high and max', async () => {
     const { CLOUD_LOOKUP, EARTH_SHADER } = await shader('earth.glsl.js');
     const lookup = stripComments(CLOUD_LOOKUP);

@@ -47,7 +47,7 @@ function topAlt(pitchDeg, fovDeg, aspect) {
 const dipDeg = (r) => Math.acos(1 / r) / D;   // the globe's horizon below the local horizontal
 
 const ASPECTS = [0.45, 1, 1.6, 2.4];
-const ALTS = [C.SKY_ALT_MIN, 0, 15, 45, C.SKY_ALT_MAX];
+const ALTS = [C.SKY_ALT_MIN, -30, -10, 0, 15, 45, C.SKY_ALT_MAX];
 const MARGIN_DEG = 2;
 
 test('the rig mirrors its descent curves in the ascent and they start/end at the phase boundaries', () => {

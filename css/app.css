@@ -194,7 +194,7 @@ button.lbl { pointer-events: auto; cursor: pointer; border-radius: var(--r-s); }
     transition: color var(--t2) ease, text-shadow var(--t2) ease;
 }
 .lbl.is-below .lbl__text { --halo: 1; }
-.lbl--body .lbl__text { color: #eef3fb; color: color-mix(in srgb, var(--c, #fff) 38%, #fff); }
+.lbl--body .lbl__text { color: #eef3fb; color: color-mix(in srgb, var(--c, #fff) var(--tint, 38%), #fff); }
 .lbl--body .lbl__text { font-size: var(--fs-2); }
 .lbl--observer .lbl__text { font-weight: var(--fw-3); }
 .lbl--observer .lbl__dot { background: #fff; box-shadow: 0 0 0 3px rgba(124, 196, 255, .35), 0 0 10px rgba(124, 196, 255, .9); }
@@ -215,6 +215,16 @@ button.lbl { pointer-events: auto; cursor: pointer; border-radius: var(--r-s); }
 .lbl--cardinal .lbl__text { transform: translateX(-50%); }
 .lbl--trail { font-size: var(--fs-1); font-weight: var(--fw-2); color: #dfe6f1; color: color-mix(in srgb, var(--c, #fff) 55%, #fff); }
 .lbl--trail .lbl__dot { width: 5px; height: 5px; }
+/* Sky view: the star or world itself is drawn at the label's corner, where the dot read as a second
+   one (Orion's Belt had four stars); its colour moves to the name. The dot stays where nothing is
+   drawn (below the horizon, planets by day), on the selection and on deep-sky and other extras
+   (ids with a colon). Nothing changes size, so the measured boxes hold. */
+body.is-sky .lbl--star:not(.is-selected) .lbl__dot,
+body.is-sky #labels-root:not(.is-daysky) .lbl--body:not([data-id*=":"], .has-med, .is-below, .is-selected) .lbl__dot,
+body.is-sky .lbl--body:is([data-id="sun"], [data-id="moon"]):not(.is-below, .is-selected) .lbl__dot { visibility: hidden; }
+body.is-sky .lbl--star:not(.is-selected) .lbl__text,
+body.is-sky #labels-root:not(.is-daysky) .lbl--body:not([data-id*=":"], .has-med, .is-below, .is-selected) .lbl__text,
+body.is-sky .lbl--body:is([data-id="sun"], [data-id="moon"]):not(.is-below, .is-selected) .lbl__text { position: relative; left: -7px; }
 button.lbl:hover .lbl__text { color: #fff; }
 button.lbl:hover .lbl__dot { transform: scale(1.35); }
 .lbl__dot { transition: transform var(--t1) var(--ease), box-shadow var(--t1); }
@@ -226,12 +236,12 @@ button.lbl:hover .lbl__dot { transform: scale(1.35); }
 /* Bright sky (#labels-root.is-daysky): dark tinted text on a soft light halo, not black-embossed. */
 #labels-root.is-daysky .lbl:not(.is-below) .lbl__text {
     color: #182538;
-    text-shadow: 0 0 2px rgba(255, 255, 255, .55), 0 0 9px rgba(255, 255, 255, .5);
+    text-shadow: 0 0 2px rgba(255, 255, 255, .7), 0 0 7px rgba(255, 255, 255, .7), 0 0 14px rgba(255, 255, 255, .5);
 }
 #labels-root.is-daysky .lbl--body:not(.is-below) .lbl__text,
 #labels-root.is-daysky .lbl--trail:not(.is-below) .lbl__text {
     color: #182538;
-    color: color-mix(in srgb, var(--c, #182538) 24%, #0c1424);
+    color: color-mix(in srgb, var(--c, #182538) 14%, #0c1424);
 }
 #labels-root.is-daysky .lbl--cardinal:not(.is-below) .lbl__text { color: #6e3d0c; }
 #labels-root.is-daysky .lbl.is-selected:not(.is-below) .lbl__text,
@@ -287,6 +297,10 @@ button.lbl.has-med:hover .lbl__dot::before { box-shadow: 0 0 0 1px color-mix(in 
     box-shadow: 0 0 0 1.5px var(--c, #fff), 0 0 12px color-mix(in srgb, var(--c, #fff) 55%, transparent);
 }
 .lbl.has-med.is-new .lbl__dot { animation: none; }
+
+/* The selected body's name on its marker's left, where the right has no room (labels.js). */
+.lbl.is-left { flex-direction: row-reverse; margin-left: 3px; padding: 0 0 0 6px; translate: -100% 0; }
+.lbl.has-med.is-left { margin-left: calc(var(--med-w) / 2); }
 
 /* 4 ─ Primitives -------------------------------------------------------------- */
 .glass {
@@ -428,7 +442,9 @@ body.tier-medium:not(.is-coarse) .glass {
 /* A status dot (the palette's online search), and the time bar's LIVE with its pulse. */
 .badge--dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .badge--live { height: 32px; gap: var(--sp-2); padding: 0 13px 0 11px; border: 1px solid rgba(255, 90, 90, .38); background: rgba(255, 90, 90, .12); color: #ff9a9a; font-weight: var(--fw-3); }
-.badge__pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--live); animation: live-pulse 1.8s ease-out infinite; }
+/* Three pulses when Live starts, then still: an endless one repaints the page at the display's rate, four
+   times the idle CPU. (It starts again whenever the pill is shown again.) */
+.badge__pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--live); animation: live-pulse 1.8s ease-out 3; }
 
 .kbd {
     display: inline-grid;
@@ -629,7 +645,7 @@ body.tier-medium:not(.is-coarse) .glass {
     [data-tip][data-kbd]:focus-visible::after { content: attr(data-tip) "\2003" attr(data-kbd); }
     /* The step buttons: the step and its key, then the modifiers on a second line. */
     .tb-step[data-tip]:hover::after, .tb-step[data-tip]:focus-visible::after { content: attr(data-tip) "\2003" attr(data-kbd) "\A" attr(data-tip2); white-space: pre; }
-    .tb-back[data-tip]:hover::after, .tb-back[data-tip]:focus-visible::after { left: 0; transform: none; }
+    :is(.tb-back, .lift__down)[data-tip]:hover::after, :is(.tb-back, .lift__down)[data-tip]:focus-visible::after { left: 0; transform: none; }
     [data-tip-side="bottom"]:hover::after,
     [data-tip-side="bottom"]:focus-visible::after { top: calc(100% + 9px); bottom: auto; }
     [data-tip-side="left"]:hover::after,
@@ -640,8 +656,10 @@ body.tier-medium:not(.is-coarse) .glass {
 @keyframes tip-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* 6 ─ Desktop layout ------------------------------------------------------------ */
-.ui { --panel-w: 380px; --tb-h: 100px; }
+.ui { --panel-w: 380px; --tb-h: 100px; --bar-r: calc(var(--gutter) * 2 + var(--panel-w)); }
 .ui.has-rail { --panel-w: 64px; }
+/* The folded panel is only as tall as its tabs: the bars at the bottom have the whole width. */
+@media (min-height: 560px) { .ui.has-rail { --bar-r: var(--gutter); } }
 
 .ui[data-layout="desktop"] .topbar {
     position: fixed;
@@ -672,7 +690,7 @@ body.tier-medium:not(.is-coarse) .glass {
 .ui[data-layout="desktop"] .timebar {
     position: fixed;
     left: calc(var(--gutter) + var(--safe-l));
-    right: calc(var(--gutter) * 2 + var(--panel-w) + var(--safe-r));
+    right: calc(var(--bar-r) + var(--safe-r));
     bottom: calc(var(--gutter) + var(--safe-b));
     z-index: 10;
     border-radius: var(--r-l);
@@ -682,7 +700,7 @@ body.tier-medium:not(.is-coarse) .glass {
 .ui[data-layout="desktop"] .viewbar {
     position: fixed;
     left: calc(var(--gutter) + var(--safe-l));
-    right: calc(var(--gutter) * 2 + var(--panel-w) + var(--safe-r));
+    right: calc(var(--bar-r) + var(--safe-r));
     bottom: calc(var(--gutter) + var(--tb-h) + 12px + var(--safe-b));
     z-index: 10;
     display: flex;
@@ -748,6 +766,7 @@ body.tier-medium:not(.is-coarse) .glass {
 .loc-chip:hover { border-color: var(--line-2); }
 .loc-chip__icon { display: grid; flex: none; color: var(--accent); }
 .loc-chip__name { min-width: 0; overflow: hidden; font-weight: var(--fw-2); white-space: nowrap; text-overflow: ellipsis; }
+.loc-chip__guess { flex: none; padding: 2px 7px; border-radius: var(--r-pill); background: rgba(255, 211, 107, .14); color: var(--warn); font-size: var(--fs-1); font-weight: var(--fw-2); white-space: nowrap; }
 .loc-chip__sep { flex: none; color: var(--faint); }
 .loc-chip__coords { flex: none; color: var(--muted); font-size: var(--fs-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .loc-chip__find { display: flex; flex: none; align-items: center; gap: 6px; margin-left: var(--sp-1); padding-left: var(--sp-2); border-left: 1px solid var(--line); color: var(--text-2); }
@@ -812,7 +831,7 @@ body.tier-medium:not(.is-coarse) .glass {
 @keyframes panel-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 
 /* Rail (collapsed desktop panel) */
-.panel.is-rail { overflow: visible; }
+.ui[data-layout="desktop"] .panel.is-rail { bottom: auto; overflow: visible; }
 .panel.is-rail .panel__head { flex-direction: column-reverse; align-items: center; gap: 8px; height: 100%; padding: 8px; border: 0; justify-content: flex-end; }
 .panel.is-rail .tabs { flex: none; flex-direction: column; gap: 4px; }
 /* Each tab an icon over its label, as on the phone's tab bar. */
@@ -1028,13 +1047,13 @@ body.tier-medium:not(.is-coarse) .glass {
 .vb-btn { position: relative; display: inline-flex; align-items: center; gap: var(--sp-2); height: 42px; padding: 0 var(--sp-3); border-radius: var(--r-l); color: var(--text); font-size: var(--fs-3); font-weight: var(--fw-2); cursor: pointer; }
 .ui .vb-btn:hover { background-color: rgba(28, 36, 52, .92); }
 .vb-btn__chev { margin-left: calc(var(--sp-1) * -1); color: var(--muted); }
-.vb-more { width: 42px; padding: 0; justify-content: center; }
-.vb-more .vb-btn__label { display: none; }
+.vb-more, .vb-sound { width: 42px; padding: 0; justify-content: center; }
+:is(.vb-more, .vb-sound) .vb-btn__label { display: none; }
 /* A tool in use: the accent and a dot (a shape, so it reads without colour too). */
-.vb-tools.is-on { color: var(--accent); }
+:is(.vb-tools, .vb-sound).is-on { color: var(--accent); }
 .vb-btn__dot { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .vb-tools:not(.is-on) .vb-btn__dot { display: none; }
-@container viewbar (max-width: 560px) {
+@container viewbar (max-width: 720px) {
     .vb-btn { width: 42px; padding: 0; justify-content: center; }
     .vb-btn__label, .vb-btn__chev { display: none; }
 }
@@ -1042,6 +1061,26 @@ body.tier-medium:not(.is-coarse) .glass {
     .seg--view .seg__label { display: none; }
     .seg--view .seg__btn { padding: 0 var(--sp-3); }
 }
+
+/* The sky view's height control (js/ui/lift.js): bottom left, in the toolbar's row, or a row higher
+   where the toolbar needs all of its own; the map data's credit sits over it. */
+.lift { --up: calc(var(--gutter) + var(--tb-h) + 12px + var(--safe-b)); position: fixed; left: calc(var(--gutter) + var(--safe-l)); bottom: calc(var(--up) + var(--lift-row, 0px)); z-index: 9; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); pointer-events: none; animation: ui-in 520ms var(--ease-out) both; }
+.lift > * { pointer-events: auto; }
+.lift__ctl { position: relative; z-index: 1; display: flex; align-items: center; padding: 2px; border-radius: var(--r-l); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.lift__down svg { transform: rotate(180deg); }
+.lift__m { min-width: 52px; text-align: center; font-size: var(--fs-3); font-weight: var(--fw-2); font-variant-numeric: tabular-nums; }
+.lift__credit { position: relative; padding: 0 6px; border: 0; border-radius: var(--r-s); background: rgba(8, 12, 20, .78); color: var(--text-2); font-size: var(--fs-1); line-height: 16px; cursor: pointer; }
+.lift__wx { position: relative; display: inline-flex; align-items: center; gap: 4px; margin: 0; padding: 2px 6px 2px 8px; border: 0; border-radius: var(--r-s); background: rgba(8, 12, 20, .78); color: var(--text); font-size: var(--fs-2); line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.lift__wx:hover { background: rgba(28, 36, 52, .92); }
+.lift__wx svg { color: var(--muted); }
+.lift__credit:hover { color: var(--text); text-decoration: underline; }
+body.is-coarse .lift__credit::before { content: ""; position: absolute; inset: -4px 0 -14px; }
+body.is-coarse .lift__wx::before { content: ""; position: absolute; inset: -20px 0 -3px; }
+/* A tour's lower third takes its place: the credit alone stays, in the 12-px gap over the time bar. */
+body.is-touring .lift { bottom: calc(var(--up) - 12px); }
+body.is-touring :is(.lift__ctl, .lift__wx, .light) { display: none; }
+body.is-touring .lift__credit { line-height: 12px; }
+@media (max-width: 1180px) { .ui[data-layout="desktop"]:not(.has-rail) { --lift-row: 50px; --toast-up: var(--lift-h, 0px); } }
 
 /* The status stack: a chip per mode, oldest first, then the shortcut flash; under the top bar, and
    below the Eclipse Companion (--sy, else --ecl-h) or, on a wide window, beside it (--sx). */
@@ -1060,6 +1099,13 @@ body.tier-medium:not(.is-coarse) .glass {
 .mode__acts:empty { display: none; }
 .mode__btn { flex: none; height: 32px; padding: 0 var(--sp-3); border-radius: var(--r-pill); }
 body.is-coarse .ui .mode__btn { height: 44px; }
+/* A passive chip (a remark, no Esc): its exit is a ×, on a phone beside the title, over the buttons. */
+.mode__x { display: grid; place-items: center; width: 32px; padding: 0; border-color: transparent; background: none; }
+body.is-coarse .ui .mode__x { width: 44px; }
+.ui[data-layout="mobile"] .mode--note { row-gap: 0; }
+.ui[data-layout="mobile"] .mode--note .mode__title { white-space: normal; }
+.ui[data-layout="mobile"] .mode--note .mode__x { order: 1; }
+.ui[data-layout="mobile"] .mode--note .mode__acts { order: 2; flex: 1 0 100%; flex-wrap: wrap; padding-bottom: var(--sp-1); }
 /* The newest chip's exit is what Esc does: it carries the key (fine pointers; coarse hides kbd). */
 .mode__kbd { display: none; margin-left: var(--sp-1); }
 .mode:nth-last-child(2) .mode__kbd { display: inline-flex; }
@@ -1187,11 +1233,11 @@ body.is-coarse .ui .mode__btn { height: 44px; }
 .body-row__alt { font-size: var(--fs-4); font-weight: var(--fw-3); line-height: 1.2; }
 .body-row__dir { min-width: 2.4em; color: var(--muted); font-size: var(--fs-2); font-weight: var(--fw-2); }
 .body-row__dir:empty { display: none; }
-.body-row.is-down .body-row__name { color: var(--text-2); }
+.body-row.is-down .body-row__name, .body-row.is-dim .body-row__name, .body-row.is-dim .body-row__alt { color: var(--text-2); }
 .body-row.is-down .body-row__alt { color: var(--muted); font-size: var(--fs-2); font-weight: var(--fw-2); }
 .body-row__sep { color: var(--faint); font-size: var(--fs-2); }
 .body-row.is-down .body-row__sep { display: none; }
-.body-row.is-down .dot { box-shadow: none; opacity: .75; }
+.body-row.is-down .dot, .body-row.is-dim .dot { box-shadow: none; opacity: .75; }
 
 .compass { overflow: visible; }
 .compass__ring { fill: rgba(255, 255, 255, .025); stroke: rgba(255, 255, 255, .2); stroke-width: 1; }
@@ -1239,7 +1285,8 @@ body.is-coarse .ui .mode__btn { height: 44px; }
 .card__light svg, .card__find svg { margin-top: 3px; color: var(--c); }
 .card__light-ago { color: var(--muted); }
 .card__moon { color: var(--text-2); font-size: var(--fs-3); font-weight: var(--fw-2); }
-.card__find-label { color: var(--text); font-weight: var(--fw-2); }
+.card__find-label, .card__nolook { color: var(--text); font-weight: var(--fw-2); }
+.card__nolook[data-mark="warning"] svg { color: var(--warn); }
 /* Eyepiece portrait (ui/eyepiece.js): a dark telescope field with the body, caption beneath. */
 .eyepiece { margin: 0; display: grid; gap: var(--sp-1); justify-items: center; }
 .eyepiece__cv {
@@ -1643,7 +1690,7 @@ body.is-exposing #labels-root { visibility: hidden; }
 .toasts {
     position: fixed;
     left: calc((100vw - var(--panel-w) - var(--gutter)) / 2);
-    bottom: calc(var(--gutter) + var(--tb-h) + 72px + var(--safe-b));
+    bottom: calc(var(--gutter) + var(--tb-h) + 72px + var(--safe-b) + var(--toast-up, 0px));
     z-index: 50;
     display: flex;
     flex-direction: column;
@@ -1827,60 +1874,69 @@ body.is-vantage #labels-root { visibility: hidden; }
 .fade-overlay.is-on { animation: veil 220ms ease-out both; }
 @keyframes veil { from { opacity: .85; } to { opacity: 0; } }
 
-/* Coach marks (ui/coach.js): a spotlight cut out of a dimmed screen, and its tip. Above popovers, below dialogs and toasts. */
-.coach { position: fixed; inset: 0; z-index: 38; pointer-events: auto; }
-.coach__spot {
-    position: fixed;
-    border-radius: var(--r-m);
-    box-shadow: 0 0 0 2px rgba(124, 196, 255, .85), 0 0 22px 4px rgba(124, 196, 255, .35), 0 0 0 200vmax rgba(3, 6, 13, .62);
-    pointer-events: none;
-    transition: left var(--t2) var(--ease-out), top var(--t2) var(--ease-out), width var(--t2) var(--ease-out), height var(--t2) var(--ease-out);
-}
-.coach__tip {
-    position: fixed;
-    width: min(320px, calc(100vw - 24px));
-    padding: 14px 16px 12px;
-    border: 1px solid var(--line-2);
-    border-radius: var(--r-l);
-    box-shadow: 0 18px 48px rgba(0, 0, 0, .55);
-    animation: pop-in var(--t1) var(--ease-out) both;
-}
-.coach__count { color: var(--accent); font-size: var(--fs-2); font-weight: var(--fw-2); }
-.coach__title { margin-top: 4px !important; font-size: var(--fs-4); font-weight: var(--fw-3); }
-.coach__text { margin-top: 6px !important; color: var(--text-2); font-size: var(--fs-3); line-height: 1.45; }
-.coach__acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+/* Tips (ui/coach.js): one small card in the corner under the place, over nothing else (--tip-h moves the rest). */
+.tip { position: fixed; top: calc(var(--gutter) + 54px + var(--safe-t)); left: calc(var(--gutter) + var(--safe-l)); z-index: 12; display: grid; grid-template-columns: 1fr auto; width: 300px; max-width: calc(100vw - 24px); padding: var(--sp-3) var(--sp-3) 14px var(--sp-4); border-radius: var(--r-l); pointer-events: auto; animation: tip-card 420ms var(--ease-out) both; }
+@keyframes tip-card { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.tip__title { align-self: center; font-size: var(--fs-3); font-weight: var(--fw-3); }
+.tip__x { margin: -4px -4px 0 0; color: var(--muted); }
+.tip__text { grid-column: 1 / -1; padding-right: var(--sp-1); color: var(--text-2); font-size: var(--fs-3); line-height: 1.45; }
+.tip__acts { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+@media (max-width: 1100px) { .status-stack, .ecl { margin-top: var(--tip-h, 0px); } }
 
-/* The intro's title card (ui/intro-caption.js): on <body>, outside #ui-root, which the intro hides. */
-.intro-cap {
-    position: fixed;
-    /* Under the pin, clear of the view switch, the time bar and the phone's sheet as the interface fades in. */
-    top: 58%;
-    left: 50%;
-    z-index: 30;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    width: max-content;
-    max-width: calc(100vw - 32px);
-    padding: 12px 22px 13px;
-    border: 1px solid rgba(255, 255, 255, .1);
-    border-radius: var(--r-l);
-    background: rgba(6, 9, 16, .56);
-    box-shadow: 0 10px 34px rgba(0, 0, 0, .4);
-    color: var(--text);
-    font-family: var(--font);
-    text-align: center;
-    pointer-events: none;
-    opacity: 0;
-    transform: translate(-50%, 8px);
-    transition: opacity .6s ease, transform .9s cubic-bezier(.2, .7, .2, 1);
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
-}
-.intro-cap.is-on { opacity: 1; transform: translate(-50%, 0); }
-.intro-cap__place { font-size: var(--fs-3); font-weight: var(--fw-3); letter-spacing: .22em; text-transform: uppercase; }
-.intro-cap__line { color: #c2cbda; font-size: var(--fs-4); font-weight: var(--fw-2); font-variant-numeric: tabular-nums; }
+/* Captions like a film's (ui/film-caption.js): on <body>, outside #ui-root, which the opening hides. Straight on
+   the picture in light type; a soft dark breath behind it keeps it legible over snow or a pale sky. */
+.film { position: fixed; left: calc(clamp(18px, 4.5vw, 72px) + var(--safe-l)); bottom: calc(clamp(56px, 11vh, 120px) + var(--safe-b)); z-index: 30; display: flex; flex-direction: column; gap: 6px; max-width: min(840px, calc(100vw - 36px)); color: #fff; text-wrap: balance; font-family: var(--font); font-weight: 300; text-shadow: 0 0 22px rgba(0, 0, 0, .55), 0 0 6px rgba(0, 0, 0, .35), 0 1px 2px rgba(0, 0, 0, .45); pointer-events: none; opacity: 0; transition: opacity .8s ease; }
+.film.is-on { opacity: 1; transition-duration: 1.5s; }
+.film.is-quick { transition-duration: .22s; }
+.film::before { content: ""; position: absolute; inset: -60px -90px; z-index: -1; background: radial-gradient(closest-side, rgba(3, 6, 13, .24), rgba(3, 6, 13, 0)); }
+.film__place { font-size: clamp(30px, 4.6vw, 54px); font-weight: 200; line-height: 1.12; letter-spacing: .01em; }
+.film__when { font-size: 15px; letter-spacing: .05em; font-variant-numeric: tabular-nums; }
+.film__line { margin-top: 2px; font-size: clamp(16px, 1.5vw, 20px); letter-spacing: .01em; }
+.film__credit { margin-top: 10px; font-size: var(--fs-1); font-weight: 400; opacity: .8; }
+.film span:empty { display: none; }
+.film[data-kind="launch"] { right: 0; bottom: 13vh; left: 0; align-items: center; max-width: none; text-align: center; }
+.film[data-kind="launch"] .film__place { font-size: clamp(18px, 2vw, 26px); font-weight: 300; letter-spacing: .03em; }
+.film[data-kind="still"] { left: calc(22px + var(--safe-l)); bottom: calc(38px + var(--safe-b)); gap: 1px; }
+body.is-coarse .film[data-kind="still"] { left: calc(18px + var(--safe-l)); }
+.film[data-kind="still"] .film__place { font-size: 19px; font-weight: 300; letter-spacing: .03em; }
+.film[data-kind="still"] .film__when { font-size: 13px; font-weight: 400; letter-spacing: .02em; }
+.film[data-kind="still"]::before { opacity: .7; }
+
+/* The interface has stepped back (ui/still.js): only the caption, the map credit (in the corner now) and messages
+   stay. Nothing is removed, so a screen reader and the Tab key find everything where it was. */
+.ui.is-still :is(.topbar, .panel, .timebar, .viewbar, .light, .lift__ctl, .lift__wx, .sheet, .navbar, .ecl, .status-stack, .tip), body.is-still #labels-root { opacity: 0 !important; transition: opacity 1.1s ease; }
+.ui.is-still, .ui.is-still *, body.is-still #labels-root * { pointer-events: none !important; }
+.ui.is-still .lift, .ui[data-layout="mobile"].is-still .lift { right: auto; bottom: calc(14px - 46px + var(--safe-b)); left: calc(var(--gutter) + var(--safe-l)); align-items: flex-start; transition: bottom 1.1s ease; }
+.ui.is-still .lift__credit { background: none; color: rgba(255, 255, 255, .86); text-shadow: 0 0 5px rgba(0, 0, 0, .8), 0 1px 1px rgba(0, 0, 0, .7); }
+body.is-still:not(.is-coarse) { cursor: none; }
+body.is-still:not(.is-coarse) #scene { cursor: none !important; }
+
+/* The light of the day (ui/light-row.js): in the toolbar's row beside the height, on a phone over the sheet. */
+.light { margin-right: auto; margin-left: 146px; min-width: 0; }
+.light__row { display: flex; align-items: center; width: max-content; gap: 2px; padding: 4px; border-radius: var(--r-l); }
+.light__btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px 0 7px; border: 0; border-radius: var(--r-m); background: none; color: var(--text-2); font-size: var(--fs-2); font-weight: var(--fw-2); white-space: nowrap; cursor: pointer; transition: background-color var(--t1), color var(--t1); }
+.light__btn:hover { background: rgba(255, 255, 255, .07); color: var(--text); }
+.light__pic { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2); }
+.light__btn.is-on { background: rgba(255, 255, 255, .1); color: var(--text); }
+.light__btn.is-on .light__pic { box-shadow: 0 0 0 2px rgba(12, 16, 26, .9), 0 0 0 3.5px #fff; }
+.light__chase { padding: 0 9px; border-left: 1px solid var(--line); border-radius: 0 var(--r-m) var(--r-m) 0; color: var(--body-sun); }
+.light__row.is-tight .light__btn:not(.is-on) .light__name { display: none; }
+.light__row.is-tight .light__btn:not(.is-on, .light__chase) { padding: 0 8px; }
+/* No room beside the height (light-row.js measures it, in whatever language): a row of its own over the toolbar. */
+.ui[data-layout="desktop"] .viewbar { flex-wrap: wrap; }
+.ui[data-layout="desktop"] .light.is-own { display: flex; flex: 0 0 100%; justify-content: flex-end; margin: 0; }
+
+/* A place's card (ui/explore.js) under a sky painted for its Sun (ui/sky-picture.js). */
+.spots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.spot { display: flex; flex-direction: column; width: 100%; height: 100%; padding: 0 0 10px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-m); background: rgba(255, 255, 255, .035); color: var(--text); text-align: left; cursor: pointer; transition: border-color var(--t1), background-color var(--t1); }
+.spot:hover { border-color: var(--line-2); background: rgba(255, 255, 255, .07); }
+.spot > span:not(.pic) { padding: 0 10px; }
+.pic { position: relative; display: block; height: 74px; margin-bottom: var(--sp-2); overflow: hidden; }
+.pic__line { position: absolute; right: 0; bottom: -1px; left: 0; width: 100%; height: 34px; }
+.spot__title { font-size: var(--fs-3); font-weight: var(--fw-3); line-height: 1.3; }
+.spot__place, .spot__when { margin-top: 2px; color: var(--muted); font-size: var(--fs-2); line-height: 1.35; }
+.spot__when { color: var(--faint); }
+.range { width: 100%; height: 28px; accent-color: var(--accent); }
 
 /* 18 ─ Mobile: top bar, floating column, bottom sheet --------------------------------------------- */
 .ui[data-layout="mobile"] { --gutter: 12px; }
@@ -1916,7 +1972,7 @@ body.is-vantage #labels-root { visibility: hidden; }
 .ui[data-layout="mobile"] .seg--view .seg__btn { width: 44px; height: 48px; }
 .ui[data-layout="mobile"] .vb-btn { width: 52px; height: 52px; }
 .ui[data-layout="mobile"] .vb-btn__chev { display: none; }
-.ui[data-layout="mobile"] .vb-more .vb-btn__label { display: inline; }
+.ui[data-layout="mobile"] :is(.vb-more, .vb-sound) .vb-btn__label { display: inline; }
 /* Over the raised sheet only the view segment stays, and nothing over the full one (not beside a tablet's). */
 @media (max-width: 599.98px) {
     .ui[data-sheet="half"] .viewbar > :not(.seg--view), .ui[data-sheet="full"] .viewbar { display: none; }
@@ -2006,7 +2062,20 @@ body.is-vantage #labels-root { visibility: hidden; }
 .navbar .tabs, .navbar .tab { height: 100%; }
 .navbar .tab { min-width: 64px; }
 .navbar .tabs__ink { top: -1px; bottom: auto; }
-.ui[data-layout="mobile"] .toasts { left: 50%; bottom: min(calc(var(--sheet-h, 100px) + var(--nav-h) + 12px), calc(100dvh - 140px)); }
+.ui[data-layout="mobile"] .toasts { left: 50%; bottom: min(calc(var(--sheet-h, 100px) + var(--nav-h) + 12px + var(--lift-h, 0px) + var(--light-h, 0px)), calc(100dvh - 140px)); }
+body.is-sky .ui[data-layout="mobile"] { --light-h: 66px; }
+.ui[data-layout="mobile"] .lift { bottom: calc(var(--sheet-h, 100px) + var(--nav-h) + 10px + 66px); }
+/* Over the sheet, seven across, each swatch over its name. */
+.ui[data-layout="mobile"] .light { position: fixed; right: calc(12px + var(--safe-r)); bottom: calc(var(--sheet-h, 100px) + var(--nav-h) + 8px); left: calc(12px + var(--safe-l)); z-index: 9; margin: 0; }
+.ui[data-layout="mobile"] .light__row { width: min(100%, 440px); }
+.ui[data-layout="mobile"] .light__btn { flex: 1 1 0; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; height: 52px; padding: 0 1px; font-size: var(--fs-1); line-height: 11px; text-align: center; white-space: normal; }
+.ui[data-layout="mobile"] .light__name { display: block; }
+.ui[data-layout="mobile"]:is([data-sheet="half"], [data-sheet="full"]) .light { display: none; }
+body.is-touring .ui[data-layout="mobile"] .lift { bottom: calc(var(--sheet-h, 100px) + var(--nav-h)); }
+@media (max-width: 599.98px) {
+    .ui[data-sheet="half"] :is(.lift__ctl, .lift__wx), .ui[data-sheet="full"] .lift { display: none; }
+    .ui[data-sheet="half"] .lift { bottom: calc(var(--sheet-h, 100px) + var(--nav-h) + 10px); }
+}
 /* Left of the floating column, and never under the sheet: it scrolls when the sheet is raised. */
 .ui[data-layout="mobile"] .ecl {
     top: calc(66px + var(--safe-t));
@@ -2073,6 +2142,39 @@ body.is-touring .ui[data-layout="mobile"] .toasts { bottom: calc(var(--sheet-h, 
     .ui[data-layout="mobile"] .tb-rate .icon-btn--sm { width: 26px; }
 }
 
+/* The tip under the place, beside the floating column. */
+.ui[data-layout="mobile"] .tip { top: calc(66px + var(--safe-t)); left: calc(12px + var(--safe-l)); width: min(340px, calc(100vw - 88px)); }
+.ui[data-layout="mobile"] .status-stack, .ui[data-layout="mobile"] .ecl { margin-top: var(--tip-h, 0px); }
+
+/* A small phone: the floating column starts at the top, beside the place, and ends above the light of the day. */
+@media (min-height: 480.02px) and (max-height: 740px) and (max-width: 599.98px) {
+    .ui[data-layout="mobile"] .topbar { right: calc(76px + var(--safe-r)); }
+    .ui[data-layout="mobile"] .viewbar { top: calc(10px + var(--safe-t)); gap: 6px; }
+    .ui[data-layout="mobile"] .seg--view { padding: 2px; }
+    .ui[data-layout="mobile"] .seg--view .seg__btn { height: 44px; }
+    .ui[data-layout="mobile"] .vb-btn { height: 44px; }
+}
+/* A phone on its side: the place and the toolbar share the top, the height keeps to the free corner, and what is
+   left of the picture is a wide strip. */
+@media (max-height: 480px) {
+    .ui[data-layout="mobile"] { --nav-h: calc(56px + var(--safe-b)); }
+    .ui[data-layout="mobile"] .topbar { right: auto; width: min(350px, 42vw); }
+    .ui[data-layout="mobile"] .loc-chip__coords, .ui[data-layout="mobile"] .loc-chip__sep { display: none; }
+    .ui[data-layout="mobile"] .viewbar { top: calc(10px + var(--safe-t)); flex-direction: row; gap: 6px; }
+    .ui[data-layout="mobile"] .seg--view { flex-direction: row; padding: 2px; }
+    .ui[data-layout="mobile"] .seg--view .seg__btn { height: 46px; }
+    .ui[data-layout="mobile"] .vb-btn { width: 50px; height: 50px; }
+    .ui[data-layout="mobile"] .navbar { height: 44px; }
+    .ui[data-layout="mobile"] :is(.sheet, .navbar) { width: min(530px, calc(100% - 32px)); }
+    .ui[data-layout="mobile"] .navbar .tab { flex-direction: row; gap: 6px; min-height: 0; }
+    .ui[data-layout="mobile"] .status-stack { top: calc(70px + var(--safe-t)); right: calc(12px + var(--safe-r)); }
+    .ui[data-layout="mobile"] .lift { right: calc(12px + var(--safe-r)); bottom: calc(12px + var(--safe-b)); left: auto; align-items: flex-end; }
+    .ui[data-layout="mobile"] .light__row { width: fit-content; max-width: 100%; }
+    .ui[data-layout="mobile"] .light__btn { flex: none; flex-direction: row; gap: 6px; height: 40px; padding: 0 9px 0 6px; white-space: nowrap; }
+    .ui[data-layout="mobile"] .tip { top: calc(68px + var(--safe-t)); right: calc(12px + var(--safe-r)); left: auto; width: 280px; }
+    .ui[data-layout="mobile"] .status-stack { margin-top: 0; max-width: calc(100vw - 24px); }
+}
+
 /* 19 ─ Text mode (no WebGL2): a readable single-column document ------------------------------------- */
 html:has(body.no-webgl), body.no-webgl { overflow: auto; height: auto; min-height: 100%; }
 body.no-webgl #scene, body.no-webgl #labels-root { display: none; }
@@ -2125,7 +2227,11 @@ body.is-ready #ui-root .timebar { animation-delay: 140ms; }
 .ui.is-cinema .panel,
 .ui.is-cinema .timebar,
 .ui.is-cinema .viewbar,
+.ui.is-cinema .lift,
+.ui.is-cinema .light,
+.ui.is-cinema .tip,
 .ui.is-cinema .sheet,
+.ui.is-cinema .navbar,
 .ui.is-cinema .toasts,
 .ui.is-cinema .ecl,
 .ui.is-cinema .status-stack,
@@ -2159,7 +2265,7 @@ html.is-red { filter: brightness(.042) sepia(1) saturate(100); }
    the blur tiers let --muted fall to 4.3:1 and --faint to 3.1:1 at noon (measured on high), and to
    3.5 and 2.5 over white cloud: in sky view it is .9 opaque and --faint a step lighter, which keeps
    both above 4.5:1 even over white (5.4 and 4.7). Night skies look the same either way. */
-body.is-sky { --panel: rgba(12, 16, 26, .9); --faint: #8e9ab0; }
+body.is-sky { --panel: rgba(12, 16, 26, .9); --faint: #8e9ab0; --tint: 55%; }
 body.is-sky .ui .glass { border-color: rgba(255, 255, 255, .1); }
 
 /* Coarse pointers (§9.5): every control at least 44 × 44 px, menu rows 52; the globe labels get a
@@ -2257,8 +2363,7 @@ body.is-mars .ui[data-layout="mobile"] .tb-sol { order: -1; min-width: 0; paddin
    include body.is-sky so the sky view's own --panel gives way; !important beats the tier rules. */
 @media (prefers-reduced-transparency: reduce) {
     :root, body.is-sky { --panel: rgb(10, 14, 23); --panel-solid: rgb(10, 14, 23); --surface: rgb(11, 15, 24); }
-    .glass, .intro-cap, .navbar, .mode, .pop-time { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-    .intro-cap { background: rgb(6, 9, 16); }
+    .glass, .navbar, .mode, .pop-time { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
     .charts, .status-stack > * { background-color: rgb(14, 18, 28); }
 }
 

@@ -259,3 +259,22 @@ test('skyBrightness: 0 from orbit and at night, 1 by day in sky view, dark again
     assert.ok(P.skyBrightness(60, 0.8, 1) > 0.99, 'a partial eclipse keeps a bright sky');
     assert.equal(P.skyBrightness(NaN, NaN, NaN), 0);
 });
+
+test('solarFilter: on in the telescope\'s narrow field, off at the eclipse framings and in totality', () => {
+    assert.ok(P.solarFilter(0.7) > 0.999);
+    assert.ok(P.solarFilter(1.5) > 0.999, 'a portrait phone frames the Sun at 1.5°');
+    assert.equal(P.solarFilter(5), 0, 'the 5° eclipse framing');
+    assert.equal(P.solarFilter(70), 0);
+    const mid = P.solarFilter(3.2);
+    assert.ok(mid > 0.3 && mid < 0.7, 'and comes on as the zoom arrives');
+    assert.ok(P.solarFilter(0.7, 0.99) > 0.999, 'a deep partial phase');
+    assert.equal(P.solarFilter(0.7, 1), 0, 'totality');
+    assert.ok(P.solarFilter(0.7, 0.998) < 1);
+    assert.equal(P.solarFilter(NaN), 0);
+    // The red disc on the horizon keeps about the brightness of the high Sun's.
+    const low = P.solarFilter(0.7, 0, 1), high = P.solarFilter(0.7, 0, 60);
+    assert.ok(low > 0.2 && low < 0.6, `${low}`);
+    assert.ok(high > 0.98);
+    assert.ok(P.solarFilter(0.7, 0, -1) >= 0);
+    assert.ok(P.SOLAR_FILTER < P.SOLAR_FILTER_PLAIN && P.SOLAR_FILTER_PLAIN < 0.1);
+});

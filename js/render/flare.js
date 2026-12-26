@@ -4,13 +4,15 @@
  * are procedural (bodies.glsl.js FLARE_FRAG): a fine six-spike starburst with a faint spectral
  * ring, and hexagonal aperture ghosts with chromatic rims. No textures.
  *
+ * From space only. On the ground nothing is laid over the Sun: one looks with one's eyes there, and
+ * a warm overlay on the white glare read as a dark spot in it. The one exception is the diamond ring.
+ *
  * Occlusion is analytic: the visible fraction of the Sun's disc past the Earth's limb and the
  * Moon (so it fades smoothly as the Sun rises over the limb from orbit, and dims through a solar
- * eclipse), times the horizon in sky view and an off-screen fade; changes ease in over ~150 ms.
- * In sky view the Moon's share is the snapshot's obscurationAtObserver, the geometry the bodies
- * module draws there; from orbit it is the geocentric Moon seen from the camera. Near second and
- * third contact of a total eclipse the starburst moves to the brightest Baily's bead
- * (snap.eclipse.beads) and shines with the beads' light: the diamond ring.
+ * eclipse), times an off-screen fade; changes ease in over ~150 ms. Near second and third contact
+ * of a total eclipse, in sky view, the starburst (without ghosts) stands on the brightest Baily's
+ * bead (snap.eclipse.beads) and shines with the beads' light, behind the horizon and the clouds as
+ * drawn: the diamond ring.
  */
 import * as THREE from 'three';
 import { liftByRefraction } from '../astro/photometry.js';
@@ -61,12 +63,13 @@ export function discVisible(rs, ro, d) {
 /**
  * Creates the lens-flare module.
  * @param {object} rc RenderContext (SPEC C.6)
- * @param {{horizon?:import('../geo/horizon.js').HorizonProfile|null}} [deps]
- *   `horizon`: the shared landscape profile; in sky view the hills hide the Sun as drawn
+ * @param {{horizon?:import('../geo/horizon.js').HorizonProfile|null, clouds?:(() => {sunVeil:number}|null)|null}} [deps]
+ *   `horizon`: the shared landscape profile; in sky view the hills hide the Sun as drawn. `clouds`: the
+ *   weather module, whose clouds hide it too
  * @returns {object} RenderModule
  */
 export function createFlare(rc, deps = {}) {
-    const { horizon = null } = deps;
+    const { horizon = null, clouds = null } = deps;
     const group = new THREE.Group();
     group.name = 'flare';
     let cfg = rc && rc.tier && typeof rc.tier === 'object' ? rc.tier : null;
@@ -96,6 +99,7 @@ export function createFlare(rc, deps = {}) {
         uDpr: { value: 1 },
         uTint: { value: new THREE.Color(1, 0.95, 0.85) },
         uIntensity: { value: 0 },
+        uSkyK: { value: 0 },
     };
     const material = new THREE.ShaderMaterial({
         name: 'flare', uniforms, vertexShader: FLARE_VERT, fragmentShader: FLARE_FRAG,
@@ -129,7 +133,6 @@ export function createFlare(rc, deps = {}) {
     const tint = [1, 1, 1];
     const limb = [1, 1, 1];
     let sunR = SUN_ANG_RADIUS_1AU_RAD;
-    let obscuration = 0;
     let vis = 0;
     let haveSnap = false;
     const beadDir = new THREE.Vector3(1, 0, 0);
@@ -142,8 +145,6 @@ export function createFlare(rc, deps = {}) {
         const s = snap.bodies[0];
         sunDir.set(s.dirS[0], s.dirS[1], s.dirS[2]);
         sunR = sunAngularRadius(s.distAU);
-        const ob = snap.eclipse && snap.eclipse.obscurationAtObserver;
-        obscuration = Number.isFinite(ob) ? clamp(ob, 0, 1) : 0;
         if (snap.moonPosS) moonPos.set(snap.moonPosS[0], snap.moonPosS[1], snap.moonPosS[2]);
         if (snap.observer) {
             const o = snap.observer;
@@ -197,7 +198,7 @@ export function createFlare(rc, deps = {}) {
             } else {
                 target = 0;
             }
-            // The Moon (eclipses): from the camera in orbit view, the observer's discs in sky view.
+            // The Moon (eclipses), from the camera; and on the ground no flare at all.
             let visM = 0;
             toMoon.copy(moonPos).sub(c);
             const dm = toMoon.length();
@@ -207,7 +208,7 @@ export function createFlare(rc, deps = {}) {
                 visM = discVisible(sunR, moonR, sepM);
             }
             const unmooned = target;
-            target *= visM + (1 - obscuration - visM) * skyBlend;
+            target *= visM * (1 - skyBlend);
             // Diamond ring: the starburst moves onto the brightest bead (sky view), fading in over
             // the last 8″ → 4″ of crescent.
             if (skyBlend > 0 && beadTotal > 0) {
@@ -221,8 +222,8 @@ export function createFlare(rc, deps = {}) {
                     }
                 }
             }
-            // Sky view: the ground hides the Sun below the horizon as drawn (refracted, behind the
-            // illustrative landscape's silhouette when that layer is on); extinction dims it.
+            // Sky view: the ground hides it below the horizon as drawn (refracted, behind hills and houses);
+            // extinction dims it.
             if (skyBlend > 0) {
                 const clear = clearanceDeg(horizon, sunA, upA, northA, eastA, skyBlend) * DEG;
                 target *= 1 - skyBlend * (1 - smooth(-sunR, sunR, clear));
@@ -234,13 +235,15 @@ export function createFlare(rc, deps = {}) {
                 const altDeg = Math.asin(clamp(sinAlt, -1, 1)) / DEG;
                 const gain = 1 + (FLARE_DAY_GAIN - 1) * smooth(1, 6, altDeg);
                 target *= 1 + skyBlend * (Math.min(tint[1] * gain, 1) - 1);
+                target *= 1 - skyBlend * Math.min(1, 1.15 * (clouds?.()?.sunVeil ?? 0));
             } else {
                 tint[0] = tint[1] = tint[2] = 1;
             }
         }
         const o = 1 - skyBlend;
         target *= 1 + (Math.sqrt(limb[1]) - 1) * o;
-        target *= 1 - handover;
+        // None through the telescope's solar filter (app/loop.js).
+        target *= (1 - handover) * (1 - Math.min(1, 2 * (fi.sunFilter || 0)));
         const dt = fi && Number.isFinite(fi.dtMs) ? fi.dtMs : 16;
         const k = 1 - Math.exp(-dt / FADE_TAU_MS);
         vis += (target - vis) * k;
@@ -260,6 +263,7 @@ export function createFlare(rc, deps = {}) {
             SUN_COLOR[1] * (1 + (limb[1] / lr - 1) * o),
             SUN_COLOR[2] * (1 + (tint[2] / g - 1) * tb) * (1 + (limb[2] / lr - 1) * o));
         uniforms.uIntensity.value = vis;
+        uniforms.uSkyK.value = skyBlend;
     }
 
     function setQuality(c) { if (c) cfg = c; }

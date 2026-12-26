@@ -8,7 +8,7 @@
 //         and snap.aurora (the auroral ovals for the activity setting) → every module.apply(snap)
 //     readout ('full' detail) at most every 250 ms when sim time or the observer changed → bus 'readout'
 //     extras.advance(snap, t): the fast movers (satellites) refilled for this frame's own instant
-//     moving = rig.update(dt, snap)
+//     moving = rig.update(dt, snap), or attach's lift.update(dt) (the sky view's eye rising or sinking)
 //     render when something is dirty or in motion (camera motion, tweens, time-lapse, intro,
 //     pointer held, running time in a telescope-narrow sky view, running time with a satellite up
 //     in sky view: attach's liveMotion): module.update(fi) → rc.render() → labels
@@ -40,7 +40,7 @@
 // and indexed loops (R5).
 
 import { createSnapshot, computeSnapshot } from '../astro/snapshot.js';
-import { exposureFor, skyBrightness } from '../astro/photometry.js';
+import { exposureFor, skyBrightness, solarFilter, SOLAR_FILTER, SOLAR_FILTER_PLAIN } from '../astro/photometry.js';
 import { computeSkyglow } from '../astro/skyglow.js';
 import { computeAurora } from '../astro/geomag.js';
 import { createSupersampler, viewMotionPx } from '../core/sampling.js';
@@ -61,6 +61,8 @@ export const MAX_DT_MS = 100;
 export const STRIKES_TO_DISABLE = 3;
 /** Orbit view keeps the globe uncluttered: at most this many labels, whatever the tier allows. */
 export const ORBIT_LABEL_CAP = 18;
+/** The telescope's solar filter goes on or comes off in at least this long. */
+const FILTER_MS = 400;
 /**
  * Star exposure below which twinkle no longer keeps frames flowing. At 0.005 the star shader
  * shows only Sirius and Canopus, as faint dots whose scintillation cannot be seen. In daylight
@@ -72,6 +74,8 @@ export const TWINKLE_MIN_STARS = 0.005;
  * a 60 Hz display draws every second frame and a 120/144 Hz display every fourth/fifth.
  */
 export const TWINKLE_FRAME_MS = 1000 / 30 - 4;
+/** A frame of the living surroundings later than this counts against them. */
+const ALIVE_LATE_MS = 58;
 
 /** The flat map's morph (rig.mapK) past which the scene's space objects are hidden (attach mapHidden). */
 export const MAP_HIDE_K = 0.02;
@@ -180,6 +184,15 @@ export function createLoop(deps) {
     let getTierCfg = () => null;
     // True while something drawn moves at 1× by itself (render/satellites.js: a satellite up in sky view).
     let liveMotion = null;
+    /** attach's predicate: rain or snow is falling in view (render/weather.js `animating`). */
+    let falling = null;
+    /** attach's predicate: leaves or water near the viewer move in the wind (render/scenery.js `alive`). */
+    let alive = null;
+    /** Late frames in a row of that motion; a machine that cannot keep the pace lets the world stand still. */
+    let aliveLate = 0, aliveOff = false, aliveTier = '';
+    /** attach's reading: how much of the sky view's sky is behind cloud, 0…1. */
+    let overcast = null;
+    let lift = null;
     // The sim time the fast movers (extras.advance) were last moved to.
     let advancedT = NaN;
     let debug = null;
@@ -192,6 +205,13 @@ export function createLoop(deps) {
     // Loop state.
     let running = false;
     let handle = 0;
+    /** One animation frame. Whatever goes wrong in it, the next one is asked for: a dead loop is a frozen app. */
+    function tick(now) {
+        try { frame(now); } catch (err) {
+            reportOnce('frame', err);
+            if (!handle) handle = raf(tick);
+        }
+    }
     let last = 0;
     let dirty = true;
     let observerDirty = true;
@@ -241,10 +261,13 @@ export function createLoop(deps) {
     let expBlend = NaN;
     let expObsc = NaN;
     let expLimit = NaN;
+    // The telescope's solar filter: how much of it is on (0…1), and armed.
+    let filterK = 0;
+    let filterOn = false;
     /** @type {FrameInfo} */
     const fi = {
         dtMs: 0, timeS: 0, tMs: 0, camera: null, viewMode: 'orbit', skyBlend: 0, snap,
-        pulsesActive: false, simRate: 0, exposure, moonFront: false, mapK: 0, map: null, systemBlend: 0,
+        pulsesActive: false, simRate: 0, exposure, moonFront: false, mapK: 0, map: null, systemBlend: 0, sunFilter: 0,
     };
     // upS is the snapshot's live zenith: the label pool derives is-below for direction anchors from it,
     // and in sky view (horizon) hides star and constellation names that the ground covers — the
@@ -277,7 +300,8 @@ export function createLoop(deps) {
     offs.push(store.subscribe((s) => s.status.introPlaying, (v) => { introPlaying = !!v; dirty = true; }));
     offs.push(store.subscribe((s) => s.status.reducedMotion, (v) => { reducedMotion = !!v; dirty = true; }));
     // Any other state change may alter what is drawn (layers, selection, view, quality, ui).
-    offs.push(store.subscribe(null, () => { dirty = true; }));
+    // (status.scenery changes nothing by itself: the ground asks for the frames that show it.)
+    offs.push(store.subscribe(null, (_s, _p, _st, source) => { if (source !== 'scenery') dirty = true; }));
     offs.push(clock.onChange((ev) => {
         if (ev && ev.type !== 'play' && ev.type !== 'pause' && ev.type !== 'rate') jumped = true;
         dirty = true;
@@ -358,6 +382,24 @@ export function createLoop(deps) {
             exposure.milkyWay = r.milkyWay;
             exposure.vision = r.vision ?? 0;
         }
+    }
+
+    /**
+     * The telescope on the Sun looks through a solar filter (rc.setExposure). It outlives the
+     * telescope's chip (a drag ends that) while the narrow field on the Sun does: no white flash.
+     */
+    function updateFilter(dt, camera, cfg) {
+        const st = store.get(), sc = st.ui?.scope;
+        if (sc) filterOn = sc.id === 'sun';
+        else if (st.selection !== 'sun' || st.view?.mode !== 'sky') filterOn = false;
+        if (!filterOn && filterK === 0) return;
+        const want = filterOn && camera ? solarFilter(camera.fov, snap.eclipse ? snap.eclipse.obscurationAtObserver : 0, snap.observer.sunAltDeg) : 0;
+        const step = dt / FILTER_MS;
+        filterK = Math.abs(want - filterK) <= step ? want : filterK + Math.sign(want - filterK) * step;
+        if (!sc && want === 0) filterOn = false;
+        if (filterK !== want) dirty = true;
+        fi.sunFilter = filterK;
+        rc.setExposure?.(Math.pow(cfg && !cfg.bloom ? SOLAR_FILTER_PLAIN : SOLAR_FILTER, filterK));
     }
 
     /** A snapshot for the observer's host world: the Earth's place, or the host's own (setHost). */
@@ -527,6 +569,15 @@ export function createLoop(deps) {
                 for (let i = 0; i < mapHidden.length; i++) mapHidden[i].visible = !hideForMap;
                 dirty = true;
             }
+            // The eye's height moves like the camera does: before the modules draw from it.
+            if (lift !== null) {
+                try {
+                    if (lift.update(dt / 1000)) moving = true;
+                } catch (err) {
+                    reportOnce('lift', err);
+                    lift = null;
+                }
+            }
             let viewChanged = false;
             if (mode !== lastMode || skyBlend !== lastSkyBlend) {
                 lastMode = mode;
@@ -549,7 +600,13 @@ export function createLoop(deps) {
                 dirty = true;
             }
             // Twinkle alone: only while stars are actually shown, and at most ~30 Hz.
-            const twinkleDue = !motion && !dirty && now - lastRenderAt >= TWINKLE_FRAME_MS && twinkling(cfg, skyBlend);
+            if (cfg && cfg.name !== aliveTier) { aliveTier = cfg.name; aliveOff = false; aliveLate = 0; }
+            const lively = !motion && living(skyBlend);
+            const twinkleDue = !motion && !dirty && now - lastRenderAt >= TWINKLE_FRAME_MS && (lively || twinkling(cfg, skyBlend));
+            if (lively && twinkleDue && !dirty) {
+                aliveLate = now - lastRenderAt > ALIVE_LATE_MS ? aliveLate + 1 : Math.max(0, aliveLate - 2);
+                if (aliveLate > 40) aliveOff = true;
+            }
             // Before a step with no fresh cadence, the governor holds a few frames back to measure it.
             const held = governor !== null && probeCadence();
             // Another jittered frame while the history wants one.
@@ -571,7 +628,7 @@ export function createLoop(deps) {
                     renderedLastFrame = false;
                     idleLastFrame = false;
                     lastRenderAt = now;
-                    handle = raf(frame);
+                    handle = raf(tick);
                     return;
                 }
                 // Only sim time moved (the frame snapshot), the camera held: drift, not a change.
@@ -592,12 +649,13 @@ export function createLoop(deps) {
                 fi.mapK = mapK;
                 fi.map = mapK > 0 && rig ? rig.mapFrame ?? null : null;
                 fi.systemBlend = rig && Number.isFinite(rig.systemBlend) ? rig.systemBlend : 0;
+                updateFilter(dt, camera, cfg);
 
                 for (let i = 0; i < modules.length; i++) callModule(modules[i], 'update', fi);
 
                 // Twinkle frames keep a short history (scintillation must stay visible).
                 const ssKind = motion ? 'motion' : !drift && !twinkleDue ? 'fresh'
-                    : twinkling(cfg, skyBlend) ? 'twinkle' : 'drift';
+                    : twinkling(cfg, skyBlend) ? 'twinkle' : living(skyBlend) ? 'alive' : 'drift';
                 if (ss && motion) ssSettle = true;
                 const r0 = performance.now();
                 try {
@@ -661,13 +719,14 @@ export function createLoop(deps) {
             feedCadence(dt);
         }
 
-        handle = raf(frame);
+        handle = raf(tick);
     }
 
     /** The label feed's live points and the label pool's options for this frame's camera and view. */
     function syncLabels(camera, cfg, skyBlend, mapK = 0, map = null, systemBlend = 0) {
         if (labelsFeed) {
-            labelView.starExposure = exposure.stars;
+            // Star names go with their stars behind the cloud.
+            labelView.starExposure = exposure.stars * (1 - 0.95 * skyBlend * (overcast ? overcast() : 0));
             labelView.magLimit = cfg && Number.isFinite(cfg.starMagLimit) ? cfg.starMagLimit : 6;
             labelView.viewportH = rc.size && rc.size.h > 0 ? rc.size.h : 0;
             labelView.mapK = mapK;
@@ -679,7 +738,7 @@ export function createLoop(deps) {
         labelOpts.cap = skyBlend >= 0.5 || mapK > 0 ? tierCap : Math.min(tierCap, ORBIT_LABEL_CAP);
         labelOpts.horizon = skyBlend >= 0.5;
         labelOpts.refrK = skyBlend;
-        labelOpts.skyLum = skyBrightness(snap.observer.sunAltDeg, obsc, skyBlend);
+        labelOpts.skyLum = skyBrightness(snap.observer.sunAltDeg, obsc, skyBlend) * (1 - filterK);
     }
 
     /**
@@ -779,6 +838,7 @@ export function createLoop(deps) {
         fi.map = mapK > 0 && rig ? rig.mapFrame ?? null : null;
         // The orrery's update() shows its scene from this, so rc.render() draws it in the video too.
         fi.systemBlend = rig && Number.isFinite(rig.systemBlend) ? rig.systemBlend : 0;
+        updateFilter(dt, camera, cfg);
         for (let i = 0; i < modules.length; i++) callModule(modules[i], 'update', fi);
         if (labels && !disabled.has(labels)) {
             try {
@@ -852,9 +912,21 @@ export function createLoop(deps) {
     }
 
     function twinkling(cfg, skyBlend) {
-        if (!(cfg && cfg.twinkle) || skyBlend <= 0.5 || reducedMotion) return false;
+        if (skyBlend <= 0.5 || reducedMotion) return false;
+        if (falling !== null && falling() === true) return true;      // rain or snow, on every tier
+        if (!(cfg && cfg.twinkle)) return false;
         if (!store.get().layers?.stars) return false;
         return exposure.stars > TWINKLE_MIN_STARS;
+    }
+
+    /** Do the surroundings move by themselves now (and may they)? */
+    function living(skyBlend) {
+        if (alive === null || aliveOff || reducedMotion || skyBlend <= 0.98 || store.get().display?.lively === false) return false;
+        try { return alive() === true; } catch (err) {
+            reportOnce('alive', err);
+            alive = null;
+            return false;
+        }
     }
 
     // Pointer tracking: a held pointer keeps frames flowing (OrbitControls damping, drags).
@@ -882,7 +954,7 @@ export function createLoop(deps) {
         jumped = true;
         renderedLastFrame = false;
         idleLastFrame = false;
-        handle = raf(frame);
+        handle = raf(tick);
     }
 
     function pause() {
@@ -898,15 +970,19 @@ export function createLoop(deps) {
     /**
      * Supplies (or replaces) the render stack.
      * @param {{rc:any, rig?:any, modules?:RenderModule[], moduleNames?:Map<RenderModule,string>, labels?:any,
-     *          labelsFeed?:any, governor?:any, getTierCfg?:()=>any, horizon?:object|null, mapHidden?:object[]}} r `horizon`: the
+     *          labelsFeed?:any, governor?:any, getTierCfg?:()=>any, horizon?:object|null, mapHidden?:object[], lift?:any}} r `horizon`: the
      *          shared landscape profile (geo/horizon.js) for the labels; `mapHidden`, scene groups hidden
-     *          while the globe is (being) unrolled into the flat map (rig.mapK)
+     *          while the globe is (being) unrolled into the flat map (rig.mapK); `lift`, app/lift.js
      */
     function attach(r) {
         labelOpts.landscape = labelView.horizon = r.horizon ?? null;
+        // Modules added before the first stack (a host=mars link loads its sky while the globe is
+        // still booting) join it.
+        const early = rc ? [] : modules;
         rc = r.rc ?? null;
         rig = r.rig ?? null;
         modules = Array.isArray(r.modules) ? r.modules.slice() : [];
+        for (const m of early) if (!modules.includes(m)) modules.push(m);
         if (r.moduleNames) for (const [m, n] of r.moduleNames) names.set(m, n);
         if (rig) names.set(rig, 'rig');
         labels = r.labels ?? null;
@@ -917,6 +993,10 @@ export function createLoop(deps) {
         governor = r.governor ?? null;
         if (typeof r.getTierCfg === 'function') getTierCfg = r.getTierCfg;
         liveMotion = typeof r.liveMotion === 'function' ? r.liveMotion : null;
+        falling = typeof r.falling === 'function' ? r.falling : null;
+        overcast = typeof r.overcast === 'function' ? r.overcast : null;
+        alive = typeof r.alive === 'function' ? r.alive : null;
+        lift = r.lift ?? null;
         if (canvas) {
             canvas.removeEventListener('pointerdown', onPointerDown);
             canvas.removeEventListener('wheel', onWheel);

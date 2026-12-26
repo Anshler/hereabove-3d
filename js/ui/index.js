@@ -30,7 +30,8 @@ import { mountToasts } from './toast.js';
 import { mountAnnouncer } from './announcer.js';
 import { bindShortcuts } from './shortcuts.js';
 import { mountInstallHint } from './install.js';
-import { mountIntroCaption } from './intro-caption.js';
+import { mountFilmCaption } from './film-caption.js';
+import { mountStill } from './still.js';
 import { mountCoach } from './coach.js';
 import { toCalendar, fromCalendar } from '../core/tz.js';
 import { isExtraId } from '../core/selection.js';
@@ -53,7 +54,7 @@ const pad2 = (n) => (n < 10 ? '0' : '') + n;
  * @param {HTMLElement} rootEl  `#ui-root`
  * @param {{store:any, bus:any, clock:any, actions:any, services:{cities?:any, geocoder?:any, astro?:any, tz:any, format:any},
  *          env?:{coarse?:boolean, reducedMotion?:boolean, firstRun?:boolean}}} ctx
- *   env.firstRun: a first visit on a plain link (main.js), when the coach marks follow the intro
+ *   env.firstRun: a first visit on a plain link (main.js); env.tips: false keeps the tips away
  * @returns {{update(snapFull:any): void, openPanel(id:string, opts?:any): void, destroy(): void}}
  */
 export function mountUI(rootEl, ctx) {
@@ -72,13 +73,15 @@ export function mountUI(rootEl, ctx) {
     const narrator = startNarrator(uctx);
     const summary = startSceneSummary(uctx);
     const installHint = mountInstallHint(uctx);
-    const introCap = mountIntroCaption(uctx);
+    const film = mountFilmCaption(uctx);
+    const still = mountStill(rootEl, uctx);
     const coach = mountCoach(overlay, uctx);
 
     // ---- data from the app ------------------------------------------------
     offs.push(ctx.bus.on('readout', (snap) => update(snap)));
     offs.push(ctx.bus.on('almanac', (payload) => ui.ingestAlmanac(payload)));
     offs.push(ctx.bus.on('events', (list) => ui.ingestEvents(list)));
+    offs.push(ctx.bus.on('weather', (w) => { ui.weather = w; ui.emit('weather'); }));
     offs.push(ctx.store.subscribe((st) => st.observer, () => ui.invalidateAlmanac()));
     offs.push(ctx.store.subscribe((st) => st.display, () => { ui.emit('display'); }));
 
@@ -100,12 +103,15 @@ export function mountUI(rootEl, ctx) {
     return {
         update,
         openPanel: (id, opts) => ui.openPanel(id, opts),
+        /** When a press last did nothing but bring the interface back (ui/still.js; performance.now ms). */
+        get wokeAt() { return ui.wokeAt; },
         destroy() {
             offs.forEach((off) => off());
             narrator();
             summary();
             installHint();
-            introCap.destroy();
+            film.destroy();
+            still.destroy();
             coach.destroy();
             ui.dispose();
             toasts.destroy();
@@ -121,11 +127,11 @@ export function mountUI(rootEl, ctx) {
 // ===========================================================================
 
 /**
- * Builds `ctx.ui`: shared data, formatting helpers and navigation hooks.
+ * Builds `ctx.ui`: shared data, formatting helpers and navigation hooks (exported for the tests).
  * @param {any} ctx
  * @param {HTMLElement} rootEl
  */
-function createUiHub(ctx, rootEl) {
+export function createUiHub(ctx, rootEl) {
     const em = createEmitter();
     const services = ctx.services || {};
     let monthBase = null;
@@ -406,8 +412,26 @@ function createUiHub(ctx, rootEl) {
         `${(+o.latDeg).toFixed(4)},${(+o.lonDeg).toFixed(4)},${Math.round(+o.elevM || 0)}`;
     const astroObserver = (o = ctx.store.get().observer) => ({ latDeg: +o.latDeg, lonDeg: +o.lonDeg, elevM: +o.elevM || 0 });
 
-    /** Minimum wall-clock gap before retrying a kind: grows 2× per consecutive failure (max 60 s). */
-    const gapFor = (kind, base) => Math.min(60e3, base * 2 ** alm.fails[kind]);
+    /** Minimum wall-clock gap between requests of a kind (ms): grows 2× per consecutive failure (max 60 s). */
+    const GAP = { next: 700, day: 900, night: 1500, events: 2500, passes: 3000 };
+    const waitFor = (kind) => alm.lastReq[kind] + Math.min(60e3, GAP[kind] * 2 ** alm.fails[kind]) - performance.now();
+
+    /** The one timer that asks again after a gap: with the clock paused no readout comes to do it. */
+    let retry = 0, retryAt = Infinity;
+    function retryIn(ms) {
+        const at = performance.now() + ms;
+        if (at >= retryAt) return;
+        clearTimeout(retry);
+        retryAt = at;
+        retry = setTimeout(() => { retryAt = Infinity; checkAlmanac(ui.snap?.tMs ?? ctx.clock?.tMs); }, Math.max(0, ms) + 5);
+    }
+    /** May a stale kind be requested now? If its gap holds it back, the timer comes back for it. */
+    function due(kind) {
+        if (alm.pending[kind]) return false;
+        const wait = waitFor(kind);
+        if (wait >= 0) retryIn(wait);
+        return wait < 0;
+    }
 
     /**
      * Starts (or restarts) one astro worker request, aborting any older one of the same kind.
@@ -422,7 +446,7 @@ function createUiHub(ctx, rootEl) {
         alm.lastReq[kind] = performance.now();
         const fail = () => {
             if (alm.pending[kind] === ac) alm.pending[kind] = null;
-            if (!ac.signal.aborted) { alm.fails[kind] += 1; onError?.(); }
+            if (!ac.signal.aborted) { alm.fails[kind] += 1; onError?.(); retryIn(waitFor(kind)); }
         };
         let p;
         try { p = astro.call(op, args, { signal: ac.signal }); } catch { fail(); return; }
@@ -441,13 +465,12 @@ function createUiHub(ctx, rootEl) {
         if (!Number.isFinite(tm) || !services.astro?.call) return;
         const st = ctx.store.get();
         const key = observerKey(st.observer);
-        const now = performance.now();
         if (key !== alm.key) { alm.key = key; }
 
         // Next rise / set for Sky Now: window [t, t+26 h]; stale once any listed event has happened.
         const nx = alm.next;
         const staleNext = !nx || nx.key !== key || tm < nx.fromMs || tm > nx.fromMs + 30 * 60e3 || tm >= nx.firstEventMs;
-        if (staleNext && !alm.pending.next && now - alm.lastReq.next > gapFor('next', 700)) {
+        if (staleNext && due('next')) {
             const fromMs = tm, toMs = tm + 26 * HOUR;
             request('next', 'riseSet', { bodyIds: RTS_IDS, observer: astroObserver(st.observer), fromMs, toMs }, (data) => {
                 alm.next = { data: data || {}, fromMs, toMs, key, firstEventMs: firstEvent(data, fromMs) };
@@ -458,7 +481,7 @@ function createUiHub(ctx, rootEl) {
         // Today's rise / transit / set for the body card: the observer's local calendar day.
         const dy = alm.day;
         const staleDay = !dy || dy.key !== key || tm < dy.fromMs || tm >= dy.toMs;
-        if (staleDay && !alm.pending.day && now - alm.lastReq.day > gapFor('day', 900)) {
+        if (staleDay && due('day')) {
             let fromMs = tm - (tm % DAY);
             try { fromMs = services.tz?.localDayStart?.(tm, observerTz(st.observer)) ?? fromMs; } catch { /* keep UTC day */ }
             const toMs = fromMs + DAY;
@@ -474,7 +497,7 @@ function createUiHub(ctx, rootEl) {
         const start = ng?.tonight?.nightStartMs;
         const staleNight = !ng || ng.key !== key
             || (Number.isFinite(end) ? (tm > end + 30 * 60e3 || tm < start - 20 * HOUR) : Math.abs(tm - ng.reqMs) > 12 * HOUR);
-        if (staleNight && !alm.pending.night && now - alm.lastReq.night > gapFor('night', 1500)) {
+        if (staleNight && due('night')) {
             const obs = astroObserver(st.observer);
             const reqMs = tm;
             const publish = (tonightRes, twilightRes) => {
@@ -500,7 +523,7 @@ function createUiHub(ctx, rootEl) {
         const lpBucket = Number.isFinite(skyLp) ? Math.round(2 * Math.log10(1 + Math.max(0, skyLp))) : 0;
         const evStale = !events.list || events.key !== key || events.lp !== lpBucket
             || tm < events.fromMs + 20 * DAY || tm > events.toMs - 300 * DAY;
-        if (evStale && !alm.pending.events && now - alm.lastReq.events > gapFor('events', 2500)) {
+        if (evStale && due('events')) {
             const fromMs = tm - 365 * DAY;
             const evArgs = { observer: astroObserver(st.observer), fromMs, days: 730, tz: observerTz(st.observer), hour12: !!st.display?.hour12,
                 skyLp: Number.isFinite(skyLp) ? skyLp : undefined };
@@ -521,7 +544,7 @@ function createUiHub(ctx, rootEl) {
         const tle = ctx.actions?.satelliteElements?.() ?? null;
         const pStale = tle && (!passes.list || passes.key !== key || passes.tle !== tle
             || tm < passes.fromMs || tm > passes.fromMs + 2 * DAY);
-        if (pStale && !alm.pending.passes && now - alm.lastReq.passes > gapFor('passes', 3000)) {
+        if (pStale && due('passes')) {
             const fromMs = tm - 20 * 60e3;
             request('passes', 'satPasses', { tle, observer: astroObserver(st.observer), fromMs, days: 10 }, (list) => {
                 if (!Array.isArray(list)) return;
@@ -623,6 +646,8 @@ function createUiHub(ctx, rootEl) {
         root: rootEl,
         /** @type {any} latest full Snapshot */
         snap: null,
+        /** @type {import('../geo/weather.js').Weather|null} the sky view's weather */
+        weather: null,
         almanac: alm,
         events,
         passes,
@@ -646,12 +671,17 @@ function createUiHub(ctx, rootEl) {
             ctx.store.set({ ui: { ...u, help: typeof force === 'boolean' ? force : !u.help } });
         },
         share: async () => act('share'),
-        // The coach marks (ui/coach.js): replay them; are they on screen?
+        // The tips (ui/coach.js): start them over; is a card on screen; close it.
         showTips: () => {},
         coachOpen: () => false,
+        closeTip: () => false,
+        // The fading interface (ui/still.js): stay up for so many ms; when a press only woke it.
+        stayUp: (_ms) => {},
+        wokeAt: -Infinity,
         flash: (_text) => {},
         pickHint: (_on) => {},
         dispose() {
+            clearTimeout(retry);
             for (const k of Object.keys(alm.pending)) alm.pending[k]?.abort();
             em.clear();
         },

@@ -1,0 +1,223 @@
+/**
+ * Trees, grass and what drifts in the air, over the sky view's real surroundings: a part of render/scenery.js.
+ * The worker plants them (geo/flora.js); here they get their pictures (flora-atlas.js), the season's colours, the
+ * wind, and at most seven draw calls (the view sectors in sight, wood, the air).
+ *
+ * The wind moves things only in frames that are drawn anyway: `animating` says that there is something to see
+ * move, and whoever owns the frames decides. With reduced motion everything stands still.
+ */
+import * as THREE from 'three';
+import { CELLS, GROWTH, PLANT_IDS, VIEWS, seasonOf } from '../geo/flora.js';
+import { atlasSteps } from './flora-atlas.js';
+import { CARD_VERT, CARD_FRAG, CARD_CAST_FRAG, WOOD_VERT, WOOD_FRAG, DRIFT_VERT, DRIFT_FRAG } from './shaders/flora.glsl.js';
+
+/** Pixels per atlas unit (8 × 4 of them), and things in the air at most, per tier. */
+const UNIT = { low: 128, medium: 128, high: 256, max: 256 }, DRIFT = { low: 160, medium: 420, high: 900, max: 1400 };
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const num = (x, d = 0) => (Number.isFinite(x) ? x : d);
+
+/**
+ * The plants' colours (sRGB): in the shade and in the light in summer, bark, gloss; for those that turn, the same
+ * two in autumn and how many days later than others.
+ */
+const LOOK = {
+    broad: ['2a4634', '8a9d50', '75665a', 0.35, '7a4a16', 'd79a2e', 0], zelkova: ['304b36', '93a559', '867a6e', 0.25, '7c3f1a', 'cf7f33', 0],
+    cherry: ['2c4833', '8a9f52', '4b3c3a', 0.35, '7e2c17', 'd4622f', -12], maple: ['335036', '9bae5a', '746a60', 0.2, '86140f', 'e04a22', 6],
+    ginkgo: ['385439', '9db05c', '7f7568', 0.15, 'a8760c', 'f2c62c', 2], birch: ['375639', '9cb060', 'd8d4ca', 0.25, '9c7412', 'ecc23a', -8],
+    evergreen: ['1e362a', '6d8a48', '6e6153', 0.8], pine: ['20352c', '66804f', '6b4a38', 0.25], spruce: ['1d3328', '4f7748', '4c3f36', 0.2],
+    cypress: ['22392a', '557b41', '5d4435', 0.2], palm: ['2c4632', '879c56', '776a5a', 0.8], shrub: ['223d2b', '76914c', '54483c', 0.6],
+    grass: ['34482c', '5e7a46', '7a6a4a', 0.2, '665a3c', 'a1916a'], flower: ['33491f', '86a146', 'ffffff', 0.1], ivy: ['223f2c', '718f4c', '4c3f33', 0.6, '6a1c14', 'b5432a'],
+};
+const FRESH = ['527a38', 'bcd46e'], PINK = ['ad7389', 'f0dbe0'];      // (nearly white; the pink is what the petals do to the light among them)
+const cellOf = (name) => CELLS.findIndex((c) => c.name === name), id = (name) => PLANT_IDS.indexOf(name);
+/** 0 leaves · 1 a clump · 2 a whole tree or row · 3 grass · 4 on the ground; and the same picture without its leaves. */
+const kindOf = (n) => (/^clump/.test(n) ? 1 : /^(tree|row)/.test(n) ? 2 : /^(grass|seeds|flowers|weed)$/.test(n) ? 3 : /^(litter|petals)$/.test(n) ? 4 : 0);
+const bareOf = (n) => cellOf(/^(leaves|small|lobed|fans|blossom)$/.test(n) ? 'twigs' : /^clump(Small)?$/.test(n) ? 'clumpTwigs' : /^tree(Tall)?$/.test(n) ? 'treeBare' : n === 'row' ? 'rowBare' : '');
+
+/** @param {object} kit render/scenery.js's: rc, uniforms, material(), reducedMotion, tier() */
+export function createFlora(kit) {
+    const { rc, reducedMotion } = kit, V4 = (...v) => new THREE.Vector4(...v), colours = () => ({ value: PLANT_IDS.map(() => new THREE.Color()) });
+    const own = {
+        uAtlas: { value: null }, uCut: { value: 0.5 }, uBloom: { value: 0 }, uWind: { value: V4(1, 0, 0, 0) }, uLawnM: { value: 1 },
+        uCell: { value: CELLS.map((c) => V4(c.x / 8, c.y / 4, c.w / 8, c.h / 4)) }, uCellB: { value: CELLS.map((c) => V4(c.aspect, c.at, c.set, kindOf(c.name))) },
+        uBare: { value: CELLS.map((c) => bareOf(c.name)) }, uSeason: { value: PLANT_IDS.map(() => V4()) },
+        uDark: colours(), uLight: colours(), uTurnD: colours(), uTurnL: colours(), uBarkC: colours(),
+        uShare: { value: V4() }, uAir: { value: new THREE.Vector3() }, uBirds: { value: 0 }, uDriftC: { value: [new THREE.Color('#e6bccb'), new THREE.Color('#c67f28')] },
+    };
+    kit.uniforms.uStraw ??= { value: 0 };                    // (the lawns read it too)
+    const U = { ...kit.uniforms, ...own }, defines = { PICTURES: CELLS.length, PLANTS: PLANT_IDS.length, CHERRY: id('cherry'), BIRCH: id('birch'), FLOWER: id('flower'), LEAVES: cellOf('leaves'), BLOSSOM: cellOf('blossom') };
+    const material = (name, vert, frag, more) => { const m = kit.material(name, vert, frag, { uniforms: U, ...more }); Object.assign(m.defines, defines); return m; };
+    const cardMat = material('scenery.flora', CARD_VERT, CARD_FRAG, { side: THREE.DoubleSide }), woodMat = material('scenery.wood', WOOD_VERT, WOOD_FRAG);
+    const driftMat = material('scenery.drift', DRIFT_VERT, DRIFT_FRAG, { side: THREE.DoubleSide, depthWrite: false });
+
+    const group = new THREE.Group(), standIns = new THREE.Group(), empty = new THREE.BufferGeometry();
+    group.name = 'scenery.flora';
+    const mesh = (mat, order, parent) => {
+        const m = new THREE.Mesh(empty, mat);
+        if (parent === group) m.name = mat.name;
+        m.renderOrder = order;
+        m.frustumCulled = m.matrixAutoUpdate = false;
+        parent?.add(m);
+        return m;
+    };
+    // After the walls, which hide much of them, and before the ground they hide; the nearest group first.
+    const wood = mesh(woodMat, -48.7, group), cards = Array.from({ length: VIEWS + 1 }, (_, i) => mesh(cardMat, i === VIEWS ? -48.65 : -48.6, group)), drift = mesh(driftMat, -46.5, group);
+    // What throws shadows: meshes of their own, never drawn in the picture (which leaves out what is behind the viewer).
+    const cast = [mesh(cardMat), mesh(woodMat)];
+    for (const m of [cardMat, woodMat, driftMat]) mesh(m, 0, standIns);
+    const quad = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), square = new THREE.PlaneGeometry(2, 2);
+    const instanced = (from) => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', from.getAttribute('position')); g.setIndex(from.getIndex()); return g; };
+    const air = drift.geometry = instanced(square);
+    let s = 7;
+    air.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(DRIFT.max * 4).map(() => (s = (s * 48271) % 2147483647) / 2147483647), 4));
+
+    let tier = kit.tier(), unit = 0, artist = null, gone = false;
+    /**
+     * The leaves' edges: where there is time for it their coverage goes to the picture's samples; elsewhere they are cut
+     * hard, which costs the integrated chips much less, and the averaging of still pictures smooths them.
+     */
+    function edges() {
+        cardMat.alphaToCoverage = (tier === 'high' || tier === 'max') && !(rc.tier?.composer && !rc.tier.msaa);
+        own.uCut.value = cardMat.alphaToCoverage ? 0.1 : 0.5;
+    }
+    edges();
+
+    // ---- the atlas --------------------------------------------------------------------------------
+    function setAtlas({ width, height, levels }) {
+        if (gone) return;
+        const t = new THREE.DataTexture(levels[0], width, height);
+        t.mipmaps = levels.map((data, i) => ({ data, width: width >> i, height: height >> i }));
+        t.magFilter = THREE.LinearFilter;
+        t.minFilter = THREE.LinearMipmapLinearFilter;
+        t.anisotropy = tier === 'low' ? 1 : 4;
+        t.needsUpdate = true;
+        rc.renderer?.initTexture?.(t);
+        own.uAtlas.value?.dispose();
+        own.uAtlas.value = t;
+        kit.recast?.();                                       // (without it the leaves threw no shadow)
+        rc.invalidate?.();
+    }
+    function draw() {
+        if (unit === UNIT[tier]) return;
+        unit = UNIT[tier];
+        artist?.terminate();
+        const here = () => {                                 // no worker to be had: a picture at a time on this thread
+            const steps = atlasSteps(unit), mine = unit, go = () => { const r = gone || mine !== unit ? {} : steps.next(); if (r.done) setAtlas(r.value); else if (r.done === false) setTimeout(go, 0); };
+            go();
+        };
+        try {
+            artist = new Worker(new URL('./flora-worker.js', import.meta.url), { type: 'module', name: 'flora' });
+            artist.addEventListener('message', ({ data }) => setAtlas(data));
+            artist.addEventListener('error', (e) => { e.preventDefault?.(); here(); });
+            artist.postMessage({ unit });
+        } catch { here(); }
+    }
+
+    // ---- a place ----------------------------------------------------------------------------------
+    let site = null, day = NaN, weather = null, season = null, stirring = false;
+    function clear() {
+        for (const m of [...cards, wood, ...cast]) { if (m.geometry !== empty) m.geometry.dispose(); m.geometry = empty; m.visible = false; }
+        drift.visible = false;
+        site = null;
+    }
+    function install({ flora: f, lat, lon, groundM, tier: built }) {
+        clear();
+        if (!f) return;
+        draw();
+        const deck = (c, from, n) => {
+            const g = instanced(quad), part = (name, size, normalized) => g.setAttribute(name, new THREE.InstancedBufferAttribute(c[name.slice(1).toLowerCase()].subarray(from * size, (from + n) * size), size, normalized));
+            part('aPos', 3, false); part('aAxis', 4, true); part('aCrown', 4, true); part('aLook', 4, false); part('aTint', 4, true);
+            g.instanceCount = n;
+            return g;
+        };
+        f.cards.groups.forEach(([from, n], i) => { if (n) cards[i].geometry = deck(f.cards, from, n); });
+        if (f.cast.n) cast[0].geometry = deck(f.cast, 0, f.cast.n);
+        if (f.wood) {
+            const w = wood.geometry = cast[1].geometry = new THREE.BufferGeometry();
+            w.setAttribute('position', new THREE.BufferAttribute(f.wood.pos, 3));
+            w.setAttribute('aNormal', new THREE.BufferAttribute(f.wood.normal, 4, true));
+            w.setAttribute('aBark', new THREE.BufferAttribute(f.wood.bark, 4, true));
+            w.setIndex(new THREE.BufferAttribute(f.wood.index, 1));
+        }
+        site = { lat, lon, groundM, life: f.life, counts: f.counts };
+        own.uLawnM.value = (GROWTH[built] ?? GROWTH.medium).lawn;
+        day = NaN;
+    }
+
+    const A = new THREE.Color(), look = new THREE.Vector3(), hex = (c, h) => c.set(`#${h}`);
+    /** The season's colours; once a day of simulated time. */
+    function dress(tMs) {
+        const y = season = seasonOf(tMs, site.lat, site.lon, site.groundM), pink = own.uBloom.value = y.bloom;
+        PLANT_IDS.forEach((name, i) => {
+            const [dark, light, bark, gloss, turnD = dark, turnL = light, late] = LOOK[name], sheds = late !== undefined, cherry = name === 'cherry', D = hex(own.uDark.value[i], dark), L = hex(own.uLight.value[i], light);
+            const blend = (to, k) => { D.lerp(hex(A, to[0]), k); L.lerp(hex(A, to[1]), k); }, under = cherry && y.petals > 0 ? PINK : [turnD, turnL];
+            if (sheds || name === 'grass') blend(FRESH, y.fresh * (sheds ? 0.85 : 0.14));
+            if (cherry) blend(PINK, pink);
+            // (What lies under a cherry in spring are its petals.)
+            hex(own.uTurnD.value[i], under[0]);
+            hex(own.uTurnL.value[i], under[1]);
+            hex(own.uBarkC.value[i], bark);
+            const leaf = name === 'flower' ? y.flowers : sheds ? Math.max(y.leaf(late), cherry ? pink : 0) : 1;
+            own.uSeason.value[i].set(leaf, gloss, cherry ? y.petals : y.fallen, name === 'grass' ? y.straw : turnD === dark || pink > 0 ? 0 : y.turn(late));
+        });
+    }
+
+    /** What is in the air now: each kind's share of the particles, and the birds of dusk and dawn. */
+    /** @param {number} beam how much the dust would shine: sunlight that gets through, and looking toward it */
+    function stir(ms, sun, beam) {
+        const { life } = site, w = weather, dry = 1 - smooth(0.05, 0.6, num(w?.rainMmH) + num(w?.snowCmH)), up = own.uShare.value;
+        up.x = life.blossom * season.petals * (0.25 + 0.75 * smooth(0, 7, ms)) * (0.4 + 0.6 * dry);
+        up.y = up.x + life.leaves * season.dropping * smooth(0.5, 9, ms) * 0.35;
+        up.z = up.y + 0.55 * smooth(-1, 2, sun) * smooth(34, 16, sun) * dry * Math.min(1, 0.35 + life.green) * smooth(12, 6, ms) * beam;
+        up.w = up.z + 0.12 * smooth(-3, -8, sun) * season.warm * dry * smooth(16, 20, num(w?.tempC, 22)) * smooth(8, 4, ms) * life.green * (0.35 + 0.65 * life.water);
+        own.uBirds.value = dry > 0.5 && ms < 12 && sun > -5.5 && sun < 12 ? 7 : 0;
+        stirring = up.w > 0.01 || own.uBirds.value > 0;
+        air.instanceCount = stirring ? DRIFT[tier] : 0;
+    }
+
+    function update(fi) {
+        const ready = !!site && !!own.uAtlas.value;
+        for (const m of [...cards, wood]) m.visible = ready && m.geometry !== empty;
+        drift.visible = false;
+        if (!ready) return;
+        const d = Math.floor(num(fi.tMs) / 864e5), ms = num(weather?.windMs, 2), cam = fi.camera || rc.camera, wind = own.uWind.value, turn = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+        if (d !== day) { dress(num(fi.tMs)); kit.uniforms.uStraw.value = season.straw; kit.recast?.(); }
+        day = d;
+        // Only the sectors the camera looks into (a card leans out of its own by a few degrees at most).
+        cam.getWorldDirection(look);
+        const alt = Math.asin(Math.min(1, Math.max(-1, look.dot(U.uUp.value)))), wide = Math.atan(Math.tan(cam.fov * Math.PI / 360) * Math.hypot(1, cam.aspect)), az = Math.atan2(look.dot(U.uEast.value), look.dot(U.uNorth.value));
+        const half = Math.abs(alt) + wide < 1.45 ? Math.asin(Math.min(1, Math.sin(wide) / Math.cos(alt))) + 0.16 + Math.PI / VIEWS : 9;
+        for (let i = 0; i < VIEWS; i++) if (turn(az - (2 * i + 1) * Math.PI / VIEWS) > half) cards[i].visible = false;
+        // Coverage goes to the samples; the picture's own alpha (how much a pixel mirrors) stays.
+        const opaque = U.uOpaque.value > 0.5;
+        cardMat.blending = THREE.CustomBlending;
+        cardMat.blendDst = opaque ? THREE.ZeroFactor : THREE.OneMinusSrcAlphaFactor;
+        cardMat.blendDstAlpha = opaque ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor;
+        if (reducedMotion) return;
+        // The wind's clock runs only while frames are drawn, so nothing jumps when they start again.
+        const dt = Math.min(num(fi.dtMs), 50) / 1000, a = num(weather?.windDeg, 240) * Math.PI / 180, p = own.uAir.value;
+        wind.set(-Math.sin(a), -Math.cos(a), Math.min(0.95, 0.03 * ms + 0.0032 * ms * ms), (wind.w + dt * (0.75 + 0.05 * ms)) % 7200);
+        p.set(p.x + wind.x * ms * 0.35 * dt, p.y + wind.y * ms * 0.35 * dt, (p.z + dt) % 7200);
+        const key = U.uKeyCol.value;
+        stir(ms, num(U.uSunAltDeg.value, 90), smooth(0.4, 1.4, Math.max(key.x, key.y)) * smooth(0.30, 0.70, look.dot(U.uSunDir.value)));
+        drift.visible = stirring;
+    }
+
+    return {
+        object3d: group, standIns, install, clear, update,
+        /** Throw shadows: the leaves within 130 m (cut out by `frag`) and the wood. In no scene; their geometry changes with every place. */
+        casters: [{ mesh: cast[0], frag: CARD_CAST_FRAG }, { mesh: cast[1] }],
+        /** @param {object|null} sample geo/weather.js */
+        setWeather(sample) { weather = sample; },
+        setQuality(name) { tier = name; edges(); if (site) draw(); },
+        /** True while something here is worth a frame of its own: a wind one can see in plants close by, or things in the air. */
+        get animating() { return !reducedMotion && !!site && !!own.uAtlas.value && ((num(weather?.windMs, 2) > 1.5 && site.life.green > 0.02) || stirring); },
+        get counts() { return site?.counts ?? null; },
+        dispose() {
+            gone = true;
+            clear();
+            artist?.terminate();
+            for (const x of [own.uAtlas.value, quad, square, air, empty]) x?.dispose();
+        },
+    };
+}

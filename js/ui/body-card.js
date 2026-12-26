@@ -4,7 +4,8 @@
  * four: Look at it · Telescope and Follow (aria-pressed) · More (Turn the globe toward it, View the
  * Earth from {name}, Earthrise, Compare…; text mode keeps Compare alone, as a button). Then a
  * satellite's passes, the position sentence (the one place the constellation is named), 'find
- * it' in hands at arm's length (astro/sky-guide.js), the light time, the facts, More positions,
+ * it' in hands at arm's length (astro/sky-guide.js) or why not to look (astro/visibility.js: near
+ * the Sun, hidden by daylight; the Sun always warns), the light time, the facts, More positions,
  * What these numbers mean, the Display switches under "Show on the view", the eyepiece
  * (ui/eyepiece.js) and The year ahead (ui/year-planner.js). Without a selection: the nine bodies
  * and "Search for a star, comet or spacecraft".
@@ -22,6 +23,7 @@ import { moonPhaseName, isUp, lunarEclipseState, solarEclipseState, shownMag } f
 import { createEyepiece } from './eyepiece.js';
 import { createYearPlanner } from './year-planner.js';
 import { findIt, guideRefs } from '../astro/sky-guide.js';
+import { seeNow, sunIsRisk } from '../astro/visibility.js';
 import { isExtraId } from '../core/selection.js';
 import { extraSky } from '../astro/extras.js';
 import { createPassBox } from './sat-passes.js';
@@ -70,6 +72,25 @@ function positionText(name, up, alt, dir, con) {
     return con ? t('{body} is {deg}° below the {dir} horizon, in {con}.', v) : t('{body} is {deg}° below the {dir} horizon.', v);
 }
 
+/** Where the Sun is while looking near it is a risk, else null. */
+const riskySun = (snap) => {
+    const sun = snap && sunIsRisk(snap) ? snap.bodies?.[0] : null;
+    return sun && Number.isFinite(sun.azDeg) && Number.isFinite(sun.altDeg) ? sun : null;
+};
+
+/**
+ * Why the card does not say how to find something, in place of 'Find it'; '' when it may. Pure.
+ * @param {string|null} see 'sun', seeNow's answer (astro/visibility.js), or null (below the horizon)
+ * @param {string} [from] the time the dark brings it out, when known
+ * @returns {string}
+ */
+export function whyNotLook(see, from = '') {
+    if (see === 'sun') return t('Never look at the Sun without a proper solar filter.');
+    if (see === 'glare') return t('Too close to the Sun to look for: never point your eyes or binoculars there.');
+    if (see !== 'daylight') return '';
+    return from ? t('Hidden by daylight now. Look for it from {time}.', { time: from }) : t('Hidden by daylight now.');
+}
+
 /**
  * Mounts the Details tab.
  * @param {HTMLElement} root tab panel
@@ -115,6 +136,8 @@ export function mountBodyCard(root, ctx) {
     const findText = h('span');
     const findLine = h('p', { class: 'card__find', hidden: true }, icon('ruler', { size: 14 }),
         h('span', null, h('span', { class: 'card__find-label' }, `${t('Find it')}: `), findText));
+    const noLookText = h('span');
+    const noLook = h('p', { class: 'card__find card__nolook', hidden: true }, icon('warning', { size: 14 }), noLookText);
     const eyepiece = createEyepiece();
     const scopeGroup = h('div', { class: 'group' }, h('h4', { class: 'group-title' }, t('Through a small telescope')), eyepiece.el);
     const planner = createYearPlanner(ctx);
@@ -192,7 +215,7 @@ export function mountBodyCard(root, ctx) {
 
     const card = h('article', { class: 'card', 'aria-live': 'off' },
         h('header', { class: 'card__head' }, h('div', { class: 'card__disc' }, disc), h('div', { class: 'card__titles' }, nameEl, kindEl)),
-        verdict, actions, passBox.el, sentence, findLine, light, moonLine, xLines, grid, xBox, morePos, meaning,
+        verdict, actions, passBox.el, sentence, findLine, noLook, light, moonLine, xLines, grid, xBox, morePos, meaning,
         showGroup, scopeGroup, planner.el, tableNote);
 
     root.append(empty, card);
@@ -291,6 +314,29 @@ export function mountBodyCard(root, ctx) {
         swSun.set(!!ly.sunPath);
     }
 
+    /**
+     * 'Find it', or why not to look (whyNotLook).
+     * @param {string|null} see null: neither line
+     * @param {(() => {text:string}|null)|null} guide findIt, asked only when it is safe and of use
+     * @param {number} now
+     * @param {number} [fromMs] when the dark brings it out
+     */
+    function showFind(see, guide, now, fromMs = NaN) {
+        let why = whyNotLook(see, !(fromMs > now) ? '' : fromMs - now < 864e5 ? ui.fmtClock(fromMs) : ui.fmtWhen(fromMs, now));
+        const found = see && !why ? guide?.() : null;
+        // findIt gives no way up from the horizon that passes the Sun.
+        if (see && !why && guide && !found) why = t('The Sun is on the way up to it: do not search there. Wait until the Sun has set.');
+        const mark = see === 'daylight' ? 'sun' : 'warning';
+        if (why && noLook.dataset.mark !== mark) {
+            noLook.dataset.mark = mark;
+            noLook.firstChild.replaceWith(icon(mark, { size: 14 }));
+        }
+        setText(noLookText, why);
+        noLook.hidden = !why;
+        if (found) setText(findText, see === 'day' || riskySun(ui.snap) ? `${lowerFirst(found.text)} ${t('By day, stand where a building hides the Sun.')}` : lowerFirst(found.text));
+        findLine.hidden = !found;
+    }
+
     /** An extra object's card (4 Hz): position, find it, the provider's ExtraCard. */
     function updateExtra(snap, id) {
         const m = ctx.extras?.meta?.(id) ?? null;
@@ -307,7 +353,7 @@ export function mountBodyCard(root, ctx) {
                     ? t('{name} is not shown at this date: its orbital elements are only used {n} days either side of their own date.', { name, n: ctx.extras?.provider?.('sat')?.validDays ?? 14 })
                     : m.kind === 'moon' && !mars ? t('{name} is seen from Mars: Stand on Mars to see it.', { name })
                         : t('{name} is not in the sky at this date.', { name }));
-            findLine.hidden = true;
+            showFind(null, null, snap.tMs);
             light.hidden = true;
             morePos.hidden = true;
             xLines.replaceChildren();
@@ -331,10 +377,10 @@ export function mountBodyCard(root, ctx) {
         // follow proper motion, so far from 2000 its own ghost is not where it is), and by place.
         const selfHip = id.startsWith('star:') ? Number(id.slice(5)) : NaN;
         const notSelf = (r) => r.hip !== selfHip && (Math.abs(r.altDeg - alt) > 0.3 || Math.abs(((r.azDeg - az + 540) % 360) - 180) * Math.cos(alt * Math.PI / 180) > 0.3);
-        const guide = st.above && Number.isFinite(alt) && Number.isFinite(st.mag) && st.mag < 6
-            ? findIt({ azDeg: az, altDeg: alt, mag: st.mag }, guideRefs(snap, null).filter(notSelf)) : null;
-        if (guide) setText(findText, lowerFirst(guide.text));
-        findLine.hidden = !guide;
+        // Too faint for the eye anyway: only the warning beside the Sun.
+        const see = st.above && Number.isFinite(alt) && Number.isFinite(st.mag) ? seeNow(st, snap) : null;
+        showFind(st.mag < 6 || see === 'glare' ? see : null,
+            () => findIt({ azDeg: az, altDeg: alt, mag: st.mag }, guideRefs(snap, null).filter(notSelf), riskySun(snap)), snap.tMs);
         light.hidden = true;
         xLines.replaceChildren(...(info?.lines ?? []).map((line) => h('p', { class: 'card__xline' }, line)));
         xFacts.replaceChildren(...(info?.facts ?? []).map(([k, v]) => h('div', { class: 'fact fact--wide' },
@@ -389,11 +435,11 @@ export function mountBodyCard(root, ctx) {
         setText(sentence, Number.isFinite(alt) ? positionText(subject, up, alt, ui.compassWords(az), con) : '');
 
         // Find it: which way to face, how many fists up, and from the nearest bright neighbour.
-        // Never for the Sun (nobody should look for it by eye).
-        const guide = up && id !== 'sun' && Number.isFinite(alt)
-            ? findIt({ azDeg: az, altDeg: alt, mag: id === 'moon' ? -10 : b.mag }, guideRefs(snap, id)) : null;
-        if (guide) setText(findText, lowerFirst(guide.text));
-        findLine.hidden = !guide;
+        // Not for the Sun or anything beside it, nor for what daylight hides (astro/visibility.js).
+        const rep = id === 'sun' ? null : ui.tonightFor(id);
+        showFind(id === 'sun' ? 'sun' : up && Number.isFinite(alt) ? seeNow(b, snap) : null,
+            () => findIt({ azDeg: az, altDeg: alt, mag: id === 'moon' ? -10 : b.mag }, guideRefs(snap, id), riskySun(snap)),
+            now, rep?.windowStartMs ?? NaN);
 
         // Light-time sentence.
         if (Number.isFinite(b.lightTimeS)) {
@@ -418,7 +464,6 @@ export function mountBodyCard(root, ctx) {
             moonLine.hidden = false;
         } else moonLine.hidden = true;
 
-        const rep = id === 'sun' ? null : ui.tonightFor(id);
         if (rep && VERDICT[rep.verdict]) {
             const [label, tone] = VERDICT[rep.verdict];
             setText(verdictBadge, t(label));

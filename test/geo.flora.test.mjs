@@ -1,0 +1,166 @@
+// The plants of the sky view (js/geo/flora.js): where they may stand, that a place always looks the same,
+// what grows in which climate, and the seasons. On small hand-made maps, so no test needs the network.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { CELLS, GROWTH, KIND, PLANTS, PLANT_IDS, VIEWS, buildFlora, climateOf, kindOf, seasonOf } from '../js/geo/flora.js';
+
+const MPP = 2 * Math.PI * 6378137, box = (x0, y0, x1, y1) => [x0, y0, x1, y0, x1, y1, x0, y1];
+/** scenery.js's scanline fill, in the plainest form. */
+function fill(rings, n, cell, visit) {
+    const g = (v) => v / cell + n / 2;
+    for (let y = 0; y < n; y++) {
+        const xs = [];
+        for (const r of rings) for (let i = 0, m = r.length; i < m; i += 2) { const j = (i + 2) % m, a = g(r[i + 1]) - y - 0.5, b = g(r[j + 1]) - y - 0.5; if (a > 0 !== b > 0) xs.push(g(r[i]) + (g(r[j]) - g(r[i])) * a / (a - b)); }
+        xs.sort((a, b) => a - b);
+        for (let i = 0; i + 1 < xs.length; i += 2) for (let x = Math.max(0, Math.round(xs[i])); x < Math.min(n, Math.round(xs[i + 1])); x++) visit(y * n + x);
+    }
+}
+const road = (ax, ay, bx, by, half, cls) => { const l = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / l * half, uy = (by - ay) / l * half; return { half, cls, line: [ax, ay, bx, by, l], rings: [[ax - uy, ay + ux, bx - uy, by + ux, bx + uy, by - ux, ax + uy, ay - ux]] }; };
+const house = (x0, y0, x1, y1, h = 8) => ({ rings: [box(x0, y0, x1, y1)], h, min: 0, near: Math.min(...[[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map((p) => Math.hypot(...p))), seed: 0.4 });
+const GREY = [110, 110, 108], LEAFY = [40, 62, 46], LAWN = [96, 120, 84];
+/** Plants at 48.85°N 2.35°E (or elsewhere), the viewer `east` metres along; the map is given about the unmoved viewer. */
+function plant(map, { lat = 48.85, lon = 2.35, tier = 'medium', sat = () => GREY, elev = () => 40, east = 0 } = {}) {
+    const frame = { cx: (lon + 180) / 360, cy: 0.35, mpp: Math.cos(lat * Math.PI / 180) * MPP };
+    frame.cx += east / frame.mpp;
+    const move = (r) => r.map((v, i) => (i % 2 ? v : v - east));
+    const full = {
+        green: (map.green ?? []).map(({ kind, ring }) => Object.assign([move(ring)], { kind })), water: (map.water ?? []).map((r) => [move(r)]), lamps: new Float32Array(0),
+        roads: (map.roads ?? []).map((q) => ({ ...q, line: q.line && [q.line[0] - east, q.line[1], q.line[2] - east, q.line[3], q.line[4]], rings: q.rings.map(move) })),
+        buildings: (map.buildings ?? []).map((b) => ({ ...b, rings: b.rings.map(move) })),
+    };
+    return buildFlora({ map: full, elev, z0: elev(0, 0), lat, lon, tier, frame, fill, rect: [-3000, -3000, 3000, 3000], colour: (x, y, out) => { const c = sat(x + east, y); for (let i = 0; i < 3; i++) out[i] = c[i]; } });
+}
+const feet = (f) => Array.from({ length: (f?.feet.length ?? 0) / 5 }, (_, i) => [...f.feet.subarray(5 * i, 5 * i + 5)]);
+const pictures = (f) => { const o = {}; for (let i = 0; i < f.cards.n; i++) { const n = CELLS[f.cards.look[4 * i]].name; o[n] = (o[n] ?? 0) + 1; } return o; };
+
+test('green areas keep their kind; sand, rock, water and streets are none', () => {
+    assert.equal(kindOf({ class: 'wood', subclass: 'forest' }), KIND.wood);
+    assert.equal(kindOf({ class: 'wood' }), KIND.wood);
+    assert.equal(kindOf({ class: 'grass', subclass: 'park' }), KIND.park);
+    assert.equal(kindOf({ class: 'grass', subclass: 'garden' }), KIND.garden);
+    assert.equal(kindOf({ class: 'cemetery' }), KIND.graves, 'cemeteries come from the land use');
+    assert.equal(kindOf({ class: 'grass', subclass: 'something new' }), KIND.lawn);
+    for (const c of ['sand', 'rock', 'ice', 'residential', 'pitch', undefined]) assert.equal(kindOf({ class: c }), 0, String(c));
+});
+
+test('trees stand on green ground and beside streets: never on a carriageway, in water, in a house or on the viewer', () => {
+    const map = {
+        green: [{ kind: KIND.wood, ring: box(-200, 20, 200, 200) }, { kind: KIND.park, ring: box(-200, -200, 200, -20) }],
+        roads: [road(-300, 0, 300, 0, 5, 'secondary'), road(-300, 100, 300, 100, 4, 'minor')], water: [box(40, -120, 120, -60)],
+        buildings: [house(-60, 40, -20, 80), house(20, -50, 40, -25)],
+    };
+    for (const tier of Object.keys(GROWTH)) {
+        const f = plant(map, { tier }), t = feet(f);
+        assert.ok(t.length > 60, `${tier}: ${t.length} trees`);
+        for (const [x, y, , r] of t) {
+            assert.ok(Math.hypot(x, y) >= 3, 'not on the viewer');
+            assert.ok(Math.abs(y) > 4.4 && Math.abs(y - 100) > 3.4, `off the street (${x.toFixed(1)}, ${y.toFixed(1)})`);
+            assert.ok(!(x > 41 && x < 119 && y > -119 && y < -61), 'not in the pond');
+            for (const [x0, y0, x1, y1] of [[-60, 40, -20, 80], [20, -50, 40, -25]]) {
+                assert.ok(!(x > x0 && x < x1 && y > y0 && y < y1), 'not in a house');
+                const gap = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1));
+                assert.ok(r <= gap + 1.8, `its crown does not grow through the wall (${r.toFixed(1)} m, ${gap.toFixed(1)} m away)`);
+            }
+        }
+        const close = t.filter(([x, y]) => Math.hypot(x, y) < 14).length;
+        assert.ok(close >= 1 && close <= 4, `${tier}: ${close} trees frame the view and leave the sky open`);
+    }
+});
+
+test('a place always looks the same, and its trees stay where they are when the viewer moves', () => {
+    const map = { green: [{ kind: KIND.wood, ring: box(-300, -300, 300, 300) }] }, a = plant(map), b = plant(map);
+    assert.deepEqual(a.cards.pos, b.cards.pos);
+    assert.deepEqual(a.cards.look, b.cards.look);
+    const there = plant(map, { east: 30 }), far = ([x, y]) => Math.hypot(x, y) > 45 && Math.hypot(x, y) < 120;
+    const at = new Set(feet(there).map(([x, y]) => `${Math.round(x + 30)},${Math.round(y)}`)), old = feet(a).filter(far);
+    const near = (x, y) => [-1, 0, 1].some((i) => [-1, 0, 1].some((j) => at.has(`${Math.round(x) + i},${Math.round(y) + j}`)));
+    const kept = old.filter(([x, y]) => near(x, y)).length / old.length;
+    assert.ok(old.length > 40 && kept > 0.9, `${(kept * 100).toFixed(0)} % of ${old.length} trees still there`);
+});
+
+test('without a map the satellite says where it is green: dark green grows trees, a lawn few, paving none', () => {
+    const count = (c) => feet(plant({}, { sat: () => c })).length, trees = count(LEAFY), lawn = count(LAWN), town = count(GREY);
+    assert.ok(trees > 200 && lawn < trees * 0.35 && town === 0, `${trees} · ${lawn} · ${town}`);
+    assert.equal(feet(plant({}, { sat: () => [20, 40, 62] })).length, 0, 'the sea is not green');
+});
+
+test('streets are lined at an even pace, and lawns get grass, woods hardly any seed heads', () => {
+    const f = plant({ green: [{ kind: KIND.lawn, ring: box(-60, -60, 60, 60) }], roads: [road(-400, 0, 400, 0, 6, 'primary')] }, { tier: 'high', sat: () => LAWN }), p = pictures(f);
+    const rows = feet(f).filter(([, y]) => Math.abs(Math.abs(y) - 7.3) < 0.4);
+    assert.ok(rows.length > 20, `${rows.length} street trees`);
+    assert.ok(p.grass > 3000 && p.flowers > 10, JSON.stringify(p));
+});
+
+test('the budgets hold in the deepest wood, and the nearest cards come first', () => {
+    for (const tier of Object.keys(GROWTH)) {
+        const f = plant({ green: [{ kind: KIND.wood, ring: box(-2900, -2900, 2900, 2900) }] }, { tier, sat: () => LEAFY }), G = GROWTH[tier], c = f.cards;
+        assert.ok(c.n <= G.cards + G.grass, `${tier}: ${c.n} cards`);
+        assert.ok(f.counts.woodTris <= G.wood);
+        assert.ok(2 * c.n + f.counts.woodTris <= { low: 20000, medium: 110000, high: 400000, max: 800000 }[tier], `${tier}: triangles`);
+        assert.equal(c.groups.length, VIEWS + 1);
+        assert.equal(c.groups.reduce((s, [, n]) => s + n, 0), c.n);
+        c.groups.forEach(([from, n], g) => {
+            let last = 0;
+            for (let i = from; i < from + n; i++) {
+                const x = c.pos[3 * i], y = c.pos[3 * i + 1], d = Math.hypot(x, y, c.pos[3 * i + 2] - 1.7);
+                assert.ok(d > last * 0.985 - 0.02, 'near to far');
+                last = d;
+                if (g < VIEWS) assert.equal(Math.floor(((Math.atan2(x, y) / (2 * Math.PI) + 1) % 1) * VIEWS) % VIEWS, g, 'in its sector');
+            }
+        });
+        for (let i = 0; i < f.cast.n; i++) assert.ok(CELLS[f.cast.look[4 * i]].casts && Math.hypot(f.cast.pos[3 * i], f.cast.pos[3 * i + 1]) < 131);
+        if (f.wood) assert.ok(f.wood.pos.every(Number.isFinite) && f.wood.index.every((i) => i < f.wood.pos.length / 3));
+        assert.ok(c.pos.every(Number.isFinite));
+    }
+});
+
+test('above the tree line only low shrubs, below it the mountain forest', () => {
+    const at = (h) => plant({ green: [{ kind: KIND.wood, ring: box(-300, -300, 300, 300) }] }, { lat: 46.02, lon: 7.75, elev: () => h });
+    const tall = (f) => feet(f).filter((t) => t[4] > 3).length;
+    assert.ok(tall(at(1650)) > 100);
+    assert.equal(tall(at(2900)), 0);
+});
+
+test('climates: each zone where it should be, with plants that exist', () => {
+    for (const [lat, lon, e, zone] of [[35.66, 139.7, 30, 'east'], [48.86, 2.35, 40, 'temperate'], [46.02, 7.75, 1610, 'mountain'], [21.03, 105.85, 12, 'tropic'], [37.44, -122.14, 10, 'mild'], [64.15, -21.94, 20, 'north'], [-33.87, 151.2, 20, 'mild']]) {
+        const c = climateOf(lat, lon, e);
+        assert.equal(c.zone, zone, `${lat}, ${lon}`);
+        for (const list of [c.street, c.park, c.wood, c.garden, c.low, c.fruit]) assert.ok(list.length > 1 && list.every((id) => PLANTS[PLANT_IDS[id]]));
+    }
+    assert.ok(climateOf(46, 7, 0).lineM > 2000 && climateOf(46, 7, 0).lineM < 2400);
+    assert.ok(climateOf(64, -20, 0).lineM < 900);
+});
+
+test('a desert, as the satellite sees it, grows palms; the town\'s hedges and pots grow leaves', () => {
+    assert.equal(climateOf(31, -4, 700, true).zone, 'arid');
+    assert.equal(climateOf(31, -4, 700).zone, 'mild');
+    assert.equal(climateOf(64, -20, 100, true).zone, 'north', 'bare lava is no desert');
+    const base = { map: { green: [], water: [], roads: [], buildings: [], lamps: new Float32Array(0) }, elev: () => 0, z0: 0, lat: 48, lon: 8, tier: 'high', frame: { cx: 0.52, cy: 0.35, mpp: 2.6e7 }, fill() {}, rect: [-3000, -3000, 3000, 3000], colour: (x, y, out) => { out[0] = out[1] = out[2] = 120; } };
+    const town = { props: [], hedges: [10, 10, 18, 10, 0, 1.4, 0.34], pots: [6, 0, 0.3, 0.5, 0.2] }, f = buildFlora({ ...base, town });
+    assert.equal(buildFlora(base), null, 'nothing green, no town: nothing grows');
+    assert.ok(f.cards.n > 60 && f.cards.n < 900, String(f.cards.n));
+    for (let i = 0; i < f.cards.n; i++) { const [x, y, z] = f.cards.pos.subarray(3 * i, 3 * i + 3); assert.ok(Math.hypot(x - 6, y) < 0.5 || (x > 9 && x < 19 && Math.abs(y - 10) < 0.6 && z >= 0 && z < 1.5), `${x}, ${y}, ${z}`); }
+});
+
+test('the seasons: blossom for about ten days, later to the north; bare winters; none of it in the tropics; the south half a year off', () => {
+    const on = (d, lat = 35.66, lon = 139.7, e = 30) => seasonOf(Date.parse(`${d}T03:00:00Z`), lat, lon, e);
+    assert.ok(on('2026-04-02').bloom > 0.95 && on('2026-03-20').bloom < 0.05 && on('2026-04-14').bloom < 0.05);
+    let days = 0;
+    for (let d = 0; d < 365; d++) if (seasonOf(Date.UTC(2026, 0, 1) + d * 864e5, 35.66, 139.7, 30).bloom > 0.5) days++;
+    assert.ok(days >= 9 && days <= 13, `${days} days`);
+    assert.ok(on('2026-05-05', 43.06, 141.35).bloom > 0.9 && on('2026-04-02', 43.06, 141.35).bloom === 0, 'Sapporo a month after Tokyo');
+    assert.ok(on('2026-04-09', 48.86, 2.35).bloom > 0.9, 'Paris in April');
+    for (const [lat, lon] of [[35.66, 139.7], [48.86, 2.35], [64.15, -21.94]]) {
+        assert.ok(on('2026-07-15', lat, lon).leaf() === 1 && on('2026-01-15', lat, lon).leaf() === 0);
+        assert.ok(on('2026-07-15', lat, lon).turn() === 0 && on('2026-07-15', lat, lon).fallen === 0);
+    }
+    assert.ok(on('2026-11-25').turn() > 0.7 && on('2026-11-25').leaf() > 0.5, 'Tokyo at the end of November');
+    assert.ok(on('2026-09-28', 64.15, -21.94).turn() > on('2026-09-28', 48.86, 2.35).turn(), 'autumn comes from the north');
+    assert.ok(on('2026-07-15', -37.8, 145).leaf() < 0.1 && on('2026-01-15', -37.8, 145).leaf() === 1, 'Melbourne');
+    const hanoi = on('2026-01-15', 21.03, 105.85);
+    assert.ok(hanoi.leaf() === 1 && hanoi.turn() === 0 && hanoi.bloom === 0);
+    for (let d = 0; d < 366; d += 5) for (const lat of [-60, -34, 0, 24, 36, 48, 65]) for (const lon of [0, 120]) {
+        const s = seasonOf(Date.UTC(2024, 0, 1) + d * 864e5, lat, lon, 200);
+        for (const v of [s.leaf(), s.leaf(6), s.turn(-8), s.fallen, s.fresh, s.bloom, s.petals, s.flowers, s.straw, s.warm, s.dropping]) assert.ok(v >= 0 && v <= 1, `${lat} day ${d}: ${v}`);
+    }
+});

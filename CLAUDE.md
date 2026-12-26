@@ -50,16 +50,19 @@ before larger changes.
 ```
 index.html      import map (three → vendor/three), inline loader, feature detection, error capture
 js/main.js      composition root: boot order, wiring, store→module subscriptions, window.__app
-js/app/         actions (the UI's only API) · loop (render-on-demand) · labels-feed · intro · fallback
+js/app/         actions (the UI's only API) · loop (render-on-demand) · labels-feed · intro (the opening shot) ·
+                trips (light of the day, chase the sunset, beautiful places) · sound · fallback
 js/core/        store · bus · clock · url-state · quality (tiers, governor) · prefs · tz · format ·
                 i18n (t/tn/N_, Intl)                                                               [pure]
-js/geo/         cities (offline) · geocode (online, optional) · coords                            [pure]
+js/geo/         cities (offline) · geocode (online, optional) · coords · horizon · scenery (real
+                terrain and buildings from open map tiles, built in a worker)                      [pure]
 js/astro/       ae (astronomy-engine) · bodies · frames · snapshot · almanac · events · paths ·
                 shadow · photometry · worker + client                                              [pure]
 js/data/        catalog (sky.json decoder)                                                         [pure]
 js/render/      context · postfx · textures · earth · atmosphere · sky · bodies · ground · beams ·
                 pin · labels · trails · flare · debug        (three.js; loaded with dynamic import)
 js/camera/      rig (orbit / sky view / Earth-lock / fly-to) · picking
+js/audio/       soundscape (the place's sound, made in code; loaded when asked for)
 js/ui/          DOM interface; talks to the app only via store, clock, actions. Toolbar
                 (Globe|Sky|Map · Tools · Share · ⋯), tabs Up now · Details · Events · Explore · Display
 data/i18n/      locale tables keyed by the English text (vi.json), fetched only when active
@@ -75,7 +78,10 @@ data/i18n/      locale tables keyed by the English text (vi.json), fetched only 
 - **Static imports in `main.js`.** They must stay free of three.js. The UI and the render stack are
   `import()`ed, so text mode works without WebGL2 or import maps.
 - **URLs.** All URLs are relative (`assets/…`, `data/…`). There are no external URLs outside
-  `js/geo/geocode.js` and the About credits.
+  `js/geo/geocode.js` (place search), `js/geo/scenery-source.js` (the sky view's map tiles),
+  `js/geo/weather.js` and the About credits. Every online source must be able to fail, stall or change its
+  format: the app goes on with a backup, kept data or without it, and says so on screen (`NOTICES` in
+  `main.js`). Everything else must work offline.
 - **No per-frame allocation** of geometries, materials, textures or typed arrays. Reuse scratch
   objects.
 - **Shaders.** Every custom `ShaderMaterial` fragment ends with `#include <tonemapping_fragment>`
@@ -126,6 +132,15 @@ data/i18n/      locale tables keyed by the English text (vi.json), fetched only 
   and in stages (`js/app/tier-switch.js`): pause drawing, stage each module's `setQuality` and the
   post chain, compile against the target they will draw into while the new maps upload, then
   commit the DPR and drawing buffer and resume, so no frame pays a synchronous compile.
+- **Real surroundings** (`js/geo/scenery.js`, `js/render/scenery.js`). The sky view's ground is the real
+  place, from OpenStreetMap, elevation and satellite tiles, seen from street level or higher. Never
+  invent the place itself: streets, houses, water and hills come from data, and without data the ground
+  stays plain. Façades, plants, street furniture and mist are decoration and must be plausible there
+  (region, climate, season, map, satellite). The mood is quiet, misty and lonely: Makoto Shinkai's light,
+  but realistic. Occlusion is soft, roads are dry unless it rained, the air is never brighter than the sky.
+  - All light goes through `shade()`, `sunAt()` and `indirect()` (`shaders/scenery.glsl.js`); every new
+    material needs a hidden stand-in, or its first draw freezes the page (ARCHITECTURE §7).
+  - The viewer never walks, only turns and rises: detail is fixed by distance when the place is built.
 - **Failure handling.**
   - No WebGL2 or no import maps gives text mode with a banner.
   - Context loss pauses rendering behind an overlay, then restores without WebGL warnings,

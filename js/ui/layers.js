@@ -60,7 +60,8 @@ export const LAYER_GROUPS = [
             ['horizon', N_('Horizon disc'), null, N_('Your local horizon with compass ticks'), 'globe'],
             ['footprint', N_('Where it’s up on Earth'), ['O'], N_('Where on Earth the selected body is up'), 'globe'],
             ['subpoints', N_('Overhead points'), null, N_('The spot on Earth directly below each body (always shown on the world map)'), 'globe'],
-            ['landscape', N_('Illustrative landscape'), null, N_('Invented hills, trees and sea for your place; rise and set times use the flat horizon'), 'sky'],
+            ['landscape', N_('Real surroundings'), null, N_('Terrain, buildings, water and roads around you from open map data (needs internet). Heights nobody mapped are estimated; windows, wall colours, lamps and mist are decoration. Rise and set times use the flat horizon'), 'sky'],
+            ['weather', N_('Weather'), null, N_('The real weather of the place and moment, forecast or recorded since 1940 (needs internet). Clouds are drawn thinner than they are, so you can still find the planets'), 'sky'],
         ],
     },
     {
@@ -197,8 +198,19 @@ export function mountDisplay(root, ctx) {
         checked: !!st0.display?.red, onChange: (v) => ui.act('setNightVision', v),
         note: globalThis.navigator && !('wakeLock' in navigator) ? t('This browser cannot keep the screen awake') : '',
     });
+    const prefer = (key, label, desc) => switchRow({ label, desc, checked: !!st0.display?.[key], onChange: (v) => ui.act('prefer', key, v) });
+    const fade = prefer('fade', t('Fade the interface while I look'), t('After a few seconds without a touch only the picture is left. Any movement brings the interface back'));
+    const lively = prefer('lively', t('Leaves and water move'), t('Off, the Sky view stands still and saves power'));
     const motion = h('p', { class: 'note' });
-    const comfort = fold('comfort', t('Comfort'), red.el, motion);
+    const comfort = fold('comfort', t('Comfort'), fade.el, lively.el, red.el, motion);
+
+    // ---------------------------------------------------------------- sound
+    const sound = switchRow({ label: t('The sound of the place'), keys: ['Shift', 'S'], desc: t('Wind, rain, birds and crickets in the Sky view, made from the hour and the weather. Nothing is recorded or downloaded'),
+        checked: !!st0.display?.sound, onChange: (v) => ui.act('setSound', v) });
+    const music = prefer('music', t('Music'), t('A few slow piano notes that follow the light'));
+    const volume = h('input', { type: 'range', class: 'range', min: '0', max: '100', step: '5' });
+    offs.push(on(volume, 'input', () => ui.act('prefer', 'volume', volume.value)));
+    const soundBox = fold('sound', t('Sound'), sound.el, music.el, h('label', { class: 'field' }, h('span', { class: 'field__label' }, t('Volume')), volume));
 
     // ---------------------------------------------------------------- language
     // Titled in both languages, each choice in its own: findable whatever the page speaks.
@@ -223,7 +235,7 @@ export function mountDisplay(root, ctx) {
         h('div', { class: 'confirm__actions' }, confirmNo, confirmYes));
     const noGl = h('p', { class: 'note' }, t('Layers are drawn in the 3D view, which this device can’t show.'));
 
-    root.append(layersEl, noGl, qualityBox.el, conditions.el, comfort.el, langBox.el, aboutBox.el,
+    root.append(layersEl, noGl, qualityBox.el, conditions.el, comfort.el, soundBox.el, langBox.el, aboutBox.el,
         h('div', { class: 'group group--actions' }, h('div', { class: 'btn-row' }, replay, reset), confirm));
 
     offs.push(on(replay, 'click', () => ui.act('replayIntro')));
@@ -244,7 +256,7 @@ export function mountDisplay(root, ctx) {
     const sync = () => {
         const st = store.get();
         const gl = st.status?.webgl !== false;
-        layersEl.hidden = qualityBox.el.hidden = replay.hidden = !gl;
+        layersEl.hidden = qualityBox.el.hidden = replay.hidden = soundBox.el.hidden = fade.el.hidden = lively.el.hidden = !gl;
         noGl.hidden = gl;
         placeLayers();
         const ly = st.layers || {};
@@ -274,7 +286,13 @@ export function mountDisplay(root, ctx) {
             sky: bortle ? fill('Bortle {n}', { n: bortle }) : sd === 'auto' ? t('Auto') : t('No light pollution'), aurora: t(AURORA_STATE[au]),
         }));
         red.set(!!st.display?.red);
+        fade.set(!!st.display?.fade);
+        lively.set(!!st.display?.lively);
+        sound.set(!!st.display?.sound);
+        music.set(!!st.display?.music);
+        if (volume !== document.activeElement) volume.value = String(st.display?.volume ?? 70);
         comfort.set(st.display?.red ? t('Night vision on') : t('Night vision off'));
+        soundBox.set(st.display?.sound ? t('On') : t('Off'));
         setText(motion, st.status?.reducedMotion || ui.reducedMotion()
             ? t('Reduced motion is on (system setting): transitions are cuts and the intro is skipped.')
             : t('Animations follow your system’s motion setting.'));

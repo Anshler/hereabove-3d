@@ -381,6 +381,25 @@ export function exposureFor(sunAltDeg, skyBlend, out, obscuration = 0, tierMagLi
 
 const clamp01 = (x) => Math.min(1, Math.max(0, Number.isFinite(x) ? x : 0));
 
+/** The telescope's solar filter: the tone-mapping exposure through it, and without bloom's glow (low tier). */
+export const SOLAR_FILTER = 1 / 55;
+export const SOLAR_FILTER_PLAIN = 1 / 28;
+
+/**
+ * How much of the solar filter is on, 0…1: none at a field of 5° or wider (the eclipse framings), all
+ * of it at 2° (a phone's telescope on the Sun is 1.5°), off for totality, and less for a low Sun,
+ * dimmed by the air already (0.1 mag per airmass in the red).
+ * @param {number} fovDeg the view's vertical field
+ * @param {number} [obscuration] solar-eclipse obscuration at the observer, 0…1
+ * @param {number} [sunAltDeg]
+ * @returns {number}
+ */
+export function solarFilter(fovDeg, obscuration = 0, sunAltDeg = 90) {
+    if (!(fovDeg > 0)) return 0;
+    const zoom = smoothstep(Math.log(5), Math.log(2), Math.log(fovDeg)) * (1 - smoothstep(0.995, 1, Number.isFinite(obscuration) ? obscuration : 0));
+    return zoom * clamp01(1 + 0.04 * Math.LN10 * (airmass(sunAltDeg) - 1) / Math.log(SOLAR_FILTER));
+}
+
 /**
  * How visible a star of magnitude `mag` is drawn, 0…1: STAR_VERT's
  * smoothFall(lim + 0.35, lim − 0.45, mag) · smoothstep(0, 0.04, e).
