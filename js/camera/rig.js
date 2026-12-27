@@ -4,7 +4,7 @@
  * observer, eased fly-to tweens and the globe ↔ sky transitions.
  *
  *   createRig(rc, {dom, reducedMotion}) → { camera, mode, skyBlend, tweening, dragging,
- *     setMode(mode, {animate, look}) → Promise, setEarthLock(on), flyToDir(dirS, {distance, animate, durationMs}) → Promise,
+ *     setMode(mode, {animate, look, durationMs}) → Promise, setStreet({azDeg, side}|null), homeLook, landOn(look) → boolean, setEarthLock(on), flyToDir(dirS, {distance, animate, durationMs}) → Promise,
  *     frameDir(dirS, {animate, durationMs, point, show}) → Promise, centerAt(ndcX, ndcY, {animate, fovFactor}) → Promise,
  *     flyToLatLon(latDeg, lonDeg, {distance=3.2, animate, durationMs}) → Promise, home({animate}) → Promise,
  *     update(dtMs, snap) → boolean, getView() → CamView, setView(cam), onInteract(cb) → off, onClick(cb) → off,
@@ -475,6 +475,8 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
     };
     const vantEndCbs = new Set();
 
+    /** The street the default look goes down (setStreet). */
+    let street = null;
     // The flat map (setMode('map')). `k` is the morph (0 globe … 1 map: FrameInfo.mapK), `frame` the
     // plane (geo/mapview.js; oriented as the morph starts), (x, y) the view's centre on it and `d` the
     // camera's distance from it (plane units), eased toward the *T targets. `retL` is the globe pose
@@ -619,10 +621,18 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
     }
 
     // Default sky look: toward the equator, 15° up; 25° on a portrait screen, where the tall field
-    // would otherwise give the ground almost half the view (only without a cam in the link).
+    // would otherwise give the ground almost half the view (only without a cam in the link). On a street
+    // (setStreet) down that: the horizon a third up the free picture, a quarter on a tall one; the vanishing
+    // point off the middle, toward the side one stands on, so that the near wall takes the smaller part.
     function defaultLook(out) {
+        const tall = camera.aspect > 0 && camera.aspect < 1, t = Math.tan(SKY_FOV * DEG / 2);
         out.az = obsLat.v >= 0 ? 180 : 0;
-        out.alt = camera.aspect > 0 && camera.aspect < 1 ? 25 : 15;
+        out.alt = tall ? 25 : 15;
+        if (street) {
+            const H = rc.size?.h || 1, free = clamp(1 - (insets.top + insets.bottom) / H, 0.3, 1);
+            out.az = wrap360(street.azDeg + street.side * Math.min(11, 0.2 * Math.atan(t * camera.aspect) / DEG));
+            out.alt = Math.atan((tall ? 0.5 : 1 / 3) * free * t) / DEG;
+        }
         return out;
     }
 
@@ -900,7 +910,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
     }
 
     function stepToSky(t, u) {
-        const e = easeInOutCubic(u);
+        const e = t.e = easeInOutCubic(u);
         // Heading of the start view's screen-up projected at the observer: phase 1 keeps it,
         // phase 2 turns to the look azimuth while pitching up to the horizon.
         if (t.hd0 === undefined) {
@@ -2381,10 +2391,10 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         return fn();
     }
 
-    function setModeNow(target, { animate = true, look } = {}, req = modeReq) {
+    function setModeNow(target, { animate = true, look, durationMs } = {}, req = modeReq) {
         if (target === mode) {
             if (target === 'sky' && look && Number.isFinite(look.azDeg) && Number.isFinite(look.altDeg)) {
-                return startLook(look.azDeg, look.altDeg, { animate, fovDeg: Number(look.fovDeg) });
+                return startLook(look.azDeg, look.altDeg, { animate, durationMs, fovDeg: Number(look.fovDeg) });
             }
             return Promise.resolve(true);
         }
@@ -2716,6 +2726,25 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
             // Sky view and the map start from the globe's range: the system zoom flies back first.
             if (target !== 'orbit' && sys.on) return viaGlobe(() => (req === modeReq ? run() : false), opts?.animate !== false);
             return run();
+        },
+
+        /**
+         * The street the default look goes down (geo/scenery.js openSpot), or null: the azimuth of its vanishing
+         * point, and the side of it one stands on (1 left, -1 right).
+         * @param {{azDeg:number, side:number}|null} s
+         */
+        setStreet(s) { street = s ?? null; },
+        /** The default sky look as it is now. */
+        get homeLook() { const L = defaultLook({ az: 0, alt: 0 }); return { azDeg: L.az, altDeg: L.alt }; },
+        /**
+         * On the way down to the sky view: lands looking there instead; once it turns already, a turn after landing.
+         * @returns {boolean} false when no descent is on
+         */
+        landOn(look, opts) {
+            if (tween?.kind !== 'toSky') return false;
+            if (tween.e < 0.6) Object.assign(tween.look, { az: wrap360(look.azDeg), alt: look.altDeg });
+            else this.setMode('sky', { ...opts, look });
+            return true;
         },
 
         /** @param {boolean} on */

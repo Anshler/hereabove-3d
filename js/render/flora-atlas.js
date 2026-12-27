@@ -79,13 +79,14 @@ export function* atlasSteps(unit) {
             x = nx; y = ny;
         }
     };
-    /** Bare branches that fork `depth` times. */
-    const twig = (x, y, ang, l, w, depth, spread = 0.5) => {
+    /** Bare branches that fork `depth` times, a bud at every end (a leaf's colour: brown in winter, green before the leaves). */
+    const twig = (x, y, ang, l, w, depth, spread = 0.5, bud = 0.012) => {
         const a = ang + off(0.4), x1 = x + cos(a) * l, y1 = y + sin(a) * l;
         curve(x, y, x + cos(ang) * l * 0.5, y + sin(ang) * l * 0.5, x1, y1, w, w * 0.6, 0.45, 1);
+        if (depth <= 0) leaf(x1, y1, a, bud, bud * 0.6, OVATE, 0.62);
         for (let i = depth <= 0 ? 0 : rnd() < 0.5 ? 3 : 2; i > 0; i--) {
             const t = i === 1 ? 1 : 0.35 + 0.5 * rnd();
-            twig(x + (x1 - x) * t, y + (y1 - y) * t, a + (i % 2 ? 1 : -1) * spread * (0.6 + 0.7 * rnd()), l * (0.62 + 0.16 * rnd()), w * 0.58, depth - 1, spread);
+            twig(x + (x1 - x) * t, y + (y1 - y) * t, a + (i % 2 ? 1 : -1) * spread * (0.6 + 0.7 * rnd()), l * (0.62 + 0.16 * rnd()), w * 0.58, depth - 1, spread, bud);
         }
     };
     /** Leaves [x, y, angle, size, depth, tone] from the back to the front, the front ones lighter. */
@@ -148,16 +149,17 @@ export function* atlasSteps(unit) {
         lobed: () => spray(6, 0.08, (x, y, a, s, t) => star(x + cos(a) * 0.07, y + sin(a) * 0.07, a, 0.105 * s, LOBED, t), 0.95),
         small: () => spray(8, 0.036, (x, y, a, s, t) => leaf(x, y, a, 0.088 * s, 0.044 * s, OVATE, t)),
         fans: () => spray(5, 0.075, (x, y, a, s, t) => star(x + cos(a) * 0.05, y + sin(a) * 0.05, a, 0.135 * s, FAN, t), 1.1),
-        blossom: () => spray(7, 0.03, (x, y, a, s, t) => star(x + cos(a) * 0.045 * s, y + sin(a) * 0.045 * s, a, 0.05 * s, FLOWER, t + 0.16, 0, 0.35), 1.5, 0.42),
+        blossom: () => spray(8, 0.043, (x, y, a, s, t) => star(x + cos(a) * 0.04 * s, y + sin(a) * 0.04 * s, a, 0.041 * s, FLOWER, t + 0.16, 0, 0.22), 1.5, 0.42),
         needles: () => spray(6, 0.075, (x, y, a, s, t) => needles(x, y, a, 15, 0.155 * s, 0.0085, 0.85, t), 0.35),
         bough() {
             curve(0.5, 0, 0.5, 0.5, 0.5, 0.96, 0.022, 0.006, 0.4, 1);
-            for (let i = 0; i < 34; i++) { const t = i / 34, l = 0.4 * (1 - t) ** 0.75 * (0.8 + 0.35 * rnd()) + 0.03, a = UP - (i % 2 ? 1 : -1) * (1 - 0.35 * t), y = 0.05 + 0.88 * t, x1 = 0.5 + cos(a) * l, y1 = y + sin(a) * l; rib(0.5, y, (0.5 + x1) / 2, (y + y1) / 2, x1, y1, ceil(l / 0.022), 0.045, 0.012, 0.34 + 0.2 * rnd(), [0, 0]); }
+            // (Twigs of all lengths, sagging, their needles close together: no two alike, or a bough is a comb.)
+            for (let i = 0; i < 50; i++) { const t = (i + 0.7 * rnd()) / 50, l = 0.42 * (1 - t) ** 0.7 * (0.45 + 0.6 * rnd()) + 0.035, a = UP - (i % 2 ? 1 : -1) * (0.95 - 0.35 * t + off(0.4)), y = 0.02 + 0.9 * t, x1 = 0.5 + cos(a) * l, y1 = y + sin(a) * l - 0.10 * l; rib(0.5, y, (0.5 + x1) / 2, (y + y1) / 2 + 0.07 * l, x1, y1, ceil(l / 0.013), 0.036 + 0.014 * rnd(), 0.009, 0.24 + 0.34 * rnd(), [0, 0]); }
         },
-        twigs() { for (const a of [-0.35, 0, 0.35]) twig(0.5, 0, UP + a, 0.3, 0.016, 4); },
+        twigs() { for (const a of [-0.2, 0.25]) twig(0.5, 0, UP + a, 0.31, 0.012, unit < 200 ? 3 : 4, 0.42, 0.019); },
         clump: () => balls(crown(0.5, 0.5, 0.94, 0.94, 10, 0.18), 0.062, 0.5, 1.4),
         clumpSmall: () => balls(crown(0.5, 0.5, 0.96, 0.94, 13, 0.155), 0.043, 0.5, 1.4),
-        clumpTwigs() { for (let i = 0; i < 7; i++) twig(0.5, 0.3, 0.25 + i * 0.44, 0.22, 0.014, 4); },
+        clumpTwigs() { for (let i = -2; i < 3; i++) twig(0.5 + 0.05 * i, 0.04, UP - i * 0.36, 0.27 - 0.02 * abs(i), 0.010, unit < 200 ? 3 : 4, 0.42, 0.016); },
         clumpNeedles: () => paint(Array.from({ length: 62 }, () => { const a = rnd() * TAU, d = 0.4 * sqrt(rnd()); return [0.5 + cos(a) * d, 0.42 + sin(a) * d * 0.72, UP + off(1.4) - cos(a) * d * 1.6, 1, rnd() - sin(a) * d, 0.6 * sin(a) * d]; }), (x, y, a, s, t) => needles(x, y, a, 13, 0.115, 0.012, 1, t)),
         ivy() { for (let i = 0; i < 4; i++) curve(0.1, 0.2 * i + 0.2, 0.5, rnd(), 0.9, 0.2 * i + 0.2 * rnd(), 0.01, 0.005, 0.4, 1); strewn(170, (x, y, i) => star(x, y, Math.PI + off(1.3), 0.045 + 0.03 * rnd(), LOBED, 0.3 + 0.36 * i / 170), 0.12); },
         weed() { for (let i = 0; i < 26; i++) { const s = off(2); leaf(0.5 + s * 0.12, 0.01, UP - s * 1.05, 0.25 + 0.3 * rnd(), 0.055, LANCE, 0.32 + 0.3 * i / 26); } spray(4, 0.1, (x, y, a, s, t) => leaf(x, y, a, 0.12 * s, 0.045, LANCE, t)); },

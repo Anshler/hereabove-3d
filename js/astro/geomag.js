@@ -45,6 +45,8 @@ export const IGRF_LAST_YEAR = 2030;
 /** Activity setting → Kp (display.aurora; 'Aurora activity' in Settings, `au=` in the URL). */
 export const AURORA_KP = Object.freeze({ quiet: 1, typical: 3, storm: 7 });
 export const AURORA_SETTINGS = Object.freeze(Object.keys(AURORA_KP));
+/** … → how bright its arcs are from the ground, in kilorayleigh of the green line (1 is as bright as the Milky Way). */
+export const AURORA_KR = Object.freeze({ quiet: 10, typical: 22, storm: 75 });
 
 /** Bins of magnetic local time in the boundary table (one per hour). */
 export const OVAL_BINS = 24;
@@ -245,31 +247,41 @@ export function ovalAt(aur, mltH) {
 }
 
 const MC = { magLatDeg: 0, mltH: 0 };
+/** How far (degrees of latitude) from the oval's edge its light still clears the horizon: at 110 km, and a storm's red tops at 300. */
+const REACH_DEG = 8, REACH_STORM_DEG = 13;
+
+/**
+ * Does the modelled aurora stand in the sky of the place now? 0 no … 1 overhead: by night (the Sun 8° down) and near enough.
+ * What draws it there (render/aurora-sky.js) and the Sky panel's line both ask this.
+ * @param {import('../core/types.js').Snapshot} snap
+ * @param {number} [soon] ask as if the Sun were so many degrees lower
+ * @returns {number} the sign says where from: below 0 the oval lies toward the equator
+ */
+export function auroraSeen(snap, soon = 0) {
+    const aur = snap?.aurora, obs = snap?.observer;
+    if (snap?.host === 'mars' || !aur || !obs?.posS || !Number.isFinite(aur.kp) || !(obs.sunAltDeg - soon < -8)) return 0;      // (the Earth's ovals mean nothing from Mars)
+    magCoords(obs.posS, aur, MC);
+    const lat = Math.abs(MC.magLatDeg), { eqDeg, poleDeg } = ovalAt(aur, MC.mltH);
+    if (lat > poleDeg + 1) return -Math.max(0, 1 - (lat - poleDeg - 1) / (REACH_DEG - 1));
+    return Math.max(0, 1 - Math.max(0, eqDeg - 1 - lat) / ((aur.kp > 5 ? REACH_STORM_DEG : REACH_DEG) - 1));
+}
 
 /**
  * One line about the modelled aurora at the observer for the Sky panel, or '' when there is
- * nothing to say: in daylight or twilight (Sun above −12°), or when the oval is out of sight
- * (more than about 8° of latitude, roughly 900 km, poleward of the observer).
+ * nothing to say: in daylight or twilight, or when the oval is out of sight (auroraSeen).
  * @param {import('../core/types.js').Snapshot} snap
  * @returns {string}
  */
 export function auroraText(snap) {
-    if (snap?.host === 'mars') return '';   // the Earth's ovals mean nothing from Mars
-    const aur = snap?.aurora, obs = snap?.observer;
-    if (!aur || !obs || !obs.posS || !Number.isFinite(aur.kp)) return '';
-    if (!(obs.sunAltDeg <= -12)) return '';
-    magCoords(obs.posS, aur, MC);
-    const lat = Math.abs(MC.magLatDeg);
-    const { eqDeg, poleDeg } = ovalAt(aur, MC.mltH);
-    const v = { kp: aur.kp };
-    const north = MC.magLatDeg >= 0;
-    if (lat >= eqDeg - 1 && lat <= poleDeg + 1) return t('Under the aurora oval (modelled Kp {kp}, not a forecast)', v);
-    if (lat > poleDeg + 1) {
-        if (lat - poleDeg >= 8) return '';
-        return north ? t('Aurora oval to the south (modelled Kp {kp}, not a forecast)', v) : t('Aurora oval to the north (modelled Kp {kp}, not a forecast)', v);
-    }
-    if (eqDeg - lat < 8) return north ? t('Aurora oval low in the north (modelled Kp {kp}, not a forecast)', v) : t('Aurora oval low in the south (modelled Kp {kp}, not a forecast)', v);
-    return '';
+    const k = auroraSeen(snap);
+    if (!k) return '';
+    const v = { kp: snap.aurora.kp }, north = MC.magLatDeg >= 0;
+    // What the sky's own light leaves of it: the Moon's, a town's, the evening's (aurora-ground.js twilightR).
+    const sky = (snap.skyglow?.zenithR ?? 1) + Math.pow(10, 0.052 * Math.pow(Math.max(18 + snap.observer.sunAltDeg, 0), 1.66)) - 1;
+    if ((AURORA_KR[snap.aurora.activity] ?? AURORA_KR.typical) < 0.22 * sky) return Math.abs(k) < 1 ? '' : t('Under the aurora oval, too faint to see in this sky (modelled Kp {kp}, not a forecast)', v);
+    if (Math.abs(k) === 1) return t('Under the aurora oval (modelled Kp {kp}, not a forecast)', v);
+    if (k < 0) return north ? t('Aurora oval to the south (modelled Kp {kp}, not a forecast)', v) : t('Aurora oval to the north (modelled Kp {kp}, not a forecast)', v);
+    return north ? t('Aurora oval low in the north (modelled Kp {kp}, not a forecast)', v) : t('Aurora oval low in the south (modelled Kp {kp}, not a forecast)', v);
 }
 
 /**

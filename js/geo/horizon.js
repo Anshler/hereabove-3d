@@ -239,6 +239,28 @@ export function openAzimuth(h, azDeg) {
 }
 
 /**
+ * Where to look first when the Sun is low: into the fire of the sky where a street or a square opens toward it, best between
+ * houses; else away from it, at façades it reaches over the roofs behind one; else down the street.
+ * @param {HorizonProfile|null|undefined} h
+ * @param {number} sunAz degrees @param {number} sunAlt degrees @param {number|null} [streetAz] the street one stands in runs there
+ * @returns {number} degrees, 0…360
+ */
+export function goldenAzimuth(h, sunAz, sunAlt, streetAz = null) {
+    const ramp = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const off = (a, b) => Math.abs((((a - b) % 360) + 540) % 360 - 180);
+    const mean = (az, from, to) => { let s = 0, n = 0; for (let d = from; d <= to; d += 3) { s += horizonAltDeg(h, az + d) + horizonAltDeg(h, az - d); n += 2; } return s / n; };
+    const over = ramp(12, 0, mean(sunAz, 0, 9) - sunAlt) * ramp(0, 3, sunAlt);       // does it get in here at all?
+    let best = sunAz, most = -Infinity;
+    for (let az = 0; az < 360; az += 4) {
+        const d = off(az, sunAz), mid = mean(az, 0, 12), open = ramp(24, 7, mid), sides = ramp(5, 22, mean(az, 18, 36));
+        const s = 1.6 * open * Math.exp(-d * d / 1700) * (0.8 + 0.4 * sides) + 0.4 * open * sides + 0.8 * over * ramp(95, 140, d) * ramp(6, 20, mean(az, 0, 24)) - 0.9 * ramp(16, 45, mid)
+            + (streetAz === null ? 0 : 0.5 * Math.exp(-(off(az, streetAz) ** 2) / 250) * (0.4 + 0.6 * open));
+        if (s > most) { most = s; best = az; }
+    }
+    return ((best % 360) + 360) % 360;
+}
+
+/**
  * Azimuth of a direction (degrees from north through east, 0…360); 0 at the zenith and nadir.
  * @param {ArrayLike<number>} d
  * @param {ArrayLike<number>} north
@@ -252,6 +274,12 @@ export function azimuthDeg(d, north, east) {
     const a = Math.atan2(y, x) / DEG;
     return a < 0 ? a + 360 : a;
 }
+
+/**
+ * How far below eye level the sea's edge lies from `m` metres above it, in degrees: 1.8 from 3700 m. (The Earth's curvature
+ * less the standard refraction, as the terrain mesh is curved: geo/scenery.js DROP.)
+ */
+export const dipDeg = (m) => (m > 0 ? 2 * Math.sqrt(m / (2 * (7 / 6) * 6371008)) / DEG : 0);
 
 /**
  * How far a direction clears the silhouette as the sky view draws it: its altitude lifted by

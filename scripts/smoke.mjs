@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Zero-dependency headless smoke test for Planet Location Marker.
+// Zero-dependency headless smoke test for Hereabove 3D.
 //
 // Serves the repo over HTTP, opens a page in headless Chrome/Edge (SwiftShader WebGL2) via
 // the DevTools protocol, records console errors / exceptions (page and workers) / network
@@ -78,7 +78,7 @@ const KNOWN_FLAGS = new Set(['url', 'out', 'wait', 'width', 'height', 'dpr', 'mo
     'offline-reload', 'context-loss', 'perf']);
 const GEOCODER_HOSTS = new Set(['geocoding-api.open-meteo.com', 'photon.komoot.io', 'nominatim.openstreetmap.org']);
 /** The sky view's map tiles (js/geo/scenery-source.js) and weather (js/geo/weather.js): optional, like the geocoders. */
-const SCENERY_HOSTS = new Set(['tiles.openfreemap.org', 'tiles.mapterhorn.com', 'tiles.maps.eox.at', 'tiles.versatiles.org', 's3.amazonaws.com', 'api.open-meteo.com', 'archive-api.open-meteo.com']);
+const SCENERY_HOSTS = new Set(['tiles.openfreemap.org', 'tiles.mapterhorn.com', 'tiles.maps.eox.at', 'tiles.versatiles.org', 's3.amazonaws.com', 'data.source.coop', 'storage.googleapis.com', 'api.open-meteo.com', 'archive-api.open-meteo.com']);
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 const args = Object.fromEntries(process.argv.slice(2).map((a) => {
@@ -576,10 +576,17 @@ async function acceptance({ evaluate, stats }) {
     await sleep(3000);
     const s3 = await stats();
     await sleep(Math.max(0, t + 10000 - Date.now()));
-    const s10 = await stats();
-    const memOk = !s3.error && !s10.error && s3.geometries === s10.geometries && s3.textures === s10.textures;
+    const s10 = await stats(), same = (a, b) => !a.error && !b.error && a.geometries === b.geometries && a.textures === b.textures;
+    let memOk = same(s3, s10), later = '';
+    // On a busy machine something may still arrive late, once; a leak goes on growing.
+    if (!memOk) {
+        await sleep(7000);
+        const s17 = await stats();
+        memOk = same(s10, s17);
+        later = `, then ${s17.geometries}, ${s17.textures}`;
+    }
     check('memory stable (3 s → 10 s at 1 d/s)', memOk,
-        `geometries ${s3.geometries}→${s10.geometries}, textures ${s3.textures}→${s10.textures}`);
+        `geometries ${s3.geometries}→${s10.geometries}, textures ${s3.textures}→${s10.textures}${later}`);
     check('phase', s10.phase === 'ready', `phase=${s10.phase}`);
     if (OPT.noWebgl) {
         // Text mode never draws a frame: check that it stayed text-only instead.

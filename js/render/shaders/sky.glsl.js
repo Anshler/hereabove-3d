@@ -172,9 +172,11 @@ void main() {
     // Flux relative to a mag-2.5 star, the "just saturated" reference. Below it the peak is
     // compressed (F^0.75) so mag-6 stars stay visible on a display; above it stars grow instead.
     float F = exp2(-1.3287712 * (mDrawn - 2.5));
-    float grow = max(1.0, pow(F, 0.3));
+    // (Past Sirius ever slower: the supernova of 1006 was a dazzling point, not a disc larger than the Moon.)
+    float big = pow(clamp(F, 0.0, 60.0), 0.3) * pow(max(F / 60.0, 1.0), 0.12);
+    float grow = max(1.0, big);
     float sigmaPx = 0.78 * grow * pow(uZoom, 0.6) * uPx;
-    float peak = 1.2 * (F < 1.0 ? pow(F, 0.75) : pow(F, 0.3)) * vis;
+    float peak = 1.2 * (F < 1.0 ? pow(F, 0.75) : big) * vis;
     vec3 col = aColor / max(dot(aColor, vec3(0.2126, 0.7152, 0.0722)), 0.25);
     col = mix(vec3(1.0), col, uSaturation);
     if (uSkyBlend > 0.0) {

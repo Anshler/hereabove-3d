@@ -29,6 +29,7 @@ export function createTown(kit) {
     const { rc, uniforms } = kit;
     uniforms.uLit ??= { value: new THREE.Vector3(0.3, 0.3, 1) };       // BUILDING_FRAG reads both too
     uniforms.uGrain = { value: grain() };
+    uniforms.uSignal = { value: 16 };
     const solidMat = kit.material('scenery.town', TOWN_VERT, TOWN_FRAG, { side: THREE.DoubleSide });
     // Laid over what is there; the mirror strength in the picture's alpha stays the ground's.
     const laid = { side: THREE.DoubleSide, depthWrite: false, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
@@ -38,14 +39,14 @@ export function createTown(kit) {
     object3d.name = 'scenery.town';
     const [solidIn, ...fineIn] = [solidMat, fineMat, paintMat].map((mat) => new THREE.Mesh(new THREE.BufferGeometry(), mat));
     standIns.add(solidIn);
-    let runs = [], groups = null, lat = 0;
-    const shares = [0, 0, 0];
+    let runs = [], groups = null, lat = 0, blink = 0, steps = 0;
+    const shares = [0, 0, 0], left = new THREE.Vector3();
 
     function meshes(name, part, mat, count, order) {
         const attr = { position: new THREE.BufferAttribute(part.pos, 3), aN: new THREE.BufferAttribute(part.nor, 4, true), aTone: new THREE.BufferAttribute(part.tone, 4, true), aUv: new THREE.BufferAttribute(part.uv, 2) };
         const index = new THREE.BufferAttribute(part.index, 1);
         return Array.from({ length: count }, (_, i) => {
-            const g = new THREE.BufferGeometry();
+            const g = kit.geometry();
             for (const [k, a] of Object.entries(attr)) g.setAttribute(k, a);
             g.setIndex(index);
             const m = new THREE.Mesh(g, mat);
@@ -71,6 +72,7 @@ export function createTown(kit) {
         clear();
         const t = site.town;
         lat = site.lat;
+        blink = t?.blink ?? 0;
         if (!t) return;
         if (t.solid.index.length) {
             // The near group, two runs of sectors, and the whole of it for the shadow map.
@@ -99,8 +101,11 @@ export function createTown(kit) {
     }
 
     function update(fi) {
+        uniforms.uSignal.value = 16 + steps % 1600;
         const E = uniforms.uEast.value, N = uniforms.uNorth.value, U = uniforms.uUp.value, S = uniforms.uSunDir.value;
         uniforms.uLit.value.fromArray(litAt(solarHour(S.dot(E), S.dot(N), S.dot(U), lat), shares));
+        const f = uniforms.uFrost.value.x;                   // (in deep winter most have left)
+        if (f > 0) uniforms.uLit.value.multiply(left.set(1 - 0.5 * f, 1 - 0.75 * f, 1 - 0.85 * f));
         if (!groups) return;
         const cam = fi.camera || rc.camera;
         cam.getWorldDirection(fwd);
@@ -118,5 +123,13 @@ export function createTown(kit) {
         run(runs[1], 0, count - head);
     }
 
-    return { object3d, standIns, casters, throwers: [{ mesh: solidIn }], install, clear, update, setQuality, dispose() { clear(); uniforms.uGrain.value.dispose(); } };
+    return {
+        object3d, standIns, casters, throwers: [{ mesh: solidIn }], install, clear, update, setQuality,
+        /** Only a step (3 s) that changes a signal asks for frames. While things must stand still nobody asks (app/loop.js living), and their clock stands too. */
+        get animating() {
+            steps = performance.now() / 3000;
+            return steps % 1 < 0.11 && (blink >> (Math.floor(steps) & 15) & 1) === 1;
+        },
+dispose() { clear(); uniforms.uGrain.value.dispose(); },
+    };
 }

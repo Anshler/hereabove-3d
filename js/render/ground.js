@@ -28,8 +28,8 @@ import { extinctionRGB } from './bodies.js';
 import { maskKeyFor } from './textures.js';
 import { AU_KM, BODIES, sunAngularRadius } from '../astro/bodies.js';
 import { umbraHorizonGlow, createHorizonGlow } from '../astro/totality.js';
-import { liftByRefraction } from '../astro/photometry.js';
-import { HORIZON_SAMPLES, buildHorizon, createHorizon, setSkyline } from '../geo/horizon.js';
+import { eclipseDayGain, liftByRefraction, totalityShare } from '../astro/photometry.js';
+import { HORIZON_SAMPLES, buildHorizon, createHorizon, dipDeg, setSkyline } from '../geo/horizon.js';
 import { createSkyglowUniforms, applySkyglow } from './skyglow.js';
 import { FILM } from './film.js';
 
@@ -38,13 +38,6 @@ const DEG = Math.PI / 180;
 export const PROBE_LAYER = 5;
 const LOW_SUN_TURBIDITY = 3.5;
 const LOW_SUN_RAYLEIGH = 1.0;
-// Solar eclipse display model (sky view). The light left is (1 − obscuration)^1.4 (limb darkening
-// makes the last crescent dimmer than its area), but the eye adapts, so the displayed daylight
-// follows that light^ECL_ADAPT; from ECL_FLOOR_FROM on it crossfades into totality's deep-blue
-// sky. The sum then falls steadily to the totality level and never below it (it used to dip to
-// near-black just outside totality, darker than totality itself).
-const ECL_ADAPT = 0.4;
-const ECL_FLOOR_FROM = 0.94;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 // Moonlight and glitter (display-referred). The full Moon's magnitude, the land's moonlight at full
@@ -126,13 +119,14 @@ function waterSampler(tex, latDeg, lonDeg, scratch) {
  *   clouds?:(() => {sunVeil:number, moonVeil:number, sunThin:number, moonThin:number, shade:object, serial:number}|null)|null}} [deps] `horizon`: the
  *   shared profile this module builds (created here when absent); `online`: false keeps the plain
  *   ground (Save-Data); `onScenery` hears every change of `scenery`; `clouds`: the weather module, whose
- *   clouds shade the surroundings when they pass the Sun or the Moon
+ *   clouds shade the surroundings when they pass the Sun or the Moon; `sky`: loads that module, before the surroundings are made;
+ *   `aurora`: the one that draws the northern lights over the place, once there is any (render/aurora-sky.js)
  * @returns {object} RenderModule
  */
 export function createGround(rc, deps = {}) {
     /** Without the weather module no cloud shades the land (cloudscape.glsl.js cloudShade). */
     const NO_SHADE = { uShadeMap: { value: null }, uShadeA: { value: new THREE.Vector4() }, uShadeB: { value: new THREE.Vector4() }, uShadeK: { value: new THREE.Vector2() } };
-    const { textures = null, reducedMotion = false, online = true, onScenery = null, clouds = null } = deps;
+    const { textures = null, reducedMotion = false, online = true, onScenery = null, clouds = null, sky: skyCode = null, aurora = null } = deps;
     const horizon = deps.horizon || createHorizon();
     const group = new THREE.Group();
     group.name = 'ground';
@@ -171,14 +165,17 @@ export function createGround(rc, deps = {}) {
     su.mieDirectionalG.value = 0.8;
     su.uFloor = { value: 1 };
     su.uHumid = { value: 0 };
+    su.uCold = { value: 0 };
     su.uDayGain = { value: 1 };
     su.uFade = { value: 0 };
     su.uSunAltDeg = { value: -90 };
-    su.uObscuration = { value: 0 };
     su.uEclFloor = { value: 0 };
     su.uDisplay = { value: 1 };
     su.uSunTint = { value: new THREE.Vector3(1, 1, 1) };
     su.uLowSun = { value: 0 };
+    su.uDawn = { value: 0 };
+    su.uDip = { value: 0 };
+    su.uThin = { value: 0 };
     // Totality's 360° glow (umbraHorizonGlow): first harmonic + level, second harmonic axis + amplitude.
     su.uEclH1 = { value: new THREE.Vector4(0, 0, 0, 1) };
     su.uEclH2 = { value: new THREE.Vector4(0, 1, 0, 0) };
@@ -213,11 +210,14 @@ export function createGround(rc, deps = {}) {
         uSky: { value: null },
         uProbe: { value: 0 },
         uMist: { value: new THREE.Vector3(1e-3, 20, 5e-5) },
-        uMistCol: { value: new THREE.Vector3() },
+        uMistCol: { value: new THREE.Vector3() }, uMistTint: { value: new THREE.Vector3(1, 1, 1) },
         uMistKey: { value: new THREE.Vector3() },
         uBeams: { value: 0 },
         uKeyW: { value: new THREE.Vector3(0, 1, 0) },
         uEyeM: { value: 1.7 },
+        uDip: su.uDip,
+        uFogL: { value: new THREE.Vector4() },
+        uFlash: { value: new THREE.Vector4(0, 0, 0, 1) }, uFlashW: { value: new THREE.Vector3(0, 1, 0) },
         uHorizon: { value: hTex },
         uMoonLight: { value: 0 },
         uSunGlint: { value: new THREE.Vector3(0, 0, 0) },
@@ -230,7 +230,6 @@ export function createGround(rc, deps = {}) {
         uDayGain: { value: 1 },
         uEclFloor: { value: 0 },
         // Totality: the land and haze catch the horizon ring's light (shared with the dome).
-        uObscuration: su.uObscuration,
         uEclH1: su.uEclH1,
         uEclH2: su.uEclH2,
         ...sg,
@@ -302,22 +301,26 @@ export function createGround(rc, deps = {}) {
     const place = { lat: NaN, lon: NaN };
     const light = {
         sun: gUniforms.uSunDir.value, moon: gUniforms.uMoonDir.value, up: gUniforms.uUp.value, north: gUniforms.uNorth.value,
-        east: gUniforms.uEast.value, sunAltDeg: -90, sunExt: [1, 1, 1], moonK: 0, dayGain: 1, eclFloor: 0,
-        sunVeil: 0, moonVeil: 0, sunThin: 0, moonThin: 0,
+        east: gUniforms.uEast.value, sunAltDeg: -90, sunExt: [1, 1, 1], moonK: 0, moonExt: [1, 1, 1], moonDisc: 0, dayGain: 1, eclFloor: 0,
+        sunVeil: 0, moonVeil: 0, sunThin: 0, moonThin: 0, aurora: new THREE.Vector3(),
     };
     const status = { state: 'off', maxEyeM: 90, problem: null };
     function sceneryChanged() {
         status.state = scenery ? scenery.state : sceneryP ? 'loading' : 'off';
         status.maxEyeM = scenery ? scenery.maxEyeM : 90;
         status.problem = scenery ? scenery.problem : status.problem;
+        // Whether houses found by machine, or heights seen by satellite, are among what is shown: their makers are named (ui/lift.js).
+        status.found = !!(scenery?.counts && (scenery.counts.found || scenery.counts.measured));
         onScenery?.(status);
     }
 
     // --- Light probe: the sky as drawn (dome and clouds, everything on PROBE_LAYER) in a small cube map ---
-    let probe = null, probeDirty = true, probeKey = 0;
+    let probe = null, probeDirty = true, probeKey = 0, probed = 0;
+    /** The sky and the mist out of small cubes (render/sky-cube.js), while the surroundings are what is looked at. */
+    let cube = null;
     function updateProbe(cam, blend) {
         // (The clouds may change while time stands still: their serial, every fourth step of a crossfade.)
-        const key = blend + su.uDisplay.value * 7 + ((clouds?.()?.serial ?? 0) >> 2);
+        const key = blend + su.uDisplay.value * 7 + ((clouds?.()?.serial ?? 0) >> 2) + (aurora?.()?.serial ?? 0) * 3.7;
         if (!probeDirty && key === probeKey) return;
         if (!probe) {
             const gl = rc.renderer.extensions;
@@ -332,12 +335,13 @@ export function createGround(rc, deps = {}) {
         probeKey = key;
         probe.position.copy(cam.position);
         probe.update(rc.renderer, rc.scene);
+        probed = (probed + 1) % 4096;
         gUniforms.uProbe.value = 1;
     }
 
     const VEILS = ['sunVeil', 'moonVeil', 'sunThin', 'moonThin'];
     // The light probe goes with a lost context, and is drawn again after it.
-    const offLost = rc?.onContextLost?.(() => { probe?.renderTarget.dispose(); probeDirty = true; });
+    const offLost = rc?.onContextLost?.(() => { probe?.renderTarget.dispose(); probeDirty = true; cube?.forget(); });
 
     /** A cloud drifting in front of the Sun or the Moon takes its light off the land within half a second. */
     function followClouds(dtMs) {
@@ -348,12 +352,13 @@ export function createGround(rc, deps = {}) {
         if (far < 0.01) return;
         for (const q of VEILS) light[q] += ((c ? c[q] : 0) - light[q]) * k;
         scenery.setLight(light);
+        rc.moonVeil = light.moonVeil;                        // (render/bodies.js: no dazzle through a deck)
         rc.invalidate?.();
     }
 
     /** Fetches and starts the module that draws the surroundings, once. */
     function loadScenery() {
-        sceneryP ??= import('./scenery.js').then((m) => {
+        sceneryP ??= Promise.all([import('./scenery.js'), import('./sky-cube.js'), skyCode?.()]).then(([m, c]) => {
             scenery = m.createScenery(rc, {
                 shared: { ...gUniforms, ...(clouds?.()?.shade.uniforms ?? NO_SHADE) }, reducedMotion, onChange: sceneryChanged,
                 onSkyline(alt) {
@@ -365,7 +370,9 @@ export function createGround(rc, deps = {}) {
             scenery.setQuality(cfg);              // before warm(): the tier picks the shader variants
             group.add(scenery.object3d);
             clouds?.()?.standIn();
+            if (!cube && c.canCube(rc.renderer)) group.add((cube = c.createSkyCube(rc, { sky, ground })).standIns);
             scenery.warm();
+            cube?.link([clouds?.()?.domeMaterial, ...scenery.casts].filter(Boolean));
             scenery.setEye(eyeM);
             scenery.setWeather(weather);
             scenery.setLight(light);
@@ -419,9 +426,10 @@ export function createGround(rc, deps = {}) {
         const up01 = smooth(-0.01, 0.07, sinA);
         moonK = flux * up01 * lit * dark;
         gUniforms.uMoonLight.value = moonK * Math.sqrt(Math.max(sinA, 0));
-        extinctionRGB(sinA, ext);
-        const g = MOON_GLINT * flux * lit * up01 * (1 - smooth(-8, 0, sunAltDeg) * 0.85);
-        gUniforms.uMoonGlint.value.set(0.82 * ext[0] * g, 0.88 * ext[1] * g, 1.0 * ext[2] * g);
+        extinctionRGB(sinA, light.moonExt);
+        light.moonDisc = flux * lit;
+        const g = MOON_GLINT * flux * lit * up01 * (1 - smooth(-10, -5, sunAltDeg)), e = light.moonExt;
+        gUniforms.uMoonGlint.value.set(0.9 * e[0] * g, 0.9 * e[1] * g, 0.9 * e[2] * g);
     }
 
     function apply(snap) {
@@ -450,7 +458,6 @@ export function createGround(rc, deps = {}) {
         su.uSunAltDeg.value = sunAltDeg;
         gUniforms.uSunAltDeg.value = sunAltDeg;
         applySkyglow(sg, snap);
-        su.uObscuration.value = obscuration;
         moonTerms(snap, o.upS);
         // The Sun's glitter: its extinction colour, strongest low over the sea, gone by ~25°.
         extinctionRGB(Math.sin(sunAltDeg * DEG), ext);
@@ -466,16 +473,21 @@ export function createGround(rc, deps = {}) {
         // The Sun's own extinction colour, normalised to its red channel, tints the Mie lobe; it
         // blends to white by 12° so the daytime haze keeps its colour.
         extinctionRGB(Math.sin(sunAltDeg * DEG), ext);
-        su.uSunTint.value.set(1, 1 + (ext[1] / ext[0] - 1) * low, 1 + (ext[2] / ext[0] - 1) * low);
+        // (Scattered light has crossed less air than the disc's: gold where that is red.)
+        su.uSunTint.value.set(1, 1 + (Math.pow(ext[1] / ext[0], 0.6) - 1) * low, 1 + (Math.pow(ext[2] / ext[0], 0.6) - 1) * low);
         // Lower sky knee for a low Sun (skyKnee); it lets go again as Preetham's term fades out
         // below the horizon, so twilight keeps its look.
-        su.uLowSun.value = low * smooth(-3, 0, sunAltDeg);
+        su.uLowSun.value = low * smooth(-9, -4, sunAltDeg);
+        const ex = gUniforms.uSunDir.value.dot(gUniforms.uEast.value);
+        su.uDawn.value = smooth(-0.4, 0.4, ex / (Math.hypot(ex, gUniforms.uSunDir.value.dot(gUniforms.uNorth.value)) || 1));
         eclipseGains(lastBlend);
         // Totality's horizon ring: brightest toward the umbra's nearest edge.
         if (obscuration > 0.98 && snap.bodies) {
             const s = snap.bodies[0], mo = snap.bodies[1];
-            const moonKm = mo.distAU * AU_KM;
-            umbraHorizonGlow(s.dirS, mo.dirS, sunAngularRadius(s.distAU), Math.asin(Math.min(1, BODIES[1].radiusKm / moonKm)),
+            const moonKm = mo.distAU * AU_KM, sunR = sunAngularRadius(s.distAU);
+            // (Just outside the umbra as at its edge, or one side of the horizon would flare up at second contact.)
+            const off = Math.hypot(s.dirS[0] - mo.dirS[0], s.dirS[1] - mo.dirS[1], s.dirS[2] - mo.dirS[2]) + sunR + 1e-7;
+            umbraHorizonGlow(s.dirS, mo.dirS, sunR, Math.max(Math.asin(Math.min(1, BODIES[1].radiusKm / moonKm)), off),
                 moonKm, o.northS, o.eastS, glow);
         } else {
             glow.inUmbra = false;
@@ -497,7 +509,7 @@ export function createGround(rc, deps = {}) {
     }
 
     /**
-     * uDayGain and uEclFloor for the current obscuration (see ECL_ADAPT). Both are applied before
+     * uDayGain and uEclFloor for the current obscuration (photometry.js eclipseDayGain, totalityShare). Both are applied before
      * the shader's uDisplay exposure, which itself rises toward 1 near totality, so they are
      * divided by it: what reaches the screen is the adapted daylight at the uneclipsed exposure,
      * crossfading into the totality floor at full exposure.
@@ -510,9 +522,8 @@ export function createGround(rc, deps = {}) {
         }
         const e = skyViewExposure(sunAltDeg, blend, obscuration);
         const e0 = skyViewExposure(sunAltDeg, blend, 0);
-        const s = smooth(ECL_FLOOR_FROM, 1, obscuration);
-        su.uDayGain.value = gUniforms.uDayGain.value = (1 - s) * Math.pow(1 - obscuration, 1.4 * ECL_ADAPT) * (e0 / e);
-        su.uEclFloor.value = gUniforms.uEclFloor.value = s / e;
+        su.uDayGain.value = gUniforms.uDayGain.value = eclipseDayGain(obscuration) * (e0 / e);
+        su.uEclFloor.value = gUniforms.uEclFloor.value = totalityShare(obscuration) / e;
     }
 
     function update(fi) {
@@ -540,10 +551,20 @@ export function createGround(rc, deps = {}) {
             syncScenery();
         }
         if (scenery && blend > 0.5) followClouds(fi.dtMs);
+        const shine = aurora?.()?.light;
+        if (shine && !shine.equals(light.aurora)) { light.aurora.copy(shine); scenery?.setLight(light); }
         scenery?.update(fi, blend, light);
-        if (scenery && scenery.veil > 0 && cam) updateProbe(cam, blend);
-        m.depthTest = groundMaterial.depthTest = !!rc.covered;
         gUniforms.uVeil.value = scenery ? scenery.veil : 0;
+        su.uThin.value = scenery && !marsHost ? (1 - Math.exp(-Math.max(scenery.groundM ?? 0, 0) / 8000)) * scenery.veil : 0;
+        // From a height the sky ends at the sea's edge, not at eye level (the land hides the rest).
+        su.uDip.value = rc.dip = scenery?.veil > 0 && !marsHost ? Math.sin(dipDeg(scenery.groundM + gUniforms.uEyeM.value) * DEG) * scenery.veil : 0;
+        const cubed = !!cube?.ready && !!cam && rc.covered && !marsHost && gUniforms.uVeil.value >= 0.999 && gUniforms.uFall.value <= 0;
+        if (cubed) cube.updateSky(cam.position);
+        sky.material = cubed ? cube.sky : m;
+        if (scenery && scenery.veil > 0 && cam && cube?.ready !== false) updateProbe(cam, blend);
+        if (cubed) cube.updateMist(cam.position, probed);
+        ground.material = cubed ? cube.mist : groundMaterial;
+        sky.material.depthTest = ground.material.depthTest = !!rc.covered;
         // Down through the cloud; and while the place is on its way (scenery.js), the land stays under it.
         const coming = !marsHost && scenery && (scenery.state === 'loading' || (scenery.state === 'ready' && scenery.veil < 0.999)) ? 1 : 0;
         if (waiting !== coming) {
@@ -594,6 +615,7 @@ export function createGround(rc, deps = {}) {
         scenery?.dispose();
         offLost?.();
         probe?.renderTarget.dispose();
+        cube?.dispose();
         sky.geometry.dispose();
         m.dispose();
         groundGeometry.dispose();
@@ -611,6 +633,8 @@ export function createGround(rc, deps = {}) {
             probeDirty = true;
             // Damp or hazy air pales the blue (ground.glsl.js).
             su.uHumid.value = w ? clamp(0.6 * smooth(0.5, 0.95, w.humidity) + 0.8 * (1 - smooth(4000, 24000, w.visM ?? 24000)), 0, 1) : 0;
+            su.uCold.value = w ? Math.max(smooth(0.01, 0.08, w.snowDepthM), smooth(0, 0.4, w.snowCmH)) * smooth(1, -6, w.tempC) : 0;
+            rc.cold = su.uCold.value;
             scenery?.setWeather(w);
             scenery?.setLight(light);
         },
@@ -628,10 +652,11 @@ export function createGround(rc, deps = {}) {
         retryScenery() { scenery?.retry(); if (!scenery) syncScenery(); },
         /**
          * The real surroundings: {state: 'off'|'loading'|'ready'|'none', problem: null or what could not be had
-         * ('offline', 'saver', 'none', 'map', 'terrain', 'colour'), maxEyeM, counts, shown, revealing, serial}.
+         * ('offline', 'saver', 'none', 'map', 'terrain', 'colour'), maxEyeM, counts, look, shown, revealing, serial}.
          */
         get scenery() {
             status.counts = scenery?.counts ?? null;
+            status.look = scenery?.look ?? null;
             status.shown = !!scenery && scenery.veil > 0;
             status.groundM = scenery ? scenery.groundM : null;
             status.revealing = !!scenery && scenery.revealing;

@@ -106,7 +106,10 @@ test('auroraText: far from the oval says nothing; just equatorward says "low in 
     const snap = createSnapshot();
     computeSnapshot(Date.UTC(2026, 11, 21, 23), { latDeg: 48.85, lonDeg: 2.35, elevM: 0 }, snap, { detail: 'frame' });
     computeAurora(snap, 'storm', snap.aurora);
-    assert.equal(auroraText(snap), '', 'Paris: too far even in the storm model');
+    assert.match(auroraText(snap), /^Aurora oval low in the north/, 'Paris: its red tops in a storm');
+    computeSnapshot(Date.UTC(2026, 11, 21, 23), { latDeg: 40.4, lonDeg: -3.7, elevM: 0 }, snap, { detail: 'frame' });
+    computeAurora(snap, 'storm', snap.aurora);
+    assert.equal(auroraText(snap), '', 'Madrid: too far even in the storm model');
     computeSnapshot(Date.UTC(2026, 11, 21, 23), { latDeg: 59.9, lonDeg: 10.75, elevM: 0 }, snap, { detail: 'frame' });
     computeAurora(snap, 'typical', snap.aurora);
     assert.match(auroraText(snap), /^Aurora oval low in the north/);

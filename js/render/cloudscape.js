@@ -7,7 +7,8 @@
  * Two square targets, each one full map or four quick ones of half the size: a jump in time and a
  * time-lapse get quick maps, and a full one follows. The work is done in frames that are drawn anyway, else
  * in animation frames that draw nothing; with the last map in, nothing runs. Each map brings two small
- * ones: the clouds' shadow on the land (CLOUD_SHADE_CHUNK) and the rays between them.
+ * ones: the clouds' shadow on the land (CLOUD_SHADE_CHUNK) and the rays between them; and a band about the
+ * horizon, below the map in the same target, for the clouds that stand far off (`far`).
  * @module render/cloudscape
  */
 import * as THREE from 'three';
@@ -20,6 +21,8 @@ const TIERS = {
     high: { size: 2048, steps: [88, 6], tiles: 3 }, max: { size: 3072, steps: [128, 6], tiles: 5 },
 };
 const TILE = 128;
+/** The band: three rows of this share of the map's side each; turrets a tile of it may show. */
+const ROW = 5 / 32, NEAR_N = 14;
 const RAYS_N = 320, SHADE_N = 256;
 /** The land's window in the shadow map (km). */
 const WINDOW_KM = 12;
@@ -34,10 +37,10 @@ export const mix = (a, b, t) => a + (b - a) * t;
 export const hash = (i, k) => { const h = Math.imul(i * 374761393 + k * 668265263 ^ 0x5bd1e995, 1103515245); return ((h ^ (h >>> 15)) * 48271 >>> 0) / 4294967296; };
 
 const texel = new Float64Array(4);
-/** The noise under x, y km through tap k (bilinear, no mipmaps): its four channels, 0…1, in an array shared by all calls. */
-export function tapAt(F, k, x, y) {
+/** The noise under x, y km through tap k (bilinear, no mipmaps; off: tiles to the side): its four channels, 0…1, in an array shared by all calls. */
+export function tapAt(F, k, x, y, off = 0) {
     const { noise, mats, offs } = F, N = Math.sqrt(noise.length / 4), M = N - 1, e = k * 4;
-    const u = (mats[e] * x + mats[e + 2] * y + offs[k].x) * N - 0.5, v = (mats[e + 1] * x + mats[e + 3] * y + offs[k].y) * N - 0.5;
+    const u = (mats[e] * x + mats[e + 2] * y + offs[k].x) * N - 0.5, v = (mats[e + 1] * x + mats[e + 3] * y + offs[k].y + off) * N - 0.5;
     const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j, x0 = i & M, x1 = (i + 1) & M, y0 = (j & M) * N, y1 = ((j + 1) & M) * N;
     for (let c = 0; c < 4; c++) texel[c] = mix(mix(noise[(y0 + x0) * 4 + c], noise[(y0 + x1) * 4 + c], fu), mix(noise[(y1 + x0) * 4 + c], noise[(y1 + x1) * 4 + c], fu), fv) / 255;
     return texel;
@@ -81,7 +84,7 @@ export function* billowSteps(n = BILLOW_N) {
 /** @typedef {Record<string, number>} Heaps the clouds' shape: uHeap, uLump, uTower and uForm in shaders/cloudscape.glsl.js say what each is */
 
 /**
- * The shader's body(q, 0, true) on the CPU, without the thunderclouds' anvils: how deep inside a heaped cloud the point x, y, z (km) lies.
+ * The shader's body(q, 0, true) on the CPU, without the thunderclouds' anvils and the bend of a deck's far rows: how deep inside a heaped cloud the point x, y, z (km) lies.
  * @param {any} F {noise, mats, offs, weights, billows, billO}: the textures' texels and where they are cut (weather.js cpu)
  * @param {Heaps} h
  */
@@ -110,24 +113,26 @@ export function bodyAt(F, h, x, y, z) {
 
 /**
  * @param {object} rc RenderContext
- * @param {any} deps `field`: the noise and its taps (weather.js); `heaps` and `key` (the direction of the Sun or the Moon) are
- *   read when a map is begun, after `onBegin`
+ * @param {any} deps `field`: the noise and its taps (weather.js); `heaps`, `far` (n turrets in a, eight numbers each: uTurA, uTurB in the
+ *   shader; o: uTurO; high: how high the highest) and `key` (the direction of the Sun or the Moon) are read when a map is begun, after `onBegin`
  */
-export function createCloudscape(rc, { field, heaps, key, onBegin }) {
+export function createCloudscape(rc, { field, heaps, far, key, onBegin }) {
     let tier = TIERS[rc?.tier?.name] ? rc.tier.name : 'medium';
     const billowO = new THREE.Vector3(0.13, 0.57, 0.31);
     const V4 = () => new THREE.Vector4();
     // A job works on copies: what it began with holds until its last tile.
     const own = {
         uNoise: field.uNoise, uTapM: field.uTapM, uTapW: field.uTapW, uTapO: { value: field.uTapO.value.map((v) => v.clone()) },
-        uBillow: { value: null }, uBillO: { value: V4() }, uForm: { value: V4() }, uHeap: { value: V4() }, uLump: { value: V4() }, uTower: { value: V4() },
+        uBillow: { value: null }, uBillO: { value: V4() }, uForm: { value: V4() }, uDeck: { value: 0 }, uHeap: { value: V4() }, uLump: { value: V4() }, uTower: { value: V4() },
         uSlot: { value: new THREE.Vector3() }, uKeyL: { value: new THREE.Vector3(0, 0, 1) }, uSteps: { value: new THREE.Vector2(60, 5) },
         uWindow: { value: WINDOW_KM }, tMap: { value: null }, uFrom: { value: V4() },
+        uTurA: { value: Array.from({ length: NEAR_N }, V4) }, uTurB: { value: Array.from({ length: NEAR_N }, V4) }, uTurN: { value: 0 }, uTurO: { value: new THREE.Vector3() },
     };
-    const mat = (name, fragmentShader) => new THREE.ShaderMaterial({
-        name: `weather.${name}`, uniforms: own, vertexShader: PASS_VERT, fragmentShader, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
+    const mat = (name, fragmentShader, defines = {}) => new THREE.ShaderMaterial({
+        name: `weather.${name}`, uniforms: own, defines, vertexShader: PASS_VERT, fragmentShader, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
     });
-    const march = mat('march', MARCH_FRAG), shadeMat = mat('shade', SHADE_FRAG), raysMat = mat('rays', RAYS_FRAG), mats = [march, shadeMat, raysMat];
+    const march = mat('march', MARCH_FRAG), farMat = mat('far', MARCH_FRAG, { TURRETS: NEAR_N }), shadeMat = mat('shade', SHADE_FRAG), raysMat = mat('rays', RAYS_FRAG);
+    const mats = [march, farMat, shadeMat, raysMat], mine = new Float32Array(far.a.length);
     const quad = new FullScreenQuad(march);
     const target = (w, h, name) => {
         const t = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, stencilBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
@@ -147,7 +152,7 @@ export function createCloudscape(rc, { field, heaps, key, onBegin }) {
     let steps = null, texels = null, ready = false, dead = false, linkId = 0;
     /** Places in the targets (place()): what is shown, going and coming; the finished map that waits; the one in work. */
     let from = null, to = null, next = null, job = null;
-    let at = 0, order = [], k = 1, fadeS = FADE_S, moon = false, want = 0, serial = 0, active = false, drew = false;
+    let at = 0, order = [], strip = 0, mineN = 0, k = 1, fadeS = FADE_S, moon = false, want = 0, serial = 0, active = false, drew = false;
     /** What the last map was begun with; tile orders by their number along a side. */
     const seen = {}, orders = {};
 
@@ -208,7 +213,7 @@ export function createCloudscape(rc, { field, heaps, key, onBegin }) {
         const n = TIERS[tier].size;
         if (maps[0]?.width === n) return;
         for (const t of maps) t.dispose();
-        maps = [target(n, n, 'mapA'), target(n, n, 'mapB')];
+        maps = [target(n, n * (1 + 3 * ROW), 'mapA'), target(n, n * (1 + 3 * ROW), 'mapB')];
         raysT ??= target(RAYS_N * 3, RAYS_N, 'rays');
         shadeT ??= target(SHADE_N * 3, SHADE_N, 'shade');
     }
@@ -233,19 +238,27 @@ export function createCloudscape(rc, { field, heaps, key, onBegin }) {
         const s = place(quick);
         if (!s) return;
         job = s;
-        const n = Math.ceil(s.n / TILE), c = TIERS[tier].steps;
-        at = 0;
+        const n = Math.ceil(s.n / TILE);
+        // The rows of the band that show anything follow the map's own tiles, each a strip as high as its row.
+        mine.set(far.a);
+        mineN = far.n;
+        own.uTurO.value.copy(far.o);
+        strip = 0;
+        wipe(s.x, maps[0].width + s.y * 3 * ROW, s.n, s.n * 3 * ROW);
+        at = heaps.thr > 8 ? n * n : 0;
+        if (at) wipe(s.x, s.y, s.n, s.n);
         // Tiles in a scattered order: the horizon's cost more than the zenith's.
         order = orders[n] ??= Array.from({ length: n * n }, (_, i) => i).sort((a, b) => (a * 0.61803399 % 1) - (b * 0.61803399 % 1));
         own.uTapO.value.forEach((v, i) => v.copy(field.uTapO.value[i]));
         own.uBillO.value.set(billowO.x, billowO.y, billowO.z, heaps.fine);
         own.uForm.value.set(heaps.even, heaps.wide, heaps.leanX, heaps.leanY);
+        own.uDeck.value = heaps.deck;
         own.uHeap.value.set(heaps.base, heaps.depth, heaps.thr, heaps.slope);
         own.uLump.value.set(heaps.full, heaps.lump0, heaps.lump, heaps.edge);
         own.uTower.value.set(heaps.anvil, heaps.sigma, heaps.top, heaps.rough);
         own.uKeyL.value.copy(key);
-        own.uSteps.value.set(quick ? Math.round(c[0] * 0.7) : c[0], quick ? 4 : c[1]);
         Object.assign(seen, heaps);
+        seen.farH = far.high;
         want = quick ? 1 : 0;
     }
 
@@ -261,6 +274,27 @@ export function createCloudscape(rc, { field, heaps, key, onBegin }) {
         r.autoClear = auto;
     }
 
+    /** Empties a part of the target in work. */
+    function wipe(x, y, w, h) {
+        own.uSteps.value.x = 0;
+        own.uSlot.value.set(0, 0, 1e5);
+        draw(march, maps[job.t], x, y, w, h);
+    }
+
+    /** The turrets in or beside the strip k of the band, whose shade may fall into it, into the uniforms. @returns {number} how many */
+    function standing(k, cols) {
+        const row = Math.floor(k / cols), px = job.n - 1, mid = (((row + ((k % cols + 0.5) * TILE) / px) / 3) - 0.5) * 6.2831853, half = 0.5 * TILE / px * 2.0943951;
+        let n = 0;
+        for (let i = 0; i < mineN && n < NEAR_N; i++) {
+            const e = i * 8, x = mine[e] + mine[e + 4] * 0.5 * mine[e + 6], y = mine[e + 1] + mine[e + 5] * 0.5 * mine[e + 6], d = Math.hypot(x, y);
+            const off = Math.atan2(x, y) - mid, w = Math.asin(Math.min((mine[e + 2] + 3.5) / d, 1));
+            if (Math.abs(off - 6.2831853 * Math.round(off / 6.2831853)) > half + w) continue;
+            own.uTurA.value[n].fromArray(mine, e);
+            own.uTurB.value[n++].fromArray(mine, e + 4);
+        }
+        return own.uTurN.value = n;
+    }
+
     /** One frame's share of the work. */
     function work() {
         if (!ready || rc.lost || !active) return;
@@ -268,12 +302,24 @@ export function createCloudscape(rc, { field, heaps, key, onBegin }) {
         if (!job && !next && want) begin(want === 2 || (want === 1 && fast));
         if (!job) return;
         const t = maps[job.t], side = Math.ceil(job.n / TILE), many = TIERS[tier].tiles * (job.quick ? 2 : 1);
-        for (let i = 0; i < many && at < order.length; i++, at++) {
+        const c = TIERS[tier].steps;
+        let left = many;
+        own.uSteps.value.set(job.quick ? Math.round(c[0] * 0.7) : c[0], job.quick ? 4 : c[1]);
+        for (; left > 0 && at < order.length; left--, at++) {
             const x = order[at] % side * TILE, y = Math.floor(order[at] / side) * TILE;
             own.uSlot.value.set(job.x, job.y, job.n);
             draw(march, t, job.x + x, job.y + y, Math.min(TILE, job.n - x), Math.min(TILE, job.n - y));
         }
         if (at < order.length) return;
+        const cols = Math.ceil(job.n / TILE);
+        for (; left > 0 && strip < cols * 3; strip++) {
+            if (!standing(strip, cols)) continue;
+            const x = strip % cols * TILE, y = maps[0].width + job.y * 3 * ROW, h = job.n * ROW;
+            own.uSlot.value.set(job.x, y, job.n);
+            draw(farMat, t, job.x + x, y + Math.floor(strip / cols) * h, Math.min(TILE, job.n - x), h);
+            left -= Math.max(1, h / TILE / 2);
+        }
+        if (strip < cols * 3) return;
         own.uSlot.value.set(job.col * RAYS_N, 0, RAYS_N);
         own.tMap.value = t.texture;
         slotUv(job, own.uFrom.value);
@@ -305,8 +351,10 @@ export function createCloudscape(rc, { field, heaps, key, onBegin }) {
 
     return {
         uniforms, shade, bake, billowO,
+        /** The billows themselves, for the banks of fog (render/air.js). */
+        billows: own.uBillow,
         /** The passes' materials, for the stand-ins that have them compiled before the first cloud (weather.js standIn). */
-        materials: [march, raysMat, shadeMat],
+        materials: mats,
         get texels() { return texels; },
         /** There is a map to show; how often what it shows has changed. */
         get shown() { return !!to; },
@@ -330,8 +378,8 @@ export function createCloudscape(rc, { field, heaps, key, onBegin }) {
             if (!active) { shade.uShadeK.value.y = 0; return; }
             if (to && !job && !next) {
                 // Is the map shown still true? How far it has drifted, the light has turned, the clouds have changed.
-                const s = to, d = Math.hypot(s.shift.x, s.shift.y) / (0.22 * heaps.base) + Math.acos(clamp(s.key.dot(key), -1, 1)) * 57.3 / 1.6
-                    + Math.abs(heaps.thr - seen.thr) * 60 + Math.abs(heaps.depth - seen.depth) * 4 + Math.abs(heaps.base - seen.base) * 5 + Math.abs(heaps.anvil - seen.anvil) * 6;
+                const s = to, d = Math.hypot(s.shift.x, s.shift.y) / (heaps.thr > 8 ? 1.3 : 0.22 * heaps.base) + Math.acos(clamp(s.key.dot(key), -1, 1)) * 57.3 / 1.6
+                    + Math.abs(heaps.thr - seen.thr) * 60 + Math.abs(heaps.depth - seen.depth) * 4 + Math.abs(heaps.base - seen.base) * 5 + Math.abs(heaps.anvil - seen.anvil) * 6 + Math.abs(far.high - seen.farH) * 3;
                 if (d > (fast ? 0.12 : 1) || (s.quick && !fast)) want = Math.max(want, 1);
             } else if (!to && !job && !next) want = 2;
             work();

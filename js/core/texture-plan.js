@@ -44,7 +44,11 @@ export const ASSETS = {
     brc4k: { url: 'assets/textures/earth_bump_roughness_clouds_4096.jpg', bytes: 1508e3, cs: 'linear', keep: true },
     moon: { url: 'assets/textures/moon_1024.jpg', bytes: 238e3, cs: 'srgb' },
     milkyway: { url: 'data/milkyway.png', bytes: 200e3, cs: 'linear', mipmaps: false },
+    seasons: { url: 'data/seasons.png', bytes: 35e3, cs: 'linear', mipmaps: false },
 };
+
+/** Fetched on every tier when all the rest is in: how long snow and sea ice lie (geo/seasons.js; no part of opening the page). */
+export const LATE_KEYS = Object.freeze(['seasons']);
 
 /**
  * The map a slot shows while its max-tier map loads: the same imagery at 4096 px (clouds8k's is

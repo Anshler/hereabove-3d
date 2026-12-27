@@ -67,6 +67,10 @@ export class SupersamplePass extends Pass {
         this.weight = 1;
         /** Accumulated frames since the history was last replaced. */
         this.samples = 0;
+        /** Above 0: a frame lit by lightning (render/storm.js). It goes into a picture of its own with this weight, and the mean waits. */
+        this.aside = 0;
+        /** @type {THREE.WebGLRenderTarget|null} */
+        this._lit = null;
         /** True keeps the history and its size while a capture renders at another size. */
         this.frozen = false;
         this._w = 0;
@@ -89,6 +93,9 @@ export class SupersamplePass extends Pass {
         this._copyQuad = new FullScreenQuad(this._copyMat);
     }
 
+    /** The picture a flash lights, or null. */
+    get lit() { return this._lit?.texture ?? null; }
+
     /** Its materials, both drawn into targets (render/context.js compile). */
     get materials() { return [this._blendMat, this._copyMat]; }
 
@@ -106,30 +113,44 @@ export class SupersamplePass extends Pass {
     render(renderer, _writeBuffer, readBuffer) {
         if (!this._target) {
             if (!this._w) this.setSize(readBuffer.width, readBuffer.height);
-            this._target = new THREE.WebGLRenderTarget(this._w, this._h, {
-                type: this.type, depthBuffer: false, stencilBuffer: false,
-                minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
-            });
-            this._target.texture.name = 'supersample.history';
+            this._target = this._make('supersample.history');
             this.weight = 1;
         }
-        const w = this.samples === 0 ? 1 : Math.min(1, Math.max(0, this.weight));
+        // (Where the mean began later than the sampler thinks, as after a flash, the first frames still count alike.)
+        const lit = this.aside > 0 && this.samples > 0, w = lit ? this.aside : Math.min(1, Math.max(this.weight, 1 / (this.samples + 1)));
         this._blendMat.uniforms.tScene.value = readBuffer.texture;
         this._blendMat.uniforms.uWeight.value = w;
         const autoClear = renderer.autoClear;
         renderer.autoClear = false;
-        renderer.setRenderTarget(this._target);
+        renderer.setRenderTarget(lit ? this._lit ??= this._make('supersample.lit') : this._target);
         this._blendQuad.render(renderer);
         renderer.autoClear = autoClear;
-        this.samples = w >= 1 ? 1 : this.samples + 1;
+        if (!lit) this.samples = w >= 1 ? 1 : this.samples + 1;
         this._copyMat.uniforms.tHistory.value = this._target.texture;
         renderer.setRenderTarget(readBuffer);
         this._copyQuad.render(renderer);
     }
 
+    _make(name) {
+        const t = new THREE.WebGLRenderTarget(this._w, this._h, {
+            type: this.type, depthBuffer: false, stencilBuffer: false,
+            minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
+        });
+        t.texture.name = name;
+        return t;
+    }
+
+    /** The storm is over. */
+    dropLit() {
+        this._lit?.dispose();
+        this._lit = null;
+        this.aside = 0;
+    }
+
     _disposeTarget() {
         this._target?.dispose();
         this._target = null;
+        this.dropLit();
         this.samples = 0;
     }
 

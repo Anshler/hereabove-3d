@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Zero-dependency dev server for the static site (`npm start`).
 //
-//   node scripts/serve.mjs [--port=8080] [--host=127.0.0.1] [--subpath=/planet-location-marker/] [--root=dir] [--quiet]
+//   node scripts/serve.mjs [--port=8080] [--host=127.0.0.1] [--subpath=/hereabove-3d/] [--root=dir] [--quiet]
 //
 // Serves the repo root with correct MIME types (incl. .mjs, .svg, .webmanifest) and
 // `Cache-Control: no-store`, so edits show up on reload. If the port is taken it tries the
@@ -46,7 +46,7 @@ if (!url) {
     process.exit(1);
 }
 
-console.log(`Planet Location Marker dev server → ${url.replace('127.0.0.1', 'localhost')}`);
+console.log(`Hereabove 3D dev server → ${url.replace('127.0.0.1', 'localhost')}`);
 if (HOST === '0.0.0.0') {
     const lan = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === 'IPv4' && !i.internal);
     if (lan) console.log(`on your network     → ${url.replace('localhost', lan.address)}`);

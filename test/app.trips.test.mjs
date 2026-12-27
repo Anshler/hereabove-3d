@@ -8,9 +8,10 @@ import { createStore } from '../js/core/store.js';
 import { createClock } from '../js/core/clock.js';
 import { createBus } from '../js/core/bus.js';
 import { PLACES } from '../js/core/places.js';
-import { TASTES, isTaste, imagine, usualTemp } from '../js/core/weather-taste.js';
+import { TASTES, isTaste, isStorm, imagine, usualTemp } from '../js/core/weather-taste.js';
 import { lightNow, nextLight, sunAlt } from '../js/astro/light.js';
 import { weatherWords, weatherText } from '../js/ui/weather.js';
+import { weigh, frostOf } from '../js/render/moods.js';
 
 const HOME = { latDeg: 21.03, lonDeg: 105.85, elevM: 0, name: 'Hanoi', country: 'Vietnam', tz: 'Asia/Ho_Chi_Minh', tzApprox: false, source: 'saved', cc: 'VN' };
 const NOON = Date.parse('2026-04-05T05:00:00Z');
@@ -149,7 +150,7 @@ test('imagine: complete samples that read as what they are, near the real temper
         assert.ok(isTaste(id));
         for (const r of [real, null]) {
             const w = imagine(id, r, { latDeg: 48 }, Date.parse('2026-07-01T12:00:00Z'), {});
-            for (const k of ['tempC', 'humidity', 'cloud', 'low', 'mid', 'high', 'visM', 'rainMmH', 'snowCmH', 'snowDepthM', 'wet', 'windMs', 'windDeg', 'code']) assert.ok(Number.isFinite(w[k]), `${id}.${k}`);
+            for (const k of ['tempC', 'humidity', 'cloud', 'low', 'mid', 'high', 'visM', 'rainMmH', 'snowCmH', 'snowDepthM', 'wet', 'pool', 'windMs', 'windDeg', 'code']) assert.ok(Number.isFinite(w[k]), `${id}.${k}`);
             assert.equal(w.kind, 'imagined');
             assert.match(weatherText(w), /imagined$/);
             assert.match(weatherText(w, true), /imagined$/, 'the short form says so too');
@@ -158,8 +159,12 @@ test('imagine: complete samples that read as what they are, near the real temper
     const at = (id) => imagine(id, real, { latDeg: 48 }, 0, {});
     assert.equal(at('rain').tempC, 18);
     assert.equal(at('rain').windDeg, 90);
+    assert.ok(isStorm(at('storm').code) && at('storm').rainMmH > 1 && at('storm').tempC >= 14 && weatherWords(at('storm')) === 'thunderstorm');
     assert.ok(at('snow').tempC <= -2, 'no snow at 18 °C');
+    assert.ok(frostOf(at('snow'), {}).deep > 0.95 && weigh(at('snow'), {}).winter > 0.95, 'who asks for snow gets the deep blue winter');
     assert.deepEqual(['clear', 'broken', 'overcast', 'rain', 'snow', 'fog'].map((id) => weatherWords(at(id))), ['clear', 'partly cloudy', 'overcast', 'rain', 'snow', 'fog']);
+    const frozen = { ...real, tempC: -3, ice: 1, seaIce: 0.2, rime: 0.5, snowLineM: 700 }, over = imagine('overcast', frozen, { latDeg: 48 }, 0, {}), wet = imagine('rain', frozen, { latDeg: 48 }, 0, {});
+    assert.deepEqual([over.ice, over.snowLineM, wet.ice, wet.rime, wet.snowLineM], [1, 700, undefined, undefined, 700], 'the lake stays frozen, but not in a rain of 4 °C');
     // One scratch object, filled again and again: nothing of the last one is left.
     const out = imagine('snow', null, { latDeg: 60 }, 0, {});
     assert.equal(imagine('clear', null, { latDeg: 60 }, 0, out).snowDepthM, 0);
@@ -197,15 +202,22 @@ test('bindSound: nothing loads before it is wanted; only the sky view is heard; 
         addEventListener: (k, fn) => { handlers[k] = fn; }, removeEventListener: (k) => { delete handlers[k]; } };
     let loads = 0, on = false;
     const scape = { get on() { return on; }, start: async () => { on = true; log.push('start'); return true; }, stop: () => { on = false; log.push('stop'); },
-        setScene: () => log.push('scene'), setMusic: (v) => log.push(`music ${v}`), setVolume: (v) => log.push(`volume ${v}`), hush: (v) => log.push(`hush ${v}`) };
+        setScene: () => log.push('scene'), setMusic: (v) => log.push(`music ${v}`), setVolume: (v) => log.push(`volume ${v}`), hush: (v) => log.push(`hush ${v}`), thunder: (f) => log.push(`thunder ${f.km}`), hushThunder: () => log.push('no more thunder') };
     const store = createStore({ view: { mode: 'sky' }, display: { sound: true } });
     const s = bindSound({ store, bus, getSnap: () => ({ tMs: 0, observer: { latDeg: 50, sunAltDeg: 3 } }), getScenery: () => null, win, load: async () => { loads++; return { createSoundscape: () => scape }; } });
-    assert.equal(loads, 0, 'a page load is no click');
+    bus.emit('flash', { km: 2 });
+    assert.equal(loads, 0, 'a page load is no click, nor is lightning');
     await handlers.click();
     assert.equal(loads, 1);
     assert.deepEqual(log, ['music true', 'volume 0.7', 'start', 'scene']);
     assert.equal(handlers.click, undefined, 'and then it listens no more');
+    bus.emit('flash', { km: 3 });
+    assert.equal(log.at(-1), 'thunder 3');
+    store.set({ observer: { latDeg: 10, lonDeg: 20 } });
+    assert.equal(log.at(-1), 'no more thunder', 'what is still on its way stays with the storm one has left');
     store.set({ view: { mode: 'orbit' } });
+    bus.emit('flash', { km: 4 });
+    assert.ok(!log.includes('thunder 4'));
     assert.equal(s.on, false, 'silent over the globe');
     store.set({ view: { mode: 'sky' } });
     await new Promise((r) => setTimeout(r, 0));

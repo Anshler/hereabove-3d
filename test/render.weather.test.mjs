@@ -10,6 +10,8 @@ register('./helpers/three-hooks.mjs', import.meta.url);
 const W = await import('../js/render/weather.js');
 const C = await import('../js/render/cloudscape.js');
 const G = await import('../js/render/shaders/weather.glsl.js');
+const { FALL_VERT, FALL_FRAG } = await import('../js/render/shaders/rain.glsl.js');
+const { GROUND_VERT } = await import('../js/render/shaders/ground.glsl.js');
 
 const strip = (g) => g.replace(/\/\/.*$/gm, '');
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -29,7 +31,7 @@ function fakeRenderer() {
     let target = null;
     const r = {
         draws: [], autoClear: true, properties: { get: () => ({}) }, compile() {}, getRenderTarget: () => target, setRenderTarget(t) { target = t; },
-        render(mesh) { r.draws.push({ pass: mesh.material.name, target, at: target.viewport.toArray() }); },
+        render(mesh) { r.draws.push({ pass: mesh.material.name, target, at: target.viewport.toArray(), deck: mesh.material.uniforms?.uDeck?.value }); },
         getDrawingBufferSize: (v) => v.set(1280, 720), getPixelRatio: () => 1,
     };
     return r;
@@ -44,7 +46,7 @@ async function layer(tier = 'high', deps = {}, gpu = false) {
         renderer: gpu ? fakeRenderer() : { getDrawingBufferSize: (v) => v.set(1280, 720), getPixelRatio: () => 1 },
     };
     const w = W.createWeatherLayer(rc, deps);
-    const [clouds, fall] = w.object3d.children;
+    const [clouds, fall, rain] = w.object3d.children;
     const fi = { skyBlend: 1, timeS: 0, tMs: T0, simRate: 0, camera: rc.camera };
     const frame = (dt = 0.03, tMs = fi.tMs) => { fi.timeS += dt; fi.tMs = tMs; asked = 0; w.update(fi); return asked; };
     w.apply(SNAP);
@@ -56,7 +58,7 @@ async function layer(tier = 'high', deps = {}, gpu = false) {
     if (gpu) await new Promise((r) => setTimeout(r, 60));   // the passes are linked a moment later
     w.setWeather(null);
     w.setWeather({ ...SAMPLE });
-    return { w, clouds, fall, fi, frame, u: clouds.material.uniforms, rc, r: rc.renderer, restored };
+    return { w, clouds, fall, rain, fi, frame, u: clouds.material.uniforms, rc, r: rc.renderer, restored };
 }
 
 /** Share of the sky above 10° that the middle or the high layer covers, from the uniforms the shader gets. */
@@ -83,6 +85,19 @@ function hidden(w) {
     w.apply(SNAP);
     return sum / N;
 }
+
+test('the light probe hears of clouds that are switched off and on; under a closed deck no star is seen', async () => {
+    const { w, frame } = await layer();
+    for (let i = 0; i < 90; i++) frame();
+    assert.equal(w.shut, false);
+    const was = w.serial;
+    w.setWeather(null);
+    assert.ok(frame() > 0 && (w.serial >> 2) !== (was >> 2), 'and it is asked for a frame more: the probe is drawn before the clouds go');
+    assert.equal(frame(), 0);
+    w.setWeather({ ...SAMPLE, low: 1 });
+    frame();
+    assert.ok(w.shut && (w.serial >> 2) !== (was >> 2));
+});
 
 test('the middle and the high layer cover their share of the sky, whatever part of the noise is overhead', async () => {
     const { w, u, frame } = await layer();
@@ -139,8 +154,11 @@ test('the clouds are marched a few tiles a frame; paused and finished, nothing i
     const size = u.uMapB.value.image.width, done = r.draws.length;
     assert.equal(size, 2048);
     assert.equal(u.uSlotB.value.z, 1, 'the last map is a full one');
-    const tiles = r.draws.filter((d) => d.pass === 'weather.march');
+    const tiles = r.draws.filter((d) => d.pass === 'weather.march' && d.at[3] <= 128);
     assert.equal(tiles.reduce((a, d) => a + d.at[2] * d.at[3], 0), size * size * 1.25, 'a quarter-size map, then the whole');
+    const strips = r.draws.filter((d) => d.pass === 'weather.far');
+    assert.ok(strips.length > 4 && strips.length < 60, `${strips.length} strips of the band about the horizon, only where a cloud stands`);
+    assert.ok(strips.every((d) => d.at[1] >= size && d.at[1] + d.at[3] <= u.uMapB.value.image.height), 'below the map');
     for (let i = 0; i < 100; i++) assert.equal(frame(), 0);
     assert.equal(r.draws.length, done);
     // The wind of a minute moves the map; a new one follows once it has gone far enough.
@@ -182,6 +200,73 @@ test('a jump in time: the old sky stands still until a quick map takes over, and
     }
 });
 
+test('low banks far off hang together no worse than towers: no row of beads on the horizon', () => {
+    const out = { n: 0, a: new Float32Array(W.TURRETS * 8), high: 0 };
+    /** Clouds of a single turret in a sky, on average; two are one where their flanks meet, cut by the billows as they are. */
+    const beads = (grow, many) => {
+        let lone = 0;
+        for (let seed = 1; seed <= 150; seed++) {
+            W.turretsOf(out, seed, { grow, many, hours: 5, x: 0, y: 0, sunAz: 1, sunAlt: 0.8, at: 1 });
+            const t = Array.from({ length: out.n }, (_, i) => out.a.subarray(i * 8, i * 8 + 3));
+            lone += t.filter((a) => !t.some((b) => b !== a && Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.8 * (a[2] + b[2]))).length;
+        }
+        return lone / 150;
+    };
+    for (const many of [0.4, 0.7, 1]) for (const grow of [0, 0.3, 0.6]) assert.ok(beads(grow, many) <= beads(1, many), `${beads(grow, many)} at ${grow}, ${beads(1, many)} among towers`);
+});
+
+test('far off the rows of a closed deck are bent, or its billows, which repeat, run together in rays on the horizon', async () => {
+    const { BODY_CHUNK } = await import('../js/render/shaders/cloudscape.glsl.js');
+    const [, far, from, to, kx, ky, ax, ay] = /if \(uDeck > 0\.0\) q\.xy \+= ([\d.]+) \* uDeck \* smoothstep\(([\d.]+), ([\d.]+), length\(q\.xy\)\) \* sin\(q\.yx \* vec2\(([\d.]+), ([\d.]+)\) \+ vec2\(([\d.]+), ([\d.]+)\)\);/.exec(BODY_CHUNK).map(Number);
+    const tile = 1 / Number(/q \* vec3\(([\d.]+), /.exec(BODY_CHUNK)[1]);
+    for (let az = 0; az < 360; az += 45) {
+        const X = Math.sin(az / 57.29578), Y = Math.cos(az / 57.29578);
+        let lo = 9, hi = -9;
+        for (let r = to; r < 45; r += 0.5) {
+            const dx = far * Math.sin(Y * r * kx + ax), dy = far * Math.sin(X * r * ky + ay), aside = dx * Y - dy * X;
+            lo = Math.min(lo, aside); hi = Math.max(hi, aside);
+        }
+        assert.ok(hi - lo > 0.6 * tile, `toward ${az}: ${(hi - lo).toFixed(2)} km of ${tile.toFixed(2)}`);
+    }
+    assert.ok(from >= 5, 'the near sky, and every sky with gaps in it, stays as it is');
+    // A thunderstorm's deck too, and a downpour's.
+    const { w, frame, r } = await layer('low', {}, true);
+    for (const [kind, closed] of [[{ low: 1 }, 1], [{ low: 0.95, mid: 0.9, code: 95 }, 1], [{ low: 1, code: 81 }, 1], [{ low: 1, rainMmH: 12, code: 65 }, 1], [{ low: 0.4 }, 0], [{ low: 0.4, code: 95 }, 0]]) {
+        w.setWeather(null);
+        w.setWeather({ ...SAMPLE, ...kind });
+        r.draws.length = 0;
+        for (let i = 0; i < 30; i++) frame();
+        const decks = r.draws.filter((d) => d.pass === 'weather.march').map((d) => d.deck);
+        assert.ok(decks.length && Math.abs(decks.at(-1) - closed) < 0.05, `${JSON.stringify(kind)}: ${decks.at(-1)}`);
+    }
+});
+
+test('the clouds far off stand in groups with open sky between, never before the Sun, and come and go smoothly', () => {
+    const out = { n: 0, a: new Float32Array(W.TURRETS * 8), high: 0 }, base = { grow: 1, many: 1, hours: 5, x: 0, y: 0, sunAz: 1, sunAlt: 0.8, at: 1 };
+    const heads = (o) => {
+        W.turretsOf(out, o.seed, { ...base, ...o });
+        return Array.from({ length: out.n }, (_, i) => {
+            const [x, y, r0, r1, lx, ly, z] = out.a.subarray(i * 8), d = Math.hypot(x, y);
+            assert.ok(r0 > 0 && r1 > 0 && z > 0 && Math.hypot(lx, ly) < 0.3);
+            return { az: Math.atan2(x, y), d, alt: Math.atan2(z + r1, d) * 57.3, w: r0 / d };
+        });
+    };
+    for (let seed = 1; seed < 60; seed++) {
+        const h = heads({ seed }), top = Math.max(...h.map((t) => t.alt));
+        assert.ok(h.length <= W.TURRETS && h.every((t) => t.d > 12 && t.d < 92), 'far off');
+        assert.ok(top > 12 && top < 24.5, `seed ${seed}: heads ${top.toFixed(1)} degrees up`);
+        let open = 0;
+        for (let a = 0; a < 360; a += 2) if (!h.some((t) => Math.abs(Math.atan2(Math.sin(a / 57.3 - t.az), Math.cos(a / 57.3 - t.az))) < t.w)) open += 2;
+        assert.ok(open > 90 && open < 300, `seed ${seed}: ${open} degrees of open horizon`);
+        const low = heads({ seed, grow: 0 }), bank = Math.max(...low.map((t) => t.alt));
+        assert.ok(bank > 3.5 && bank < 14.5, `seed ${seed}: a bank ${bank.toFixed(1)} degrees high`);
+        assert.equal(heads({ seed, many: 0 }).length, 0);
+        for (const t of heads({ seed, sunAlt: 0.25, at: 1.4 })) if (Math.cos(t.az - 1) > 0.95) assert.ok(t.alt < 0.25 * 57.3 - 3, 'under the Sun');
+        const later = Math.max(...heads({ seed, hours: 5.05, x: 0.9 }).map((t) => t.alt));
+        assert.ok(Math.abs(later - top) < 1.2, 'three minutes on the wind change little');
+    }
+});
+
 test('a restored context and another tier march the clouds afresh', async () => {
     const { w, u, frame, r, restored } = await layer('low', {}, true);
     w.setWeather({ ...SAMPLE, low: 0.4 });
@@ -214,6 +299,53 @@ test('a cloud has a flat base at its height, a top that its depth allows, and ro
     assert.ok(C.bodyAt(flat, h, 0, 0, 0.95) < 0 && C.bodyAt(flat, h, 0, 0, 1.6) > 0.1, 'nothing below the base');
     assert.ok(C.bodyAt(flat, h, 0, 0, h.top + 0.5) < 0, 'nothing above the top');
     assert.ok(C.bodyAt(flat, { ...h, thr: 0.9 }, 0, 0, 1.6) < 0, 'nothing where the field is below the threshold');
+});
+
+test('nothing falls out of a blue hole: under rain, snow and a nearly closed deck the lowest layer closes; a shower keeps its gaps', async () => {
+    const c = (o) => W.closed({ ...SAMPLE, ...o }, o.low ?? 0, o.mid ?? 0);
+    assert.ok(c({ cloud: 0.95, low: 0.8, mid: 0.6, rainMmH: 1.5, code: 61 }) === 1 && c({ cloud: 1, low: 0.3, mid: 0.9, snowCmH: 1, code: 73 }) === 1);
+    assert.ok(c({ cloud: 1, low: 0.9, mid: 0.7 }) === 1, 'overcast is overcast');
+    assert.equal(c({ cloud: 0.55, low: 0.42, mid: 0.12 }), 0.42, 'broken cloud stays as it was measured');
+    assert.equal(c({ cloud: 0.7, low: 0.6, rainMmH: 2, code: 80 }), 0.6, 'the Sun may shine into a shower');
+    let last = 0.8;
+    for (let r = 0; r <= 1; r += 0.05) { const v = c({ cloud: 0.95, low: 0.8, rainMmH: r, code: 61 }); assert.ok(v >= last - 1e-9 && v - last < 0.06, `no step at ${r}`); last = v; }
+    const { w, frame } = await layer();
+    w.setWeather({ ...SAMPLE, cloud: 0.95, low: 0.8, mid: 0.6, rainMmH: 1.5, code: 61 });
+    frame();
+    assert.ok(w.sunVeil > 0.9, 'the Sun is behind it');
+});
+
+test('at the end of the way down the rain sets in over half a second, not in one frame', async () => {
+    const { w, frame, rc } = await layer();
+    w.setWeather({ ...SAMPLE, cloud: 1, low: 1, rainMmH: 6, wet: 1, code: 63 });
+    rc.mood = { k: 1, opaque: false, eyeM: 1.7, mist: { x: 0.003 }, display: { value: 1 }, night: { value: 0 }, map: { value: { x: 512 } }, ground: { value: null } };
+    frame(0.033);
+    assert.ok(rc.rain.k === 0 && rc.rain.on, 'on the way down only its drops are there');
+    rc.mood.opaque = true;
+    let last = 0, most = 0;
+    for (let i = 0; i < 30; i++) { frame(0.033); most = Math.max(most, rc.rain.k - last); assert.ok(rc.rain.k >= last); last = rc.rain.k; }
+    assert.ok(last > 0.9 && most < 0.12, `${last} ${most}`);
+});
+
+test('snow: true sizes, small in the cold and clusters near a thaw, drawn after the mean and no longer than two and a half times its width', async () => {
+    const { w, fall, frame, rc } = await layer(), f = fall.material.uniforms, at = (tempC, snowCmH = 1) => { w.setWeather({ ...SAMPLE, low: 1, tempC, snowCmH }); frame(0.033); return f.uFlakeM.value; };
+    assert.ok(at(-12) < 0.007 && at(0) >= 0.018 && at(0) <= 0.02);
+    at(-12, 0.2); const few = fall.geometry.instanceCount;
+    at(-12, 2); const many = fall.geometry.instanceCount;
+    at(0, 2);
+    assert.ok(few > 5000 && many > 2 * few && fall.geometry.instanceCount < many, `${few} ${many}`);
+    assert.match(strip(FALL_VERT), /way = \(uSnowV \*[^;]*cos\(a\)\) \* 0\.010;/);
+    assert.match(strip(FALL_VERT), /l = min\(l, 2\.5 \* w\);/);
+    // In a chain the pass has it, the scene nothing; crystals stay in the scene.
+    assert.ok(shows(fall) && rc.rain.on && !rc.rain.pass.enabled && w.animating);
+    rc.rains = true;
+    at(-12);
+    assert.ok(!shows(fall) && rc.rain.pass.enabled);
+    const [drops, snow] = rc.rain.pass.meshes;
+    assert.ok(snow.visible && !drops.visible && snow.material.uniforms.uSnowV === f.uSnowV && 'OVER' in snow.material.defines);
+    assert.ok(rc.rain.pass.materials.includes(snow.material), 'compiled with the rest');
+    w.setWeather({ ...SAMPLE, tempC: -20, snowDepthM: 0.4 }); w.apply(SNAP); frame();
+    assert.ok(shows(fall) && !rc.rain.pass.enabled && !w.animating);
 });
 
 test('the shadow on the land: its chunk asks for the uniforms the module gives', async () => {
@@ -263,13 +395,13 @@ test('the noise tiles: its last row and column run on into the first', () => {
 });
 
 test('rain that starts later uploads nothing new', async () => {
-    const { w, fall, frame } = await layer();
+    const { w, fall, rain, frame } = await layer();
     w.setWeather({ ...SAMPLE, low: 0.5 });
     frame();
-    assert.ok(fall.visible && !fall.material.visible);
+    for (const m of [fall, rain]) assert.ok(m.visible && !m.material.visible);
     w.setWeather({ ...SAMPLE, low: 0.5, rainMmH: 3 });
     frame();
-    assert.ok(shows(fall));
+    assert.ok(shows(rain) && !shows(fall));
 });
 
 test('a west wind carries the clouds east at its own speed', async () => {
@@ -287,15 +419,30 @@ test('a west wind carries the clouds east at its own speed', async () => {
     });
 });
 
+test('high cloud alone fades in by night too, when no map is marched for the far clouds', async () => {
+    const { w, u, frame, r } = await layer('medium', {}, true);
+    const at = (sunAltDeg) => w.apply({ ...SNAP, observer: { ...SNAP.observer, sunAltDeg } });
+    for (const alt of [-20, 40]) {
+        w.setWeather(null);
+        at(alt);
+        const n = r.draws.length;
+        w.setWeather({ ...SAMPLE, tempC: 28, high: 0.7 });
+        for (let i = 0; i < 200; i++) frame();
+        assert.equal(u.uFade.value, 1, `Sun at ${alt} degrees`);
+        assert.equal(u.uFar.value.w, alt > 0 ? 1 : 0);
+        assert.equal(r.draws.length > n, alt > 0, 'the far clouds are for the day');
+    }
+});
+
 test('no sample: nothing is drawn, nothing moves', async () => {
-    const { w, clouds, fall, frame } = await layer();
+    const { w, clouds, rain, frame } = await layer();
     w.setWeather({ ...SAMPLE, low: 1, rainMmH: 2 });
     frame();
-    assert.ok(shows(clouds) && shows(fall) && w.animating && w.veil > 0.8 && w.sunVeil > 0.8);
+    assert.ok(shows(clouds) && shows(rain) && w.animating && w.veil > 0.8 && w.sunVeil > 0.8);
     for (const off of [() => w.setWeather(null), () => w.setHost('mars'), () => w.setLayers({ weather: false })]) {
         off();
         frame();
-        assert.ok(!shows(clouds) && !shows(fall) && !w.animating && w.veil === 0 && w.sunVeil === 0);
+        assert.ok(!shows(clouds) && !shows(rain) && !w.animating && w.veil === 0 && w.sunVeil === 0);
         w.setHost('earth'); w.setLayers({ weather: true }); w.setWeather({ ...SAMPLE, low: 1, rainMmH: 2 });
         frame();
         assert.ok(shows(clouds));
@@ -303,17 +450,35 @@ test('no sample: nothing is drawn, nothing moves', async () => {
 });
 
 test('rain follows its rate, snow is snow, and reduced motion has neither', async () => {
-    const { w, fall, frame } = await layer();
-    const count = (s) => { w.setWeather({ ...SAMPLE, cloud: 1, low: 1, ...s }); frame(); return shows(fall) ? fall.geometry.instanceCount : 0; };
+    const { w, fall, rain: streaks, frame } = await layer();
+    const count = (s) => { w.setWeather({ ...SAMPLE, cloud: 1, low: 1, ...s }); frame(); return shows(streaks) ? streaks.geometry.instanceCount * streaks.material.uniforms.uRainK.value.z : 0; };
     const drizzle = count({ rainMmH: 0.2 }), rain = count({ rainMmH: 2 }), pour = count({ rainMmH: 12 });
     assert.ok(count({}) === 0 && drizzle > 0 && drizzle < rain && rain < pour, `${drizzle} ${rain} ${pour}`);
-    assert.equal(fall.material.uniforms.uSnowK.value, 0);
-    assert.ok(count({ snowCmH: 1 }) > 0);
-    assert.equal(fall.material.uniforms.uSnowK.value, 1);
+    assert.ok(!shows(fall));
+    assert.ok(count({ snowCmH: 1 }) === 0 && shows(fall));
+    assert.ok(count({ snowCmH: 1, rainMmH: 1 }) > 0 && shows(fall), 'sleet is both');
     const still = await layer('high', { reducedMotion: true });
     still.w.setWeather({ ...SAMPLE, low: 1, rainMmH: 5 });
     still.frame();
-    assert.ok(shows(still.clouds) && !shows(still.fall) && !still.w.animating);
+    assert.ok(shows(still.clouds) && !shows(still.fall) && !shows(still.rain) && !still.w.animating);
+});
+
+test('over a frozen town: a ring round the Sun, crystals in the air that ask for no frames, and no towers left over', async () => {
+    const { w, fall, frame, u } = await layer(), cold = { ...SAMPLE, tempC: -20, snowDepthM: 0.4, high: 0.3, windMs: 2 };
+    w.setWeather({ ...SAMPLE, tempC: 27, humidity: 0.7 });
+    w.apply(SNAP); frame();
+    assert.ok(u.uFar.value.w > 0 && u.uHalo.value === 0 && u.uCold.value === 0 && fall.material.uniforms.uDust.value === 0, 'summer');
+    w.setWeather(cold);
+    w.apply(SNAP); frame();
+    assert.ok(u.uFar.value.w === 0, 'the map of the summer sky is not shown any more');
+    assert.ok(u.uHalo.value > 0.5 && u.uCold.value === 1 && fall.material.uniforms.uDust.value > 0.2 && shows(fall) && !w.animating);
+    w.setWeather({ ...cold, low: 1, snowCmH: 1 });
+    w.apply(SNAP); frame();
+    assert.ok(u.uHalo.value === 0 && fall.material.uniforms.uDust.value === 0 && shows(fall) && w.animating, 'snow falls instead');
+    const still = await layer('high', { reducedMotion: true });
+    still.w.setWeather(cold);
+    still.frame();
+    assert.ok(!shows(still.fall));
 });
 
 test('fog hides the sky by the measured visibility; an unknown one adds none', async () => {
@@ -325,11 +490,19 @@ test('fog hides the sky by the measured visibility; an unknown one adds none', a
 });
 
 test('clouds draw over the stars, the Moon and the Sun and under the ground; rain over the town', async () => {
-    const { clouds, fall } = await layer();
+    const { w, clouds, fall } = await layer();
     assert.ok(clouds.renderOrder > -55 && clouds.renderOrder < -50 && fall.renderOrder > -47 && fall.renderOrder < 0);
+    // (Over real land they are depth-tested, and the Moon has a depth: what lies before it must not be cut by its disc.)
+    assert.match(strip(G.CLOUD_VERT), /gl_Position\.z = 0\.0;/);
+    assert.match(strip(GROUND_VERT), /gl_Position = infinityClip\(vDir\) \* vec4\(1\.0, 1\.0, 0\.0, 1\.0\);/, 'nor the mist');
     for (const m of [clouds.material, fall.material]) assert.ok(m.transparent && !m.depthTest && !m.depthWrite);
-    for (const [name, g] of [['CLOUD_FRAG', G.CLOUD_FRAG], ['FALL_FRAG', G.FALL_FRAG]]) {
+    for (const [name, g] of [['CLOUD_FRAG', G.CLOUD_FRAG], ['FALL_FRAG', FALL_FRAG]]) {
         assert.match(strip(g), /#include <tonemapping_fragment>\s*#include <colorspace_fragment>\s*}\s*$/, name);
     }
-    assert.match(strip(G.CLOUD_FRAG), /min\(S\.a, uCap\)/, 'bright planets glimmer through');
+    // By night cloud is deeper to what shines behind it: a deck hides every star, a full middle sheet all but the brightest.
+    assert.match(strip(G.CLOUD_FRAG), /if \(uCap > 1\.0\) S \*= \(1\.0 - pow\(max\(1\.0 - S\.a, 0\.0\), uCap\)\) \/ S\.a;/);
+    assert.match(strip(G.CLOUD_FRAG), /min\(S\.a, uCap\)/);
+    const cap = (sunAltDeg) => { w.apply({ ...SNAP, observer: { ...SNAP.observer, sunAltDeg } }); return clouds.material.uniforms.uCap.value; };
+    assert.deepEqual([cap(30), cap(0), cap(-6)], [1, 1, 1], 'the day and the dusk keep their thin sheets');
+    assert.deepEqual([cap(-12), cap(-40)], [W.NIGHT_DEPTH, W.NIGHT_DEPTH]);
 });

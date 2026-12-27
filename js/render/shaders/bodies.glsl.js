@@ -204,13 +204,15 @@ void main() {
 
 /**
  * Planet glyphs: one instanced quad per planet, sized in pixels from the live magnitude.
- * iParams: x = core radius (CSS px), y = intensity, z = diffraction spikes (0/1), w = visible (0/1).
+ * iParams: x = core radius (CSS px), y = intensity, z = diffraction spikes (0/1), w = 0 hidden, 1 a night's planet … 2 one at the
+ * edge of sight in the daylight or the dusk, no more than a spark, and beyond that gone (render/bodies.js).
  * In fast time the quad stretches along the planet's motion (STREAK_VERT_CHUNK) and the fragment
  * measures from the streak's segment (vSeg, half the streak in px), as the stars do.
  */
 export const GLYPH_VERT = /* glsl */`
 uniform vec2 uViewport;
 uniform float uDpr;
+uniform float uDay;        // how much of that counts: 0 from space, 1 on the ground
 attribute vec3 iDir;
 attribute vec3 iColor;
 attribute vec4 iParams;
@@ -222,7 +224,8 @@ varying vec2 vSeg;
 ${INFINITY_VERT_CHUNK}
 ${STREAK_VERT_CHUNK}
 void main() {
-    float R = iParams.x * uDpr;
+    float day = max(iParams.w - 1.0, 0.0) * uDay;
+    float R = max(iParams.x * (1.0 - 0.85 * min(day, 1.0)), min(iParams.x, 2.6)) * uDpr;
     float ext = R * (iParams.z > 0.5 ? 6.5 : 3.5) + 2.0 * uDpr;
     vec3 dir = normalize(iDir);
     vec4 c = infinityClip(dir);
@@ -250,7 +253,7 @@ void main() {
     vSeg = 0.5 * d;
     vExt = ext;
     vColor = iColor;
-    vParams = vec3(R, iParams.y * spread, iParams.z);
+    vParams = vec3(R, iParams.y * spread * (1.0 - smoothstep(0.98, 1.15, day)), iParams.z * (1.0 - smoothstep(0.0, 0.45, day)));
 }
 `;
 
@@ -381,6 +384,7 @@ uniform float uEarthshine;
 uniform vec3 uTint;
 uniform float uUmbraGain;
 uniform float uGlare;       // 0…1: the small night Moon, far above the bloom threshold (bodies.js)
+uniform float uVision;      // the night vision the picture is graded with later (postfx.js uScotopic): the Moon is seen with the cones
 uniform float uSunR;        // the Sun's true angular radius (astro/bodies.js sunAngularRadius)
 uniform float uNearZ;       // > 0 in lunar orbit: the close-up relief below
 varying vec2 vUv;
@@ -457,14 +461,14 @@ void main() {
         float depth = clamp((umbra - sep) / max(umbra, 1e-4), 0.0, 1.0);
         // Copper red, brighter toward the umbra's edge. Physically ~1e-4 of the full Moon, but
         // like the eye (or a camera) we expose for it; below ~10 % ACES' toe crushes it to black.
-        vec3 red = vec3(0.62, 0.22, 0.08) * mix(0.55, 0.16, sqrt(depth));
+        vec3 red = vec3(0.98, 0.30, 0.085) * mix(0.55, 0.20, sqrt(depth));
         float zf = (sep - umbra) / 0.0011;
         float fringe = exp(-zf * zf);   // not pow(x, 2.0): undefined for x < 0
-        // The penumbra keeps the neutral light of the Sun's visible part (vis); the refracted
-        // copper only shows where the Sun is (nearly) hidden, and while part of the Moon is still
+        // The penumbra keeps the neutral light of the Sun's visible part (vis), as the eye takes it: the last sliver of
+        // sunlit limb is still hundreds of times the umbra. The refracted copper only shows where the Sun is (nearly) hidden, and while part of the Moon is still
         // sunlit the eye, adapted to that bright cap, sees the umbra far darker (uUmbraGain).
         float redW = (1.0 - smoothstep(0.0, 0.1, vis)) * uUmbraGain;
-        col = col * vis + albedo * ls * uSunE * redW * (red + vec3(0.08, 0.30, 0.42) * 0.05 * fringe);
+        col = col * pow(max(vis, 1e-6), 0.4) * smoothstep(0.0, 0.05, vis) * (1.0 + 2.5 * uUmbraGain) + albedo * ls * uSunE * redW * (red + vec3(0.08, 0.30, 0.42) * 0.05 * fringe);
     }
     // Earthshine: Earth's phase seen from the Moon is full at new Moon.
     vec3 mdir = normalize(uMoonPos);
@@ -477,6 +481,11 @@ void main() {
     vec3 glare = col * 8.0;
     if (lum > 0.55) col *= (0.55 + (lum - 0.55) / (1.0 + (lum - 0.55) / 0.3)) / lum;
     col = mix(col, glare, uGlare);
+    if (uVision > 0.0) {
+        // (That grade, solved backwards for what is as bright as this.)
+        float s = uVision * (1.0 - smoothstep(0.03, 0.4, dot(col, vec3(0.2126, 0.7152, 0.0722))));
+        col = max((col - vec3(0.86, 1.0, 1.40) * (s * dot(col, vec3(0.06, 0.56, 0.38)) / (1.0 + 0.1436 * s))) / (1.0 - s), 0.0);
+    }
     gl_FragColor = vec4(col, 1.0);
     ${TONE}
 }

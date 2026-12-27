@@ -13,7 +13,8 @@
  *
  * In the sky view's real surroundings (`setMood`, render/scenery.js) an AirPass (render/air.js) adds contact
  * occlusion, screen-space reflections and light shafts right after the scene, the bloom softens and the
- * final pass grades the picture by the hour.
+ * final pass grades the picture by the hour. Falling rain (`setRain`, render/rainfall.js) comes after both history passes, over
+ * a picture that stays as it is: `renderRain()` draws the drops and the final pass alone over it once more.
  *
  * The bloom input and the final pass scrub NaN/Inf (`pcFinite`), so one bad scene pixel stays
  * one pixel instead of being blurred into a screen-sized black block.
@@ -37,7 +38,7 @@ import { FINITE_CHUNK } from './shaders/common.glsl.js';
 import { AccumPass } from './accum.js';
 import { SupersamplePass } from './supersample.js';
 import { AirPass } from './air.js';
-import { FILM_CHUNK } from './film.js';
+import { FILM_CHUNK, CREAM_CHUNK } from './film.js';
 
 /** Accumulated samples after which the final pass's FXAA steps aside (the mean is already smooth). */
 const SS_NO_FXAA_SAMPLES = 4;
@@ -147,11 +148,15 @@ uniform vec3 uShadowTint;
 uniform vec3 uLightTint;
 uniform vec3 uLift;
 uniform float uSat;
+uniform vec3 uTone;         // the weather's: how light, how hard, how dark toward the edges (render/moods.js)
+uniform float uNoon;
 varying vec2 vUv;
 ${FXAA_CHUNK}
 float ign(vec2 p) {
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
+#ifndef TONE_MAPPING
+${CREAM_CHUNK}#endif           // (else three's own chunk has it already: render/film.js)
 ${FILM_CHUNK}// What to hand to three's ACES chunk (exposure 1) for it to show t: that curve, solved backwards.
 vec3 beforeAces(vec3 t) {
     const mat3 OUT = mat3(0.643038, 0.059269, 0.005962, 0.311187, 0.931436, 0.063929, 0.045776, 0.009295, 0.930118);
@@ -174,13 +179,15 @@ void main() {
     q.x *= uResolution.x / max(uResolution.y, 1.0);
     float r = length(q) / length(vec2(0.5 * uResolution.x / max(uResolution.y, 1.0), 0.5));
     if (uMood > 0.0) {
+        // The weather's light and contrast, about middle grey.
+        c *= mix(1.0, uTone.x * pow(max(dot(c, vec3(0.2126, 0.7152, 0.0722)) / 0.18, 1e-3), uTone.y - 1.0), uMood);
         // The hour's grade: hue apart in the shadows and the lights, blacks that never quite close.
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
         // (More colour never takes more than part of a channel from bright light: the low Sun lost its blue and looked dull.)
-        vec3 g = max(max(mix(vec3(l), c, uSat), c * 0.6 * smoothstep(0.6, 1.0, l)), vec3(0.0)) * mix(uShadowTint, uLightTint, smoothstep(0.015, 0.55, l)) + uLift * exp(-l * 9.0);
+        vec3 g = max(max(mix(vec3(l), c, uSat), c * 0.6 * smoothstep(0.6, 1.0, l)), vec3(0.0)) * mix(uShadowTint, uLightTint, smoothstep(0.015, 0.55, l) * creamOf(c, uNoon)) + uLift * exp(-l * 9.0);
         c = mix(c, g, uMood);
     }
-    c *= 1.0 - (uVignette + 0.22 * uMood) * smoothstep(0.30, 1.0, r);
+    c *= 1.0 - min(uVignette + (0.22 + uTone.z) * uMood, 0.92) * smoothstep(0.30 - 0.30 * uTone.z, 1.0, r);
     #ifdef TONE_MAPPING
     if (uMood > 0.0) c = mix(c, beforeAces(filmOf(c * toneMappingExposure)) / max(toneMappingExposure, 1e-3), uMood);
     #endif
@@ -224,6 +231,8 @@ function createFinalPass(fxaa) {
             uLightTint: { value: new THREE.Vector3(1, 1, 1) },
             uLift: { value: new THREE.Vector3() },
             uSat: { value: 1 },
+            uTone: { value: new THREE.Vector3(1, 1, 0) },
+            uNoon: { value: 0 },
         },
         vertexShader: FINAL_VERT,
         fragmentShader: FINAL_FRAG,
@@ -361,6 +370,8 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
     let tierName = '';
     /** The surroundings' air and grade (setMood), read each frame; null: none. */
     let mood = null;
+    /** The falling rain (setRain; its pass is `rain.pass`), or null. */
+    let rain = null;
     const overlayPass = new OverlayPass();
 
     function makeTarget(samples) {
@@ -409,6 +420,9 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
         return p;
     }
 
+    /** Can this chain lay the rain over its pictures? (It needs the scene's depth.) */
+    const rains = () => !!rain && tierName !== 'low' && !!composer.renderTarget2.depthTexture;
+
     /** Rebuilds the pass list from the current settings (only on tier changes). */
     function rebuildPasses() {
         composer.passes.length = 0;
@@ -419,6 +433,14 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
         // One or the other: a long exposure stacks, otherwise idle frames may supersample.
         if (accumPass) composer.addPass(accumPass);
         else if (ssPass) composer.addPass(ssPass);
+        // The rain after both: every frame shows its own drops, and no others.
+        if (rains()) {
+            rain.pass.composer = composer;
+            rain.pass.camera = camera;
+            rain.pass.mean = ssPass;
+            rain.pass.depth = composer.renderTarget2.depthTexture;
+            composer.addPass(rain.pass);
+        }
         if (bloomPass) composer.addPass(bloomPass);
         composer.addPass(finalPass);
         if (finalPass?.uniforms?.tDepth) finalPass.uniforms.tDepth.value = composer.renderTarget2.depthTexture ?? null;
@@ -480,6 +502,10 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             if (ssPass) {
                 ssPass.enabled = !!ss && !accumPass;
                 if (ssPass.enabled) ssPass.weight = ss.weight;
+                // Lightning (render/storm.js): its frames go beside the mean, and the rain's pass mixes them in.
+                const flash = rain?.flash;
+                ssPass.aside = flash ? flash.aside : 0;
+                if (ssPass.lit && !flash?.on) ssPass.dropLit();
             }
             const g = finalPass?.uniforms?.uMood ? finalPass.uniforms : null, k = mood ? mood.k : 0;
             airPass?.setMood(mood ?? NO_MOOD, camera, !!ss);
@@ -492,6 +518,8 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
                     g.uLightTint.value.copy(mood.light);
                     g.uLift.value.copy(mood.lift);
                     g.uSat.value = mood.sat;
+                    g.uTone.value.set(mood.expo ?? 1, mood.bite ?? 1, mood.rim ?? 0);
+                    g.uNoon.value = mood.noon;
                 }
             }
             if (bloomPass && bloomCfg) {
@@ -499,12 +527,41 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
                 const s = k * (mood ? mood.glow : 0);
                 bloomPass.threshold = bloomCfg.threshold + (0.42 - bloomCfg.threshold) * s;
                 bloomPass.strength = bloomCfg.strength + 0.10 * s;
-                bloomPass.radius = bloomCfg.radius + (0.85 - bloomCfg.radius) * s;
+                // By day what bleeds is warm, the more so the farther it goes, and stays close: the halation of film.
+                const t = bloomPass.bloomTintColors, n = k * (mood?.noon ?? 0);
+                bloomPass.radius = bloomCfg.radius + (0.85 - bloomCfg.radius) * s * (1 - n) - 0.10 * n;
+                for (let i = 0; i < t.length; i++) t[i].set(1, 1 - 0.07 * n * (i + 1), 1 - 0.13 * n * (i + 1)).multiplyScalar(1 + n * (0.45 - 0.22 * i));
             }
             if (fxaa) fxaa.value = ssPass?.enabled && ssPass.samples + 1 >= SS_NO_FXAA_SAMPLES ? 0 : 1;
+            if (rain?.pass.target && !rain.pass.enabled) rain.pass.release();
             firstBuffers();
             composer.render(0);
         },
+        /**
+         * Between two frames of the scene: the rain as it has fallen since, over the picture that stands.
+         * @returns {boolean} false: it does not rain, or that picture is gone
+         */
+        renderRain() {
+            const p = rain?.pass;
+            if (!p?.enabled || !p.from || p.composer !== composer) return false;
+            // (Lightning takes its bloom along as it fades: that one is made anew.)
+            const fades = !!bloomPass && !!p.mean?.lit && p.flash?.k > 0;
+            p.glow = fades ? null : bloomPass?.renderTargetsHorizontal[0].texture ?? null;
+            p.render(renderer, null, p.from);
+            p.glow = null;
+            if (fades) bloomPass.render(renderer, null, p.target, 0, false);
+            finalPass.render(renderer, null, p.target, 0, false);
+            renderer.setRenderTarget(null);
+            return true;
+        },
+        /** The falling rain (render/rainfall.js), or null. */
+        setRain(r) {
+            rain?.pass.release();
+            rain = r;
+            rebuildPasses();
+        },
+        /** True when the rain is drawn here and not in the scene. */
+        get rains() { return rains(); },
         /**
          * @param {number} nw CSS width
          * @param {number} nh CSS height
@@ -634,6 +691,8 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             airPass = null;
             bloomPass?.dispose();
             finalPass?.dispose();
+            rain?.pass.release();
+            rain = null;
             renderPass?.dispose?.();
             composer?.dispose();
             composer = null;
@@ -649,6 +708,7 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             for (const m of airPass?.materials ?? []) out.push(m, false);
             for (const m of accumPass?.materials ?? []) out.push(m, false);
             for (const m of ssPass?.materials ?? []) out.push(m, false);
+            if (rains()) for (const m of rain.pass.materials) out.push(m, false);
             if (bloomPass) {
                 for (const m of [bloomPass.materialHighPassFilter, ...bloomPass.separableBlurMaterials,
                     bloomPass.compositeMaterial, bloomPass.blendMaterial]) if (m) out.push(m, false);

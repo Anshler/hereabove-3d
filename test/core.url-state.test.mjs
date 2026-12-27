@@ -294,7 +294,7 @@ test('names: decoded, + as space, control characters stripped, capped at 80', ()
 test('accepts "#…", "…", "?…" and whole URLs; first occurrence of a key wins', () => {
     assert.equal(parseHash('sel=mars').selection, 'mars');
     assert.equal(parseHash('?sel=mars').selection, 'mars');
-    assert.equal(parseHash('https://anshler.github.io/planet-location-marker/?x=1#sel=mars&q=low').quality, 'low');
+    assert.equal(parseHash('https://anshler.github.io/hereabove-3d/?x=1#sel=mars&q=low').quality, 'low');
     assert.equal(parseHash('#q=max').quality, 'max', 'max is a deep-linkable choice');
     const maxState = { ...DEFAULT_STATE, quality: { setting: 'max', active: 'max', ceiling: 'high' } };
     assert.match(serializeHash({ state: maxState, clock: { tMs: 0, rate: 1, playing: true, live: true } }), /(^#|&)q=max(&|$)/);
@@ -356,7 +356,7 @@ function fakeWin(hash = '') {
     const listeners = new Map();
     const win = {
         calls: [],
-        location: { hash, pathname: '/planet-location-marker/', search: '' },
+        location: { hash, pathname: '/hereabove-3d/', search: '' },
         history: {
             state: null,
             replaceState(state, title, url) {
@@ -675,12 +675,31 @@ test('lang: en or vi for this visit, kept like debug, never invented', () => {
     assert.equal(serializeHash({ state: {} }), '');
 });
 
-test('wx: imagined weather is read from a link and written only when asked', () => {
+test('wx: imagined weather is read from a link, and a plain shared link leaves it out', () => {
     assert.equal(parseHash('#view=sky&wx=snow').wx, 'snow');
     assert.equal(parseHash('#wx=hail').wx, undefined);
     assert.deepEqual(parseHash('#wx=hail').invalid, ['wx']);
     const state = createStore({ view: { mode: 'sky', wx: 'snow' } }).get();
-    assert.doesNotMatch(serializeHash({ state }), /wx=/, 'the address bar and plain links show the real weather');
+    assert.doesNotMatch(serializeHash({ state }), /wx=/, 'a plain link shows the real weather');
     assert.match(serializeHash({ state, extra: { wx: 'snow' } }), /&wx=snow$/);
     assert.doesNotMatch(serializeHash({ state, extra: { wx: 'real' } }), /wx=/);
+});
+
+test('bindUrl: the weather one chose stays in the address bar, and goes with it', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+    const store = createStore({ view: { mode: 'sky', wx: 'real' } }), win = fakeWin('#view=sky'), seen = [];
+    const off = bindUrl({ win, store, clock: null, onExternalChange: (p) => seen.push(p) });
+    store.set({ view: { wx: 'rain' } });
+    t.mock.timers.tick(600);
+    assert.match(win.location.hash, /&wx=rain$/);
+    win.location.hash = '#view=sky&wx=overcast';
+    win.fire('hashchange');
+    assert.equal(seen.at(-1).wx, 'overcast', 'typed into the address: handed on');
+    store.set({ view: { wx: 'real' } });
+    t.mock.timers.tick(600);
+    assert.doesNotMatch(win.location.hash, /wx=/);
+    store.set({ view: { wx: 'snow', mode: 'orbit' } });
+    t.mock.timers.tick(600);
+    assert.doesNotMatch(win.location.hash, /wx=/, 'the globe shows no weather of its own');
+    off();
 });

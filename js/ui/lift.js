@@ -63,6 +63,9 @@ export function mountLift(root, ctx) {
     });
     ui.openWeather = () => choose.open();
 
+    // Who made what is on screen: beside the map's makers, in some places those who found the houses it lacks.
+    let found = false;
+    ui.credited = (credit) => (found ? t('{credit} · Google · Microsoft', { credit }) : credit);
     let last = NaN, wasMoving = false;
     function onEye({ eyeM, moving }) {
         const m = shown(eyeM);
@@ -80,7 +83,7 @@ export function mountLift(root, ctx) {
         setText(words, w ? weatherText(w) : t('Weather'));
         weather.setAttribute('aria-label', w ? t('Weather: {weather}. Choose another', { weather: words.textContent }) : t('Choose the weather'));
         credit.hidden = !on_ && !w;
-        setText(credit, !w ? t('© OpenStreetMap contributors · Mapterhorn · EOX') : on_ ? t('© OpenStreetMap · Mapterhorn · EOX · Open-Meteo') : t('Weather: Open-Meteo'));
+        setText(credit, !w ? ui.credited(t('© OpenStreetMap contributors · Mapterhorn · EOX')) : on_ ? ui.credited(t('© OpenStreetMap · Mapterhorn · EOX · Open-Meteo')) : t('Weather: Open-Meteo'));
         // Toasts make room for it (css).
         ui.root?.style.setProperty('--lift-h', `${sky ? (on_ ? 74 : 0) + 24 : 0}px`);
         if (wx === 'real') ui.modes.clear('wx');
@@ -90,7 +93,7 @@ export function mountLift(root, ctx) {
         }
     }
 
-    const offs = [bus.on('eye', onEye), ui.on('weather', sync), ...['view', 'host', 'status', 'layers'].map((k) => store.subscribe((s) => s[k], sync))];
+    const offs = [bus.on('eye', onEye), bus.on('scenery', (s) => { if (!!s?.found !== found) { found = !found; sync(); } }), ui.on('weather', sync), ...['view', 'host', 'status', 'layers'].map((k) => store.subscribe((s) => s[k], sync))];
     onEye({ eyeM: store.get().view.eyeM, moving: false });
     sync();
     return { destroy() { offs.forEach((off) => off()); choose.destroy(); ui.modes.clear('wx'); root.textContent = ''; } };

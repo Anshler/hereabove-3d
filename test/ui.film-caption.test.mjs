@@ -40,6 +40,7 @@ test('arrivalLine: what falls, else the light, with the worlds one can see now',
     assert.equal(line('golden', { weather: wx({ low: 0.95 }) }), 'The last gold of the day');
     assert.equal(line('noon', { sunAltDeg: 12 }), 'Soft daylight', 'no high Sun in a northern winter');
     assert.equal(line('night', { weather: wx({ rainMmH: 0.4 }) }), 'Rain is falling');
+    assert.equal(line('night', { weather: wx({ rainMmH: 4, code: 95 }) }), 'A thunderstorm is passing');
     assert.equal(line('noon', { weather: wx({ snowCmH: 0.5, rainMmH: 0.4 }) }), 'Snow is falling');
     assert.equal(line('dawn', { weather: wx({ visM: 300 }) }), 'Fog has taken the distance');
 });

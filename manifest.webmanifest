@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Planet Location Marker",
-  "short_name": "Planet Marker",
-  "description": "Stand anywhere on Earth and see where the Sun, the Moon and every planet are right now — a real-time 3D globe with a beam to each world and the true star sky, computed in your browser.",
+  "name": "Hereabove 3D",
+  "short_name": "Hereabove 3D",
+  "description": "A real-time 3D digital twin of the solar system, seen from Earth: search any place, stand in its streets, and wind the sky above forward or back.",
   "lang": "en",
   "dir": "ltr",
   "start_url": "./",

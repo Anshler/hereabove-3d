@@ -3,7 +3,8 @@
 // announcements and the help table.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LAYER_GROUPS, layersFor, BORTLE_NAMES } from '../js/ui/layers.js';
+import fs from 'node:fs';
+import { LAYER_GROUPS, layersFor, BORTLE_NAMES, TIER_NAME } from '../js/ui/layers.js';
 import { LAYER_CODES } from '../js/core/url-state.js';
 import { LAYER_LABELS } from '../js/app/actions.js';
 import { DEFAULT_STATE } from '../js/core/store.js';
@@ -63,4 +64,11 @@ test('one name per layer: Display, the announcements and the help table agree', 
 test('Bortle names: classes 1 to 9', () => {
     assert.equal(BORTLE_NAMES.length, 9);
     assert.equal(BORTLE_NAMES[7], 'City sky');
+});
+
+test('Graphics is the first thing in Display and is no fold: nobody has to look for it', () => {
+    const js = fs.readFileSync(new URL('../js/ui/layers.js', import.meta.url), 'utf8');
+    assert.match(js, /root\.append\(qualityBox, layersEl,/);
+    assert.match(js, /const qualityBox = h\('section', \{ class: 'graphics', 'data-reveal': 'quality'/);
+    for (const k of ['auto', ...Object.keys(TIER_NAME)]) assert.ok(new RegExp(`\\n    ${k}: N_\\('`).test(js), `${k} says what it gives`);
 });

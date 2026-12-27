@@ -46,7 +46,9 @@
 // cardinal 60, stars 50 − mag, constellations 20.
 
 import { BODIES, BODY_INDEX, AU_ER, hostBodies } from '../astro/bodies.js';
-import { starVisibility } from '../astro/photometry.js';
+import { starVisibility, adaptingLuminance, NL_TO_CDM2 } from '../astro/photometry.js';
+import { NATURAL_NL } from '../astro/skyglow.js';
+import { dsoContrast } from '../astro/dso.js';
 import { horizonAltDeg } from '../geo/horizon.js';
 import { eqAngRadius, RING_OUTER, SCOPE_FROM_PX } from '../astro/disc.js';
 import { compareSight } from '../astro/parallax.js';
@@ -143,7 +145,7 @@ export function labelBelow(st, sky, horizon = null) {
     if (typeof st.above !== 'boolean') return isBelow(st.altGeomDeg);
     if (!sky || !horizon || !horizon.enabled || !Number.isFinite(st.altDeg)) return !st.above;
     const hAlt = horizonAltDeg(horizon, st.azDeg);
-    if (!(hAlt > 0)) return !st.above;
+    if (!(hAlt > 0 || hAlt < -0.1)) return !st.above;        // (from a mountain it lies below eye level)
     const semi = (st.id === 'sun' || st.id === 'moon') && Number.isFinite(st.angDiamArcsec) ? st.angDiamArcsec / 7200 : 0;
     return !(st.altDeg + semi > hAlt);
 }
@@ -323,7 +325,7 @@ function extraAnchors(out, state, snap, extras, sky, live) {
         // magnitude follows it every frame, `satMag`), like a star, unless selected.
         if (sky && meta.glyph === 'sat' && !selected) { a.satMag = true; a.mag = 99; a.night = true; a.hidden = false; a.faint = false; }
         // `nightMag` (deep-sky objects): the name follows the drawn sky like a star name (syncNames).
-        if (Number.isFinite(meta.nightMag) && !selected) { a.mag = meta.nightMag; a.night = true; a.hidden = false; a.faint = false; }
+        if (Number.isFinite(meta.nightMag) && !selected) { a.mag = meta.nightMag; a.glow = meta.nightGlow; a.night = true; a.hidden = false; a.faint = false; }
         out.push(a);
     }
     return true;
@@ -820,7 +822,10 @@ export function createLabelsFeed({ labels, store, snap, getCatalog = () => null,
     }
 
     /** Daylight gating of star and constellation names. No allocation. */
-    function syncNames(view) {
+    function syncNames(view, camera) {
+        // How bright the sky is for a faint patch, and what a telescope adds (render/dso.js draws by the same).
+        const o = snap.observer, fov = camera?.fov ?? 60, boost = Math.min(3.5, Math.max(0, 2 * Math.log10(25 / fov)));
+        const skyR = (snap.skyglow?.zenithR ?? 1) + adaptingLuminance(Number.isFinite(o?.sunAltDeg) ? o.sunAltDeg : -90, 0, snap.eclipse?.obscurationAtObserver ?? 0) / (NATURAL_NL * NL_TO_CDM2);
         const e = view && Number.isFinite(view.starExposure) ? view.starExposure : 1;
         const lim = view && Number.isFinite(view.magLimit) ? view.magLimit : DEFAULT_MAG_LIMIT;
         for (let k = 0; k < nameAnchors.length; k++) {
@@ -828,6 +833,7 @@ export function createLabelsFeed({ labels, store, snap, getCatalog = () => null,
             const was = a.hidden === true;
             if (a.kind === 'star' || a.night === true) gateStarName(a, e, lim);
             else gateConstellationName(a, e);
+            if (a.glow !== undefined && dsoContrast(a.glow, skyR, boost) < (was ? 0.25 : 0.15)) a.hidden = true;
             if (a.hidden !== was) {
                 if (a.hidden) hiddenNames.add(a.id);
                 else hiddenNames.delete(a.id);
@@ -859,7 +865,7 @@ export function createLabelsFeed({ labels, store, snap, getCatalog = () => null,
         if (dirty || mode !== builtMode) rebuild(mode);
         if (mode === 'system') {
             // The orrery's label points are live (render/orrery.js); only the star names follow the exposure.
-            syncNames(view);
+            syncNames(view, camera);
             return;
         }
         const sky = mode === 'sky';
@@ -891,7 +897,7 @@ export function createLabelsFeed({ labels, store, snap, getCatalog = () => null,
             if (a.alongBeam && !sky && mode !== 'map') alongBeam(a.posS, extraStates[i], snap, camera);
             if (a.satMag === true) a.mag = Number.isFinite(extraStates[i].mag) ? extraStates[i].mag : 99;
         }
-        syncNames(view);
+        syncNames(view, camera);
     }
 
     return {

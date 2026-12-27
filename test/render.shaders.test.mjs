@@ -275,8 +275,9 @@ test('low Sun: the Mie lobe takes the Sun\'s extinction tint, the knee drops, an
     // ground.js feeds both, white tint and day knee above 12° (the daytime sky is unchanged).
     const groundJs = read('js/render/ground.js');
     assert.match(groundJs, /const low = 1 - smooth\(0, 12, sunAltDeg\);/);
-    assert.match(groundJs, /su\.uSunTint\.value\.set\(1, 1 \+ \(ext\[1\] \/ ext\[0\] - 1\) \* low, 1 \+ \(ext\[2\] \/ ext\[0\] - 1\) \* low\);/);
-    assert.match(groundJs, /su\.uLowSun\.value = low \* smooth\(-3, 0, sunAltDeg\);/);
+    assert.match(groundJs, /su\.uSunTint\.value\.set\(1, 1 \+ \(Math\.pow\(ext\[1\] \/ ext\[0\], 0\.6\) - 1\) \* low, 1 \+ \(Math\.pow\(ext\[2\] \/ ext\[0\], 0\.6\) - 1\) \* low\);/);
+    // The knee holds until the glow in the west is weak: let go at sunset, the afterglow grew twice as bright and paler.
+    assert.match(groundJs, /su\.uLowSun\.value = low \* smooth\(-9, -4, sunAltDeg\);/);
     // The Sun billboard: premultiplied, alpha = uOcclude · disc · limb (0 in orbit view = additive).
     const bodiesGlsl = await import(pathToFileURL(path.join(SHADER_DIR, 'bodies.glsl.js')).href);
     assert.match(stripComments(bodiesGlsl.DISC_FRAG), /float cover = disc \* limb;[\s\S]*#ifdef TONE_MAPPING\s+cover = disc \* \(1\.0 - 0\.3 \* \(1\.0 - limb\)\);\s+#endif\s+gl_FragColor = vec4\([^;]*, uOcclude \* cover\);/);
@@ -296,14 +297,14 @@ test('sky grade: daylight only, nothing under a 4° Sun; the night floor is a so
     assert.match(out, /skyGrade\( goldenHour\( retColor, direction \) \) \* uDayGain \+ twilightSky\( direction \)/);
     const tw = g.split('vec3 twilightSky(')[1];
     const floor = tw.indexOf('col = sqrt(max(col * col + dark * dark, 0.0));');
-    assert.ok(floor > tw.indexOf('col += skyglowSky(dir);') && floor < tw.indexOf('float tot ='), 'after the night, before the eclipse');
+    assert.ok(floor > tw.indexOf('col = sqrt(max(col * col + glow * glow, 0.0));') && tw.includes('vec3 glow = skyglowSky(dir, smoothFall(1.0, -4.0, uSunAltDeg));') && floor < tw.indexOf('float tot ='), 'after the night, before the eclipse');
     assert.match(tw, /vec3 dark = vec3\(0\.0070, 0\.0115, 0\.0260\) \* smoothFall\(-4\.0, -10\.0, uSunAltDeg\);/);
     // The dome at a dark site only ever fades as the Sun sinks from −2° to −20° (luminance, 30° up,
     // across the Sun): twilight's k, the night's own floor and the soft maximum together.
     const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     let prev = Infinity;
     for (let s = 2; s <= 20; s += 0.25) {
-        const k = Math.exp(-s / 4.2);
+        const k = Math.exp(-((s / 7) ** 1.5));
         const dark = 1 - sm(-10, -4, -s), night = 1 - sm(-16, -8, -s);
         const lum = [[0.2126, 0.066, 0.0010, 0.0070], [0.7152, 0.128, 0.0014, 0.0115], [0.0722, 0.315, 0.0026, 0.0260]]
             .reduce((sum, [w, tw0, n0, d0]) => sum + w * Math.hypot(tw0 * 0.775 * 0.825 * k + n0 * night, d0 * dark), 0);
@@ -330,12 +331,13 @@ test('the clear sky: cobalt over pale cyan by day, teal over peach toward a low 
     assert.match(g, /smoothstep\(-4\.0, 2\.5, uSunAltDeg\);\s*\}\s*$/);
 });
 
-test('the small night Moon dazzles; its face, the telescope, daylight and the eclipsed Moon keep the knee', async () => {
+test('the small night Moon dazzles; its face, the telescope, and daylight keep the knee', async () => {
     const b = await import(pathToFileURL(path.join(SHADER_DIR, 'bodies.glsl.js')).href);
     const moon = stripComments(b.MOON_FRAG);
     assert.ok(moon.indexOf('vec3 glare = col * 8.0;') < moon.indexOf('if (lum > 0.55)'), 'the glare is taken before the knee');
-    assert.match(moon, /col = mix\(col, glare, uGlare\);\s*gl_FragColor = vec4\(col, 1\.0\);/);
+    assert.match(moon, /col = mix\(col, glare, uGlare\);\s*if \(uVision > 0\.0\)/);
     const js = read('js/render/bodies.js');
     assert.match(js, /const small = 1 - smooth\(8, 30, moonAngR \* pxPerRad \/ dpr\);/);
-    assert.match(js, /uGlare\.value = small \* skyBlend \* night \* moonLit \*/);
+    // The eclipsed Moon's dazzle follows the logarithm of its light and never goes out: the copper Moon is a red ball, not a gap.
+    assert.match(js, /uGlare\.value = small \* skyBlend \* night \* Math\.max\(0\.6, 1 \+ 0\.2 \* Math\.log10\(Math\.max\(moonLit, 1e-4\)\)\) \*/);
 });

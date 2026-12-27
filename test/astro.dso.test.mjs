@@ -4,9 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { buildDso, serializeDso } from '../scripts/build-dso.mjs';
-import { decodeDso, createDsoProvider, dsoEffMag, dsoVisibility, sizeWords, DSO_TYPES, DSO_LABEL_EFF_MAG } from '../js/astro/dso.js';
+import { decodeDso, createDsoProvider, dsoEffMag, dsoVisibility, dsoGlow, dsoContrast, sizeWords, DSO_TYPES, DSO_LABEL_EFF_MAG } from '../js/astro/dso.js';
 import { createExtras } from '../js/astro/extras.js';
 import { createSnapshot, computeSnapshot } from '../js/astro/snapshot.js';
+import { adaptingLuminance, NL_TO_CDM2 } from '../js/astro/photometry.js';
+import { NATURAL_NL } from '../js/astro/skyglow.js';
 import { sceneToRaDec } from '../js/astro/frames.js';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -115,6 +117,21 @@ test('provider: registered ids, meta (deep-sky layer, labels for the naked-eye o
     const data = st.data;
     extras.fill(s);
     assert.equal(extras.state(s, 'dso:m31').data, data);
+});
+
+test('faint patches drown before the stars: contrast against dusk and town skies', () => {
+    const left = (id, skyR, gain) => dsoContrast(dsoGlow(byId.get(id)), skyR, gain);
+    const bortle = (sqm) => 10 ** (0.4 * (22 - sqm));
+    // Twilight in natural-sky units: the Sun 10.3° and 14° down.
+    const dusk = (sun) => 1 + adaptingLuminance(sun, 0) / (NATURAL_NL * NL_TO_CDM2);
+    assert.equal(left('dso:ngc3372', dusk(-10.3)), 0, 'no Carina Nebula before the Milky Way');
+    assert.ok(left('dso:ngc3372', dusk(-15)) > 0.9);
+    for (const id of ['dso:ngc3372', 'dso:m42', 'dso:m31', 'dso:lmc', 'dso:smc']) {
+        assert.ok(left(id, 1) > 0.9, `${id} is there under a dark sky`);
+        assert.ok(left(id, bortle(18.66)) < 0.05, `${id} is gone at Bortle 7`);
+    }
+    assert.ok(left('dso:lmc', bortle(21.09)) > 0.8 && left('dso:lmc', bortle(19.22)) < 0.1, 'the Clouds: Bortle 4, not 6');
+    assert.ok(left('dso:m42', bortle(17.4), 2) > 0.3, 'a telescope shows the Orion Nebula from a city');
 });
 
 test('decodeDso rejects anything but a v1 document', () => {

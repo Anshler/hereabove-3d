@@ -12,7 +12,7 @@ const DRIZZLE = [N_('light drizzle'), N_('drizzle'), N_('heavy drizzle')];
 const RAIN = [N_('light rain'), N_('rain'), N_('heavy rain')];
 const SNOW = [N_('light snow'), N_('snow'), N_('heavy snow')];
 const SHOWERS = [N_('light showers'), N_('showers'), N_('heavy showers')];
-const ICE = N_('freezing rain'), FOG = N_('fog'), STORM = N_('thunderstorm'), HAIL = N_('thunderstorm with hail');
+const ICE = N_('freezing rain'), FOG = N_('fog'), DUST = N_('dust haze'), STORM = N_('thunderstorm'), HAIL = N_('thunderstorm with hail');
 /** WMO weather codes. */
 const CODES = {
     45: FOG, 48: FOG, 51: DRIZZLE[0], 53: DRIZZLE[1], 55: DRIZZLE[2], 56: ICE, 57: ICE, 61: RAIN[0], 63: RAIN[1], 65: RAIN[2], 66: ICE, 67: ICE,
@@ -25,6 +25,7 @@ const TRACE = 0.05;
 export function weatherWords(w) {
     const wet = w.rainMmH >= TRACE, snow = w.snowCmH >= TRACE;
     const named = CODES[w.code];
+    if (w.visM != null && w.visM < 2000 && w.humidity < 0.5 && !wet && !snow) return DUST;      // (no service has a code for it here)
     if (named && (w.code < 51 || w.code >= 95 || wet || snow)) return named;
     if (snow) return SNOW[w.snowCmH < 1 ? 0 : 1];
     if (wet) return RAIN[w.rainMmH < 2.5 ? 0 : 1];

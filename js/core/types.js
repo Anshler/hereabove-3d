@@ -1,4 +1,4 @@
-// Shared type contract for Planet Location Marker v2 (SPEC §C.1).
+// Shared type contract for Hereabove 3D v2 (SPEC §C.1).
 //
 // JSDoc only: this module has no runtime code. Reference the types from other modules with
 // `/** @typedef {import('../core/types.js').AppState} AppState */` or inline

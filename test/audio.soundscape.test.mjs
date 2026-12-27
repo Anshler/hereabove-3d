@@ -1,7 +1,7 @@
 // The place's sound (js/audio/soundscape.js): which voices belong to which moment, and music that keeps still.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSoundscape, mixFor, nextNote } from '../js/audio/soundscape.js';
+import { createSoundscape, mixFor, nextNote, thunderOf } from '../js/audio/soundscape.js';
 
 const near = (a, b, e, m) => assert.ok(Math.abs(a - b) <= e, `${m}: ${a} against ${b}`);
 
@@ -26,6 +26,18 @@ test('rising leaves the street behind and meets the wind', () => {
     near(roof.crickets / street.crickets, 0.15, 0.02, 'crickets stay below');
 });
 
+test('thunder comes three seconds a kilometre later: a crack and a roll near by, a long low murmur from far', () => {
+    const near1 = thunderOf({ km: 1, bolt: true, seed: 5 }), far = thunderOf({ km: 9, bolt: false, seed: 5 });
+    near(near1.after, 2.94, 0.01, 'a kilometre');
+    near(far.after, 26.5, 0.1, 'nine');
+    assert.ok(near1.crack > 0.9 && far.crack === 0 && near1.cut > 1000 && far.cut < 200, 'the air swallows the high tones');
+    assert.ok(far.length > near1.length + 4 && near1.level > 1.5 * far.level && far.level > 0.1);
+    for (const T of [near1, far]) {
+        assert.ok(T.rolls.length > 4 && T.rolls.every((r) => r.v > 0 && r.v <= 1 && r.t < T.length) && T.rolls.at(-1).v < T.rolls[1].v + 0.3);
+        assert.deepEqual(thunderOf({ km: T === far ? 9 : 1, bolt: T !== far, seed: 5 }), T, 'the same flash, the same thunder');
+    }
+});
+
 test('the music is slow, stays in its key and leaves long silences', () => {
     let seed = 7;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -47,17 +59,44 @@ test('the music is slow, stays in its key and leaves long silences', () => {
     }
 });
 
+/** An AudioContext that makes no sound: it knows what is connected to what. */
+class Ctx {
+    constructor() { this.sampleRate = 800; this.currentTime = 0; this.destination = node(); this.state = 'suspended'; }
+    createBuffer(c, n) { const d = Array.from({ length: c }, () => new Float32Array(n)); return { duration: n / 800, getChannelData: (i) => d[i] }; }
+    resume() { this.state = 'running'; return Promise.resolve(); }
+    suspend() { this.state = 'suspended'; return Promise.resolve(); }
+    close() { return Promise.resolve(); }
+}
+const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+let sources = [];
+const node = () => {
+    const to = new Set(), n = { to, connect(t) { to.add(t); return t; }, disconnect() { to.clear(); }, start(t) { n.at = t; sources.push(n); }, stop() {} };
+    for (const k of ['gain', 'frequency', 'Q', 'pan', 'playbackRate', 'threshold', 'ratio', 'attack', 'release']) n[k] = param();
+    return n;
+};
+for (const k of ['Gain', 'BiquadFilter', 'BufferSource', 'Oscillator', 'DynamicsCompressor', 'Convolver', 'StereoPanner']) Ctx.prototype[`create${k}`] = node;
+const heard = (n, end, seen = new Set()) => n === end || (!seen.has(n) && !!seen.add(n) && [...n.to].some((m) => m && heard(m, end, seen)));
+
+test('thunder on its way stays with the storm one has left: silent at the next place, where the next storm is heard', async () => {
+    let ctx;
+    const s = createSoundscape({ Ctx: class extends Ctx { constructor() { super(); ctx = this; } } }), wait = () => new Promise((r) => setTimeout(r, 1500));
+    await s.start();
+    const strike = () => { sources = []; s.thunder({ km: 6, bolt: true, seed: 3 }); return sources.filter((n) => n.at > 15); };
+    const old = strike();
+    assert.ok(old.length && old.every((n) => heard(n, ctx.destination)));
+    s.stop();
+    await wait();
+    await s.start();
+    assert.ok(old.every((n) => !heard(n, ctx.destination)), 'not at the next place');
+    const next = strike();
+    assert.ok(next.length && next.every((n) => heard(n, ctx.destination)), 'a new storm is');
+    s.hushThunder();                                         // (another place, without leaving the sky view)
+    await wait();
+    assert.ok(next.every((n) => !heard(n, ctx.destination)) && strike().every((n) => heard(n, ctx.destination)));
+    s.dispose();
+});
+
 test('switched off while it was still starting, it stays silent', async () => {
-    const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
-    const node = () => ({ connect(t) { return t; }, disconnect() {}, start() {}, stop() {}, gain: param(), frequency: param(), Q: param(), pan: param(), playbackRate: param(), threshold: param(), ratio: param(), attack: param(), release: param() });
-    class Ctx {
-        constructor() { this.sampleRate = 800; this.currentTime = 0; this.destination = node(); this.state = 'suspended'; }
-        createBuffer(c, n) { const d = Array.from({ length: c }, () => new Float32Array(n)); return { duration: n / 800, getChannelData: (i) => d[i] }; }
-        resume() { this.state = 'running'; return Promise.resolve(); }
-        suspend() { this.state = 'suspended'; return Promise.resolve(); }
-        close() { return Promise.resolve(); }
-    }
-    for (const k of ['Gain', 'BiquadFilter', 'BufferSource', 'Oscillator', 'DynamicsCompressor', 'Convolver', 'StereoPanner']) Ctx.prototype[`create${k}`] = node;
     const s = createSoundscape({ Ctx }), starting = s.start();
     s.stop();
     assert.equal(await starting, false);

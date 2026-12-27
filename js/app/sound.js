@@ -21,6 +21,8 @@ export function soundScene({ snap, weather: w, eyeM, counts: c, monthLocal }) {
         sunAltDeg: snap?.observer?.sunAltDeg, eyeM, urban,
         green: Number.isFinite(c?.trees) ? Math.min(1, c.trees / 900) : 1 - 0.65 * urban,
         water: Number.isFinite(c?.waterM) ? Math.min(1, Math.max(0, 1 - c.waterM / 160)) : 0,
+        // Surf (render/sea.js): it carries far, and more the higher it breaks.
+        surf: c?.surf ? Math.min(1, 0.8 * Math.sqrt(c.surf.hs)) / (1 + (c.surf.m / 140) ** 2) : 0, waveS: c?.surf?.t ?? 8,
         // In the tropics it is always summer; in the south, half a year later.
         month: Math.abs(lat) < 20 ? 6.5 : lat < 0 ? (monthLocal + 6) % 12 : monthLocal,
         ...(w ? { windMs: w.windMs, rainMmH: w.rainMmH, tempC: w.tempC, snow: Math.min(1, w.snowDepthM / 0.08 + w.snowCmH) } : { rainMmH: 0, snow: 0 }),
@@ -73,6 +75,9 @@ export function bindSound({ store, bus, getSnap, getScenery, win = window, load 
     store.subscribe((s) => s.display.music, (v) => scape?.setMusic(v));
     store.subscribe((s) => s.display.volume, (v) => scape?.setVolume(v / 100));
     bus.on('weather', (w) => { weather = w; feed(true); });
+    // (Lightning: render/storm.js. The thunder takes its time.)
+    bus.on('flash', (f) => { if (scape?.on) scape.thunder(f); });
+    store.subscribe((s) => `${s.observer.latDeg}|${s.observer.lonDeg}|${s.view.wx}`, () => scape?.hushThunder?.());
     bus.on('eye', (e) => { eyeM = e.eyeM; feed(true); });
     bus.on('readout', () => { if (performance.now() - last > 2500) feed(); });
     doc?.addEventListener?.('visibilitychange', () => scape?.hush(doc.hidden));

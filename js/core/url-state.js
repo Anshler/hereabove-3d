@@ -23,7 +23,8 @@
 // read, never written. `lang` (en, vi: core/i18n.js LOCALES) picks the interface's language for
 // this visit without saving it (Display's Language saves a choice); like `debug=1`, the address bar
 // keeps it. `up` is the sky view's eye height in metres (1.7–400), written in sky view above 2.2 m.
-// `wx` is imagined weather (core/weather-taste.js TASTES): written only into a link shared with it on purpose.
+// `wx` is imagined weather (core/weather-taste.js TASTES): in the address bar while it is on screen, so that a reload keeps it;
+// the Share menu's plain link leaves it out, 'Share link with this weather' has it.
 //
 // parseHash never throws: values are validated, clamped (time, elevation, camera) or dropped, and
 // every key that was present but not usable as written is listed in `invalid` (for the
@@ -32,7 +33,7 @@
 // short; `t` is omitted while Live.
 
 import { MIN_MS, MAX_MS, snapRate } from './clock.js';
-import { DEFAULT_STATE, SKY_DARK_SETTINGS, AURORA_SETTINGS, VANTAGE_SETTINGS, VIEW_MODES, HOST_DEFAULT, PANELS, PANEL_ALIASES, EYE_M } from './store.js';
+import { DEFAULT_STATE, imaginedWeather, SKY_DARK_SETTINGS, AURORA_SETTINGS, VANTAGE_SETTINGS, VIEW_MODES, HOST_DEFAULT, PANELS, PANEL_ALIASES, EYE_M } from './store.js';
 import { canonTz, daysInMonth } from './tz.js';
 import { isTourId } from './tour-catalog.js';
 import { normalizeSelectionId, isSelectionId } from './selection.js';
@@ -634,7 +635,11 @@ export function bindUrl({ win, store, clock, getCam, onExternalChange, minInterv
             return null;
         }
     };
-    const build = () => serializeHash({ state: store?.get?.(), clock, cam: readCam(), extra });
+    const build = () => {
+        const state = store?.get?.();
+        extra.wx = state ? imaginedWeather(state) : undefined;
+        return serializeHash({ state, clock, cam: readCam(), extra });
+    };
 
     let last = build();
     let lastWriteAt = -Infinity;

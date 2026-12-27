@@ -2,7 +2,7 @@
  * Meteors in sky view (ROADMAP meteor-showers): the radiants of the showers near their maximum and
  * illustrative meteors streaking away from them, plus a sporadic background.
  *
- *   createMeteors(rc, {clock, store, reducedMotion, onAnchors}) → RenderModule & {anchors(), stats()}
+ *   createMeteors(rc, {clock, store, reducedMotion, onAnchors, onPicture}) → RenderModule & {anchors(), stats()}
  *
  * Rates. Each snapshot sets every source's hourly rate for this observer: the shower's ZHR on the
  * date (astro/meteors.js zhrAt), the radiant's altitude and the limiting magnitude of this sky
@@ -20,9 +20,10 @@
  * there are none. Frames are requested (rc.invalidate) only while a streak is in the air: between
  * meteors the sky is still and the loop idles, so a quiet night costs nothing.
  *
- * Composite (any tier; the clock paused, or reduced motion): the meteors of the last hour of
- * simulated time are drawn at once, star-aligned, as a stacked meteor photograph converging on
- * the radiant. It is static, so it needs no frames of its own.
+ * A stopped clock (or reduced motion) shows an instant, and at an instant there is no meteor in the sky. But
+ * on a shower's night (astro/meteors.js pictured; the Events tab stops the clock there) and in a long exposure
+ * the last hour's are drawn at once, star-aligned, as a stacked photograph converging on the radiant, whose
+ * label says what it is, as does `onPicture` (a notice, main.js). Static, so it needs no frames of its own.
  *
  * Geometry: every meteor runs along a great circle away from its radiant (a straight line in the
  * perspective projection), starting ψ 3°…100° from it, foreshortened (length ∝ sin ψ); only meteors
@@ -39,7 +40,7 @@ import { createLineLayer } from './sky.js';
 import { t } from '../core/i18n.js';
 import {
     SHOWERS, SPORADIC_HR, SPORADIC_R, RADIANT_MARK_FRACTION, BUCKET_MS, solarLonFromScene, showerValid, zhrAt,
-    radiantAt, meteorLimitMag, hourlyRate, hash01, poissonCount, meteorShape, sampleMagnitude, meteorAlpha,
+    radiantAt, meteorLimitMag, hourlyRate, pictured, hash01, poissonCount, meteorShape, sampleMagnitude, meteorAlpha,
 } from '../astro/meteors.js';
 
 const DEG = Math.PI / 180;
@@ -49,6 +50,8 @@ const POOL = { low: 0, medium: 48, high: 64, max: 96 };
 /** Composite capacity per tier. */
 const COMPOSITE_CAP = { low: 96, medium: 192, high: 256, max: 256 };
 const COMPOSITE_MS = 60 * 60e3;
+/** The picture comes up in this long (s). */
+const PICTURE_S = 0.9;
 /** Most launches per wall-clock second (the rate × clock speed is capped here). */
 export const LIVE_CAP_PER_S = 2.5;
 /** No meteors above this clock rate (the sky would be a blur of them). */
@@ -84,7 +87,7 @@ function basis(R, e1, e2) {
 
 /**
  * @param {any} rc render context
- * @param {{clock?:any, store?:any, reducedMotion?:boolean, onAnchors?:()=>void}} [deps]
+ * @param {{clock?:any, store?:any, reducedMotion?:boolean, onAnchors?:()=>void, onPicture?:()=>void}} [deps]
  */
 export function createMeteors(rc, deps = {}) {
     const { clock = null, store = null } = deps;
@@ -110,7 +113,7 @@ export function createMeteors(rc, deps = {}) {
     // Sources: the showers and the sporadic background (index NS).
     const src = Array.from({ length: NS + 1 }, (_, i) => ({
         on: false, rateH: 0, zhr: 0, r: i < NS ? SHOWERS[i].r : SPORADIC_R, v: i < NS ? SHOWERS[i].v : 40,
-        tint: i < NS ? clamp01((SHOWERS[i].v - 20) / 50) : 0.5, mark: false,
+        tint: i < NS ? clamp01((SHOWERS[i].v - 20) / 50) : 0.5, mark: false, night: false,
         dir: new Float64Array(3), e1: new Float64Array(3), e2: new Float64Array(3),
     }));
     const rd = { raDeg: 0, decDeg: 0 };
@@ -135,6 +138,8 @@ export function createMeteors(rc, deps = {}) {
     let liveCount = 0;
     let compositeCount = 0;
     let compositeKey = '';
+    /** A shower's night (a stopped clock shows its hour's picture), and how far that is up, 0…1. */
+    let showerNight = false, picture = 0;
     let launched = 0;
 
     // Radiant markers and their label anchors (live dirS vectors, rebuilt when the set changes).
@@ -203,12 +208,13 @@ export function createMeteors(rc, deps = {}) {
         const year = new Date(snap.tMs).getUTCFullYear();
         let key = '';
         let nMark = 0;
+        showerNight = false;
         for (let i = 0; i < NS; i++) {
             const sh = SHOWERS[i], S = src[i];
             const zhr = Number.isFinite(lam) && showerValid(sh, year) ? zhrAt(sh, lam) : 0;
             S.zhr = zhr;
             S.on = zhr >= 0.5;
-            S.mark = false;
+            S.mark = S.night = false;
             if (!S.on) { S.rateH = 0; continue; }
             radiantAt(sh, lam, rd);
             const a = rd.raDeg * DEG, d = rd.decDeg * DEG;
@@ -216,7 +222,9 @@ export function createMeteors(rc, deps = {}) {
             basis(S.dir, S.e1, S.e2);
             const alt = Math.asin(Math.max(-1, Math.min(1, S.dir[0] * up[0] + S.dir[1] * up[1] + S.dir[2] * up[2]))) / DEG;
             S.rateH = hourlyRate(zhr, alt, lm, sh.r);
-            if (zhr >= RADIANT_MARK_FRACTION * sh.zhr && nMark < MAX_RADIANTS) {
+            S.night = pictured(sh, zhr, S.rateH);
+            showerNight ||= S.night;
+            if ((S.night || zhr >= RADIANT_MARK_FRACTION * sh.zhr) && nMark < MAX_RADIANTS) {
                 S.mark = true;
                 markDir[nMark][0] = S.dir[0]; markDir[nMark][1] = S.dir[1]; markDir[nMark][2] = S.dir[2];
                 nMark++;
@@ -272,6 +280,20 @@ export function createMeteors(rc, deps = {}) {
         marks.commit();
     }
 
+    const radiantText = (i) => (picture > 0 && src[i].night
+        ? t('{shower} radiant · an hour of meteors in one picture', { shower: t(SHOWERS[i].name) }) : t('{shower} radiant', { shower: t(SHOWERS[i].name) }));
+
+    /** The hour's picture is up, or gone: the radiants' names say so. */
+    function setPicture(k) {
+        const was = picture > 0;
+        picture = k;
+        if (was === k > 0) return;
+        for (const a of anchorList) a.text = radiantText(SHOWERS.findIndex((s) => a.id === `radiant:${s.id}`));
+        if (!anchorList.length) return;
+        try { deps.onAnchors?.(); } catch { /* the labels refresh on their own later */ }
+        if (k > 0 && showerNight) try { deps.onPicture?.(); } catch { /* a remark, no more */ }
+    }
+
     /** The rings and the label anchors, when the set of marked radiants changes. */
     function buildMarks(n) {
         anchorList = [];
@@ -282,7 +304,7 @@ export function createMeteors(rc, deps = {}) {
             if (!S.mark) continue;
             const sh = SHOWERS[i];
             anchorList.push({
-                id: `radiant:${sh.id}`, text: t('{shower} radiant', { shower: t(sh.name) }), kind: 'trail', priority: 58, color: RADIANT_COLOR,
+                id: `radiant:${sh.id}`, text: radiantText(i), kind: 'trail', priority: 58, color: RADIANT_COLOR,
                 dirS: markDir[m], offsetPx: [10, -12], ariaLabel: t('{shower} radiant: the shower’s meteors seem to come from here', { shower: t(sh.name) }),
                 interactive: false,
             });
@@ -415,15 +437,17 @@ export function createMeteors(rc, deps = {}) {
         const stars = fi.exposure && Number.isFinite(fi.exposure.stars) ? clamp01(fi.exposure.stars * 1.5) : 1;
         marks.mesh.material.visible = sky && !exposing && markKey !== '' && sunAltDeg < -4;
         marks.uniforms.uAlpha.value = 0.5 * clamp01((skyBlend - 0.5) / 0.3);
-        streaks.uniforms.uAlpha.value = stars;
 
         const simMs = Number.isFinite(clock?.tMs) ? clock.tMs : simNowMs;
         const rate = clock && clock.playing && Number.isFinite(clock.rate) ? clock.rate : 0;
         const nowS = Number.isFinite(fi.timeS) ? fi.timeS : performance.now() / 1000;
         const live = sky && dark && poolCap > 0 && !reduced && rate !== 0 && Math.abs(rate) <= LIVE_MAX_RATE;
-        const composite = sky && dark && !live && (rate === 0 || reduced) && (COMPOSITE_CAP[tier] ?? 0) > 0;
+        const composite = sky && dark && !live && (rate === 0 || reduced) && (showerNight || exposing) && (COMPOSITE_CAP[tier] ?? 0) > 0;
+        const dt = Number.isFinite(lastWallS) ? Math.min(0.1, Math.max(0, nowS - lastWallS)) : 0;
+        if (!composite) setPicture(0);
 
         if (live) {
+            streaks.uniforms.uAlpha.value = stars;
             if (compositeCount) { streaks.setCount(0); compositeCount = 0; compositeKey = ''; }
             if (Number.isFinite(lastSim) && simMs !== lastSim) {
                 // A step or a scrub while playing moves sim time far beyond what the rate explains in
@@ -451,6 +475,9 @@ export function createMeteors(rc, deps = {}) {
                 buildComposite();
             }
             streaks.mesh.material.visible = compositeCount > 0;
+            // (The first frame of a rest may come long after the last: it only starts the clock.)
+            if (picture < 1) { setPicture(reduced || exposing ? 1 : Math.min(1, Math.max(picture, 1e-3) + dt / PICTURE_S)); invalidate(); }
+            streaks.uniforms.uAlpha.value = stars * picture * picture * (3 - 2 * picture);
         } else {
             if (compositeCount) clearStreaks();
             streaks.mesh.material.visible = false;

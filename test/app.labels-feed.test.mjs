@@ -90,6 +90,9 @@ test('labelBelow: with the landscape on, sky view tests the apparent upper limb 
     assert.ok(upper > 0 && upper < 0.3, `upper limb ${upper}°`);
     assert.equal(labelBelow(sun, true, flatHills(upper + 0.05)), true, 'behind the hills');
     assert.equal(labelBelow(sun, true, flatHills(upper - 0.05)), false, 'just above them');
+    const low = { ...sun, above: false, altDeg: -1 };
+    assert.equal(labelBelow(low, true, flatHills(-1.8)), false, 'from a mountain the Sun is up until the sea\'s edge');
+    assert.equal(labelBelow(low, true, flatHills(-0.04)), true, 'on a plain it is not');
     assert.equal(labelBelow(sun, false, flatHills(5)), false, 'orbit view ignores the landscape');
     const off = flatHills(5);
     off.enabled = false;
@@ -316,4 +319,23 @@ test("'system' mode: bodies sit on the orrery's points, an Earth label replaces 
     assert.equal(earth.posS, pts.earth);
     assert.ok(earth.priority > list.find((a) => a.id === 'sun').priority, 'the Earth wins over the Sun and Moon');
     assert.ok(ids.includes('star:32349') || list.some((a) => a.kind === 'star'), 'star names stay');
+});
+
+test('a faint patch is named only where the sky leaves something of it to see', () => {
+    const REEF = { latDeg: -24.63, lonDeg: -70.4, elevM: 2600, tz: 'America/Santiago', name: 'Paranal', country: 'CL', source: 'url' };
+    const named = (iso, zenithR, fov) => {
+        const s = snapAt(iso, REEF), st = state({ observer: REEF, view: { mode: 'sky', earthLock: true }, layers: { ...state().layers, deepSky: true } });
+        s.skyglow = { ...s.skyglow, zenithR };
+        s.extrasVersion = 1;
+        const patch = { id: 'dso:test', name: 'A nebula', layer: 'deepSky', skyOnly: true, nightMag: 3, nightGlow: 1.5 }, up = { present: true, dirS: new Float64Array(s.observer.upS), altDeg: 80, azDeg: 0, above: true };
+        const extras = { version: 1, ids: () => [patch.id], meta: () => patch, state: () => up }, sink = { list: [] };
+        const f = createLabelsFeed({ labels: { setAnchors(l) { sink.list = l; } }, store: { get: () => st, subscribe: () => () => {} }, snap: s, getCatalog: () => CATALOG, extras });
+        f.sync({ ...camera(fov), fov }, 'sky', { starExposure: 1, magLimit: 6.5 });
+        return sink.list.find((a) => a.id === patch.id)?.hidden === false;
+    };
+    const NIGHT = '2026-06-15T04:00:00Z', DUSK = '2026-06-14T22:46:00Z';
+    assert.equal(named(NIGHT, 1, 60), true, 'a dark night');
+    assert.equal(named(NIGHT, 40, 60), false, 'over a city');
+    assert.equal(named(DUSK, 1, 60), false, 'in twilight, Sun at -10 degrees');
+    assert.equal(named(NIGHT, 25, 60) === false && named(NIGHT, 25, 4), true, 'a telescope brings it back');
 });

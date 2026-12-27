@@ -4,8 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeTile, polygonsOf, ringArea2 } from '../js/geo/mvt.js';
 import {
-    WALLS_N, soilOf, DETAIL, SECTORS, LAYERS, tilePlan, decodeTerrarium, triangulate, toHalf, openSpot, buildSite, skyline, fromShortbread,
+    WALLS_N, soilOf, DETAIL, SECTORS, LAYERS, tilePlan, firstTiles, dropBlanks, decodeTerrarium, triangulate, toHalf, openSpot, sightOf, buildSite, skyline, fromShortbread,
+    soakMap, SOAK_N, SOAK_M,
 } from '../js/geo/scenery.js';
+import { band, regionOf } from '../js/geo/town.js';
+import { dipDeg } from '../js/geo/horizon.js';
 
 const close = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b} ± ${tol}, got ${a}`);
 
@@ -57,6 +60,7 @@ test('decodeTile reads the wanted layers: tags of every kind, polygons with hole
     assert.deepEqual(t.building[0].tags, { render_height: 21, hide_3d: false, colour: '#a0b0c0' });
     assert.deepEqual(t.building[0].rings[0], [0.25, 0.25, 0.375, 0.25, 0.375, 0.375, 0.25, 0.375]);
     assert.deepEqual(t.transportation[0].rings, [[0, 0, 1, 0.5]]);
+    assert.deepEqual(decodeTile(bytes, new Set(['building']), new Set(['colour'])).building[0].tags, { colour: '#a0b0c0' }, 'only the tags asked for');
     assert.throws(() => decodeTile(bytes.subarray(0, 40), LAYERS), RangeError, 'truncated');
 });
 
@@ -136,6 +140,31 @@ test('openSpot: never inside a building or in water when open ground is near; a 
     assert.ok(Math.max(Math.abs(e2), Math.abs(n2)) > 60, `ashore (${e2}, ${n2})`);
 });
 
+test('openSpot: at the edge of a street, looking down it, in the shade; never by the water or in a park', () => {
+    const box = (x0, y0, x1, y1) => [x0, y0, x1, y0, x1, y1, x0, y1], st = regionOf(48.86, 2.35), way = (cls, ax, ay, bx, by) => {
+        const l = Math.hypot(bx - ax, by - ay), w = { cls, rank: 3, bridge: false, pts: [ax, ay, bx, by] };
+        w.segs = [{ from: 0, half: 4, cls, way: w, line: [ax, ay, bx, by, l], rings: band(ax, ay, bx, by, l, 4) }];
+        return w;
+    };
+    // A long street to the south-east between houses, a short one across it.
+    const turn = (x, y) => [(x + y) * Math.SQRT1_2, (y - x) * Math.SQRT1_2], T = (r) => r.flatMap((v, i) => (i % 2 ? [] : turn(v, r[i + 1])));
+    const long = way('minor', ...turn(-250, 0), ...turn(280, 0)), short = way('minor', ...turn(0, -40), ...turn(0, 40)), ways = [long, short];
+    const buildings = [-1, 1].flatMap((s) => Array.from({ length: 24 }, (_, i) => ({ min: 0, h: 12, rings: [T(s > 0 ? box(-240 + i * 20, 9, -224 + i * 20, 22) : box(-240 + i * 20, -22, -224 + i * 20, -9))] })));
+    const map = { buildings, water: [], green: [], ways, roads: ways.flatMap((w) => w.segs) }, spot = openSpot(map, 48.86, st), [e, n, az, side] = spot;
+    assert.equal(spot.length, 4);
+    close(az, 135, 5, 'down the long street, on the side of the Sun');
+    const along = (e - n) * Math.SQRT1_2, off = (e + n) * Math.SQRT1_2;
+    assert.ok(Math.abs(off) > 2.5 && Math.abs(off) < 7 && Math.abs(along) > 8 && Math.abs(along) < 110, `at its edge, off the junction (${along.toFixed(1)}, ${off.toFixed(1)})`);
+    assert.equal(Math.sign(off), side, 'left of it is north-east');
+    assert.deepEqual(openSpot(map, 48.86, st), spot, 'the same place, the same spot');
+    assert.equal(openSpot({ ...map, water: [[T(box(-20, -7, 20, 7))]] }, 48.86, st).length, 2, 'who asks for the water stays there');
+    assert.equal(openSpot({ ...map, green: [Object.assign([box(-50, -50, 50, 50)], { kind: 3 })] }, 48.86, st).length, 2, 'or for the park');
+    // What stands tall leaves the vanishing point open.
+    const clear = sightOf(135), P = turn;
+    assert.ok(!clear(...P(30, 0.5)) && clear(...P(30, 9)) && clear(...P(-10, 0)) && !clear(...P(30, 6), 5));
+    assert.ok(sightOf()(5, 5), 'no street, nothing to keep open');
+});
+
 /** A site at 0°N 0°E: flat land at `ground` m, with buildings given in metres (x east, y north). */
 function site(buildings, { ground = 100, tier = 'low', dem, layers = {} } = {}) {
     const lat = 0.0003, lon = 0.0003, plan = tilePlan(lat, lon, tier);
@@ -207,6 +236,21 @@ test('skyline: a tower subtends its true angle at its true bearing, less from hi
     assert.ok(street[Math.floor(halfWidth) - 1] > 20 && street[Math.ceil(halfWidth) + 2] === 0, 'as wide as the wall');
 });
 
+test('skyline: from a height the horizon is the sea\'s edge below eye level, where the land lets it be', () => {
+    const s = site([], { tier: 'low', dem(t) { t.data.fill(0); } });
+    const from = (groundM) => {
+        const pos = s.terrain.pos.slice();
+        for (let i = 2; i < pos.length; i += 3) if (Math.hypot(pos[i - 2], pos[i - 1]) > 15) pos[i] -= groundM;      // a peak in the sea
+        return skyline({ terrain: { ...s.terrain, pos }, edges: null, groundM }, 1.7, new Float32Array(360));
+    };
+    close(dipDeg(3700), 1.8, 0.05, 'from 3700 m');
+    close(dipDeg(500), 0.66, 0.05, 'from 500 m');
+    for (const a of from(3700)) close(a, -1.8, 0.05, 'round a peak');
+    // On a plain at the same height it is hardly below: the plain hides the rest.
+    const plain = skyline({ terrain: s.terrain, edges: null, groundM: 3700 }, 1.7, new Float32Array(360));
+    assert.ok(plain.every((a) => a < 0 && a > -0.1), `on a plain ${plain[0]}`);
+});
+
 test('terrain: every vertex is finite, the mesh is seen from above, and hills rise into the skyline', () => {
     const s = site([], {
         tier: 'low',
@@ -247,6 +291,30 @@ test('street lamps follow built-up streets only and never stand inside a buildin
     }
 });
 
+test('a wet street knows its lamps: nearest first, how far their light runs toward the viewer, none from behind a house', () => {
+    const s = site([{ h: 12, rings: [slab(-160, 14, 160, 30)] }], { layers: {} }), sight = s.near.sight;
+    assert.ok(sight instanceof Float32Array && sight.length % 4 === 0 && sight.length <= 4 * 96);
+    let last = 0;
+    for (let i = 0; i < sight.length; i += 4) {
+        const l = Math.hypot(sight[i], sight[i + 1]);
+        assert.ok(l >= last - 1e-3, 'nearest first');
+        assert.ok(sight[i + 3] === 1e4 || (sight[i + 3] > 6 && sight[i + 3] < l), 'to the viewer and on, or to the wall between');
+        last = l;
+    }
+    assert.equal(s.far.sight, null, 'once is enough');
+});
+
+test('the soak map: dry under what hangs over the street, a pair of wheel tracks to a lane', () => {
+    const at = (m, x, y, c) => m[2 * (Math.floor((y / SOAK_M + 0.5) * SOAK_N) * SOAK_N + Math.floor((x / SOAK_M + 0.5) * SOAK_N)) + c];
+    const road = { line: [-50, 0, 50, 0, 100], foot: false, half: 3.5, way: { one: 0 } };
+    const m = soakMap([[10, 10, 16, 10, 16, 12, 10, 12]], [road, { ...road, line: [-50, 30, 50, 30, 100], foot: true }]);
+    assert.equal(m.length, 2 * SOAK_N * SOAK_N);
+    assert.ok(at(m, 13, 11, 0) > 200 && at(m, 13, 14, 0) === 0, 'under the awning, not beside it');
+    for (const y of [-2.53, -0.97, 0.97, 2.53]) assert.ok(at(m, 5, y, 1) > 80, `a track at ${y}`);
+    assert.equal(at(m, 5, 1.75, 1), 0, 'none between the wheels');
+    assert.equal(at(m, 5, 30, 1), 0, 'nobody drives on a footway');
+});
+
 test('a fine elevation tile that never came falls back to the coarse one, never to sea level', () => {
     const lat = 46.02, lon = 7.75, plan = tilePlan(lat, lon, 'high');
     for (const t of plan.dem) { t.size = 16; t.data = new Float32Array(256).fill(t.z === 8 ? 1500 : 1600); }
@@ -257,6 +325,61 @@ test('a fine elevation tile that never came falls back to the coarse one, never 
     let low = 0;
     for (let i = 0; i < s.terrain.pos.length; i += 3) if (Math.hypot(s.terrain.pos[i], s.terrain.pos[i + 1]) < 8000) low = Math.min(low, s.terrain.pos[i + 2]);
     assert.ok(low > -20, `no pit (${low.toFixed(0)} m)`);
+});
+
+test('the first glimpse stands on the ground the whole place will have, whichever elevation tiles are still on their way', () => {
+    const lat = 45.42, lon = 9.19, k = 2 ** 14, mpp = Math.cos(lat * Math.PI / 180) * 2 * Math.PI * 6378137, sin = Math.sin(lat * Math.PI / 180), cx = (lon + 180) / 360, cy = 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI);
+    const plan = tilePlan(lat, lon, 'medium'), hill = (x, y) => 300 + 90 * Math.sin(x / 3.1) * Math.cos(y / 2.3) + 25 * Math.sin(x * 2.1 + y);
+    for (const t of plan.dem) { t.size = 64; t.data = Float32Array.from({ length: 4096 }, (_, i) => (t.z === 11 ? hill(t.x * 64 + i % 64, t.y * 64 + (i >> 6)) : 300)); }
+    const houses = Array.from({ length: 60 }, (_, i) => [-300 + (i % 20) * 30, [14, -36, 90][Math.floor(i / 20)]]);
+    for (const t of plan.vec) {
+        const at = (x, y) => [(cx + x / mpp) * k - t.x, (cy - y / mpp) * k - t.y];
+        t.layers = {
+            building: houses.map(([x, y]) => ({ type: 3, tags: { render_height: 9 }, rings: [[...at(x, y), ...at(x + 18, y), ...at(x + 18, y + 14), ...at(x, y + 14)]] })), transportation: [{ type: 2, tags: { class: 'minor' }, rings: [[...at(-320, 0), ...at(320, 0)]] }],
+            landcover: [{ type: 3, tags: { class: 'wood', subclass: 'wood' }, rings: [[...at(-400, 130), ...at(400, 130), ...at(400, 400), ...at(-400, 400)]] }],
+        };
+    }
+    const whole = buildSite({ lat, lon, tier: 'medium', ...plan }), first = firstTiles(plan, lat, lon), soon = (list) => list.map((t) => (first.has(t) ? t : { z: t.z, x: t.x, y: t.y }));
+    assert.ok(plan.dem.filter((t) => t.z === 11 && !first.has(t)).some((t) => t.x < Math.floor((lon + 180) / 360 * 2048)) || plan.dem.some((t) => t.z === 11 && !first.has(t) && t.y < Math.floor(cy * 2048)), 'one to the west or the north is missing');
+    const one = buildSite({ lat, lon, tier: 'medium', ...plan, vec: soon(plan.vec), dem: soon(plan.dem), first: true });
+    assert.deepEqual(one.stand, whole.stand);
+    close(one.groundM, whole.groundM, 1e-3, 'underfoot');
+    const relief = (s) => s.near.ground.filter((_, i) => !(i % 2)), near = (list, step, m) => Array.from({ length: list.length / step }, (_, i) => list.slice(step * i, step * i + step)).filter(([x, y]) => Math.hypot(x, y) < m).map((v) => Array.from(v, (q) => q.toFixed(2)).join());
+    assert.ok(new Set(relief(whole)).size > 100, 'hills');
+    assert.deepEqual(relief(one), relief(whole), 'the ground within 256 m');
+    assert.ok(one.lamps.length > 40 && one.flora.feet.length > 500);
+    assert.deepEqual(near(one.lamps, 4, 380), near(whole.lamps, 4, 380), 'lamps');
+    assert.deepEqual(near(one.flora.feet, 5, 200), near(whole.flora.feet, 5, 200), 'trees');
+    const roofs = (s) => [...new Set(near(s.buildings.edges, 5, 380))].sort();
+    assert.ok(roofs(one).length > 100);
+    assert.deepEqual(roofs(one), roofs(whole), 'houses');
+});
+
+test('an island the satellite mosaic never saw is blank in it, not white; salt, gypsum and ice stay white, Antarctica\'s too, and nothing grows there', () => {
+    const paint = [24, 44, 77], grid = (n, of) => { const data = new Uint8Array(4 * n * n); for (let i = 0; i < n * n; i++) data.set([...of(i % n, Math.floor(i / n)), 255], 4 * i); return { w: n, h: n, data }; };
+    const isle = (r, sea) => (x, y) => (Math.hypot(x - 128, y - 128) < r ? [255, 255, 255] : sea(x, y)), known = (g) => g.data.filter((_, i) => i % 4 === 3 && g.data[i] > 1).length;
+    const raro = grid(256, isle(60, () => paint)), salt = grid(256, isle(60, (x, y) => [190 + (x * 7 + y * 3) % 23, 168, 120])), ice = grid(256, isle(60, (x, y) => [20 + (x * 5 + y) % 17, 47, 62 + (x + y * 3) % 19]));
+    assert.equal(dropBlanks([raro]), true);
+    assert.ok(raro.data[4 * (128 * 256 + 128) + 3] === 1 && raro.data[3] === 255 && raro.data[4 * (128 * 256 + 189) + 3] === 1, 'the blank and its edge are marked, the sea is not');
+    for (const g of [salt, ice]) { assert.equal(dropBlanks([g], true), false); assert.equal(known(g), 256 * 256); }
+    // Before the coarser tiles are there no edge may be in sight: by the sea it is blank all the same.
+    const white = () => grid(256, () => [255, 255, 255]);
+    assert.deepEqual([dropBlanks([white()], true), dropBlanks([white()]), dropBlanks([white(), salt], true)], [true, false, false]);
+    // And in a place: ground nobody has seen, with the painted sea about it.
+    const place = (lat, lon) => {
+        const plan = tilePlan(lat, lon, 'medium');
+        for (const t of plan.dem) { t.size = 64; t.data = new Float32Array(4096).fill(20); }
+        const k = 2 ** 11 * 256, sin = Math.sin(lat * Math.PI / 180), cx = (lon + 180) / 360 * k, cy = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * k;
+        for (const t of plan.sat) { t.size = 256; t.data = grid(256, t.z === 14 ? () => [255, 255, 255] : (x, y) => (t.z === 11 && Math.hypot(t.x * 256 + x - cx, t.y * 256 + y - cy) < 90 ? [255, 255, 255] : paint)).data; }
+        const { flora, terrain: { pos, tone } } = buildSite({ lat, lon, tier: 'medium', ...plan }), near = [];
+        for (let i = 0; i < pos.length / 3; i += 11) if (Math.hypot(pos[3 * i], pos[3 * i + 1]) < 1500) near.push(tone.slice(4 * i, 4 * i + 3));
+        assert.ok(near.length > 20);
+        return { flora, near };
+    };
+    for (const [lat, lon] of [[-21.2, -159.77], [51.38, 179.26]]) for (const c of place(lat, lon).near) assert.ok(c[0] < 130 && c[1] >= c[2], `no white ground at ${lat} (${c})`);
+    const rothera = place(-67.57, -68.13);
+    for (const c of rothera.near) assert.ok(c[0] > 200 && c[2] > 200, `ice (${c})`);
+    assert.equal(rothera.flora, null);
 });
 
 test('unmapped heights are estimated from the district: sheds stay low, tight blocks rise, mapped heights never change', () => {

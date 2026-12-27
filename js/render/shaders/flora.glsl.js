@@ -13,12 +13,13 @@ const END = /* glsl */`
 }
 `;
 const SNOW = 'vec3(0.70, 0.74, 0.80)', GONE = 'vec4(2.0, 2.0, 2.0, 1.0)';
-/** One wind for trunks, branches, leaves and grass: gusts travel over the land. */
+/** One wind for trunks, branches, leaves and grass: gusts travel over the land, and a strong one lays everything over and holds it there. */
 const WIND_CHUNK = /* glsl */`
 uniform vec4 uWind;        // the way it blows (xy), how far it moves a loose tip (m), its clock (s)
 vec3 gust(vec2 p) {
     float t = uWind.w, g = 0.55 + 0.45 * sin(t * 0.9 - dot(p, uWind.xy) * 0.10 + 1.7 * sin(t * 0.23 + p.x * 0.021));
     vec2 v = uWind.xy * g * (0.75 + 0.30 * sin(t * 2.1 + p.x * 0.35 + p.y * 0.28)) + vec2(-uWind.y, uWind.x) * 0.20 * sin(t * 3.7 + p.y * 0.8 - p.x * 0.5);
+    v += uWind.xy * uWind.z * 0.40;
     return vec3(v, -0.12 * length(v)) * uWind.z;
 }
 `;
@@ -32,10 +33,11 @@ attribute vec4 aTint;      // colour (0.5 = as it is), and when its leaves fall
 uniform vec4 uCell[PICTURES];     // in the atlas: corner, size
 uniform vec4 uCellB[PICTURES];    // width by height, middle, 1 = lies in its own plane, kind (0 leaves, 1 clump, 2 whole tree, 3 grass, 4 on the ground)
 uniform float uBare[PICTURES];    // the same without leaves
-uniform vec4 uSeason[PLANTS];     // leaves left, gloss, what lies on the ground, how far it has turned
+uniform vec4 uSeason[PLANTS];     // leaves left, gloss, what lies on the ground, how far it has turned (under 0: how far the buds have swollen)
 uniform vec3 uDark[PLANTS], uLight[PLANTS], uTurnD[PLANTS], uTurnL[PLANTS], uBarkC[PLANTS];
 uniform vec3 uKeyDir;
-uniform float uBloom, uSnow, uWet, uLawnM, uStraw;
+uniform float uBloom, uSnow, uWet, uLawnM, uStraw, uNoon;
+uniform vec4 uFrost, uHoar;
 varying vec3 vP;
 varying vec2 vUv;
 varying vec3 vNrm, vDark, vLight, vBark;
@@ -48,20 +50,26 @@ void main() {
     int cell = int(aLook.x + 0.5), who = int(aLook.y + 0.5);
     float rnd = aLook.z / 255.0, size = exp2(aLook.w / 20.0 - 3.0), kind = uCellB[cell].w, bare = 0.0;
     vec4 S = uSeason[who];
+    float young = S.w <= 0.0 && S.x < 1.0 ? 1.0 : 0.0;     // in spring the leaves come out all over the tree at once, small
     if (who == CHERRY && cell == LEAVES && uBloom > aTint.a) cell = BLOSSOM;
+    float snow = max(uSnow, smoothstep(-150.0, 150.0, aPos.z - uHoar.y));
+    if (kind > 2.5) size = size > 1.6 * uHoar.w + 0.05 ? size - uHoar.w : 0.0;       // (what stands out of the snow; a lawn does not)
+    if (kind > 2.5) size *= uFrost.x <= 0.0 ? 1.0 : step(uFrost.x * (0.95 + 0.05 * min(length(aPos.xy) / 25.0, 1.0)), rnd) * 0.8;      // (deep snow leaves a few stalks)
     if (kind > 2.5) size *= step(aTint.a, (kind > 3.5 ? S.z * (1.0 - uSnow) : S.x) - 1e-3);
     else if (kind == 1.0 && S.x > 0.1) size *= mix(0.86, 1.0, S.x);       // (a clump buds and thins leaf by leaf: vLace)
-    else if (aTint.a >= S.x && uBare[cell] >= 0.0) {
+    else if (aTint.a * (1.0 - 0.6 * young) >= S.x && uBare[cell] >= 0.0) {
         cell = int(uBare[cell] + 0.5);
-        bare = kind < 0.5 ? 1.0 : 0.0;
-        size *= kind < 0.5 ? step(rnd, 0.5) * 1.75 : 1.0;
-    }
+        bare = kind == 2.0 ? 0.6 : 1.0;
+        size *= kind < 0.5 ? step(rnd, 0.34) * 1.9 : kind < 1.5 ? step(rnd, 0.6) * 1.15 : 1.0;      // (few and fine: the sky shows through)
+    } else if (kind < 0.5) size *= 1.0 - 0.5 * young * (1.0 - S.x);
 #ifdef CAST
     if (kind > 2.5) size = 0.0;
 #endif
     vec4 B = uCellB[cell];
     vec3 to = normalize(vec3(0.0, 0.0, uEyeM) - aPos), Y = normalize(aAxis.xyz), X, Z;
-    float roll = aAxis.w * 3.14159265 + (kind < 0.5 ? 0.22 * sin(uWind.w * 5.3 + rnd * 50.0) * min(uWind.z * 1.6, 1.0) : 0.0);
+    bool row = kind == 2.0 && B.x > 2.0;                     // a row of far trees: its fourth number is the slope it stands on
+    float roll = (row ? 0.0 : aAxis.w * 3.14159265) + (kind < 0.5 ? 0.22 * sin(uWind.w * 5.3 + rnd * 50.0) * min(uWind.z * 1.6, 1.0) + 0.3 * sin(uWind.w * 13.0 + rnd * 90.0) * smoothstep(0.4, 1.3, uWind.z) : 0.0);
+    if (kind < 1.5) Y = normalize(Y + vec3(uWind.xy, 0.0) * 0.45 * smoothstep(0.3, 1.5, uWind.z));     // (leaves stream out)
     // A whole tree seen from above leans back a little: its card has no other side to show.
     if (kind == 2.0) Y = normalize(Y - vec3(normalize(to.xy + 1e-4), 0.0) * max(to.z, 0.0) * 0.75);
     X = normalize((B.z > 0.5 ? cross(Y, vec3(0.0, 0.0, 1.0)) : cross(to, Y)) + vec3(1e-4, 1e-4, 0.0));
@@ -69,8 +77,11 @@ void main() {
     if (B.z < 0.5 && dot(Z, to) < 0.0) Z = -Z;
     X = X * cos(roll) + Z * sin(roll);
     vec2 c = position.xy;                                    // across -0.5 to 0.5, up 0 to 1
-    vec3 g = gust(aPos.xy) * (kind > 2.5 ? c.y * c.y * size * 1.4 * aCrown.w : kind > 1.5 ? c.y * c.y * 0.35 : aCrown.w);
-    vP = aPos + X * (c.x * size * B.x) + Y * ((c.y - B.y - 0.36 * bare) * size) + g;     // (bare twigs reach back to their branch)
+    vec3 g = gust(aPos.xy) * (kind > 2.5 ? c.y * c.y * size * 2.0 * aCrown.w : kind > 1.5 ? c.y * c.y * 0.35 : aCrown.w);
+    // Grass bends, it does not stretch.
+    if (kind > 2.5 && size > 0.0) { vec2 h = g.xy / (size + length(g.xy)); g = vec3(h, sqrt(max(1.0 - dot(h, h), 0.0)) - 1.0) * c.y * size; }
+    vP = aPos + X * (c.x * size * B.x) + Y * ((c.y - B.y - (kind < 0.5 ? 0.36 * bare : 0.0)) * size) + g;     // (bare twigs reach back to their branch)
+    if (row) vP.z += c.x * size * B.x * aAxis.w;
     vUv = uCell[cell].xy + uCell[cell].zw * vec2(fract(rnd * 7.0) < 0.5 || B.z > 0.5 ? c.x + 0.5 : 0.5 - c.x, c.y);
     // Its place in the crown shades it: the way out bends the normal, the way to the Sun dims the light.
     vec3 q = aCrown.xyz;
@@ -81,24 +92,28 @@ void main() {
         deep = 0.85;
     }
     float b = dot(q, uKeyDir), way = -b + sqrt(max(b * b + 1.0 - min(dot(q, q), 1.0), 0.0));
-    vIn = vec4(exp(-1.8 * way), mix(0.22, 1.0, smoothstep(0.25, 0.95, deep)), S.y + 0.8 * uWet, uSnow * (kind > 1.5 ? 0.5 : 0.9));
-    vThin = (kind > 1.5 ? 0.5 : 1.0) * (0.7 + 0.6 * fract(rnd * 17.0));
+    vIn = vec4(exp(-1.8 * way), mix(0.22, 1.0, smoothstep(0.25, 0.95, deep)), S.y + 0.8 * uWet, snow * (kind > 1.5 ? 0.5 : 0.9));
+    vThin = (kind > 1.5 ? 0.5 : 1.0) * (0.7 + 0.6 * fract(rnd * 17.0)) * (who >= PINE && who <= CYPRESS ? 0.16 : 1.0);      // (no light comes through a needle)
     float k = kind > 3.5 ? 1.0 : smoothstep(0.0, 0.45, S.w * 1.45 - rnd * 0.9);
     vec3 tint = aTint.rgb * (1.99 - 0.44 * uWet);
     vDark = mix(uDark[who], uTurnD[who], k) * tint;
     vLight = mix(uLight[who], uTurnL[who], k) * tint;
+    if (bare > 0.0) { float bud = clamp(-S.w, 0.0, 1.0) * 0.8; vDark = mix(uBarkC[who] * 0.8, vDark, bud); vLight = mix(uBarkC[who] * 1.3, vLight, bud); }
     if (kind > 2.5) {
         // The grass melts into the lawn it stands on (TERRAIN_FRAG's).
         k = kind > 3.5 ? 0.0 : smoothstep(0.25, 0.95, length(aPos.xy) / uLawnM);
         vDark = mix(vDark, mix(vec3(0.098, 0.136, 0.054), vec3(0.160, 0.130, 0.066), uStraw), k);
         vLight = mix(vLight, mix(vec3(0.140, 0.174, 0.070), vec3(0.235, 0.190, 0.092), uStraw), k);
-        vThin *= 0.72 * (1.0 - k);
+        // (… and has the lawn's light, not the leaves': CARD_FRAG)
+        vec3 undo = mix(vec3(1.0), vec3(0.88, 0.91, 1.20), uNoon);
+        vDark *= undo; vLight *= undo;
+        vThin *= (0.72 - 0.24 * uNoon) * (1.0 - k);
         vIn.xy = vec2(1.0);
     }
     vLace = kind == 1.0 && S.x > 0.1 ? 0.62 * (1.0 - S.x) : 0.0;
-    // Under snow what is left of the green is dark and cold; twigs in bud carry a haze of the leaves to come (or the last ones).
-    if (kind < 2.5) { float cold = 0.55 * uSnow; vDark = mix(vDark, vec3(dot(vDark, vec3(0.4))) * vec3(0.80, 1.0, 1.02), cold); vLight = mix(vLight, vec3(dot(vLight, vec3(0.34))) * vec3(0.80, 1.0, 1.02), cold); }
-    vBark = who == FLOWER ? rnd < 0.45 ? vec3(0.50, 0.50, 0.47) : rnd < 0.7 ? vec3(0.55, 0.37, 0.05) : rnd < 0.87 ? vec3(0.27, 0.16, 0.48) : vec3(0.50, 0.11, 0.18) : mix(uBarkC[who], vLight * 0.8, bare * 0.8 * smoothstep(0.02, 0.35, S.x));
+    // Under snow what is left of the green is dark and cold.
+    if (kind < 2.5) { float cold = 0.55 * snow; vDark = mix(vDark, vec3(dot(vDark, vec3(0.4))) * vec3(0.80, 1.0, 1.02), cold); vLight = mix(vLight, vec3(dot(vLight, vec3(0.34))) * vec3(0.80, 1.0, 1.02), cold); }
+    vBark = who == FLOWER ? rnd < 0.45 ? vec3(0.50, 0.50, 0.47) : rnd < 0.7 ? vec3(0.55, 0.37, 0.05) : rnd < 0.87 ? vec3(0.27, 0.16, 0.48) : vec3(0.50, 0.11, 0.18) : uBarkC[who];
     gl_Position = size > 0.0 ? sceneryClip(vP) : ${GONE};
 }
 `;
@@ -121,6 +136,10 @@ varying vec3 vNrm, vDark, vLight, vBark;
 varying vec4 vIn;
 varying float vThin, vLace;
 ${COVER_CHUNK}
+#if SHADOW_STEPS <= 16
+#define OPEN_SKY 0.5
+#endif
+#define LEAFY                                               // (thrown light without its looks round: leaves lie many deep)
 ${FRAG_HEAD}
 void main() {
     vec4 t = texture2D(uAtlas, vUv);
@@ -131,15 +150,29 @@ ${VIEW_CHUNK}
     vec3 bend = fract(t.g * vec3(7.13, 13.7, 29.1)) - 0.5, n0 = normalize(vNrm), n = normalize(n0 + bend * 0.75);
     float wood = smoothstep(0.35, 0.65, t.b), snow = vIn.w * smoothstep(0.02, 0.5, n0.z + 0.55 * (t.r - 0.45) + 0.25 * bend.x);
     vec3 albedo = mix(mix(vDark, vLight, clamp(t.r * 1.5 - 0.22, 0.0, 1.0)) * (0.86 + 0.28 * t.g), vBark * (0.45 + 1.1 * t.r), wood);
+    if (uFrost.x > 0.0) { albedo = mix(albedo, dot(albedo, vec3(0.33)) * vec3(0.70, 0.96, 1.12), 0.85 * uFrost.x); snow = max(snow, uFrost.x * mix(0.30, 0.92, wood) * smoothstep(-0.9, 0.3, n0.z + bend.y)); }      // (hoarfrost: every twig a white bone)
+    float sun = vIn.x > 0.03 ? sunAt(vP, n0) : 0.0;
+    snow = max(snow, uHoar.x * hoarLeft(sun) * (vIn.y > 0.99 ? 0.62 : 0.30) * (0.5 + t.r));      // (white frost: most on the grass)
     albedo = mix(albedo, ${SNOW}, snow);
+    if (uOver > 0.0) albedo = mix(albedo, vec3(dot(albedo, vec3(0.28, 0.64, 0.08))) * vec3(0.98, 1.0, 0.86), 0.34 * uOver);     // (greens go quiet under a deck)
     float nl = dot(n, uKeyDir), into = max(dot(e, uKeyDir), 0.0);
-    vec3 key = uKeyCol * (vIn.x > 0.03 ? sunAt(vP, n0) * vIn.x : 0.0), round = indirect(vP, n0) * vIn.y, lucid = vLight * (vLight.b > vLight.g ? vec3(0.98, 0.72, 0.82) : vec3(1.62, 1.86, 0.74)) * (1.0 - wood);     // (petals blush, leaves go yellow-green)
+    vec3 key = uKeyCol * sun * vIn.x, round = indirect(vP, n0) * vIn.y, lucid = vLight * (vLight.b > vLight.g ? vec3(0.98, 0.72, 0.82) : vec3(1.62, 1.86, 0.74)) * (1.0 - wood);     // (petals blush, leaves go yellow-green)
+    // By day a crown is two colours: yellow where the Sun is in it, blue-green where only the sky is.
+    float noon = uNoon * (1.0 - wood) * (1.0 - snow);
+    key *= mix(vec3(1.0), vec3(1.14, 1.10, 0.80), noon);
+    round *= mix(vec3(1.0), vec3(0.92, 1.30, 1.18), noon);
     if (vLight.b > vLight.g) key *= 0.62;                     // (white petals would burn out in the Sun, as white walls would)
+    round *= mix(vec3(1.0), vec3(0.80, 0.70, 0.84), uGold.x * (1.0 - snow));     // (a low Sun's crowns: dark in their depth, gold at their rim)
     // On its face, wrapped round; and through it, most where one looks into the Sun.
-    float through = (0.10 + 0.30 * max(-nl, 0.0) + 0.62 * pow(max(into, 0.0), 6.0)) * smoothstep(0.10, 0.95, t.r) * (0.55 + 0.9 * fract(t.g * 3.3)) * (1.0 - 0.8 * snow) * vThin;
+    float through = (0.10 + 0.30 * max(-nl, 0.0) + 0.62 * pow(max(into, 0.0), 6.0)) * smoothstep(0.10, 0.95, t.r) * (0.55 + 0.9 * fract(t.g * 3.3)) * (1.0 - 0.8 * snow) * vThin * (1.0 + 0.55 * noon);
     vec3 c = key * (albedo * max(nl * 0.80 + 0.20, 0.0) + lucid * through) + round * (albedo * (0.62 + 0.76 * t.r) + lucid * 0.09);
     // Glossy leaves catch the Sun, one here and one there.
     c += key * pow(max(dot(normalize(uKeyDir - e), normalize(n0 + bend * 1.5)), 0.0), 42.0) * vIn.z * (0.10 + 0.25 * snow) * (1.0 - wood);
+    // Before a burning sky every leaf has a rim of it, and lets it through.
+    if (uGold.x > 0.0) {
+        float back = pow(max(dot(e, normalize(vec3(uGlow.xy, 0.12))), 0.0), 5.0) * smoothstep(mix(-0.80, -0.22, smoothstep(10.0, 40.0, r)), 0.04, e.z);     // (grass at one's feet, crowns against the sky)
+        if (back > 0.02) c += uGoldCol * back * overRoofs(vP, uGlow.xy) * (lucid * vThin * (0.06 + 0.26 * t.r) + 0.16 * (1.0 - smoothstep(0.55, 0.95, t.a)));
+    }
     c = min(c, vec3(1.9));                                  // (no leaf is a lamp: past this the bloom would star it)
     // Close by, clear air changes nothing one could see: most of the leaves' pixels go without it.
     gl_FragColor = uReveal >= 1.0 && uNightK <= 0.0 && uOpaque > 0.5 && r * (uMist.x + uMist.z) < 0.022 ? vec4(c * uCover * uEnter * uDisplay, 1.0) : finish(c, dW, e, r, 0.0);
@@ -168,6 +201,7 @@ void main() {
 export const WOOD_FRAG = /* glsl */`
 varying vec3 vNrm, vBark, vStill;
 varying vec4 vStem;
+#define LEAFY                                               // (thrown light without its looks round: leaves lie many deep)
 ${FRAG_HEAD}
 void main() {
 ${VIEW_CHUNK}
@@ -178,7 +212,9 @@ ${VIEW_CHUNK}
     float mark = mix(0.62 + 0.76 * furrow, 1.0 - 0.72 * smoothstep(0.66, 0.80, grain(vec2(a * 1.6 + s, z * 13.0))), vStem.w);
     vec3 albedo = vBark * mix(1.0, mark, max(1.0 - smoothstep(0.004, 0.03, px), 0.35) * max(vStem.y, 0.25));
     float moss = (1.0 - vStem.w) * smoothstep(0.55, 0.8, furrow) * (1.0 - smoothstep(0.2, 2.4, z)) * smoothstep(-0.2, 0.7, n.y) * 0.45;
-    albedo = mix(mix(albedo, vec3(0.075, 0.105, 0.035), moss), ${SNOW}, uSnow * smoothstep(0.35, 0.75, n.z));
+    if (uFrost.x > 0.0) { albedo = mix(albedo, dot(albedo, vec3(0.33)) * vec3(0.72, 0.96, 1.10), 0.85 * uFrost.x); moss *= 1.0 - uFrost.x; }
+    float stuck = uFrost.x * smoothstep(0.25, 0.80, dot(n.xy, -uBlow.xy) * 0.55 + furrow * 0.8 + 0.25);
+    albedo = mix(mix(albedo, vec3(0.075, 0.105, 0.035), moss), ${SNOW}, max(uSnow * smoothstep(0.35, 0.75, n.z), stuck * 0.9));
     gl_FragColor = finish(shade(albedo, vP, n), dW, e, r, 0.0);
 ${END}`;
 
@@ -205,7 +241,7 @@ void main() {
         size = 0.68;
         wing = sin(t * 7.5 + i * 2.4) * smoothstep(-0.3, 0.5, sin(t * 0.6 + i));
     } else {
-        vec3 w = fract(aSeed.xyz + (kind < 1.5 ? vec3(uAir.xy, -t * (0.55 + 0.4 * y)) + stir * 0.5 : kind < 2.5 ? vec3(uAir.xy * 0.4, -t * 0.03) + stir * 0.4 : stir * 1.5) / box) - 0.5;
+        vec3 w = fract(aSeed.xyz + (kind < 1.5 ? vec3(uAir.xy, -t * (kind < 0.5 ? 0.55 + 0.4 * y : 0.95 + 0.6 * y)) + stir * 0.5 : kind < 2.5 ? vec3(uAir.xy * 0.4, -t * 0.03) + stir * 0.4 : stir * 1.5) / box) - 0.5;
         p = vec3(w.xy * box.xy, (w.z + 0.5) * box.z + (kind < 1.5 ? -0.3 : 0.25));
         size = (1.0 - smoothstep(0.42, 0.5, max(abs(w.x), abs(w.y)))) * (1.0 - smoothstep(0.44, 0.5, abs(w.z)));
     }
@@ -239,6 +275,7 @@ varying vec3 vNrm;
 varying vec2 vQ;
 varying vec4 vWhat;
 uniform vec3 uDriftC[2];   // petals, leaves
+#define LEAFY                                               // (thrown light without its looks round: leaves lie many deep)
 ${FRAG_HEAD}
 void main() {
     float d = length(vQ), kind = vWhat.x, x = abs(vQ.x), y = vQ.y - vWhat.w * (0.10 + 0.55 * x) * (1.0 - 0.45 * x), w = fwidth(y);

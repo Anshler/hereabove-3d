@@ -3,7 +3,7 @@
 // a stub render context and the real store, clock and snapshot.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLoop, TWINKLE_FRAME_MS, FINE_FOV_DEG } from '../js/app/loop.js';
+import { createLoop, TWINKLE_FRAME_MS, FINE_FOV_DEG, RAIN_FRAME_MS } from '../js/app/loop.js';
 import { createStore } from '../js/core/store.js';
 import { createClock } from '../js/core/clock.js';
 import { SOLAR_FILTER, SOLAR_FILTER_PLAIN } from '../js/astro/photometry.js';
@@ -23,7 +23,7 @@ const TOTALITY = Date.parse('2027-08-02T10:07:00Z'); // Sun +82°, fully covered
  */
 function run({
     tMs, frameMs = 1000 / 60, ms = 2000, twinkle = true, mode = 'sky', reducedMotion = false, stars = true, headless = false,
-    rate = 1, probeTicks = 0, playing = rate !== 1, fov = 60, lift = null, alive = null, lively = true,
+    rate = 1, probeTicks = 0, playing = rate !== 1, fov = 60, lift = null, alive = null, lively = true, rain = null, overcast = null,
 }) {
     let queue = [];
     const win = {
@@ -40,7 +40,7 @@ function run({
         status: { phase: 'ready', reducedMotion, introPlaying: false },
     });
     const clock = createClock({ tMs, playing, rate });
-    const counts = { renders: 0, idle: [], samples: [], applies: 0 };
+    const counts = { rains: [], renders: 0, idle: [], samples: [], applies: 0 };
     let probeLeft = 0;
     const governor = {
         idle(dt) { counts.idle.push(dt); },
@@ -48,9 +48,11 @@ function run({
         probe() { return probeLeft-- > 0; },
     };
     const rc = { renderer: null, camera: {}, size: { w: 100, h: 100 }, render() { counts.renders++; } };
+    // rain(s): falls, and is drawn between two frames of the scene (render/context.js renderRain).
+    if (rain) Object.assign(rc, { rain: { step() {} }, renderRain(s) { if (!rain(s)) return false; counts.rains.push(s * 1000); return true; } });
     const rig = { mode, skyBlend: mode === 'sky' ? 1 : 0, tweening: false, camera: { fov }, update() { return false; } };
     const probe = { object3d: {}, apply() { counts.applies++; } };
-    const render = headless ? {} : { rc, rig, modules: [probe], getTierCfg: () => ({ twinkle, labelCap: 40 }), lift, alive };
+    const render = headless ? {} : { rc, rig, modules: [probe], getTierCfg: () => ({ twinkle, labelCap: 40 }), lift, alive, falling: rain ? () => true : null, overcast };
     const loop = createLoop({ clock, store, bus: { emit() {} }, win, doc, governor, ...render });
     loop.start();
     // Let the boot frames (first snapshot, view mode) settle, then count.
@@ -62,7 +64,7 @@ function run({
         now += frameMs;
     };
     for (let i = 0; i < 5; i++) step();
-    counts.renders = 0;
+    counts.renders = counts.rains.length = 0;
     counts.applies = 0;
     counts.idle.length = 0;
     counts.samples.length = 0;
@@ -97,6 +99,11 @@ test('no twinkle frames when no star is visible or twinkle is off', () => {
     assert.equal(run({ tMs: NIGHT, mode: 'orbit' }).renders, 0, 'orbit view');
     assert.equal(run({ tMs: NIGHT, reducedMotion: true }).renders, 0, 'reduced motion');
     assert.equal(run({ tMs: NIGHT, stars: false }).renders, 0, 'star layer off');
+});
+
+test('under a closed deck no star twinkles; through a thin one they do', () => {
+    assert.equal(run({ tMs: NIGHT, overcast: () => 1 }).renders, 0);
+    assert.ok(run({ tMs: NIGHT, overcast: () => 0.85 }).perSecond > 25);
 });
 
 test('totality brings the stars, and their twinkle, out in a daytime sky', () => {
@@ -284,6 +291,35 @@ test('leaves and water keep the sky view moving at the twinkle\'s pace, unless s
     // 80 ms a frame: after 40 late ones the world stands still, to spare the machine.
     const slow = run({ tMs: DAY, frameMs: 80, ms: 12000, alive }).renders;
     assert.ok(slow > 30 && slow < 60, `${slow} frames, then rest`);
+});
+
+test('what looks again every few seconds is not a slow machine: after minutes of rest the surroundings still wake', () => {
+    // (An aurora not to be seen asks for one frame in four seconds, render/aurora-sky.js: 75 of them here.)
+    const wakes = (frameMs) => {
+        let tick = 0;
+        const rest = 300000 / frameMs, every = Math.round(4000 / frameMs);
+        // (The lift is asked once a tick, alive() also after a frame.)
+        return run({ tMs: DAY, frameMs, ms: 312000, lift: { update() { tick++; return false; } }, alive: () => tick > rest || tick % every === 0 }).renders;
+    };
+    near(wakes(1000 / 60), 75 + 12 * 30, 8, 'one in four seconds for five minutes, then thirty a second for twelve');
+    // On a machine that is slow they end all the same, however long it rested before.
+    const slow = wakes(80);
+    assert.ok(slow > 75 + 30 && slow < 75 + 60, `${slow} frames, then rest`);
+});
+
+test('rain falls on between two frames of the scene, at the display\'s rate and no faster than an eye needs', () => {
+    const rain = () => true;
+    for (const hz of [60, 75, 100, 120, 144, 240]) {
+        const r = run({ tMs: DAY, frameMs: 1000 / hz, rain }), all = (r.renders + r.rains.length) / 2;
+        assert.ok(r.perSecond >= 24 && r.perSecond <= 38, `${hz} Hz: ${r.perSecond} frames of the scene, as without`);
+        assert.ok(all > 55 && all < 92 && all <= hz + 1, `${hz} Hz: ${all} pictures a second`);
+        for (let i = 1; i < r.rains.length; i++) assert.ok(r.rains[i] - r.rains[i - 1] >= RAIN_FRAME_MS - 1e-6);
+        assert.deepEqual(r.samples, [], 'none of them is a sample for the governor');
+    }
+    assert.equal(run({ tMs: DAY, frameMs: 1000 / 30, rain }).rains.length, 0, 'a slow display has no room for any');
+    assert.equal(run({ tMs: DAY, rain, reducedMotion: true }).rains.length, 0);
+    const none = run({ tMs: DAY, rain: () => false });
+    assert.ok(none.rains.length === 0 && none.renders > 50, 'nothing to draw it over: the scene\'s own frames go on');
 });
 
 test('no error can stop the loop: a throwing predicate, or a throw anywhere in a frame', () => {

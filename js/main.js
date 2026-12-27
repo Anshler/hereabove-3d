@@ -1,4 +1,4 @@
-// Planet Location Marker composition root (SPEC §E.8, §C.9).
+// Hereabove 3D composition root (SPEC §E.8, §C.9).
 //
 // Boot order (no network on the critical path):
 //   1. state from URL hash → saved prefs → timezone guess → Greenwich; tier detection
@@ -30,7 +30,7 @@ import * as format from './core/format.js';
 import { LOCALES, pickLocale, setLocale, locale, t, N_ } from './core/i18n.js';
 import { loadCities, placeToObserver } from './geo/cities.js';
 import { createGeocoder, createLruCache } from './geo/geocode.js';
-import { createHorizon, openAzimuth } from './geo/horizon.js';
+import { createHorizon, openAzimuth, goldenAzimuth } from './geo/horizon.js';
 import { mapPointOfDir } from './geo/mapview.js';
 import { BODIES, isBodyId, bodyById } from './astro/bodies.js';
 import { createSnapshot, computeSnapshot } from './astro/snapshot.js';
@@ -39,6 +39,7 @@ import { isSelectionId, isExtraId } from './core/selection.js';
 import { registerExtras, registerStars } from './app/extras-setup.js';
 import { createAstroClient } from './astro/client.js';
 import { createSite, siteFor, manualSite } from './astro/skyglow.js';
+import { auroraSeen } from './astro/geomag.js';
 import { liftByRefraction } from './astro/photometry.js';
 import { guideRefs, separationDeg } from './astro/sky-guide.js';
 import { seeNow } from './astro/visibility.js';
@@ -415,22 +416,36 @@ function bindLastView(store) {
 
 /**
  * Feeds the loop the observer's light pollution (astro/skyglow.js): estimated from the cities
- * around the observer ('auto', once cities.json is in) or the chosen Sky darkness.
+ * around the observer and the globe's night map ('auto', as cities.json, the map and the ground's height
+ * come in), or the chosen Sky darkness.
  */
-function bindSkySite(store, loop, cities, cityIndexP) {
+function bindSkySite(store, loop, cities, cityIndexP, bus) {
     const site = createSite();
+    let win = null, read = null, timer = 0;
     const refresh = () => {
-        const st = store.get();
+        const st = store.get(), land = R.mods.ground?.scenery;
         try {
-            siteFor(st.observer, cities.list, st.display?.skyDark ?? 'auto', site);
+            siteFor(st.observer, cities.list, st.display?.skyDark ?? 'auto', site, win, land?.state === 'ready' ? land.groundM : st.observer.elevM);
         } catch (err) {
             console.error('[main] light-pollution estimate failed', err);
             manualSite('pristine', site);
         }
         loop.setSkySite(site);
     };
-    store.subscribe((s) => s.observer, refresh);
+    const look = async () => {
+        const o = store.get().observer, w = await read(o.latDeg, o.lonDeg);
+        if (w && store.get().observer === o) { win = w; refresh(); }
+    };
+    const moved = () => {
+        win = null;
+        refresh();
+        clearTimeout(timer);
+        if (read) timer = setTimeout(look, 250);
+    };
+    R.readLights = (r) => { read = r; look(); };
+    store.subscribe((s) => s.observer, moved);
     store.subscribe((s) => s.display?.skyDark, refresh);
+    bus.on('scenery', (s) => { if (win && s.state === 'ready') refresh(); });
     cityIndexP.then(refresh);
     refresh();
 }
@@ -470,7 +485,6 @@ async function importRenderStack() {
         bodies: import('./render/bodies.js'),
         totality: import('./render/totality.js'),
         ground: import('./render/ground.js'),
-        weather: import('./render/weather.js'),
         trails: import('./render/trails.js'),
         meteors: import('./render/meteors.js'),
         sunPath: import('./render/sunpath.js'),
@@ -606,7 +620,8 @@ async function boot() {
         observerFromDefault = observer.source === 'default' && !index;
     }
 
-    const layers = { ...DEFAULT_STATE.layers, ...(loadSavedLayers() ?? {}), ...(hash.layers ?? {}) };
+    // (Weather asked for by name, wx=, is shown even where the weather layer was last switched off.)
+    const layers = { ...DEFAULT_STATE.layers, ...(loadSavedLayers() ?? {}), ...(hash.layers ?? {}), ...((hash.wx ?? 'real') !== 'real' && { weather: true }) };
     // A vantage point (vt=) is a globe-view pose, and needs the 3D view.
     const vantage = env.can3d && (hash.vantage === 'l1' || hash.vantage === 'moon') ? hash.vantage : 'none';
     // Standing on Mars (host=mars): the sky view from an areographic site; it needs the 3D view.
@@ -752,7 +767,7 @@ async function boot() {
         onRenderFailure: (err) => enterTextMode('context-failed', err),
     });
     R.loop = loop;
-    bindSkySite(store, loop, cities, cityIndexP);
+    bindSkySite(store, loop, cities, cityIndexP, bus);
     bindHost({ store, bus, loop, extras });
     loop.setAuroraActivity(store.get().display?.aurora ?? 'typical');
     store.subscribe((s) => s.display?.aurora, (a) => loop.setAuroraActivity(a ?? 'typical'));
@@ -1175,7 +1190,7 @@ async function bootRender(ctx) {
     if (textures && m.textures.keysForTier) {
         window.addEventListener('online', () => {
             const k = m.textures.keysForTier(currentCfg);
-            settle(textures.load([...k.critical, ...k.primary, ...(readyFlag ? k.deferred : [])]));
+            settle(textures.load([...k.critical, ...k.primary, ...(readyFlag ? [...k.deferred, ...m.textures.LATE_KEYS] : [])]));
         });
     }
     R.tierSwitch = makeTierSwitch(rc, loop, textures, m.textures, currentCfg);
@@ -1184,6 +1199,11 @@ async function bootRender(ctx) {
     const keys = textures && m.textures.keysForTier ? m.textures.keysForTier(currentCfg) : { critical: [], primary: [], deferred: [] };
     const criticalP = textures ? textures.load(keys.critical) : Promise.resolve();
     const primaryP = textures ? textures.load(keys.primary) : Promise.resolve();
+    // (The night map also tells how bright the sky of the place is: bindSkySite.)
+    settle(primaryP.then(async () => {
+        const night = m.textures.nightKeyFor(currentCfg) === 'night2k' ? 'night2k' : 'night4k';
+        if (textures?.isReady(night)) R.readLights?.((await import('./render/skyglow.js')).readNightMap(m.textures.ASSETS[night].url));
+    }));
 
     // Star catalog (already decoded if sky.json beat the 3D engine here).
     let catalog = null;
@@ -1242,6 +1262,8 @@ async function bootRender(ctx) {
     R.horizon = horizon;
     /** The clouds, for what they hide: the land's light, the flare, star figures and names. */
     const clouds = () => (R.mods.weather && !R.loop?.isDisabled?.(R.mods.weather) ? R.mods.weather : null);
+    /** … and the northern lights over the place, once there are any (bindAurora). */
+    const aurora = () => (R.mods.auroraSky && !R.loop?.isDisabled?.(R.mods.auroraSky) ? R.mods.auroraSky : null);
     // Fast-time streaks: shared uniforms for the stars and planet glyphs, set by its update().
     create('streaks', m.streaks && (() => m.streaks.createStreaks(rc, { store, reducedMotion: rm })));
     const earth = create('earth', m.earth && (() => m.earth.createEarth(rc, { textures, reducedMotion: rm })), earthScene);
@@ -1255,19 +1277,18 @@ async function bootRender(ctx) {
     create('bodies', m.bodies && (() => m.bodies.createBodies(rc, { textures, horizon })), space);
     create('totality', m.totality && (() => m.totality.createTotality(rc)), space);
     const ground = create('ground', m.ground && (() => m.ground.createGround(rc, {
-        textures, horizon, reducedMotion: rm, online: !env.saveData, clouds, onScenery: (s) => bus.emit('scenery', s),
+        textures, horizon, reducedMotion: rm, online: !env.saveData, clouds, aurora, sky: () => { landWarms = true; return loadWeather(); }, onScenery: (s) => bus.emit('scenery', s),
     })));
     if (ground) {
         // The opening and trips tell the ground early that they are going down, so the place is on its way while the globe still turns.
         const update = ground.update, early = {};
         ground.update = (fi) => update(R.landing && fi?.viewMode !== 'sky' ? Object.assign(early, fi, { viewMode: 'sky' }) : fi);
     }
-    // Clouds, rain and snow in the sky view, from the real weather (bindWeather).
-    create('weather', m.weather && (() => m.weather.createWeatherLayer(rc, { reducedMotion: rm })));
     const trails = create('trails', m.trails && (() => m.trails.createTrails(rc)), earthFurnSpace);
     // Meteor showers (sky view): radiants near their peak and illustrative meteors; the radiant labels go to the feed.
     create('meteors', m.meteors && (() => m.meteors.createMeteors(rc, {
         clock, store, reducedMotion: rm, onAnchors: () => R.labelsFeed?.markDirty(),
+        onPicture: () => { if (!(R.mods.weather?.veil > 0.8)) R.notice?.('meteors', 'meteors'); },
     })), earthScene);
     // Sun paths and the analemma (sky view) and the subsolar figure-8 (globe), from the astro worker.
     create('sunPath', m.sunPath && (() => m.sunPath.createSunPath(rc, { store, request: requestSunFigures })), earthFurnSpace);
@@ -1317,7 +1338,7 @@ async function bootRender(ctx) {
         onActivate: (id) => { if (isBodyId(id)) R.actions.select(id, { fly: true }); },
     })));
     render.capture = createCapture({
-        getRc: () => R.rc, getLoop: () => R.loop, getFeed: () => R.labelsFeed, credit: () => [R.mods.ground?.scenery?.shown ? MAP_CREDIT : '', R.mods.weather?.veil > 0 || R.mods.weather?.animating ? imaginedWeather(store.get()) === 'real' ? 'Weather: Open-Meteo' : 'Weather: imagined' : ''].filter(Boolean).join(' · '),
+        getRc: () => R.rc, getLoop: () => R.loop, getFeed: () => R.labelsFeed, credit: () => [R.mods.ground?.scenery?.shown ? `${MAP_CREDIT}${R.mods.ground.scenery.found ? ' · Google · Microsoft' : ''}` : '', R.mods.weather?.veil > 0 || R.mods.weather?.animating ? imaginedWeather(store.get()) === 'real' ? 'Weather: Open-Meteo' : 'Weather: imagined' : ''].filter(Boolean).join(' · '),
     });
     // The time-lapse recorder (app/recorder.js, loaded by actions.recordVideo).
     render.video = { getRc: () => R.rc, getLoop: () => R.loop, setNow: (ms) => { R.virtualNow = Number.isFinite(ms) ? ms : null; } };
@@ -1449,14 +1470,15 @@ async function bootRender(ctx) {
         getTierCfg: () => currentCfg, horizon, mapHidden: [space, furnitureSpace],
         // A satellite up in sky view moves visibly at 1×: keep drawing (render/satellites.js).
         falling: () => clouds()?.animating === true,
-        alive: () => R.mods.ground?.alive === true && !loop.isDisabled(R.mods.ground),
-        overcast: () => clouds()?.veil ?? 0,
+        alive: () => (R.mods.ground?.alive === true && !loop.isDisabled(R.mods.ground)) || aurora()?.alive === true,
+        overcast: () => (clouds()?.shut ? 1 : clouds()?.veil ?? 0),
         liveMotion: (blend) => !!R.mods.satellites && !loop.isDisabled(R.mods.satellites) && R.mods.satellites.moving(blend),
         lift: R.lift,
     });
     R.lift.sync();
     bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, labels, labelsFeed, textures });
     bindWeather({ store, bus, clock, loop, online: !env.saveData });
+    bindAurora({ store, bus, loop, snap });
 
     // 8. Ready: the previews (or, if they failed, the maps), or 5 s, or "continue with low detail".
     const slowP = loader.slow.then(() => 'slow');
@@ -1489,7 +1511,7 @@ async function bootRender(ctx) {
     // 10. Deferred imagery once the first frames are out; not during the opening, whose picture would stand still for
     // half a second while the big maps go to the graphics card.
     Promise.resolve(filmP).then(() => idle(() => {
-        if (textures) settle(textures.load(m.textures.keysForTier(currentCfg).deferred));
+        if (textures) settle(textures.load([...m.textures.keysForTier(currentCfg).deferred, ...m.textures.LATE_KEYS]));
     }, 1500));
     // (Their files come down meanwhile: a visit that ends with the film opens whole offline too.)
     if (filmP && texPrefetch) idle(() => {
@@ -1513,9 +1535,13 @@ const NOTICES = {
     map: ['warn', N_('Buildings and streets could not be loaded: this is the bare terrain.')],
     terrain: ['warn', N_('Terrain heights could not be loaded: some ground is flatter than it should be.')],
     colour: ['info', N_('The colours of the land could not be loaded: plain ones stand in.')],
+    feet: ['info', N_('Buildings missing from the map could not be looked up: this place may be emptier than it is.')],
+    tall: ['info', N_('Building heights could not be looked up: they are estimated.')],
     weather: ['warn', N_('The weather service is not answering: the sky is shown clear.')],
+    winter: ['info', N_('The winter so far could not be looked up: lying snow and ice are estimated.')],
+    meteors: ['info', N_('This is an hour of meteors in one picture, as a camera would gather them.')],
 };
-/** One notice per failure and place; it can be raised again once the source has worked in between. */
+/** One notice per failure (or remark) and place; it can be raised again once the source has worked in between. */
 function createNotices({ store, bus }) {
     const said = {};
     return (source, problem, retry) => {
@@ -1545,26 +1571,25 @@ const WEATHER_MAX_RATE = 3600;
  * made from it (core/weather-taste.js).
  */
 function bindWeather({ store, bus, clock, loop, online }) {
-    let geo = null, wx = null, lat = NaN, lon = NaN, shown = false;
+    let geo = null, geoP = null, geoOff = false, wx = null, lat = NaN, lon = NaN, shown = false;
     const next = {}, now = {}, made = {};
     const show = (w) => {
-        if (w ? shown && !geo.weatherMoved(w, now) : !shown) return;
+        if (w ? shown && !(geo ? geo.weatherMoved(w, now) : w.code === now.code) : !shown) return;
         shown = !!w;
-        const out = w ? Object.assign(now, w) : null;
-        for (const mod of [R.mods.ground, R.mods.weather]) loop.callModule(mod, 'setWeather', out);
+        const out = R.weatherNow = w ? Object.assign(now, w) : null;
+        for (const mod of [R.mods.ground, R.mods.weather, R.mods.auroraSky]) loop.callModule(mod, 'setWeather', out);
         bus.emit('weather', out);
         loop.invalidate();
     };
     const sync = () => {
         const st = store.get(), o = st.observer, on = st.layers.weather && st.host.id === 'earth';
         if (on && st.view.mode === 'sky') {
-            if (!geo) {
-                geo = {};
-                import('./geo/weather.js').then((mod) => {
+            if (!weatherOff) loadWeather();
+            if (!geoOff) {
+                geoP ??= import('./geo/weather.js').then((mod) => {
                     geo = mod;
                     wx = mod.createWeather({ onChange: sync });
-                    sync();
-                }).catch((err) => console.error('[main] the weather could not start', err));
+                }).then(sync, (err) => { geoP = null; geoOff = true; console.error('[main] the weather could not start', err); sync(); });
             }
             if (wx && online && navigator.onLine !== false) {
                 lat = o.latDeg;
@@ -1574,18 +1599,79 @@ function bindWeather({ store, bus, clock, loop, online }) {
                     fast: clock.tweening || (clock.playing && Math.abs(clock.rate) > WEATHER_MAX_RATE),
                     groundM: site?.state === 'ready' ? site.groundM : undefined,
                 });
-                R.notice?.('weather', wx.failed ? 'weather' : null, () => { wx.retry(); sync(); });
             }
         }
         const real = on && wx && o.latDeg === lat && o.lonDeg === lon ? wx.at(clock.tMs, next) : null, taste = imaginedWeather(st);
-        show(taste === 'real' || !geo?.weatherMoved ? real : imagine(taste, real, o, clock.tMs, made));
+        if (on && st.view.mode === 'sky' && (geoOff || wx) && online && navigator.onLine !== false) {
+            R.notice?.('weather', geoOff || wx.failed ? 'weather' : null, () => { geoOff = false; wx?.retry(); sync(); });
+            R.notice?.('winter', wx?.unsure ? 'winter' : null);
+        }
+        show(taste === 'real' ? real : imagine(taste, real, o, clock.tMs, made));
     };
+    // Code that could not be had is asked for again when the sky view is entered or the network is back.
+    store.subscribe((s) => s.view.mode, () => { weatherOff = geoOff = false; });
+    window.addEventListener('online', () => { weatherOff = geoOff = false; });
     // ('scenery': the real ground's height has arrived.)
     for (const k of ['readout', 'scenery']) bus.on(k, sync);
     for (const k of ['layers', 'host', 'view', 'observer']) store.subscribe((s) => s[k], sync);
     clock.onChange((ev) => { if (ev.type !== 'jump') sync(); });
     window.addEventListener('online', sync);
     sync();
+}
+
+/**
+ * Clouds, rain and snow (render/weather.js) are for the sky view alone: their code comes with its first need, before the
+ * surroundings', whose land takes the clouds' shadows. Resolves in any case; without them the sky stays clear.
+ */
+let weatherP = null, weatherOff = false, landWarms = false;
+function loadWeather() {
+    let mod = null;
+    return weatherP ??= import('./render/weather.js').then(async (m) => {
+        const { rc, loop, store } = R;
+        mod = m.createWeatherLayer(rc, { reducedMotion: R.env.reducedMotion, onFlash: (f) => R.bus.emit('flash', f), lively: () => store.get().display?.lively !== false });
+        loop.callModule(mod, 'setQuality', currentCfg);
+        rc.scene.add(mod.object3d);
+        // Compiled before its first frame, which would wait for it. Surroundings that are on their way do that for both (warm()).
+        if (!landWarms) await rc.compile({ paced: true, quiet: true });
+        const st = store.get();
+        R.mods.weather = mod;
+        loop.replaceModule(null, mod, 'weather');
+        loop.callModule(mod, 'setQuality', currentCfg);
+        loop.callModule(mod, 'setLayers', drawnLayers(st));
+        loop.callModule(mod, 'setSelection', st.selection);
+        loop.callModule(mod, 'setHost', st.host.id);
+        if (R.weatherNow) loop.callModule(mod, 'setWeather', R.weatherNow);
+        loop.invalidate();
+    }).catch((err) => { weatherP = null; weatherOff = true; mod?.object3d?.removeFromParent(); console.error('[main] the clouds could not start', err); });
+}
+
+/** The aurora from the ground (render/aurora-sky.js): its code comes when an oval stands in the night of a sky view, or soon will. */
+function bindAurora({ store, bus, loop, snap }) {
+    let p = null, off = false;
+    const sync = () => {
+        const st = store.get();
+        if (p || off || st.view.mode !== 'sky' || st.host.id !== 'earth' || !st.layers.atmosphere || !auroraSeen(snap, 4)) return;
+        let mod = null;
+        p = import('./render/aurora-sky.js').then(async (m) => {
+            const { rc } = R;
+            mod = m.createAuroraSky(rc, { reducedMotion: R.env.reducedMotion, horizon: R.horizon });
+            loop.callModule(mod, 'setQuality', currentCfg);
+            rc.scene.add(mod.object3d);
+            await Promise.all([mod.link(), rc.compile({ paced: true, quiet: true })]);
+            R.mods.auroraSky = mod;
+            loop.replaceModule(null, mod, 'aurora');
+            loop.callModule(mod, 'setQuality', currentCfg);
+            loop.callModule(mod, 'setLayers', drawnLayers(store.get()));
+            loop.callModule(mod, 'setHost', store.get().host.id);
+            loop.callModule(mod, 'setWeather', R.weatherNow ?? null);
+            loop.invalidate();
+        }).catch((err) => { p = null; off = true; mod?.object3d?.removeFromParent(); console.error('[main] the aurora could not start', err); });
+    };
+    // Asked for again like the weather's code, and at another place, but not with every readout.
+    for (const f of [(s) => s.view.mode, (s) => s.observer]) store.subscribe(f, () => { off = false; });
+    window.addEventListener('online', () => { off = false; sync(); });
+    bus.on('readout', sync);
+    for (const k of ['view', 'layers', 'observer']) store.subscribe((s) => s[k], sync);
 }
 
 /** The longest the loader waits before the opening for the map's answer, for the street's code, and for frames to come evenly (ms). */
@@ -1769,6 +1855,10 @@ function drawnLayers(st) {
     return st.ui.expose ? photoLayers(l) : l;
 }
 
+/** How long the view takes to turn down the street of a place that has just appeared. */
+const STREET_TURN_MS = 2600;
+/** From this eye height on (m) one looks over the street, not down it. */
+const ALOFT_M = 8;
 /** Wires store changes, input and GPU events to the render stack. */
 function bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, labels, labelsFeed, textures }) {
     // Layers / selection / observer → modules. While a long exposure runs (ui.expose) the renderers
@@ -1858,16 +1948,29 @@ function bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, lab
             const own = mode === 'sky' ? R.nextLook : null;
             if (mode === 'sky') R.nextLook = null;
             const look = own ?? viewModeLook(mode, source, store.get().selection, mode === 'sky' ? skyNow() : null,
-                lastLook?.key === placeKey() ? lastLook : null);
+                lastLook?.key === placeKey() ? lastLook : null, streetLook());
             if (mode === 'sky') R.skyAim = look;
-            if (own) R.keepLook();
+            if (own || (look && look === lastLook)) R.keepLook();
             settle(rig.setMode?.(mode, { animate: !store.get().status.reducedMotion, look }));
         } catch (err) {
             console.error('[main] view change failed', err);
         }
     });
-    // A new place's streets have appeared: when they open on a wall, turn along the nearest open stretch, unless
-    // the user has aimed the view here (or something else has: a selection, tracking, a tour).
+    /** Above the roofs (a chase after the light always is) the street's walls no longer say where the light is best. */
+    const aloft = () => { const st = store.get(); return !!st.ui.chase || st.view.eyeM > ALOFT_M; };
+    /** Down the street of the place that is there, if it is the observer's and has one; the rig's default look follows it. */
+    const streetLook = () => {
+        const st = store.get(), s = R.mods.ground?.scenery?.look, o = st.observer;
+        const here = !!s && st.host.id === 'earth' && st.layers.landscape && Math.abs(s.lat - o.latDeg) + Math.abs(s.lon - o.lonDeg) < 1e-6;
+        rig.setStreet?.(here ? s : null);
+        if (!here) return null;
+        const home = rig.homeLook;
+        if (!aloft()) home.gold = (sunAz, sunAlt) => ({ azDeg: goldenAzimuth(R.horizon, sunAz, sunAlt, s.azDeg), altDeg: home.altDeg + 3, gold: true });
+        return home;
+    };
+    // A new place's streets have appeared: by day the view turns down one of them, slowly and once; a view that opens
+    // on a wall along the nearest open stretch. Unless the user has aimed the view here (or something else has: a
+    // selection, tracking, a tour).
     const notice = createNotices({ store, bus });
     R.notice = notice;
     bus.on('scenery', (s) => {
@@ -1875,20 +1978,26 @@ function bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, lab
     });
     let facedKey = '', leftLook = null;
     // The look the last place was left with: only that one may be turned (a link's or an event's own aim is not).
-    store.subscribe((s) => s.observer, () => { const v = rig.getView?.(); leftLook = v?.mode === 'sky' ? v : null; });
+    store.subscribe((s) => s.observer, () => { const v = rig.getView?.(); leftLook = v?.mode === 'sky' ? v : null; streetLook(); });
+    for (const of of [(s) => s.host, (s) => s.layers.landscape]) store.subscribe(of, streetLook);
     R.keepLook = () => { facedKey = placeKey(); };
     bus.on('scenery', ({ state }) => {
         if (state !== 'ready' || facedKey === placeKey()) return;
         const moved = facedKey !== '';
         facedKey = placeKey();
-        const st = store.get(), v = rig.getView?.(), a = R.skyAim;
-        if (v?.mode !== 'sky' || st.selection || st.view.track !== 'none' || st.ui.tour || st.ui.expose || st.ui.ruler || st.ui.aim || st.ui.scope || rig.tweening || rig.dragging) return;
+        const st = store.get(), v = rig.getView?.(), a = R.skyAim, home = streetLook(), snap1 = skyNow();
+        if (v?.mode !== 'sky' || st.selection || st.view.track !== 'none' || st.ui.tour || st.ui.expose || st.ui.ruler || st.ui.aim || st.ui.scope || rig.dragging) return;
+        const best = snap1 && home ? viewModeLook('sky', 'place', null, snap1, null, home) : null, down = !!best && (best === home || !!best.gold), street = down ? best : home;
+        // (Behind the loader nobody sees it turn.)
+        const o = { animate: readyFlag && !st.status.reducedMotion, durationMs: STREET_TURN_MS };
+        if (down && a && rig.landOn?.(street, o)) { R.skyAim = street; return; }
         const own = moved ? leftLook : a;
-        if (!own || separationDeg(own.azDeg, own.altDeg, v.azDeg, v.altDeg) >= 1) return;
-        const azDeg = openAzimuth(R.horizon, v.azDeg);
-        if (Math.abs(azDeg - v.azDeg) < 1) return;
-        R.skyAim = { azDeg, altDeg: v.altDeg };
-        settle(rig.setMode?.('sky', { animate: !st.status.reducedMotion, look: R.skyAim }));
+        if (!own || rig.tweening || separationDeg(own.azDeg, own.altDeg, v.azDeg, v.altDeg) >= 1 || (own.fovDeg && Math.abs(own.fovDeg - v.fovDeg) > 1)) return;
+        if (!down && aloft()) return;
+        const azDeg = down ? street.azDeg : openAzimuth(R.horizon, v.azDeg);
+        if (!down && Math.abs(azDeg - v.azDeg) < 1) return;
+        R.skyAim = down ? street : { azDeg, altDeg: v.altDeg };
+        settle(rig.setMode?.('sky', { ...o, look: R.skyAim }));
     });
     // Vantage points (after the view.mode subscriber, so a switch to sky view leads): the rig flies
     // there and back; the observer's furniture and the labels go as the flight starts and return
@@ -2053,7 +2162,7 @@ function bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, lab
 function restoreKeys() {
     const mod = R.texMod;
     if (!mod?.keysForTier) return null;
-    const keep = new Set();
+    const keep = new Set(mod.LATE_KEYS);
     for (const cfg of [currentCfg, R.governor?.config?.()]) {
         if (!cfg) continue;
         const k = mod.keysForTier(cfg);
@@ -2673,6 +2782,9 @@ function applyHash(p) {
     if (p.selection !== undefined) actions.select(p.selection);
     actions.setTracking?.(p.track ?? 'none');
     if (p.layers) store.set({ layers: { ...store.get().layers, ...p.layers } }, 'url');
+    // Weather by name; an address without one means the real weather, as everywhere: absent is the default.
+    if (!p.invalid?.includes('wx')) actions.setWeatherTaste?.(p.wx ?? 'real');
+    if ((p.wx ?? 'real') !== 'real') store.set({ layers: { weather: true } }, 'url');
     if (p.quality) actions.setQuality(p.quality);
     if (p.skyDark) actions.setSkyDark(p.skyDark);
     if (p.aurora) actions.setAuroraActivity(p.aurora);

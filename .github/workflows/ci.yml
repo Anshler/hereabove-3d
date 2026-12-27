@@ -71,7 +71,7 @@ jobs:
       - name: Smoke — desktop 1440×900, offline, sub-path
         run: >
           node scripts/smoke.mjs --offline --expect-ready --assert
-          --subpath=/planet-location-marker/
+          --subpath=/hereabove-3d/
           --out=smoke/desktop.png --json=smoke/desktop.json
 
       - name: Smoke — mobile 390×844 @3, offline
@@ -94,7 +94,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           node scripts/stage-site.mjs _site
-          node scripts/smoke.mjs --root=_site --subpath=/planet-location-marker/ --offline --assert --offline-reload --url='/#intro=0' \
+          node scripts/smoke.mjs --root=_site --subpath=/hereabove-3d/ --offline --assert --offline-reload --url='/#intro=0' \
             --out=smoke/offline-reload.png --json=smoke/offline-reload.json
 
       # Lose and restore the WebGL context at Medium (composer, MSAA, bloom): drawing must resume

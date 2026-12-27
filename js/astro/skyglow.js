@@ -8,7 +8,8 @@
  *  - artificial light, estimated from the populations in data/cities.json with Walker's law
  *    (1977: I = 0.01·P·d^−2.5 at 45° toward a city, relative to the natural sky) summed over
  *    cities within LP_RADIUS_KM, with a Garstang-like shape: a 16-bin azimuth dome at the horizon
- *    falling toward a zenith value;
+ *    falling toward a zenith value; under it, as a floor, the globe's night map (raiseByMap), which has
+ *    the towns the list lacks; less of both before our time (eraLight);
  *  - its summary: the zenith SQM reading (mag/arcsec²), the Bortle class and a naked-eye limiting
  *    magnitude (photometry.limitingMag).
  *
@@ -17,9 +18,9 @@
  * of a direction is 22.0 − 2.5·log10 R. js/render/shaders/skyglow.glsl.js evaluates the same model
  * per direction from snap.skyglow (uniforms); this module is its reference and feeds the panels.
  *
- * The city estimate is coarse by design: only large cities are listed (small-town glow is
- * missing), and the city-core cap and dome shape are fits, not a radiative-transfer model. The
- * Settings choice 'Sky darkness' overrides it with a Bortle class or a pristine sky.
+ * The estimate is coarse by design: only large cities are listed (Miami is not), the map saturates over
+ * city centres, and the city-core cap, the map's kernel and the dome shape are fits, not a radiative-transfer
+ * model. The Settings choice 'Sky darkness' overrides it with a Bortle class or a pristine sky.
  *
  * @module astro/skyglow
  */
@@ -240,6 +241,61 @@ export function lightPollution(latDeg, lonDeg, places, out = createSite()) {
 }
 
 /**
+ * The night map's light as sky brightness: under `dark` (linear) lie moonlit desert, snow and sea; a km² of light L
+ * adds gain·L / (1 + (d/reach)^fall) at the zenith, out to `km`. A fit, to about ±0.5 mag (docs/ASTRONOMY.md §6a).
+ */
+export const MAP_LIGHT = Object.freeze({ dark: 0.012, gain: 0.10, reach: 10, fall: 3.5, km: 150 });
+/** A distant light's dome, by bins away from it (as lightPollution's). */
+const LOBE = Float64Array.from({ length: LP_BINS }, (_, k) => Math.pow((1 + Math.cos((k * 2 * Math.PI) / LP_BINS)) / 2, 11));
+/**
+ * Raises a site's estimate to what the night map shows around it. From a height (groundM, 0 if unknown) much of
+ * the light of the valleys and coasts is scattered below.
+ * @param {number} latDeg
+ * @param {number} lonDeg
+ * @param {{rows:number, x0:number, y0:number, w:number, h:number, data:ArrayLike<number>}} win RGBA texels
+ *   (north up) of an equirectangular map `rows` high, from column x0 (it may wrap) and row y0
+ * @param {number} groundM
+ * @param {SkySite} out
+ */
+export function raiseByMap(latDeg, lonDeg, win, groundM, out) {
+    const M = MAP_LIGHT, step = 180 / win.rows, km = 111.195 * step, c = Math.max(0.05, Math.cos(latDeg * DEG)), area = M.gain * km * km * c;
+    const cx = (lonDeg + 180) / step - 0.5 - win.x0, cy = (90 - latDeg) / step - 0.5 - win.y0;
+    const above = Math.exp(-Math.max(0, groundM || 0) / 2500), far = new Float64Array(LP_BINS);
+    let zenith = 0, round = 0;
+    for (let j = 0; j < win.h; j++) {
+        for (let i = 0; i < win.w; i++) {
+            const v = win.data[4 * (j * win.w + i)] / 255;
+            const light = (v > 0.04045 ? Math.pow((v + 0.055) / 1.055, 2.4) : v / 12.92) - M.dark;
+            if (light <= 0) continue;
+            const e = (i - cx) * km * c, n = (cy - j) * km, d = Math.hypot(e, n, 0.35 * km);
+            if (d > M.km) continue;
+            const z = area * light / (1 + Math.pow(d / M.reach, M.fall)) * (1 + (above - 1) * smoothstep(8, 16, d));
+            const near = 64 / (64 + d * d), x = ((Math.atan2(e, n) / (2 * Math.PI) + 1) % 1) * LP_BINS, b = Math.floor(x);
+            zenith += z;
+            round += z * (1.6 * near + 0.857 * (1 - near));
+            far[b % LP_BINS] += 8.857 * z * (1 - near) * (1 - x + b);
+            far[(b + 1) % LP_BINS] += 8.857 * z * (1 - near) * (x - b);
+        }
+    }
+    out.zenith = Math.max(out.zenith, zenith);
+    for (let k = 0; k < LP_BINS; k++) {
+        let s = round;
+        for (let b = 0; b < LP_BINS; b++) s += far[b] * LOBE[(k - b + LP_BINS) % LP_BINS];
+        out.dome[k] = Math.max(out.dome[k], s);
+    }
+    return finishSite(out);
+}
+
+/**
+ * How much of today's artificial light there was, 0…1: none before electric streets, then some 4 % more a year.
+ * @param {number} tMs
+ */
+export function eraLight(tMs) {
+    const year = 1970 + tMs / 31556952e3;
+    return year >= 2016 || !Number.isFinite(year) ? 1 : smoothstep(1880, 1900, year) * Math.exp(0.04 * (year - 2016));
+}
+
+/**
  * A uniform site for a chosen darkness: 'pristine' (no artificial light) or a Bortle class '1'…'9'
  * at its representative SQM, the horizon 1.6× the zenith all round.
  * @param {string|number} setting
@@ -257,17 +313,20 @@ export function manualSite(setting, out = createSite()) {
 }
 
 /**
- * The site for the Settings choice: 'auto' estimates it from `places`, anything else is
+ * The site for the Settings choice: 'auto' estimates it from `places` and the night map, anything else is
  * {@link manualSite}.
  * @param {{latDeg:number, lonDeg:number}|null} observer
  * @param {ArrayLike<{lat:number, lon:number, pop:number}>|null} places
  * @param {string} setting 'auto' | 'pristine' | '1'…'9'
  * @param {SkySite} [out]
+ * @param {object|null} [win] the night map round the observer ({@link raiseByMap}), once read
+ * @param {number} [groundM] the observer's height above the sea, once known
  * @returns {SkySite}
  */
-export function siteFor(observer, places, setting, out = createSite()) {
+export function siteFor(observer, places, setting, out = createSite(), win = null, groundM = 0) {
     if (setting === 'auto' || setting === undefined || setting === null) {
-        return lightPollution(observer ? observer.latDeg : NaN, observer ? observer.lonDeg : NaN, places, out);
+        lightPollution(observer ? observer.latDeg : NaN, observer ? observer.lonDeg : NaN, places, out);
+        return win && observer ? raiseByMap(observer.latDeg, observer.lonDeg, win, groundM, out) : out;
     }
     return manualSite(setting, out);
 }
@@ -389,13 +448,15 @@ export function computeSkyglow(snap, site, out) {
     const moon = snap && snap.bodies ? snap.bodies[1] : null;
     out.k = K_V;
     if (site) {
+        // (A chosen darkness holds in every year.)
+        const era = site.auto ? eraLight(snap ? snap.tMs : NaN) : 1;
         out.setting = site.setting;
         out.auto = site.auto;
-        out.bortle = site.bortle;
-        out.siteSqm = site.sqm;
+        out.siteSqm = era < 1 ? NATURAL_SQM - 2.5 * Math.log10(1 + era * site.zenith) : site.sqm;
+        out.bortle = era < 1 ? bortleFromSqm(out.siteSqm) : site.bortle;
         out.cities = site.cities;
-        out.lpZenith = site.zenith;
-        for (let k = 0; k < LP_BINS; k++) out.lpDome[k] = site.dome[k];
+        out.lpZenith = era * site.zenith;
+        for (let k = 0; k < LP_BINS; k++) out.lpDome[k] = era * site.dome[k];
     } else {
         out.setting = 'pristine';
         out.auto = false;

@@ -43,9 +43,12 @@ float sgLp(vec3 d, float cz) {
     vec3 hz = d - uSgUp * cz;
     float e = dot(hz, uSgEast), n = dot(hz, uSgNorth);
     float az = (e == 0.0 && n == 0.0) ? 0.0 : atan(e, n);   // atan(0, 0) is undefined
-    float x = fract(az / 6.2831853 + 1.0) * 16.0;
-    int i = min(int(x), 15);
-    float hzn = mix(uSgLp[i], uSgLp[(i + 1) % 16], clamp(x - float(i), 0.0, 1.0));
+    // (A hair west of north rounds to a whole turn, bin 16, and Direct3D's compiler drops a min() that it believes
+    // fract() makes needless: read past the end, a dark streak stood in the north. The mask cannot be dropped.)
+    float x = az * 2.5464791;
+    x += x < 0.0 ? 16.0 : 0.0;
+    int i = int(x) & 15;
+    float hzn = mix(uSgLp[i], uSgLp[(i + 1) & 15], x - floor(x));
     float w = (exp(-asin(clamp(cz, 0.0, 1.0)) / 0.5934119) - 0.0708593) / 0.9291407;   // 1 → 0, horizon → zenith
     return uSgLpZen + (hzn - uSgLpZen) * w;
 }
@@ -67,21 +70,22 @@ float sgLimitMag(float R) {
 }
 // Display: natural-sky units compressed as R^0.6 (a city's R ≈ 100 or a full Moon's ≈ 40 reads as a
 // dim orange or deep blue sky; ACES's toe swallows R ≲ 5). Illustrative.
-vec3 sgDisplay(vec3 c, float sum) {
-    return c * (0.0029 * uSgDome * exp(-0.4 * log(max(sum, 1e-4))));
+vec3 sgDisplay(vec3 c, float sum, float gain) {
+    return c * (0.0029 * gain * exp(-0.4 * log(max(sum, 1e-4))));
 }
+vec3 sgDisplay(vec3 c, float sum) { return sgDisplay(c, sum, uSgDome); }
 // Sky view dome: blue Rayleigh moonlight, a white Mie aureole round the Moon, an orange
-// (sodium/LED) light dome toward the cities.
-vec3 skyglowSky(vec3 d) {
-    if (uSgDome <= 0.0) return vec3(0.0);
+// (sodium/LED) light dome toward the cities. (gain: uSgDome, or the caller's own.)
+vec3 skyglowSky(vec3 d, float gain) {
+    if (gain <= 0.0) return vec3(0.0);
     float cz = clamp(dot(d, uSgUp), 0.0, 1.0);
     vec2 m = sgMoon(d, cz);
     float lp = sgLp(d, cz);
     float sum = m.x + m.y + lp;
     if (sum <= 1e-4) return vec3(0.0);
-    // City light is warm where it is thick, near the horizon, and lets the night's blue through overhead.
-    vec3 town = mix(vec3(1.28, 0.97, 0.76), vec3(0.60, 0.80, 1.28), smoothstep(0.0, 0.36, cz));
-    return sgDisplay(m.x * vec3(0.62, 1.0, 1.75) + m.y * vec3(1.0, 0.98, 0.94) + lp * town, sum);
+    // City light is warm where it is thick, near the horizon, and lets the night's blue through overhead, a greyer one over millions.
+    vec3 town = mix(vec3(1.28, 0.97, 0.76), mix(vec3(0.60, 0.80, 1.28), vec3(0.71, 0.84, 1.17), smoothstep(10.0, 90.0, uSgLpZen)), smoothstep(0.0, 0.36, cz));
+    return sgDisplay(m.x * vec3(0.62, 1.0, 1.75) + m.y * vec3(1.0, 0.98, 0.94) + lp * town, sum, gain);
 }
 // The land under that sky: lit by the Moon (neutral) and the city lights (orange).
 vec3 skyglowGround() {

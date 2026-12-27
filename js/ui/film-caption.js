@@ -16,6 +16,7 @@ import { h, setText } from './dom.js';
 import { t, tn, N_, intl } from '../core/i18n.js';
 import { seeNow } from '../astro/visibility.js';
 import { lightNow } from '../astro/light.js';
+import { isStorm } from '../core/weather-taste.js';
 import { weatherText } from './weather.js';
 
 /** How long the title stays in space, and the arrival's words after a trip (ms). */
@@ -66,7 +67,7 @@ const LINES = {
     dusk: [N_('The blue hour'), N_('The blue hour, with {worlds} coming out')],
     night: [N_('Deep night'), N_('Deep night, with {worlds} in the sky')],
 };
-const FALLING = { rain: N_('Rain is falling'), snow: N_('Snow is falling'), fog: N_('Fog has taken the distance') };
+const FALLING = { storm: N_('A thunderstorm is passing'), rain: N_('Rain is falling'), snow: N_('Snow is falling'), fog: N_('Fog has taken the distance') };
 
 /**
  * The arrival's line about the light or the sky: what falls, else the light with up to two worlds easy to see. Pure.
@@ -74,6 +75,7 @@ const FALLING = { rain: N_('Rain is falling'), snow: N_('Snow is falling'), fog:
  */
 export function arrivalLine({ light, sunAltDeg, weather, worlds }) {
     const w = weather;
+    if (w && isStorm(w.code)) return t(FALLING.storm);
     if (w && (w.snowCmH > 0.05 || w.rainMmH > 0.05 || (w.visM ?? 1e9) < 900)) return t(FALLING[w.snowCmH > 0.05 ? 'snow' : w.rainMmH > 0.05 ? 'rain' : 'fog']);
     // (A winter noon in the north is no high Sun.)
     if (light === 'noon' && sunAltDeg < 35) return t('Soft daylight');
@@ -132,7 +134,7 @@ export function mountFilmCaption(ctx) {
         const words = c ? c.rising ? t('The Sun is rising here, right now') : t('The Sun is setting here, right now') : arrivalLine({ light: lightNow(snap.tMs, o), sunAltDeg: snap.observer.sunAltDeg, weather: ui.weather, worlds });
         show('land', place(), `${ui.fmtDate(snap.tMs, { weekday: 'long', day: 'numeric', month: 'long' })} · ${ui.fmtClock(snap.tMs)}`, words,
             // (The interface, with the credit the map asks for, is still away.)
-            store.get().status.introPlaying ? t('© OpenStreetMap · Mapterhorn · EOX · Open-Meteo') : '');
+            store.get().status.introPlaying ? (ui.credited ?? String)(t('© OpenStreetMap · Mapterhorn · EOX · Open-Meteo')) : '');
         bus.emit('announce', `${ui.placeLabel(o)}, ${ui.fmtClock(snap.tMs)}. ${words}.`);
     }
     function rest() {

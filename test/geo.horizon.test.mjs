@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     HORIZON_SAMPLES, FAR_RIDGE_MAX_DEG, SEA_SECTORS,
-    createHorizon, buildHorizon, setSkyline, openAzimuth, horizonSeed, horizonAltDeg, azimuthDeg, clearanceDeg, seaSectors,
+    createHorizon, buildHorizon, setSkyline, openAzimuth, goldenAzimuth, horizonSeed, horizonAltDeg, azimuthDeg, clearanceDeg, seaSectors,
 } from '../js/geo/horizon.js';
 import { refractionDeg } from '../js/astro/photometry.js';
 
@@ -104,6 +104,20 @@ test('azimuthDeg and clearanceDeg: north 0°, east 90°; clearance = refracted a
     close(clearanceDeg(null, d, UP, NORTH, EAST, 1), 0.2 + refractionDeg(0.2), 1e-9, 'no landscape: the mathematical horizon');
     h.enabled = false;
     close(clearanceDeg(h, d, UP, NORTH, EAST, 1), 0.2 + refractionDeg(0.2), 1e-9, 'layer off');
+});
+
+test('goldenAzimuth: into the fire where a street opens toward it, else at the walls it reaches, else down the street', () => {
+    const h = createHorizon(), n = h.n, off = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+    const line = (f) => { h.enabled = true; setSkyline(h, Float32Array.from({ length: n }, (_, i) => f(i * 360 / n))); };
+    line(() => 1);
+    assert.ok(off(goldenAzimuth(h, 255, 4), 255) <= 6, 'open land: the Sun');
+    line((a) => (off(a, 240) < 14 || off(a, 60) < 14 ? 3 : 35));
+    assert.ok(off(goldenAzimuth(h, 255, 4, 60), 240) <= 10, 'the end of the street that runs toward it');
+    // A wall before the Sun, low houses behind the viewer: those are lit.
+    line((a) => (off(a, 255) < 70 ? 9 : off(a, 75) < 60 ? 14 : 40));
+    assert.ok(off(goldenAzimuth(h, 255, 11), 255) < 70 || off(goldenAzimuth(h, 255, 11), 75) < 60);
+    line((a) => (off(a, 340) < 14 ? 4 : 50));
+    assert.ok(off(goldenAzimuth(h, 255, 3, 340), 340) <= 8, 'shut in: down the street');
 });
 
 test('openAzimuth keeps an open view, turns from a wall to the nearest gap, and does nothing without a skyline', () => {

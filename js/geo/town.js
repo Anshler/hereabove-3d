@@ -22,7 +22,7 @@ export const areaOf = (ring) => Math.abs(ringArea2(ring)) / 2;
 /** Façades, wall skins and materials: numbers the shaders know (scenery.glsl.js, town.glsl.js). */
 export const FACE = Object.freeze({ blank: 0, house: 1, flats: 2, office: 3, tower: 4, classic: 5, grid: 6 });
 export const SKIN = Object.freeze({ stucco: 0, tile: 1, brick: 2, concrete: 3, boards: 4, sheet: 5, stone: 6, panel: 7 });
-export const MAT = Object.freeze({ plain: 0, tiles: 1, seam: 2, slate: 3, skin: 4, sign: 5, vending: 6, fan: 7, lamp: 8, mirror: 9, signal: 10, solar: 11, ribs: 12, pane: 13, awning: 14 });
+export const MAT = Object.freeze({ plain: 0, tiles: 1, seam: 2, slate: 3, skin: 4, sign: 5, vending: 6, fan: 7, lamp: 8, mirror: 9, signal: 10, solar: 11, ribs: 12, pane: 13, awning: 14, drift: 16, icicle: 17 });
 export const FINE = Object.freeze({ wire: 0, paint: 1, bars: 2, lid: 3, glow: 4, pool: 5 });
 /** A wall's flags beside its façade: tall ground floor, shopfront, balconies built, balconies painted (a house: its door), pitched roof above. */
 export const BIT = Object.freeze({ tall: 8, shop: 16, balcony: 32, painted: 64, pitched: 128 });
@@ -98,6 +98,8 @@ export function regionOf(lat, lon) {
 const GN = 1536, GC = 1.5;
 /** Beyond this (m) streets keep their usual width and walls do not look for neighbours and streets. */
 const FAR = 750;
+/** Within this (m) the first glimpse of a place (scenery.js FIRST) knows all there is: what is judged by this ground alone stays as it was first seen. */
+const KNOWN = 400;
 /** A street's rank on the plan: 1 on foot, 2 lane, 3 main. */
 const RANK = { path: 1, pedestrian: 1, track: 1, service: 2, minor: 2, tertiary: 3, secondary: 3, primary: 3, trunk: 3 };
 /**
@@ -110,6 +112,8 @@ export function groundPlan(map, fill) {
     for (const b of map.buildings) { const h = clamp(b.h, 1, 255); fill(b.rings, GN, GC, (i) => { if (h > tall[i]) tall[i] = h; }); }
     const at = (a, x, y) => { const i = Math.floor(x / GC + GN / 2), j = Math.floor(y / GC + GN / 2); return i < 0 || j < 0 || i >= GN || j >= GN ? 0 : a[j * GN + i]; };
     return {
+        /** Outlines of what keeps the rain off the ground (geo/scenery.js soakMap). */
+        dry: [],
         height: (x, y) => at(tall, x, y), way: (x, y) => at(way, x, y), wet: (x, y) => at(wet, x, y),
         /** Draws the streets in, once their widths are known (fitStreets). */
         lay() { for (const q of map.roads) { const k = RANK[q.cls] ?? 0; if (k && !q.bridge && !(q.line && Math.hypot(q.line[0], q.line[1]) > FAR + q.line[4])) fill(q.rings, GN, GC, (i) => { if (k > way[i]) way[i] = k; }); } },
@@ -126,19 +130,22 @@ export function band(ax, ay, bx, by, l, half) {
 export function fitStreets(map, plan, st) {
     for (const { cls, half, rank, segs: S } of map.ways) {
         const usual = cls === 'minor' ? st.lane : half, least = Math.min(usual, rank === 3 ? 3 : 1.4);
-        const free = S.map(({ line: [ax, ay, bx, by, l] }) => {
-            const nx = -(by - ay) / l, ny = (bx - ax) / l, n = Math.min(8, Math.ceil(l / 7)), got = [];
+        const known = [], free = S.map(({ line: [ax, ay, bx, by, l] }, k) => {
+            const nx = -(by - ay) / l, ny = (bx - ax) / l, n = Math.min(8, Math.ceil(l / 7)), near = [], far = [];
             if (Math.hypot(ax, ay) > FAR + l) return usual;
             for (let i = 0; i < n; i++) {
                 const t = (i + 0.5) / n, x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
                 let d = 0.6;
                 while (d < usual + 1.2 && !plan.height(x + nx * d, y + ny * d) && !plan.height(x - nx * d, y - ny * d)) d += 0.6;
-                got.push(d - 0.9);
+                (Math.hypot(x, y) < KNOWN ? near : far).push(d - 0.9);
             }
+            const got = near.length ? near : far;
+            known[k] = near.length > 0;
             return clamp(got.sort((a, b) => a - b)[got.length >> 2], least, usual);
         });
         S.forEach((q, i) => {
-            q.half = Math.min(free[i], 0.25 * ((free[i - 1] ?? free[i]) + 2 * free[i] + (free[i + 1] ?? free[i])));
+            const beside = (j) => (free[j] === undefined || (known[i] && !known[j]) ? free[i] : free[j]);
+            q.half = Math.min(free[i], 0.25 * (beside(i - 1) + 2 * free[i] + beside(i + 1)));
             q.rings = band(...q.line, q.half);
         });
     }
@@ -224,7 +231,8 @@ export function dress(b, st, reach) {
     let c = pick(b.face === FACE.tower ? TOWERS : small ? st.houses : st.mids, r(3));
     if (/^#[0-9a-f]{6}$/i.test(b.colour)) c = rgb(b.colour.slice(1))[0].map((v, i) => c[i] + (v - c[i]) * 0.55);   // leaning toward a mapped colour
     b.rgb = shade(c, 0.90 + 0.16 * r(4));
-    b.shop = !shed && b.min === 0 && H0 > 5.5 && r(5) < (house ? st.signs * 0.15 : 0.35 + 0.6 * st.signs);
+    // Shops where the map has them; made up only in districts whose shops nobody has mapped (geo/poi.js).
+    b.shop = !shed && b.min === 0 && (b.wares ? H0 > 3.3 : H0 > 5.5 && r(5) < (b.quiet ? 0.03 : house ? st.signs * 0.15 : 0.35 + 0.6 * st.signs));
     b.roof = 'flat';
     b.eaves = b.deck = b.top;
     const q = b.box = b.dist < (b.area < 700 ? reach.roofs : reach.clutter) ? boxOf(ring, b.area) : null, simple = b.min === 0 && b.dist < reach.roofs && ring.length < 100;
@@ -253,6 +261,12 @@ export function dress(b, st, reach) {
     b.floors = shed ? 1 : clamp(Math.round((H - capOf(H, b.roof !== 'flat')) / STOREY[b.face] + 1 - (b.shop ? GROUND : 1)), 1, 250);
 }
 
+/** How far a point is from a wall (m). */
+function near(p, x, y, x2, y2, L) {
+    const t = clamp(((p.x - x) * (x2 - x) + (p.y - y) * (y2 - y)) / (L * L), 0, 1);
+    return Math.hypot(x + (x2 - x) * t - p.x, y + (y2 - y) * t - p.y);
+}
+
 /**
  * One wall's façade: [bays, floors, façade + BIT flags, skin]. Blank where a neighbour stands against it; a shop
  * where it faces a main street; balconies toward the Sun or the street; `front`: the rank of the street it faces.
@@ -269,7 +283,7 @@ export function wallOf(b, x, y, x2, y2, L, plan, st, reach, out) {
     }
     if (party > 1 || L < 1.7) kind = FACE.blank;
     if (kind !== FACE.blank) {
-        if (b.shop && L > 3.2 && (front === 3 || (front && b.seed < 0.5))) bits |= BIT.shop;
+        if (b.shop && L > (b.wares ? 2.4 : 3.2) && (b.wares ? front > 0 || b.wares.some((p) => near(p, x, y, x2, y2, L) < 2.5) : front === 3 || (front && b.seed < 0.5))) bits |= BIT.shop;
         if (kind === FACE.flats && L > 4.5 && hash(b.seed, 6.6) < st.balcony && (ny * st.south > 0.3 || front > 1)) bits |= b.near < reach.relief ? BIT.balcony : BIT.painted;
         // A house's way in: in the first of its walls that faces a street.
         if (kind === FACE.house && front && L > 3 && (b.door ??= x) === x) bits |= BIT.painted;
@@ -389,6 +403,18 @@ class Sheet {
         return this;
     }
 
+    /** A shape turned round (x, y): rows of [height, how far it reaches along (ux, uy), and across]. */
+    turned(x, y, z, rows, ux, uy, sides = 10) {
+        rows.forEach(([h, a, c], j) => {
+            const [h0, a0] = rows[Math.max(j - 1, 0)], [h1, a1] = rows[Math.min(j + 1, rows.length - 1)], l = Math.hypot(h1 - h0, a1 - a0) || 1, up = (a0 - a1) / l, out = (h1 - h0) / l;
+            for (let k = 0; k <= sides; k++) {
+                const t = k * TAU / sides, p = Math.cos(t), q = Math.sin(t), n = Math.hypot(p * c, q * a) || 1, i = this.vert(x + ux * a * p - uy * c * q, y + uy * a * p + ux * c * q, z + h, (ux * p * c - uy * q * a) / n * out, (uy * p * c + ux * q * a) / n * out, up, k * a * 0.6, h);
+                if (j && k) { const b = i - sides - 1; this.tri(b - 1, b, i); this.tri(b - 1, i, i - 1); }
+            }
+        });
+        return this;
+    }
+
     /** The finished arrays: one index with the groups' ranges, the near group last. */
     done() {
         const index = new Uint32Array(this.runs.reduce((s, r) => s + r.n, 0)), groups = [], n = this.n;
@@ -419,9 +445,9 @@ function hang(f, c, A, B, drop, width) {
         p = q;
     }
 }
-/** A small light by night, `size` m across. */
-function glow(f, x, y, z, size, c) {
-    const i = f.as(c, FINE.glow).n;
+/** A small light by night, `size` m across; `code`: a traffic signal's (streets). */
+function glow(f, x, y, z, size, c, code = 0) {
+    const i = f.as(c, FINE.glow, code).n;
     for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) f.vert(x, y, z, a, b, size / 12.7, 0, 0);
     f.tri(i, i + 1, i + 2);
     f.tri(i, i + 2, i + 3);
@@ -463,6 +489,7 @@ function roofOf(m, f, b, st, plan, tri, aerials) {
                 if (party) m.as(b.rgb, MAT.skin, b.skin); else m.as(b.tileRgb, b.cover, 1 + Math.floor(b.seed * 60));
                 m.poly(at(o, i, low), at(o, j, low), at(over, j, top + lift), at(over, i, top + lift));
                 if (lift && seen) m.as(trim).face(o[2 * i], o[2 * i + 1], o[2 * j], o[2 * j + 1], low - 0.18, low + 0.01, true);
+                if (lift && seen && b.near < 45) icicles(m, o[2 * i], o[2 * i + 1], o[2 * j], o[2 * j + 1], low - 0.17);
             } else {
                 if (seen) m.as(b.rgb, MAT.skin, b.skin).poly(at(r, i, z), at(r, j, z), at(up, j, top), at(up, i, top));
                 if (lift) for (const k of [i, j]) m.as(trim).poly(at(o, k, low - 0.18), at(over, k, top - 0.05), at(over, k, top + lift + 0.01), at(o, k, low + 0.01));
@@ -525,6 +552,36 @@ function parapet(m, b, lip) {
             m.as(shade(b.rgb, 1.04)).poly([x, y, b.top], [x2, y2, b.top], [x2 - nx * w, y2 - ny * w, b.top], [x - nx * w, y - ny * w, b.top]);
             m.as(b.rgb, MAT.skin).face(x2 - nx * w, y2 - ny * w, x - nx * w, y - ny * w, b.deck, b.top);
             if (lip) m.as(shade(b.rgb, 1.08)).face(x + nx * 0.06, y + ny * 0.06, x2 + nx * 0.06, y2 + ny * 0.06, b.top - 0.2, b.top + 0.02);
+            if (lip && b.near < 45 && b.top < 16 && nx * x + ny * y < 0) icicles(m, x + nx * 0.07, y + ny * 0.07, x2 + nx * 0.07, y2 + ny * 0.07, b.top - 0.19);
+        }
+    }
+}
+
+/** Icicles under an edge from (x, y) to (x2, y2) at height z, some long. Only a hard frost shows them (town.glsl.js). */
+function icicles(m, x, y, x2, y2, z) {
+    const L = Math.hypot(x2 - x, y2 - y), r = (k) => hash(x * 3.1 + k, y);
+    m.as(PALE, MAT.icicle, 40);
+    for (let a = 0.1, k = 0; a < L; a += 0.05 + 0.16 * r(k), k++) {
+        const l = 0.04 + 0.5 * r(k + 0.5) ** 2 * Math.max(0, Math.sin(a * 1.9 + x) + Math.sin(a * 0.7 + y) + 0.6);
+        if (l > 0.05) m.rod(x + (x2 - x) * a / L, y + (y2 - y) * a / L, z - l, z, 0.002, 0.007 + 0.016 * l);
+    }
+}
+
+/** Snow drifted against the walls near by: a skirt that deep winter raises (town.glsl.js). Its uv: how near the wall (1 … 0), how high it may grow (m). */
+function drifts(m, b, ground) {
+    const r = b.rings[0], n = r.length;
+    m.as(PALE, MAT.drift);
+    for (let i = 0; i < n; i += 2) {
+        const j = (i + 2) % n, x = r[i], y = r[i + 1], x2 = r[j], y2 = r[j + 1], L = Math.hypot(x2 - x, y2 - y), nx = (y2 - y) / L, ny = (x - x2) / L, k = Math.ceil(L / 1.8);
+        if (L < 1.5 || nx * x + ny * y >= 0 || Math.hypot(x + x2, y + y2) - L > 120) continue;
+        for (let a = 0; a <= k; a++) {
+            // (It runs out into the ground at the wall's ends, and toward the viewer, who has room.)
+            const X = x + (x2 - x) * a / k, Y = y + (y2 - y) * a / k, near = clamp((Math.hypot(X, Y) - 2.6) / 3.4, 0, 1), high = (0.62 + 0.24 * (Math.sin(X * 0.31 + Y * 0.23 + b.seed * 40) + Math.sin(X * 0.83 - Y * 0.71))) * (a % k ? near * near * (3 - 2 * near) : 0), wide = 2.1 * Math.max(high, 0.2);
+            for (let s = 0; s < 5; s++) {
+                const t = s * s / 16, u = X + nx * (t * wide - 0.03), v = Y + ny * (t * wide - 0.03);
+                m.vert(u, v, ground(u, v) - 0.02 - 0.008 * s, nx, ny, 0, 1 - t, high);
+                if (a && s) { m.tri(m.n - 7, m.n - 6, m.n - 2); m.tri(m.n - 6, m.n - 1, m.n - 2); }
+            }
         }
     }
 }
@@ -590,6 +647,8 @@ function clutter(m, f, b, st, reach) {
 }
 
 const POTS = rgb('a8623f 8d5238 b9b2a4 5c6468 c98a5e 3f4a52'), SIGNS = rgb('e8e4da c8433a 2f5f8f e0a93a 3f7a5c f0ece2 b85a7a 34455a d9693a 6fa3b8'), CLOTH = rgb('b3483c 3f6b52 34507a d9b06a e2ded2 8a3b46');
+/** Signs by what is sold: warm for food, green for medicine, blue for banks. */
+const SIGN_OF = { food: rgb('c8433a e0a93a d9693a b85a3a f0ece2'), care: rgb('3f8a5c 2f7a52 e8f0e4'), bank: rgb('2f5f8f 34455a b8332f') };
 /** What hangs on the walls near by: balconies, machines, pipes, awnings and signs, and the light shops throw on the pavement. */
 function relief(m, f, b, st, plan, reach, ground, pots) {
     const F = [0, 0, 0, 0], ring = b.rings[0], n = ring.length, H = b.eaves - b.low, g = b.shop ? GROUND : 1, fh = (H - capOf(H, b.roof !== 'flat')) / (b.floors - 1 + g), floor = (i) => b.low + (i ? (i - 1 + g) * fh : 0);
@@ -604,6 +663,7 @@ function relief(m, f, b, st, plan, reach, ground, pots) {
             const D = 1.25, style = Math.floor(hash(b.seed, 30) * 3), hx = L / 2 - 0.12, c = style === 1 ? [186, 202, 208] : shade(b.rgb, 1.07), mid = at(L / 2, D / 2), iron = [96, 92, 90], mat = style ? MAT.plain : MAT.skin;
             for (let k = b.shop || F.front ? 1 : 0; k < Math.min(b.floors, 28); k++) {
                 const z = floor(k), z1 = z + (style === 2 ? 0.06 : 1.08);
+                if (k && k < 2 && z < b.low + 4.6) plan.dry.push([...at(0.1, 0), ...at(L - 0.1, 0), ...at(L - 0.1, D - 0.2), ...at(0.1, D - 0.2)]);
                 m.as(shade(b.rgb, 0.96)).lid(...mid, z - 0.14, ux, uy, hx, D / 2).lid(...mid, z + 0.01, ux, uy, hx, D / 2);
                 m.as(c, mat, style === 1 ? 2 : 0).box(...at(L / 2, D - 0.05), z - 0.14, z1, ux, uy, hx, 0.05);
                 for (const a of [0.16, L - 0.16]) m.box(...at(a, D / 2), z - 0.14, z1, nx, ny, D / 2, 0.04);
@@ -633,14 +693,16 @@ function relief(m, f, b, st, plan, reach, ground, pots) {
         }
         if (F[2] & BIT.shop) {
             const z = b.low + Math.min(fh * g - 0.55, 3.1), hw = Math.min(L / 2 - 0.25, 5), P = (s, o, h) => [...at(L / 2 + s * hw, o), h];
+            if (r(3) < st.awnings) plan.dry.push([-1, 1].flatMap((s) => [...at(L / 2 + s * hw, s < 0 ? 0 : 1.3), ...at(L / 2 + s * hw, s < 0 ? 1.3 : 0)]));
             if (r(3) < st.awnings) m.as(pick(CLOTH, r(4)), MAT.awning, Math.floor(r(5) * 127)).poly(P(-1, 0.05, z), P(1, 0.05, z), P(1, 1.35, z - 0.6), P(-1, 1.35, z - 0.6)).poly(P(-1, 1.35, z - 0.85), P(1, 1.35, z - 0.85), P(1, 1.35, z - 0.6), P(-1, 1.35, z - 0.6));
             const Q = (a, o) => { const p = at(a, o); return [...p, ground(...p) + 0.02]; };
             if (d < 130) f.as(kind !== FACE.house && kind !== FACE.flats && kind !== FACE.classic && own(b) > 0.55 ? [214, 226, 240] : [255, 200, 140], FINE.pool, Math.min(127, L * 4)).poly(Q(-1, 0.05), Q(L + 1, 0.05), Q(L + 1, 5), Q(-1, 5));
             const a = r(7) < 0.5 ? 0.7 : L - 0.7, z0 = floor(1) + 0.5, z1 = Math.min(b.eaves - 0.8, z0 + 2.5 + 7 * r(8));
-            if (r(6) < st.blades && H > 8 && L > 3 && z0 - b.low > 4) m.as(pick(SIGNS, r(9)), MAT.sign, 1 + Math.floor(r(10) * 126)).box(...at(a, 0.6), z0, z1, nx, ny, 0.42, 0.12, true);     // tall signs standing out from the wall
+            if (r(6) < st.blades && H > 8 && L > 3 && z0 - b.low > 4) m.as(b.wares ? pick(SIGN_OF[b.wares[0].kind] ?? SIGNS, r(9)) : pick(SIGNS, r(9)), MAT.sign, 1 + Math.floor(r(10) * 126)).box(...at(a, 0.6), z0, z1, nx, ny, 0.42, 0.12, true);     // tall signs standing out from the wall
         }
         if (kind === FACE.house && F[2] & BIT.painted) {               // a little roof over the door, a step before it
             const a = bay * (0.5 + Math.floor(F[0] / 2));
+            plan.dry.push([...at(a - 0.8, 0), ...at(a + 0.8, 0), ...at(a + 0.8, 0.85), ...at(a - 0.8, 0.85)]);
             m.as(shade(b.rgb, 0.72)).box(...at(a, 0.45), b.low + 2.35, b.low + 2.45, ux, uy, 0.8, 0.45, true).as([150, 148, 142]).box(...at(a, 0.4), b.low - 0.3, b.low + 0.16, ux, uy, 0.75, 0.42);
         }
     }
@@ -667,13 +729,28 @@ export function surfaceOf({ pos, A, K }) {
 
 /** How far a lamp's light hangs out from its post (m); which side of a way its poles stand on; whether it has any. */
 export const armOf = (st) => ({ lantern: 0, cobra: 1.9 }[st.lamp] ?? 0.95);
-export const sideOf = (w) => (hash(w.pts[0], w.pts[1]) < 0.5 ? 1 : -1);
+export const sideOf = (w) => w.side ?? (hash(w.pts[0], w.pts[1]) < 0.5 ? 1 : -1);
+/** Is there another street right behind something at a street's edge, (u, v) pointing away from the street? Then it would stand between two carriageways. */
+export const between = (plan, x, y, u, v) => [1.4, 2.6, 3.8].some((d) => plan.way(x + u * d, y + v * d) > 1);
+/** The two carriageways of one road are two ways to the map: their poles go along the outer edges. After plan.lay(); judged by the ground within KNOWN. */
+export function chooseSides(map, plan) {
+    for (const w of map.ways) {
+        if (w.rank < 2 || w.bridge) continue;
+        // (Down the far side of the street one stands at: their wires run into the picture.)
+        const [ax, ay, bx, by, l] = w.segs[0].line, off = (ay * (bx - ax) - ax * (by - ay)) / l, first = Math.abs(off) < 16 && Math.hypot(ax, ay) < 260 ? Math.sign(off) || 1 : sideOf(w), bad = { 1: 0, '-1': 0 };
+        for (const { line: [ax, ay, bx, by, l], half } of w.segs) for (const s of Math.hypot(ax + bx, ay + by) / 2 < KNOWN ? [1, -1] : []) {
+            const u = -(by - ay) / l * s, v = (bx - ax) / l * s, o = half + 0.4;
+            if (between(plan, (ax + bx) / 2 + u * o, (ay + by) / 2 + v * o, u, v)) bad[s] += l;
+        }
+        w.side = bad[first] > bad[-first] ? -first : first;
+    }
+}
 export const isWired = (st, w) => !!st.poles && !w.bridge && (RANK[w.cls] === 2 || (w.cls === 'tertiary' && st.poles === 'jp'));
 
 /** Paint, poles and wires, signals, fences and the small things of the street, along the map's own streets. */
-function streets(map, plan, st, reach, ground, fill, m, f, soil, green) {
+function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, az, side0) {
     const R = reach.street, n = 4 * R, N = n * n, jp = st.name === 'japan', who = new Uint16Array(N), dir = new Uint8Array(N), cross = new Uint8Array(N);
-    const near = map.ways.filter((w) => !w.bridge && w.segs.some(({ line: [ax, ay, bx, by, l] }) => Math.hypot(ax + bx, ay + by) / 2 - l / 2 < R)), taken = [], zebras = [], poles = [], later = [];
+    const near = map.ways.filter((w) => !w.bridge && w.segs.some(({ line: [ax, ay, bx, by, l] }) => Math.hypot(ax + bx, ay + by) / 2 - l / 2 < R)), taken = [], zebras = [], poles = [], later = [], lights = [];
     // Where two streets of different direction share the ground (cells of half a metre), there is a junction.
     near.forEach((w, k) => {
         if (w.rank > 1 && w.cls !== 'service') for (const q of w.segs) {
@@ -698,6 +775,9 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green) {
     };
     const striped = (x, y, u, v, hl, hw) => zebras.some(([X, Y, a, b, wide]) => { const k = Math.abs(u * a + v * b), q = Math.sqrt(Math.max(1 - k * k, 0)); return Math.abs((x - X) * a + (y - Y) * b) < 1.9 + hl * k + hw * q && Math.abs((y - Y) * a - (x - X) * b) < wide + hl * q + hw * k; });
 
+    const real = {}, on = map.pois.filter((p) => Math.hypot(p.x, p.y) < R);
+    for (const p of on) real[p.kind] = (real[p.kind] ?? 0) + 1;
+
     // The lamps' feet, under the other end of their arms: along wired streets they are the poles.
     const arm = armOf(st), feet = [];
     map.lamps.onPole = new Set();
@@ -705,6 +785,10 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green) {
         const a = map.lamps[4 * i + 3] * TAU, x = map.lamps[4 * i] - Math.cos(a) * arm, y = map.lamps[4 * i + 1] - Math.sin(a) * arm;
         if (Math.hypot(x, y) < R) { feet.push({ i, way, x, y }); taken.push([x, y, 0.15]); }
     });
+
+    // What the map knows to stand here comes before anything made up.
+    for (const p of on.sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y)).slice(0, 320)) stand(p);
+    if (az !== undefined) left();
 
     near.forEach((w, k) => {
         // The way at every metre: place, direction, half width.
@@ -734,7 +818,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green) {
                 if (main) {
                     zebras.push([q.x, q.y, q.u, q.v, q.w]);
                     for (let c = Math.floor((q.w - 0.5) / 0.45), b = -c; b <= c; b += 2) paint(WHITE, ...side(a, b * 0.45), q.u, q.v, 1.7, 0.225);
-                    if (q.w > 4) for (const g of [-1, 1]) { const [x, y] = side(a + s * 2, g * (q.w + 0.7)); if (Math.hypot(x, y) > 9 && free(x, y, 0.2, 1.2)) signal(x, y, q.v * g, -q.u * g, -q.u * s, -q.v * s, q.w, h0 > 0.5); }
+                    if (q.w > 4) for (const g of [-1, 1]) { const [x, y] = side(a + s * 2, g * (q.w + 0.7)); if (Math.hypot(x, y) > 9 && clear(x, y) && free(x, y, 0.2, 1.2)) signal(x, y, q.v * g, -q.u * g, -q.u * s, -q.v * s, q.w); }
                 }
                 const wide = w.one ? p.w - 0.5 : (p.w - 0.5) / 2;
                 later.push(() => { if (!striped(sx, sy, p.u, p.v, 0.2, wide)) paint(WHITE, sx, sy, p.u, p.v, 0.18, wide); });
@@ -765,7 +849,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green) {
             for (let i = 4 + Math.floor(h0 * 20); i < S; i += 26 + Math.floor(hash(i, h0) * 7)) {
                 const lamp = hung.find((p) => Math.abs(p.at - i) < 14);
                 if (lamp && !map.lamps.onPole.has(4 * lamp.i)) { stand(lamp.x, lamp.y, i = lamp.at); map.lamps.onPole.add(4 * lamp.i); continue; }
-                const spot = inside(i) && [[0, 0.45], [2, 0.3], [-3, 0.3], [0, -0.2], [4, -0.2], [-4, 0.9]].map(([d, o]) => { const a = clamp(i + d, 0, S - 1); return [...side(a, sideOf(w) * (P[a].w + o)), a, o]; }).find(([x, y, , o]) => Math.hypot(x, y) > 9 && free(x, y, 0.2, 1, o < 0 ? k + 1 : 0));
+                const spot = inside(i) && [[0, 0.45], [2, 0.3], [-3, 0.3], [0, -0.2], [4, -0.2], [-4, 0.9]].map(([d, o]) => { const a = clamp(i + d, 0, S - 1); return [...side(a, sideOf(w) * (P[a].w + o)), a, o]; }).find(([x, y, a, o]) => Math.hypot(x, y) > 9 && clear(x, y) && free(x, y, 0.2, 1, o < 0 ? k + 1 : 0) && !between(plan, x, y, -P[a].v * sideOf(w), P[a].u * sideOf(w)));
                 if (spot) stand(spot[0], spot[1], spot[2]); else last = null;
             }
         }
@@ -777,7 +861,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green) {
             if (inside(i) && Math.hypot(P[i].x, P[i].y) < 0.75 * R) {
                 const [x, y] = side(i, s * (P[i].w + 0.35));
                 if (Math.hypot(x, y) > 3 && !cell(who, x, y) && !cell(cross, x, y) && !plan.height(x, y) && taken.every(([a, b, q]) => Math.hypot(a - x, b - y) > q + 0.3)) {
-                    if (rail) { if (open(i - 5) && open(i + 5) && plan.way(...side(i, s * (P[i].w + 2))) !== 2) kind = 'rail'; } else if (!main) for (let d = 1; d < 9; d += 0.9) {
+                    if (rail) { if (open(i - 5) && open(i + 5) && plan.way(...side(i, s * (P[i].w + 2))) !== 2) kind = 'rail'; } else if (!main && clear(x, y)) for (let d = 1; d < 9; d += 0.9) {
                         const [a, b] = side(i, s * (P[i].w + d)), h = plan.height(a, b);
                         if (h && h < 13 && d > 1.5) kind = `${Math.floor(a / 14)},${Math.floor(b / 14)}`;
                         if (h || (d > 2 && plan.way(a, b) > 1)) break;
@@ -794,7 +878,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green) {
             for (let i = 4 + Math.floor(9 * hash(h0, s)); i < S - 3; i += 6 + Math.floor(9 * hash(i, h0 * s))) {
                 if (!inside(i) || soil.town(P[i].x, P[i].y) < 0.3) continue;
                 const [x, y] = side(i, s * (P[i].w + off)), { u, v } = P[i];
-                if (Math.hypot(x, y) < 0.7 * R && free(x, y, 0.75, 0.9)) thing(hash(x, y), x, y, u, v, -v * s, u * s);
+                if (Math.hypot(x, y) < 0.7 * R && clear(x, y, 0.5) && free(x, y, 0.75, 0.9)) thing(hash(x, y), x, y, u, v, -v * s, u * s);
             }
             if (st.tactile && main) for (let i = 1; i < S; i++) {
                 const a = side(i - 1, s * (P[i - 1].w + 1.7)), c = side(i, s * (P[i].w + 1.7)), x = (a[0] + c[0]) / 2, y = (a[1] + c[1]) / 2, l = Math.hypot(c[0] - a[0], c[1] - a[1]);
@@ -812,10 +896,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green) {
             const [x, y] = side(i, s * o), nx = v * s, ny = -u * s;
             if (o > P[i].w + 5 || !free(x, y, 0.55)) continue;
             const z = take(x, y, 0.6);
-            for (const c of hash(i, h0) < 0.5 ? [-0.54, 0.54] : [0]) {
-                const X = x + u * c, Y = y + v * c, tone = pick(SIGNS, hash(X, Y) * 0.3);
-                m.as(tone).box(X, Y, z - 0.2, z + 1.85, u, v, 0.5, 0.36).as(tone, MAT.vending, 1 + Math.floor(hash(Y, X) * 126)).face(X + nx * 0.37 + ny * 0.46, Y + ny * 0.37 - nx * 0.46, X + nx * 0.37 - ny * 0.46, Y + ny * 0.37 + nx * 0.46, z + 0.12, z + 1.78, true);
-            }
+            vend(x, y, z, u, v, nx, ny, hash(i, h0) < 0.5 ? [-0.54, 0.54] : [0]);
             glow(f, x + nx * 0.7, y + ny * 0.7, z + 1.1, 3.4, [150, 178, 200]);
         }
         for (const i of [6, S - 7]) {
@@ -842,16 +923,152 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green) {
         if (sets++ % 3 < 2) thing(0.99, x - v * 1.1, y + u * 1.1, u, v, v, -u);
     }
 
+    /** The nearest street to a point: its direction, the side the point is on (away from the street) and how far its edge is. */
+    function beside(x, y) {
+        let best = null, least = 14;
+        for (const w of near) if (w.rank > 1) for (const { line: [ax, ay, bx, by, l], half } of w.segs) {
+            const t = clamp(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / (l * l), 0, 1), dx = x - ax - (bx - ax) * t, dy = y - ay - (by - ay) * t, d = Math.hypot(dx, dy);
+            if (d - half < least) { least = d - half; best = { u: (bx - ax) / l, v: (by - ay) / l, s: (bx - ax) * dy - (by - ay) * dx < 0 ? -1 : 1, off: d - half }; }
+        }
+        return best && { u: best.u, v: best.v, nx: -best.v * best.s, ny: best.u * best.s, off: best.off };
+    }
+    /** A thing the map has: where it is, or, if that is in the carriageway or a wall, just beside it on the pavement. */
+    function stand({ x, y, kind }) {
+        const q = beside(x, y) ?? { u: 1, v: 0, nx: 0, ny: 1, off: 9 }, { u, v, nx, ny } = q, k = hash(x, y);
+        /** The side of a thing one sees: what is on its front is put there. */
+        const front = (X, Y) => (X * nx + Y * ny > 0 ? [-nx, -ny] : [nx, ny]);
+        const place = (r, min = 0.35) => { for (const o of [Math.max(0, min + r - q.off), 0.9, 1.6, -0.8]) { const X = x + nx * o, Y = y + ny * o; if (free(X, Y, r, 0.25)) return [X, Y, take(X, Y, r)]; } return null; };
+        if (kind === 'bin') {
+            const at = place(0.25);
+            if (at) m.as(k < 0.5 ? [58, 78, 66] : [92, 96, 98]).drum(at[0], at[1], at[2], at[2] + 0.86, 0.23, 0.05).as(DARK).drum(at[0], at[1], at[2] + 0.68, at[2] + 0.76, 0.24);
+        } else if (kind === 'post') {
+            const at = Math.hypot(x, y) > 1.6 && !plan.height(x, y) ? [x, y, take(x, y, 0.1)] : null;
+            if (at) m.as(st.lamp === 'lantern' ? [44, 48, 50] : STEEL).rod(...at, at[2] + 0.88, 0.055).rod(at[0], at[1], at[2] + 0.88, at[2] + 0.94, 0.07, 0.02);
+        } else if (kind === 'rack') {
+            const at = place(1.1);
+            for (let i = 0; at && i < 5; i++) {
+                const a = (i - 2) * 0.72, X = at[0] + u * a, Y = at[1] + v * a;
+                m.as(STEEL).rod(X - nx * 0.35, Y - ny * 0.35, at[2], at[2] + 0.78, 0.022).rod(X + nx * 0.35, Y + ny * 0.35, at[2], at[2] + 0.78, 0.022).box(X, Y, at[2] + 0.76, at[2] + 0.8, nx, ny, 0.36, 0.02);
+                if (hash(k, i) < 0.7) bike(X + u * 0.16, Y + v * 0.16, nx + 0.1 * u, ny + 0.1 * v, hash(i, k));
+            }
+        } else if (kind === 'letters') {
+            const at = place(0.35), c = { japan: [196, 44, 36], britain: [190, 34, 34], america: [38, 66, 122], china: [36, 104, 66], north: [232, 182, 36], france: [232, 182, 36], mediterranean: [190, 46, 40], alps: [232, 182, 36] }[st.name] ?? [196, 52, 40];
+            if (!at) return;
+            const [X, Y, z] = at, [fx, fy] = front(X, Y);
+            if (st.name === 'britain') m.as(DARK).drum(X, Y, z, z + 0.12, 0.25).as(c).drum(X, Y, z + 0.12, z + 1.42, 0.23).drum(X, Y, z + 1.42, z + 1.5, 0.27, 0.09);      // the pillar box
+            else if (st.name === 'america') {                         // round-headed, on four legs
+                for (const [a, o] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) m.as(c).rod(X + u * a * 0.24 + nx * o * 0.2, Y + v * a * 0.24 + ny * o * 0.2, z, z + 0.3, 0.03);
+                m.box(X, Y, z + 0.28, z + 0.95, u, v, 0.28, 0.25, true);
+                const A = (k, e) => { const g = k * Math.PI / 6; return [X + u * e * 0.28 + nx * 0.25 * Math.cos(g), Y + v * e * 0.28 + ny * 0.25 * Math.cos(g), z + 0.95 + 0.25 * Math.sin(g)]; };
+                for (let k = 0; k < 6; k++) { m.poly(A(k, -1), A(k, 1), A(k + 1, 1), A(k + 1, -1)); for (const e of [-1, 1]) m.poly(A(k, e), A(k + 1, e), A(0, e).map((q, w) => (q + A(6, e)[w]) / 2)); }
+            } else m.as(c).box(X, Y, z + 0.42, z + 1.32, u, v, 0.25, 0.19, true).box(X, Y, z + 1.32, z + 1.37, u, v, 0.28, 0.22, true).as(DARK).box(X, Y, z, z + 0.42, u, v, 0.07, 0.07);
+            const deep = st.name === 'britain' ? 0.232 : st.name === 'america' ? 0.255 : 0.195;
+            m.as([26, 27, 30]).box(X + fx * deep, Y + fy * deep, z + 1.08, z + 1.13, u, v, 0.14, 0.006).as([232, 230, 220]).box(X + fx * deep, Y + fy * deep, z + 0.8, z + 0.96, u, v, 0.09, 0.006);
+        } else if (kind === 'recycling') {
+            const at = place(1.5);
+            for (let i = 0; at && i < 3; i++) {                       // a sloping lid, a hole to throw things in, a label
+                const c = [[58, 92, 68], [52, 78, 116], [190, 162, 62]][i], X = at[0] + u * (i - 1) * 1.12, Y = at[1] + v * (i - 1) * 1.12, z = at[2], [fx, fy] = front(X, Y), Q = (a, o, h) => [X + u * a * 0.5 + fx * o * 0.45, Y + v * a * 0.5 + fy * o * 0.45, z + h];
+                m.as([44, 46, 50]).box(X, Y, z, z + 0.1, u, v, 0.44, 0.4).as(c).box(X, Y, z + 0.1, z + 1.08, u, v, 0.48, 0.43);
+                m.as(shade(c, 0.78)).poly(Q(-1, 1, 1.06), Q(1, 1, 1.06), Q(1, -1, 1.38), Q(-1, -1, 1.38)).poly(Q(-1, -1, 1.06), Q(1, -1, 1.06), Q(1, -1, 1.38), Q(-1, -1, 1.38));
+                for (const a of [-1, 1]) m.poly(Q(a, 1, 1.06), Q(a, -1, 1.06), Q(a, -1, 1.38));
+                m.as([22, 23, 26]).box(X + fx * 0.434, Y + fy * 0.434, z + 0.84, z + 0.99, u, v, 0.16, 0.006).as([228, 228, 220]).box(X + fx * 0.434, Y + fy * 0.434, z + 0.5, z + 0.72, u, v, 0.15, 0.006);
+            }
+        } else if (kind === 'phone') {
+            const at = place(0.55), c = st.name === 'britain' ? [176, 32, 32] : [84, 94, 102];
+            if (!at) return;
+            const [X, Y, z] = at;                                     // glazed on every side, its frame round it, a light in its roof
+            m.as([150, 158, 162], MAT.pane, 9).box(X, Y, z + 0.16, z + 2.12, u, v, 0.42, 0.42).as(c).box(X, Y, z, z + 0.18, u, v, 0.46, 0.46).box(X, Y, z + 2.1, z + 2.34, u, v, 0.47, 0.47, true);
+            if (st.name === 'britain') m.drum(X, Y, z + 2.34, z + 2.38, 0.42, 0.13);
+            for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) m.box(X + (u * i + nx * j) * 0.43, Y + (v * i + ny * j) * 0.43, z, z + 2.12, u, v, 0.035, 0.035);
+            const [fx, fy] = front(X, Y);
+            m.as([40, 42, 46]).box(X + fx * 0.44, Y + fy * 0.44, z + 1.1, z + 1.5, u, v, 0.1, 0.012).as([236, 236, 230]).box(X + fx * 0.475, Y + fy * 0.475, z + 2.15, z + 2.29, u, v, 0.34, 0.006);
+            glow(f, X, Y, z + 1.95, 1.7, [214, 224, 230]);
+        } else if (kind === 'statue') {
+            const at = k < 0.6 ? place(0.8) : null, c = k < 0.3 ? [86, 82, 68] : [150, 148, 142];
+            if (!at) return;
+            // On a stepped plinth somebody in a long coat, one arm at the side and one across the chest.
+            const [X, Y, z] = at, F = z + 1.36, stone = [158, 154, 146], [fx, fy] = front(X, Y);
+            m.as(stone, MAT.skin, SKIN.concrete).box(X, Y, z - 0.1, z + 0.14, u, v, 0.72, 0.72).box(X, Y, z + 0.14, z + 1.2, u, v, 0.5, 0.5).box(X, Y, z + 1.2, F, u, v, 0.58, 0.58, true);
+            m.as(c).turned(X, Y, F, [[0, 0.27, 0.22], [0.08, 0.26, 0.21], [0.5, 0.22, 0.17], [0.92, 0.19, 0.14], [1.08, 0.2, 0.14], [1.32, 0.245, 0.15], [1.42, 0.235, 0.135], [1.49, 0.13, 0.1], [1.53, 0.062, 0.065], [1.58, 0.06, 0.066], [1.62, 0.082, 0.098], [1.71, 0.092, 0.112], [1.8, 0.08, 0.098], [1.86, 0.045, 0.055], [1.88, 0.004, 0.004]], u, v, 12);
+            m.turned(X + u * 0.26, Y + v * 0.26, F, [[0.72, 0.02, 0.03], [0.76, 0.045, 0.05], [1.08, 0.055, 0.06], [1.36, 0.07, 0.075], [1.42, 0.03, 0.03]], u, v, 6).turned(X - u * 0.25, Y - v * 0.25, F, [[0.98, 0.03, 0.04], [1.04, 0.055, 0.07], [1.36, 0.07, 0.075], [1.42, 0.03, 0.03]], u, v, 6);
+            m.box(X - u * 0.12 + fx * 0.15, Y - v * 0.12 + fy * 0.15, F + 1.03, F + 1.12, u, v, 0.16, 0.045, true);
+        } else if (kind === 'shelter') roof(place(1.7), 1.6, 1.6);
+        else if (kind === 'bus') {
+            const at = place(0.2, 0.5);
+            if (!at) return;
+            const [X, Y, z] = at, c = { japan: [226, 226, 220], britain: [190, 34, 34], america: [40, 70, 130], seasia: [44, 92, 150] }[st.name] ?? [48, 92, 156];
+            m.as(STEEL).rod(X, Y, z, z + 2.75, 0.035).as(c).box(X, Y, z + 2.1, z + 2.7, nx, ny, 0.24, 0.025, true).as([236, 234, 226]).box(X, Y, z + 1.25, z + 1.8, nx, ny, 0.17, 0.02, true);
+            const sx = X + nx * 1.5 + u * 2.4, sy = Y + ny * 1.5 + v * 2.4;
+            if (free(sx, sy, 1.5, 0.3) && k < 0.75) roof([sx, sy, take(sx, sy, 1.5)], 1.7, 0.75, true);
+        }
+        /** A roof on posts, hx along the street and hy across; for a stop with a pane behind, a bench and a light. */
+        function roof(at, hx, hy, stop = false) {
+            if (!at) return;
+            const [X, Y, z] = at, P = (i, j) => [X + u * i * hx + nx * j * hy, Y + v * i * hx + ny * j * hy];
+            plan.dry.push([...P(-1, -1), ...P(1, -1), ...P(1, 1), ...P(-1, 1)]);
+            m.as([92, 98, 104]);
+            if (!stop) {                                              // a park's shelter: four posts, a hipped roof, a table and two benches
+                const wood = [118, 88, 64], E = (i, j) => [...P(i * 1.16, j * 1.16), z + 2.3], top = [X, Y, z + 3.15];
+                for (const [i, j] of [[-0.9, 0.9], [0.9, 0.9], [-0.9, -0.9], [0.9, -0.9]]) m.as(wood, MAT.skin, SKIN.boards).box(...P(i, j), z - 0.1, z + 2.34, u, v, 0.07, 0.07);
+                for (const a of [-0.9, 0.9]) m.box(...P(0, a), z + 2.2, z + 2.34, u, v, hx * 0.96, 0.05, true).box(...P(a, 0), z + 2.2, z + 2.34, nx, ny, hy * 0.96, 0.05, true);
+                m.as([104, 74, 58], MAT.slate, 21);
+                for (const [a, b] of [[[-1, -1], [1, -1]], [[1, -1], [1, 1]], [[1, 1], [-1, 1]], [[-1, 1], [-1, -1]]]) m.poly(E(...a), E(...b), top);
+                m.as(shade(wood, 1.1), MAT.ribs).box(X, Y, z + 0.68, z + 0.74, u, v, 0.85, 0.36, true).box(...P(0, 0.42), z + 0.4, z + 0.45, u, v, 0.85, 0.14, true).box(...P(0, -0.42), z + 0.4, z + 0.45, u, v, 0.85, 0.14, true);
+                for (const a of [-0.4, 0.4]) m.as(wood).box(...P(a, 0), z, z + 0.68, nx, ny, 0.08, 0.05).box(...P(a, 0), z + 0.32, z + 0.4, nx, ny, 0.78, 0.04, true);
+                return;
+            }
+            for (const i of [-0.94, 0.94]) m.rod(...P(i, 0.9), z, z + 2.4, 0.04);
+            m.as([70, 78, 86]).box(X, Y, z + 2.4, z + 2.5, u, v, hx, hy, true);
+            m.as([186, 202, 208], MAT.plain, 2).box(...P(0, 0.9), z + 0.3, z + 2.2, u, v, hx * 0.92, 0.02, true).as([150, 120, 88], MAT.ribs).box(...P(0, 0.45), z + 0.42, z + 0.48, u, v, hx * 0.7, 0.18, true);
+            glow(f, ...P(0, 0), z + 2.3, 2.2, [236, 230, 210]);
+        }
+    }
+
+    function vend(x, y, z, u, v, nx, ny, at) {
+        for (const c of at) {
+            const X = x + u * c, Y = y + v * c, tone = pick(SIGNS, hash(X, Y) * 0.3);
+            m.as(tone).box(X, Y, z - 0.2, z + 1.85, u, v, 0.5, 0.36).as(tone, MAT.vending, 1 + Math.floor(hash(Y, X) * 126)).face(X + nx * 0.37 + ny * 0.46, Y + ny * 0.37 - nx * 0.46, X + nx * 0.37 - ny * 0.46, Y + ny * 0.37 + nx * 0.46, z + 0.12, z + 1.78, true);
+        }
+    }
+    /** A few steps ahead: machines still lit where there are such; at some places an open umbrella or a bicycle, just left. */
+    function left() {
+        const a = az * TAU / 360, u = Math.sin(a), v = Math.cos(a), nx = v * side0, ny = -u * side0, k = hash(az, side0), P = (d, c) => [u * d - nx * c, v * d - ny * c];
+        const find = (d, c0, back) => { for (; d < 19; d += 0.7) for (let c = c0; c < 6.5 && !plan.height(...P(d, c)); c += 0.3) if ((back ? plan.height(...P(d, c + 0.75)) && free(...P(d, c), 0.5, 0.6, cell(who, ...P(d, c))) : free(...P(d, c), 0.5))) return P(d, c); return null; };
+        const wall = st.vending && find(6.5, 0.9, true), open = k < 0.75 && find(8, 0.7);
+        if (wall) vend(...wall, take(...wall, 0.9), u, v, nx, ny, [-0.54, 0.54]);
+        if (!open || !free(...open, 0.5)) return;
+        const z = take(...open, 0.6);
+        if (k < 0.4) umbrella(...open, z, Math.atan2(open[1], open[0]) + 1.75 * side0); else bike(...open, u + 0.5 * nx, v + 0.5 * ny, k * 5 % 0.4);
+    }
+    /** An open umbrella on its rim and the end of its handle, which points along angle `a`. */
+    function umbrella(x, y, z, a) {
+        const R = 0.54, D = 0.24, t = Math.atan2(R, 0.66), c = Math.cos(t), s = Math.sin(t), col = st.name === 'japan' ? [226, 232, 234] : pick([[184, 40, 34], [206, 150, 44], [40, 66, 112]], hash(y, x));
+        const P = (d, r = 0, k = 0) => { const p = r * Math.cos(k * TAU / 8), q = r * Math.sin(k * TAU / 8), h = c * d + s * q; return [x + Math.cos(a) * h - Math.sin(a) * p, y + Math.sin(a) * h + Math.cos(a) * p, z + D * s + R * c - s * d + c * q]; };
+        for (let k = 0; k < 8; k++) {
+            m.as(col, MAT.awning).poly(P(0.09, 0.32, k), P(0.09, 0.32, k + 1), P(0)).poly(P(D, R, k), P(D, R, k + 1), P(0.09, 0.32, k + 1), P(0.09, 0.32, k));
+            wire(f, STEEL, P(0.35), P(0.11, 0.32, k), 0.008);
+        }
+        wire(f, STEEL, P(-0.07), P(0.78), 0.016);
+        wire(f, [66, 44, 32], P(0.76), P(0.9), 0.032);
+    }
     /** One of the pavement's things at (x, y), along (u, v), its back to (nx, ny), the houses. */
     function thing(k, x, y, u, v, nx, ny) {
-        const z = take(x, y, 0.9), P = (a, o) => [x + u * a + nx * o, y + v * a + ny * o], n = k * 97 % 1;
+        const n = k * 97 % 1;
+        // (What the map knows here is not made up besides.)
+        if ((k < st.bikes * 0.45 && real.rack > 2) || (n >= 0.62 && n < 0.78 && real.bin > 3) || (n >= 0.9 && real.post > 5)) return;
+        const z = take(x, y, 0.9), P = (a, o) => [x + u * a + nx * o, y + v * a + ny * o];
         if (k < st.bikes * 0.45 && Math.hypot(x, y) < 62) { for (let i = 0; i < 2 + 4 * n; i++) bike(...P((i - 1.5 - n) * 0.62, 0), nx + 0.25 * u, ny + 0.25 * v, hash(k, i)); } else if (n < 0.34) {                                 // a bench facing the street
             const wood = n < 0.2 ? [132, 96, 66] : [150, 150, 146];
             m.as(wood, MAT.ribs).box(...P(0, 0), z + 0.40, z + 0.46, u, v, 0.85, 0.22, true).box(...P(0, 0.24), z + 0.56, z + 0.86, u, v, 0.85, 0.025, true).as(DARK);
             for (const a of [-0.66, 0.66]) m.box(...P(a, 0.05), z, z + 0.42, nx, ny, 0.2, 0.03).rod(...P(a, 0.24), z + 0.4, z + 0.84, 0.025);
         } else if (n < 0.62) planter(x, y, z, u, v, 0.7 + 0.5 * k, 0.32);
         else if (n < 0.78) m.as(n < 0.7 ? [58, 78, 66] : [92, 96, 98]).drum(x, y, z, z + 0.82, 0.23, 0.05).as(DARK).drum(x, y, z + 0.66, z + 0.74, 0.24);
-        else if (n < 0.9) m.as([142, 150, 140]).box(x, y, z, z + 1.22, u, v, 0.52, 0.19).as([112, 120, 112]).box(x, y, z + 1.22, z + 1.27, u, v, 0.56, 0.23);
+        else if (n < 0.9) {                                            // a street cabinet: a plinth, two doors, their lock and louvres
+            const s = x * nx + y * ny > 0 ? -1 : 1, F = (a) => [x + u * a + nx * s * 0.194, y + v * a + ny * s * 0.194];
+            m.as([96, 98, 100]).box(x, y, z - 0.05, z + 0.1, u, v, 0.5, 0.17).as([142, 150, 140]).box(x, y, z + 0.1, z + 1.22, u, v, 0.52, 0.19).as([120, 128, 120]).box(x, y, z + 1.22, z + 1.27, u, v, 0.55, 0.22, true);
+            m.as([92, 100, 92]).box(...F(0), z + 0.14, z + 1.18, u, v, 0.006, 0.004).as([60, 62, 64]).box(...F(0.07), z + 0.66, z + 0.76, u, v, 0.018, 0.012).as([142, 150, 140], MAT.ribs);
+            for (const a of [-0.27, 0.27]) m.box(...F(a), z + 0.96, z + 1.12, u, v, 0.16, 0.006);
+        }
         else for (let i = -2; i < 3; i++) { const q = P(i * 1.4, -0.3); if (!cell(who, ...q)) m.as(st.lamp === 'lantern' ? [44, 48, 50] : STEEL).rod(...q, z, z + 0.86, 0.055).rod(...q, z + 0.86, z + 0.92, 0.07, 0.02); }
     }
     /** A trough of stone or a wooden tub, what grows in it goes by `green.pots`. */
@@ -863,21 +1080,25 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green) {
     /** A parked bicycle, all of thin lines. */
     function bike(x, y, u, v, k) {
         const l0 = Math.hypot(u, v), z = ground(x, y), c = pick([[40, 42, 48], [120, 40, 38], [178, 182, 184], [46, 70, 98], [206, 200, 186]], k), P = (a, h, o = 0) => [x + (u * a - v * o) / l0, y + (v * a + u * o) / l0, z + h];
-        for (const a of [-0.52, 0.52]) for (let t = 0, W = Math.hypot(x, y) < 24 ? 12 : 8; t < W; t++) wire(f, [34, 34, 38], P(a + 0.33 * Math.cos(t * TAU / W), 0.33 + 0.33 * Math.sin(t * TAU / W)), P(a + 0.33 * Math.cos((t + 1) * TAU / W), 0.33 + 0.33 * Math.sin((t + 1) * TAU / W)), 0.032);
+        for (const a of [-0.52, 0.52]) for (let t = 0, W = Math.hypot(x, y) < 12 ? 22 : Math.hypot(x, y) < 24 ? 14 : 8; t < W; t++) wire(f, [34, 34, 38], P(a + 0.33 * Math.cos(t * TAU / W), 0.33 + 0.33 * Math.sin(t * TAU / W)), P(a + 0.33 * Math.cos((t + 1) * TAU / W), 0.33 + 0.33 * Math.sin((t + 1) * TAU / W)), 0.032);
         for (const [a, b, w] of [[P(-0.52, 0.33), P(-0.06, 0.29), 0.022], [P(-0.06, 0.29), P(-0.2, 0.84), 0.03], [P(-0.52, 0.33), P(-0.15, 0.66), 0.018], [P(-0.06, 0.29), P(0.37, 0.70), 0.034], [P(-0.14, 0.62), P(0.36, 0.76), 0.03], [P(0.52, 0.33), P(0.33, 0.98), 0.028], [P(0.31, 1, -0.27), P(0.31, 1, 0.27), 0.026],
-            [P(-0.32, 0.86), P(-0.08, 0.87), 0.075], [P(-0.7, 0.70), P(-0.22, 0.70), 0.05]]) wire(f, c, a, b, w);
+            [P(-0.32, 0.86), P(-0.08, 0.87), 0.075], [P(-0.7, 0.70), P(-0.22, 0.70), 0.05], [P(-0.52, 0.33), P(-0.64, 0.7), 0.014]]) wire(f, c, a, b, w);
+        // Its cranks and pedals, and the stand it leans on.
+        for (const [a, b, w] of [[P(-0.15, 0.17, 0.07), P(0.03, 0.41, -0.07), 0.02], [P(-0.15, 0.17, 0.05), P(-0.15, 0.17, 0.15), 0.05], [P(0.03, 0.41, -0.05), P(0.03, 0.41, -0.15), 0.05], [P(-0.5, 0.3, 0.03), P(-0.62, 0.01, 0.13), 0.016]]) wire(f, [46, 48, 52], a, b, w);
         if (k > 0.35) for (const h of [0.76, 0.85, 0.94]) for (const [a, o, a2, o2] of [[0.42, -0.15, 0.7, -0.15], [0.7, -0.15, 0.7, 0.15], [0.7, 0.15, 0.42, 0.15], [0.42, 0.15, 0.42, -0.15]]) wire(f, STEEL, P(a, h, o), P(a2, h, o2), 0.012);
     }
 
-    /** A signal on its arm (ax, ay) over the street, looking toward (fx, fy). */
-    function signal(x, y, ax, ay, fx, fy, half, go) {
+    /** A signal on its arm (ax, ay) over the street, looking toward (fx, fy). It changes (render/town.js): a lamp's number says which it is, which street of its junction it serves, and when that began. */
+    function signal(x, y, ax, ay, fx, fy, half) {
+        const J = lights.find((q) => Math.hypot(q.x - x, q.y - y) < 48) ?? lights[lights.push({ x, y, u: fx, v: fy, o: Math.floor(16 * hash(x, y)) }) - 1], cross = Math.abs(J.u * fx + J.v * fy) < 0.7 ? 1 : 0;
+        for (const p of [0, 7, 8]) green.blink |= 1 << (p - J.o - 8 * cross & 15);
         const z = take(x, y, 0.2), len = Math.min(3.4, half * 0.7), X = x + ax * len, Y = y + ay * len, h = z + 5.2, c = jp ? [188, 190, 188] : [70, 74, 78], lamps = [[38, 200, 150], [238, 176, 40], [238, 44, 30]];
         m.as(c).rod(x, y, z, z + 6, 0.10, 0.08).box(x + ax * len / 2, y + ay * len / 2, h + 0.3, h + 0.38, ax, ay, len / 2, 0.04, true);
         m.as(jp ? c : [40, 44, 44]).box(X, Y, h - (jp ? 0.21 : 0.55), h + (jp ? 0.21 : 0.55), ax, ay, jp ? 0.62 : 0.18, 0.1, true);
         lamps.forEach((light, i) => {
-            const on = i === (go ? 0 : 2), o = jp ? (i - 1) * 0.38 : 0, px = X + ax * o + fx * 0.115, py = Y + ay * o + fy * 0.115, pz = h + (jp ? 0 : (i - 1) * 0.35);
-            m.as(on ? light : shade(light, 0.22), on ? MAT.signal : MAT.plain).face(px - fy * 0.14, py + fx * 0.14, px + fy * 0.14, py - fx * 0.14, pz - 0.14, pz + 0.14, true);
-            if (on) glow(f, px + fx * 0.05, py + fy * 0.05, pz, 1.1, light);
+            const code = 1 + i + 4 * cross + 8 * J.o, o = jp ? (i - 1) * 0.38 : 0, px = X + ax * o + fx * 0.115, py = Y + ay * o + fy * 0.115, pz = h + (jp ? 0 : (i - 1) * 0.35);
+            m.as(light, MAT.signal, code).face(px - fy * 0.14, py + fx * 0.14, px + fy * 0.14, py - fx * 0.14, pz - 0.14, pz + 0.14, true);
+            glow(f, px + fx * 0.05, py + fy * 0.05, pz, 1.1, light, code);
         });
     }
 
@@ -895,7 +1116,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green) {
         if (hash(mx, my) < 0.14) return;                               // a gate stands open
         if (hash(px + 0.5, py) < st.hedges) {
             const w = 0.34, H = h - hi + 0.15;
-            m.as([116, 138, 92]).box(mx, my, lo - 0.3, hi + H - 0.2, ux, uy, e - 0.3, w - 0.17);      // (its shady inside; the leaves: geo/flora.js)
+            m.as([124, 150, 94]).box(mx, my, lo - 0.3, hi + H - 0.2, ux, uy, e - 0.18, w - 0.14);      // (its shady inside; the leaves: geo/flora.js)
             green.hedges.push(mx - ux * e, my - uy * e, mx + ux * e, my + uy * e, lo, hi + H, w);
             return;
         }
@@ -974,10 +1195,10 @@ const BARE = { town: () => 1, lawn: () => false };
  * (x, y, z, height, a number 0…1): where geo/flora.js lets leaves grow.
  * @returns {{solid:object, fine:object, props:Float32Array, hedges:number[], pots:number[]}|null}
  */
-export function buildTown({ map, plan, st, reach, terrain, fill, tri, soil = BARE }) {
-    const m = new Sheet(), f = new Sheet(), ground = surfaceOf(terrain), green = { hedges: [], pots: [] };
+export function buildTown({ map, plan, st, reach, terrain, fill, tri, soil = BARE, clear = () => true, az, side }) {
+    const m = new Sheet(), f = new Sheet(), ground = surfaceOf(terrain), green = { hedges: [], pots: [], blink: 0 };
     f.run = f.runs[1];
-    const props = reach.street ? streets(map, plan, st, reach, ground, fill, m, f, soil, green) : [];
+    const props = reach.street ? streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, az, side) : [];
     lampPosts(m, map.lamps, st, ground, reach);
     for (const b of map.buildings.slice().sort((p, q) => p.near - q.near)) {
         if (b.dist > reach.roofs && b.near > reach.parapet) continue;
@@ -985,6 +1206,7 @@ export function buildTown({ map, plan, st, reach, terrain, fill, tri, soil = BAR
         if (b.base) roofOf(m, f, b, st, plan, tri, reach.clutter > 0);
         if (b.par) parapet(m, b, b.near < reach.relief);
         if (b.roof === 'flat' && b.near < reach.clutter) clutter(m, f, b, st, reach);
+        if (b.near < Math.min(reach.relief, 75) && b.min === 0) drifts(m, b, ground);
         if (b.near < reach.relief && b.min === 0 && b.area > 14) relief(m, f, b, st, plan, reach, ground, green.pots);
     }
     return m.n || f.n ? { solid: m.done(), fine: f.done(), props: new Float32Array(props.flat()), ...green } : null;

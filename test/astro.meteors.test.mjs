@@ -121,6 +121,19 @@ test('the generator is deterministic and well-distributed', () => {
     assert.ok(avg(35) > avg(71) + 0.1);
 });
 
+test('a meteor’s draws are independent: place, direction, time and brightness do not go together', () => {
+    const n = 4000;
+    // Two uniform draws whose difference is (nearly) fixed point their phases one way: 1; unrelated ones: about 1/√n.
+    const tied = (f, g) => {
+        let c = 0, s = 0;
+        for (let k = 0; k < n; k++) { const a = 2 * Math.PI * (f(k) - g(k)); c += Math.cos(a); s += Math.sin(a); }
+        return Math.hypot(c, s) / n;
+    };
+    const draw = (salt, j = 0, src = 11) => (k) => hash01(178500000 + k, src, j, salt);
+    for (let a = 0; a < 9; a++) for (let b = a + 1; b <= 9; b++) assert.ok(tied(draw(a), draw(b)) < 0.08, `salts ${a} and ${b}`);
+    assert.ok(tied(draw(2), draw(2, 1)) < 0.08 && tied(draw(2), draw(2, 0, 12)) < 0.08, 'index and source');
+});
+
 test('magnitudes follow the population index; alpha grows with brightness', () => {
     for (let i = 0; i < 200; i++) {
         const m = sampleMagnitude(i / 200, 2.6, 6.5);

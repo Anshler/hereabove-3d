@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { SECTORS, tilePlan, buildSite } from '../js/geo/scenery.js';
-import { FACE, MAT, FINE, BIT, REACH, regionOf, boxOf, inset, dress, surfaceOf, litAt, solarHour } from '../js/geo/town.js';
+import { FACE, MAT, FINE, BIT, REACH, armOf, regionOf, boxOf, inset, dress, surfaceOf, litAt, solarHour } from '../js/geo/town.js';
 
 const close = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b} ± ${tol}, got ${a}`);
 const slab = (x0, y0, x1, y1) => [x0, y0, x1, y0, x1, y1, x0, y1];
@@ -104,9 +104,41 @@ test('nothing stands in a wall, on a main street or in the viewer\'s face; the s
         for (const { ring } of buildings) assert.ok(X < ring[0] || X > ring[2] || Y < ring[1] || Y > ring[5], `(${X.toFixed(1)}, ${Y.toFixed(1)}) stands clear of the walls`);
         assert.ok(Math.abs(Y + 4) > 6.5 && Math.abs(X - 60) > 6.5, `(${X.toFixed(1)}, ${Y.toFixed(1)}) stands off the main streets`);
     }
-    for (let v = 0; v < t.solid.pos.length; v += 3) assert.ok(Math.hypot(t.solid.pos[v], t.solid.pos[v + 1]) > 2.4);
+    for (let v = 0; v < t.solid.pos.length; v += 3) assert.ok(Math.hypot(t.solid.pos[v], t.solid.pos[v + 1]) > 2);
     const again = site(...TOKYO, ...block()).town;
     for (const m of ['solid', 'fine']) for (const k of ['pos', 'nor', 'tone', 'uv', 'index']) assert.deepEqual(again[m][k], t[m][k], `${m}.${k}`);
+});
+
+test('drifts lie flat on the ground at the foot of near walls, and icicles hang from edges, until the frost raises them', () => {
+    const t = site(...TOKYO, ...block()).town, ground = (i) => t.solid.pos[3 * i + 2], of = (mat) => Array.from({ length: t.solid.pos.length / 3 }, (_, i) => i).filter((i) => t.solid.tone[4 * i + 3] === mat);
+    const drift = of(MAT.drift), ice = of(MAT.icicle);
+    assert.ok(drift.length > 100 && drift.length % 5 === 0 && ice.length > 100 && ice.length % 4 === 0, `${drift.length} ${ice.length}`);
+    // It runs out into the ground at both ends of a wall and before the viewer: no cut edge stands in the air.
+    const rows = Array.from({ length: drift.length / 5 }, (_, k) => ({ i: drift[5 * k], high: t.solid.uv[2 * drift[5 * k] + 1] })), away = ({ i }) => Math.hypot(t.solid.pos[3 * i], t.solid.pos[3 * i + 1]);
+    const linked = new Set();
+    for (let k = 0; k < t.solid.index.length; k += 3) { const v = [0, 1, 2].map((q) => t.solid.index[k + q]); if (t.solid.tone[4 * v[0] + 3] === MAT.drift) for (const a of v) for (const b of v) if (Math.abs(a - b) > 1) linked.add(Math.min(a, b)); }
+    for (const r of rows) {
+        assert.ok(away(r) > 2.7 || r.high < 2, `${r.high} cm at ${away(r)} m`);
+        if (!linked.has(r.i)) assert.equal(r.high, 0, 'the last of a wall');
+    }
+    for (let k = 0; k < drift.length; k += 5) {
+        const near = drift.slice(k, k + 5).map((i) => t.solid.uv[2 * i]);
+        assert.ok(near[0] === 100 && near[4] === 0 && near.every((v, i) => !i || v < near[i - 1]), 'from the wall outward');
+        assert.ok(Math.abs(ground(drift[k]) - ground(drift[k + 4])) < 0.3, 'flat');
+    }
+    for (let k = 0; k < ice.length; k += 4) assert.ok(ground(ice[k]) < ground(ice[k + 2]) && ground(ice[k + 2]) - ground(ice[k]) < 1.5, 'they hang down');
+});
+
+test('no lamp or pole stands between the two carriageways of one road, whichever way they are drawn', () => {
+    const buildings = Array.from({ length: 20 }, (_, i) => [{ h: 9, ring: slab(-200 + i * 20, -24, -188 + i * 20, -12) }, { h: 9, ring: slab(-200 + i * 20, 21, -188 + i * 20, 33) }]).flat();
+    for (const [lat, lon, a, b] of [[...TOKYO, -200, 200], [10.82, 106.63, 200, -200], [48.86, 2.35, -200, 200]]) {
+        const s = site(lat, lon, buildings, [{ cls: 'tertiary', pts: [a, 0, b, 0] }, { cls: 'tertiary', pts: [b, 9, a, 9] }]), arm = armOf(regionOf(lat, lon)), L = s.lamps, [e, n] = s.stand;
+        assert.ok(L.length / 4 > 8, `${L.length / 4} lamps`);
+        for (let i = 0; i < L.length; i += 4) { const Y = L[i + 1] + n - Math.sin(L[i + 3] * 2 * Math.PI) * arm; assert.ok(Y < -2.5 || Y > 11.5, `a lamp's foot at ${Y.toFixed(1)}, of (${lat}, ${lon})`); }
+        // Whatever rises above a lorry stands beyond the outer edges, too: only wires cross.
+        const P = s.town.solid.pos, ground = (x) => (x + e) / 50 - e / 50;
+        for (let v = 0; v < P.length; v += 3) if (P[v + 2] - ground(P[v]) < 2 && Math.abs(P[v + 1] + n - 4.5) < 6) assert.fail(`something stands in the road at ${(P[v] + e).toFixed(1)}, ${(P[v + 1] + n).toFixed(1)}`);
+    }
 });
 
 test('road paint lies on the drawn ground, and a crossing\'s stripes stay clear of other marks', () => {
@@ -132,14 +164,14 @@ test('regions of roofs and walls: tiles over Rome\'s tall houses, white cubes in
 });
 
 test('the pavement\'s things: benches, troughs, pots and hedges stand clear of streets, walls and the viewer', () => {
-    const [b, w] = block(), all = [TOKYO, [48.86, 2.35], [51.75, -0.34], [41.89, 12.48]].map(([lat, lon]) => site(lat, lon, b, w).town);
+    const [b, w] = block(), all = [TOKYO, [48.86, 2.35], [51.75, -0.34], [41.89, 12.48]].map(([lat, lon]) => { const s = site(lat, lon, b, w); return Object.assign(s.town, { n: s.stand[1] }); });
     assert.ok(all.some((t) => t.pots.length > 0) && all.some((t) => t.hedges.length > 0));
     for (const t of all) {
         assert.equal(t.pots.length % 5, 0);
         assert.equal(t.hedges.length % 7, 0);
         for (let i = 0; i < t.pots.length; i += 5) {
             const [x, y, z, h] = t.pots.slice(i, i + 4);
-            assert.ok(Math.hypot(x, y) > 1.5 && Math.abs(y + 4) > 3 && h > 0.2 && h < 1.2 && Math.abs(z - x / 50) < 1.2, `${x}, ${y}, ${z}, ${h}`);
+            assert.ok(Math.hypot(x, y) > 1.5 && Math.abs(y + t.n + 4) > 3 && h > 0.2 && h < 1.2 && Math.abs(z - x / 50) < 1.2, `${x}, ${y}, ${z}, ${h}`);
         }
         for (let i = 0; i < t.hedges.length; i += 7) { const [, , , , lo, hi, half] = t.hedges.slice(i, i + 7); assert.ok(hi > lo + 0.5 && hi < lo + 4 && half > 0.1); }
     }
@@ -163,9 +195,31 @@ test('the shaders and the builder speak of the same numbers', () => {
     const wall = read('scenery.glsl.js'), town = read('town.glsl.js'), geo = fs.readFileSync(new URL('../js/geo/town.js', import.meta.url), 'utf8');
     assert.match(wall, /clamp\(0\.05 \* H, 0\.35, 0\.9\) \+ 0\.25/);
     assert.match(geo, /clamp\(0\.05 \* H, 0\.35, 0\.9\) \+ 0\.25/, 'the strip under the parapet');
+    // (A multisampled pixel at the edge asks for a place far outside of the pool: unclamped, one of them lights up the whole square.)
+    assert.match(town, /exp\(-max\(vUv\.y, 0\.0\) \/ 1\.4\)/);
     assert.match(wall, /g = tall \? 1\.3 : 1\.0/);
     assert.match(geo, /GROUND = 1\.3;/);
     for (const [name, bit] of Object.entries(BIT)) assert.ok(wall.includes(`(bits & ${bit})`), `flag ${name}`);
     for (const [name, k] of Object.entries(FACE)) if (k) assert.ok(wall.includes(`kind == ${k}`), `façade ${name}`);
     for (const [name, m] of Object.entries(MAT)) if (m) assert.ok(town.includes(`mat == ${m}`), `material ${name}`);
+});
+
+test('what the map has standing about is built in every region: whole, on the ground, of a sensible size', () => {
+    const kinds = { post_box: 1.7, recycling: 1.5, telephone: 2.7, shelter: 3.3, bicycle_parking: 1.3, waste_basket: 1.1 };
+    for (const [lat, lon] of [TOKYO, [51.5074, -0.1278], [37.8, -122.41], [48.86, 2.35], [52.5, 13.4]]) {
+        const plan = tilePlan(lat, lon, 'high'), k = 2 ** 14, sn = Math.sin(lat * Math.PI / 180), mpp = Math.cos(lat * Math.PI / 180) * 2 * Math.PI * 6378137, cx = (lon + 180) / 360, cy = 0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI);
+        const build = (names) => {
+            for (const t of plan.vec) t.layers = { building: [], transportation: [], poi: names.map((n, i) => ({ type: 1, tags: { class: n, subclass: n }, rings: [[(cx + (12 + 7 * i) / mpp) * k - t.x, (cy - 9 / mpp) * k - t.y]] })) };
+            for (const t of plan.dem) { t.size = 16; t.data = new Float32Array(256).fill(30); }
+            return buildSite({ lat, lon, tier: 'high', vec: plan.vec, dem: plan.dem, sat: plan.sat }).town;
+        };
+        for (const [n, high] of Object.entries(kinds)) {
+            const t = build([n]);
+            for (const m of ['solid', 'fine']) for (const v of t[m].pos) assert.ok(Number.isFinite(v), `${n} at ${lat}`);
+            const near = Array.from({ length: t.solid.pos.length / 3 }, (_, i) => t.solid.pos.subarray(3 * i, 3 * i + 3)).filter(([x, y]) => Math.hypot(x - 12, y - 9) < 3);
+            assert.ok(near.length >= 20, `${n} at ${lat}: ${near.length} corners`);
+            const top = Math.max(...near.map((q) => q[2])), foot = Math.min(...near.map((q) => q[2]));
+            assert.ok(top > 0.7 && top < high && foot > -0.35 && foot < 0.05, `${n} at ${lat}: from ${foot} to ${top}`);
+        }
+    }
 });

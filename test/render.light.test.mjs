@@ -78,6 +78,26 @@ test('the street texture repeats without a seam and is mostly whole asphalt', ()
     assert.ok(cracked / (N * N) < 0.04 && cracked > 0, `${(100 * cracked / N / N).toFixed(1)} % cracked`);
 });
 
+test('light rain wets and does not flood: water stands only from uPool on, first in a few low spots, never all over', () => {
+    const line = glsl.match(/float lip = ([\d.]+) - ([\d.]+) \* smoothstep\(0\.0, 1\.0, uPool\) \+ ([\d.]+) \* \(1\.0 - smoothstep\(0\.05, 0\.2, uPool\)\);/).slice(1).map(Number);
+    const step = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, lip = (p) => line[0] - line[1] * step(0, 1, p) + line[2] * (1 - step(0.05, 0.2, p));
+    // How low the ground lies, as the shader reads it from the street texture.
+    assert.ok(glsl.includes('float low = d3.g * 0.6 + d2.g * 0.4 + close *'));
+    const a = detailTile(), N = DETAIL_N, g = (u, v) => a[4 * ((Math.floor(v * N) & (N - 1)) * N + (Math.floor(u * N) & (N - 1))) + 1] / 255, low = [];
+    for (let i = 0; i < 40000; i++) { const x = (i * 0.754877) % 1 * 244, y = (i * 0.569840) % 1 * 244; low.push(0.6 * g(x / 61 + 0.71, y / 61 + 0.71) + 0.4 * g(y / 9.7 + 0.37, x / 9.7 + 0.37)); }
+    const share = (p) => low.filter((v) => v > lip(p)).length / low.length;
+    assert.ok(lip(0.02) > 1, 'light rain: none, not even in the gutter');
+    assert.ok(share(0.3) > 0.001 && share(0.3) < 0.06, `after a shower ${(100 * share(0.3)).toFixed(1)} %`);
+    assert.ok(share(0.7) > 0.05 && share(1) < 0.45, `after hours ${(100 * share(0.7)).toFixed(0)} to ${(100 * share(1)).toFixed(0)} %`);
+});
+
+test('what drinks rain turns dark: paving and asphalt to under half, leaves and glazed tiles hardly', () => {
+    const keep = glsl.match(/base = soaked\(base, film, mix\(mix\(mix\(([\d.]+), ([\d.]+),[^;]*?, ([\d.]+), lawn\), ([\d.]+), road\)/).slice(1).map(Number);
+    assert.ok(keep[0] <= 0.5 && keep[3] <= 0.5, `paving ${keep[0]}, asphalt ${keep[3]}`);
+    assert.ok(keep[1] > 0.7 && keep[2] > 0.7, 'grass');
+    assert.match(glsl, /vec3 soaked\([^)]*\) \{\s*if \(k <= 0\.0\) return c;/, 'dry, it is the same colour as before');
+});
+
 test('a place on its way out, a lost context and a place without houses leave nothing broken behind', () => {
     // place is null between two places while the group is still on screen.
     assert.match(scenery, /\(!!place && place\.waterM < 220/);
@@ -91,6 +111,22 @@ test('a place on its way out, a lost context and a place without houses leave no
     assert.match(shadow, /\|\| \(!casters\.length && !stale\)/);
     // The casters' shared geometry is disposed, or three keeps every city's arrays.
     assert.match(scenery, /shell\?\.dispose\(\);/);
+});
+
+test('the day\'s own colours stay out of the golden hour, and its distance under the sky behind it', () => {
+    assert.match(scenery, /own\.uNoon\.value = mood\.noon = smooth\(9, 22, s\) \* L\.dayGain/);
+    const rows = [...scenery.matchAll(/^ {4}\[(-?[\d.]+), ([^\]]+)\],$/gm)].map((m) => [Number(m[1]), ...m[2].split(',').map(Number)]);
+    assert.deepEqual(rows.map((r) => r[0]), [-18, -9, -4, 0.5, 7, 22, 60]);
+    assert.ok(rows.every((r) => r.length === 21));
+    const plane = glsl.slice(glsl.indexOf('vec3 planes('), glsl.indexOf('// What the air does to a surface'));
+    const v = [...plane.matchAll(/vec3\(([\d.]+), ([\d.]+), ([\d.]+)\)/g)].map((m) => m.slice(1).map(Number)), Y = [0.2126, 0.7152, 0.0722];
+    const [lum, hue, near, far] = v;
+    assert.deepEqual(lum, Y);
+    assert.ok(hue.reduce((s, x, i) => s + x * Y[i], 0) < 1, 'bluer, not brighter');
+    assert.ok([...near, ...far].every((x) => x < 1) && near.every((x, i) => x < far[i]), 'each plane paler than the one before, all under the sky');
+    assert.ok(Number(plane.match(/uNoon \* ([\d.]+)/)[1]) < 0.75, 'nothing dissolves altogether');
+    // (planes() reads what mistLight() left: it must have run.)
+    assert.ok(glsl.indexOf('vec3 mist = mistLight(dW);') < glsl.indexOf('mix(planes('));
 });
 
 test('colours extrapolated past a triangle\'s corners cannot overflow, and probes never go black', () => {

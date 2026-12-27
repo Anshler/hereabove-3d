@@ -128,7 +128,7 @@ test('the real surroundings share the ground\'s light, load on demand and only w
     assert.match(groundJs, /import\('\.\/scenery\.js'\)/);
     assert.match(groundJs, /const wish = inSky && layerOn && !marsHost && [^;]*, need = wish && online;/);
     // The tier picks the shader variants, so it is set before they compile in the background (else the first draw links them: 1 s).
-    assert.match(groundJs, /scenery\.setQuality\(cfg\);[^\n]*\n\s*group\.add\(scenery\.object3d\);\s*clouds\?\.\(\)\?\.standIn\(\);\s*scenery\.warm\(\);/);
+    assert.match(groundJs, /scenery\.setQuality\(cfg\);[^\n]*\n\s*group\.add\(scenery\.object3d\);\s*clouds\?\.\(\)\?\.standIn\(\);\s*[^\n]*createSkyCube[^\n]*standIns\);\s*scenery\.warm\(\);/);
     // Depth: the scenery fills the front of the range, before anything the sky wrote (z/w in [-1, -0.1]).
     const n = Number(sc.TERRAIN_VERT.match(/S_NEAR = ([\d.]+)/)[1]), f = Number(sc.TERRAIN_VERT.match(/S_FAR = ([\d.]+)/)[1]);
     const zw = (w) => (0.45 * ((f + n) * w - 2 * f * n) / (f - n) - 0.55 * w) / w;
@@ -163,7 +163,7 @@ test('one air: the mist is held to the sky behind it, and the sky gets the land\
     const g = read('js/render/shaders/ground.glsl.js'), s = read('js/render/shaders/scenery.glsl.js'), js = read('js/render/scenery.js');
     assert.match(g, /back = skyAt\(f, 2\.0 \+ 3\.0 \* below\(d\)\)/);
     assert.match(g, /return mix\(held, mix\(m, /);
-    assert.match(g, /mist = mistLight\(d\);[\s\S]*mistToSky\(abs\(h\)\)/);
+    assert.match(g, /mist = mistLight\(d\);[\s\S]*mistToSky\(abs\(edge\)\)/);
     assert.match(s, /vec4\(lampAir\(e, 380\.0\)/);
     assert.match(js, /kept = new Set\(\[standIns, glowDome, /, 'the glow survives a change of place');
     // Whole decimetres: a wall on the edge of one more window must not flicker between two layouts.
@@ -201,7 +201,7 @@ test('indirect light: walls throw back their own colour, shops light the street,
     assert.match(gi, /own = house\.a > 0\.25 \? plaster\(house\.rgb\)/);
     assert.match(gi, /shop = smoothstep\(0\.7, 0\.95, house\.a\)[^;]*\* uLit\.z;/);
     assert.match(sc, /if \(site\.walls\) \(maps\.uWalls = /);
-    assert.match(sc, /own\.uGroundN, own\.uWalls\]\) \{ u\.value\?\.dispose\(\)/, 'and is let go of with the place');
+    assert.match(sc, /own\.uGroundN, own\.uWalls, own\.uSoak\]\) \{ u\.value\?\.dispose\(\)/, 'and is let go of with the place');
     assert.match(read('js/geo/scenery-worker.js'), /s\.walls \? \[s\.walls\.buffer\]/);
 });
 

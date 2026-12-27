@@ -126,7 +126,7 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
     const deadGl = () => { try { return ctxGl.isContextLost(); } catch { return true; } };
 
     const scene = new THREE.Scene();
-    scene.name = 'planet-location-marker';
+    scene.name = 'hereabove-3d';
     const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 4000);
     camera.position.set(0, 0, 3.4);
     camera.name = 'camera';
@@ -203,11 +203,12 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
                 postfx = createPostFx(renderer, scene, camera, chain, { w: size.w, h: size.h, dpr });
                 if (accumWanted) postfx.setAccumulation(true);
                 postfx.setMood(mood);
+                if (rain) postfx.setRain(rain);
                 postfx.setSupersample(ssWanted(chain));
                 postfx.setOverlay?.(overlay);
             } catch (err) {
                 // A broken composer must not blank the screen: render directly instead.
-                console.warn('Planet Location Marker: post-processing unavailable, rendering directly.', err);
+                console.warn('Hereabove 3D: post-processing unavailable, rendering directly.', err);
                 postfx = null;
             }
         } else if (!chain.composer && postfx) {
@@ -347,6 +348,24 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         mood = m;
         postfx?.setMood?.(m);
         setFilm(postfx ? null : m);
+    }
+
+    /** The falling rain (render/rainfall.js); kept for a rebuilt chain. */
+    let rain = null;
+    function setRain(r) {
+        rain = r;
+        postfx?.setRain?.(r);
+    }
+
+    /**
+     * Between two frames of the scene (app/loop.js): the rain falls on to `timeS` and is drawn alone over the picture that stands.
+     * @param {number} timeS the loop's clock (s)
+     * @returns {boolean} false when there is nothing to draw
+     */
+    function renderRain(timeS) {
+        if (!rain?.falls || !postfx || lost || restoring || disposed || session || deadGl()) return false;
+        rain.step(timeS);
+        try { return postfx.renderRain(); } catch { return false; }      // (the next whole frame says what is wrong)
     }
 
     /**
@@ -539,12 +558,18 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
     function render(ss) {
         if (lost || restoring || disposed || deadGl()) return;
         renderer.info.reset();
-        const jitter = ss && postfx?.supersample && !postfx.accum ? ss : null;
+        let jitter = ss && postfx?.supersample && !postfx.accum ? ss : null;
+        // Lightning is drawn beside a mean of the same view (render/storm.js). One that has yet to begin waits for its end, and it is in the
+        // scene itself meanwhile, as while the camera moves: beside the last view's mean, that view would come back as it fades.
+        const flash = rain?.flash ?? null, waits = !!jitter && !!flash?.burns && (jitter.weight >= 1 || !postfx.supersample.samples);
+        if (waits) { postfx.supersample.samples = 0; jitter = null; }
         const e = camera.projectionMatrix.elements;
         const e8 = e[8], e9 = e[9];
         const oe = jitter && overlay && overlay.scene.visible ? overlay.camera.projectionMatrix.elements : null;
         const o8 = oe ? oe[8] : 0, o9 = oe ? oe[9] : 0;
         try {
+            // (A flash that has been drawn often enough only fades: no more than the rain's frame.)
+            if (flash?.begin(!!jitter, waits) === 0 && postfx.renderRain()) return;
             if (jitter) {
                 // ndc.x = … − e8 (clip.w = −z): shifting by x px takes e8 − 2x/W.
                 const gl = renderer.getContext();
@@ -567,7 +592,7 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
             if (deadGl()) return;
             if (postfx) {
                 // Fall back to direct rendering for the rest of the session.
-                console.warn('Planet Location Marker: post-processing failed, rendering directly.', err);
+                console.warn('Hereabove 3D: post-processing failed, rendering directly.', err);
                 try { postfx.dispose(); } catch { /* ignore */ }
                 postfx = null;
                 postfxFailed = true;
@@ -578,6 +603,7 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
                 throw err;
             }
         } finally {
+            flash?.end();
             if (jitter) {
                 e[8] = e8;
                 e[9] = e9;
@@ -943,6 +969,10 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         setExposure,
         setVision,
         setMood,
+        setRain,
+        renderRain,
+        /** True when the post chain draws the rain, over the finished picture. */
+        get rains() { return postfx?.rains === true; },
         /** The surroundings' mood object (k: 0…1 on screen), or null. */
         get mood() { return mood; },
         resize,

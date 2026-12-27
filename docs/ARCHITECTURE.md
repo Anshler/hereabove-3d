@@ -1,6 +1,6 @@
-# Planet Location Marker architecture
+# Hereabove 3D architecture
 
-Planet Location Marker is a static site with no build step. Browsers load the ES modules in `js/`
+Hereabove 3D is a static site with no build step. Browsers load the ES modules in `js/`
 directly. three.js r170 and astronomy-engine 2.1.19 are vendored under `vendor/`, and the textures
 and data ship in `assets/` and `data/`. Nothing is fetched from a CDN at run time, and nothing on the
 critical path needs the network. The only optional network use is online place search, through
@@ -35,7 +35,7 @@ The rules are enforced by `test/repo.*.test.mjs`. They exist for concrete reason
 | R1 | `astro/`, `core/`, `geo/` and `data/` never import `three`, touch the DOM or use `window`. They reach astronomy-engine only through `js/astro/ae.js`, by relative path. (`core/prefs.js` may touch `globalThis.localStorage`, guarded.) | They run unchanged in Node tests and in the module worker. Import maps do not apply inside workers or Node. |
 | R2 | Only `render/`, `camera/`, `main.js` and `app/` may import `three`. | Keeps the 3D engine swappable and the rest testable. |
 | R3 | `ui/` never imports `three` or `render/`. It changes the app only through `store`, `clock` and `actions`. | Text mode needs the UI to work without WebGL or import maps. |
-| R4 | All URLs are relative (`assets/…`, `data/…`). | The site is served from `/planet-location-marker/` on GitHub Pages. |
+| R4 | All URLs are relative (`assets/…`, `data/…`). | The site is served from `/hereabove-3d/` on GitHub Pages. |
 | R5 | No per-frame allocation of geometries, materials, textures or typed arrays. Use module-level scratch. | Steady memory. The smoke test checks it at 1 day/s. |
 | R6 | Every custom `ShaderMaterial` fragment ends with the `tonemapping_fragment` and `colorspace_fragment` includes. | These are no-ops behind the composer and tone-map on the low-tier direct path. |
 | R7 | Vectors in pure code are `Float64Array(3)`. 3×3 matrices are row-major `Float64Array(9)`. Matrices for three are column-major `Float64Array(16)`. | One convention, and no transposition bugs. |
@@ -77,7 +77,7 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/app/wake-lock.js` | `createWakeLock({nav, doc, win})`: the one screen wake lock, held while any named reason holds it (`'red'` night vision, `'sky'` the sky view on a touch-first device, `'aim'` 'Point at the sky') and the page is visible; asked again when the page shows, quiet on a refusal, let go after 20 min without a tap or key. `R.wake` in `main.js`. |
 | | `js/app/extras-setup.js` | `registerExtras(extras, {fetchJson, onDso})`: registers the guest-star and comet providers at boot, the spacecraft once `data/craft.json` arrives and the deep-sky objects once `data/dso.json` does; `registerStars(extras, {getCatalog, fetchJson})`: the catalogue-star provider once `sky.json` is decoded, following the selection and fetching `data/starinfo.json` on the first star (§4, Extra objects). |
 | Core | `js/core/store.js` | Immutable slices, selector subscriptions, `DEFAULT_STATE`. |
-| | `js/core/bus.js` | Fixed event types: `readout`, `toast`, `announce`, `almanac`, `events`, `intro` (`'start'`, `'launch'`, `'done'`), `scenery` (the ground's real surroundings: `{state, maxEyeM}`), `eye` (the lift while it moves), `weather` (the sky view's weather sample, or null). |
+| | `js/core/bus.js` | Fixed event types: `readout`, `toast`, `announce`, `almanac`, `events`, `intro` (`'start'`, `'launch'`, `'done'`), `scenery` (the ground's real surroundings: `{state, maxEyeM}`), `eye` (the lift while it moves), `weather` (the sky view's weather sample, or null), `flash` (lightning has just struck: `{km, bolt, seed, …}`, for its thunder). |
 | | `js/core/clock.js` | Simulated time: Live mode, the signed rate ladder, steps, log-time tweens, range loops, clamping to 1000–3000. |
 | | `js/core/url-state.js` | `parseHash`, `serializeHash` and `bindUrl`, which keeps the URL hash in sync (throttled `replaceState`; held while `suspended()`, i.e. during a tour). |
 | | `js/core/tour-catalog.js` | `TOURS` (id, title, blurb, running time), `TOUR_IDS`, `isTourId`: what the Events tab lists and `#tour=` accepts. |
@@ -99,8 +99,12 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/geo/horizon.js` | The sky view's horizon profile: flat with sea sectors on Earth, a low ridge on Mars, or the real skyline (`setSkyline`); its queries (`horizonAltDeg`, `clearanceDeg`). |
 | | `js/geo/scenery.js`, `mvt.js` | The real surroundings, pure: which tiles a place needs (`tilePlan`), the vector-tile reader, where to stand (`openSpot`), the terrain and building meshes, ground maps and lamps (`buildSite`), and the skyline from a height (`skyline`). |
 | | `js/geo/scenery-source.js`, `scenery-worker.js` | The three tile services and their backups (with `geocode.js` and `weather.js`, the only modules that name other hosts) and the worker that downloads and builds a site. |
+| | `js/geo/found.js`, `poi.js` | Pure, in the worker: buildings the map lacks and heights seen by satellite; the map's shops and street things. |
+| | `js/geo/pmtiles.js`, `cog.js` | Pure readers of parts of big files: a PMTiles archive, a cloud-optimised GeoTIFF; UTM and S2 cells. |
 | | `js/geo/town.js`, `flora.js`, `detail.js` | Pure, in the worker: roofs, balconies, wires, road paint, shops and street furniture by region; trees, shrubs, grass and flowers by map, satellite green, climate and season; the street's own texture. All seeded from map coordinates. |
-| | `js/geo/weather.js` | The real weather of a place and instant from Open-Meteo (forecast, and the archive back to 1940): `createWeather()` → `want`, `at(t)`, `failed`, `retry`; hours cached, interpolated, height-corrected; how wet the streets are. |
+| | `js/geo/seasons.js` | The mean year's snow and sea ice: the scale of `data/seasons.png`, `yearDay`, `seasonNow(t, out)` (days since the middle of the white season, land and sea, north and south) for `SEASON_CHUNK` in `shaders/earth.glsl.js`. |
+| | `js/geo/waves.js`, `surf.js` | Pure: how high and long waves are for a wind and its fetch, the usual swell, where they break; and, in the worker and only where there is open water, the shore map (how far, which way, sand or not), the fetch grid, the shape of the shore and the water's mesh. |
+| | `js/geo/weather.js` | The real weather of a place and instant from Open-Meteo (forecast, and the archive back to 1940): `createWeather()` → `want`, `at(t)`, `failed`, `unsure`, `retry`; hours cached, interpolated, at the place's own height (`settle`): rain or snow, wet streets, lying snow, ice, white frost, the snow line. The daily values of the winter before follow the hours, once a place and season (`askWinter`); a guess stands in till then and melts into the count. Its rules of thumb are in `js/core/weather-taste.js`, beside weather to taste. |
 | Astro | `js/astro/ae.js` | Re-exports astronomy-engine. |
 | | `js/astro/bodies.js` | `BODIES`. Its order is a contract. |
 | | `js/astro/frames.js` | The S mapping, Earth orientation, ENU, alt/az, matrix helpers. |
@@ -113,9 +117,10 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/astro/worker.js`, `client.js` | Module worker plus a Promise client with a main-thread fallback. Typed arrays in a result, down to three levels of plain objects, are transferred (`transferablesOf`), so a result never hands out a typed array the worker keeps. |
 | | `js/astro/parallax.js` | `compareSight(snapA, snapB, i)`: a body seen from two places at one instant: the angle between the two sightlines, the baseline and the distance they imply (the Moon's parallax). |
 | | `js/astro/shadow.js`, `photometry.js` | Eclipse disc overlap; B−V colour, refraction (and `liftByRefraction`, the sky view's drawn positions), airmass, limiting magnitude, adapting luminance (night vision), exposure. |
-| | `js/astro/skyglow.js` | The night sky's own brightness: KS91 moonlight, van Rhijn airglow, Walker's-law light pollution from `data/cities.json` (16-bin azimuth dome), SQM, Bortle, limiting magnitude; `computeSkyglow` fills `snap.skyglow`. |
+| | `js/astro/skyglow.js` | The night sky's own brightness: KS91 moonlight, van Rhijn airglow, Walker's-law light pollution from `data/cities.json` (16-bin azimuth dome) with the night map as a floor (`raiseByMap`), none before electricity (`eraLight`), SQM, Bortle, limiting magnitude; `computeSkyglow` fills `snap.skyglow`. |
 | | `js/astro/disc.js`, `moons.js` | A body's disc as seen from the observer: the sky-plane frame and pole/prime meridian/Sun in it (`discFrame`, `discView`), shapes, Saturn's ring radii, the moons' log spacing; Jupiter's Galilean moons at Jupiter's light time with transit/occultation/eclipse/shadow flags (`computeGalilean`), the libration's limb feature, Saturn's next edge-on run. Shared by the medallions and the eyepiece card (ASTRONOMY.md §4). |
 | | `js/astro/geomag.js` | The IGRF centred dipole (1900–2030, held outside) and the Starkov auroral ovals for an activity setting (quiet / typical / storm = Kp 1 / 3 / 7, never live data); `computeAurora` fills `snap.aurora` (pole, magnetic noon, the 48-float boundary table, the animation phase); `auroraText` for the Sky panel. |
+| | `js/astro/aurora-ground.js` | The aurora as seen from the ground, loaded with the module that draws it: `GROUND` (brightness, wildness, pace per activity), `stand` (magnetic place, the field lines' lean), `createLife` (its own clock), `twilightR`, `eveningDark`, `shown` (what is left of it in a sky), `landLight` with the globe's arcs in JavaScript (`strengthAt`). When it can be seen: `auroraSeen` in `geomag.js`. |
 | | `js/astro/totality.js` | Totality from the ground: Baily's beads (lunar limb profile), corona epoch parameters, contact-time display adaptation, the horizon ring's azimuthal shape. Illustrative in detail (ASTRONOMY.md). |
 | | `js/astro/orrery.js` | The solar-system zoom, pure: the crossfade (`systemBlend`, 80 → 150 R), the camera's pose (`systemPose`: pivot sliding from the Earth to the Sun, ecliptic direction, `liftLat`), the orbit polylines (`orbitPolylines`, the worker's `orbits`), the retrograde figure's sight lines (`sightAt`, `sightLines`, `sightStepMs`) and the edge arrows' place (`edgeExit`). |
 | | `js/astro/vantage.js` | Vantage points (loaded by the rig on first use): the L1 pose (235 R sunward, 4° toward ecliptic north, north up, 0.7°), the Earthrise orbit (`planLunarOrbit`: 150 km up, in the plane through the Earth direction nearest the ecliptic, rising over the sunlit limb; `lunarOrbitPose`: the orbiter's place at any time, looking along its track), `vantageFov`, `vantageNear`, `moonInFront`. |
@@ -142,17 +147,27 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/render/textures.js` | Placeholder-first texture store with byte-weighted progress. Takes over `main.js`'s prefetched downloads, shows a day or night map's 512 px preview while it loads (`state(key) === 'preview'`), and holds eager uploads while the shaders compile (`holdUploads`; a tier switch's `{bind: false}` hold binds a map only once it is on the GPU). `setAnisotropy(n, keys)` re-uploads through the hold. A decoded bitmap is closed once uploaded (not the ocean masks the CPU reads, nor the previews: ASSETS `keep`); `restore(keep)` (the current tier's keys) and a new anisotropy fetch a closed map again (§8, Decoded images). |
 | | `js/render/earth.js`, `atmosphere.js` | Earth shader (day, night lights with close-zoom filtering, the sharpen-in from the 512 px previews, sun glint and moonglint, moonlight, twilight, sculpted clouds, the face-on aurora, eclipse shadow, footprint) and atmosphere. |
 | | `js/render/aurora.js` | The aurora's limb-curtain shell (High and Max) and the driver of `AURORA_CHUNK` (`shaders/aurora.glsl.js`), whose uniforms the Earth and cloud materials also carry for the face-on oval on every tier. |
+| | `js/render/aurora-sky.js` | The aurora over the place in the sky view (`shaders/aurora-sky.glsl.js`): FOOT draws the curtains' map from above, in the place's axes, out to 1900 km (left half: km from the three arcs and along them; right: their strength); SKY marches the sky out of it into a stereographic map, where each curtain's share of a step has a closed form (no jitter, no noise); DOME (`renderOrder` −95, additive, on `PROBE_LAYER`) looks it up. Only the part of the sky in the picture is redrawn, the rest a strip at a time. `link()` compiles all three for a target before the first use. `alive`, `light`, `serial`, `setWeather`. |
 | | `js/astro/visibility.js` | Can it be seen now, and is it safe to look: `seeNow(b, snap)` → 'eye' / 'day' / 'binoculars' / 'telescope' / 'daylight' / 'glare' (null for the Sun), `sunIsRisk`, `sunSepDeg`, `eyeLimitMag`, `equipmentFor` and the glare limits. The one place these rules live: the card's 'Find it', `guideRefs`, Up now, the intro card, the coach's first tip, `openingLook`, the aim's Align and the almanac's verdicts use it. |
-| | `js/render/skyglow.js` | Uniforms of `SKYGLOW_CHUNK` (`shaders/skyglow.glsl.js`), filled from `snap.skyglow`: the moonlit sky and the city light dome per direction, for the dome, ground, stars and Milky Way. |
+| | `js/render/skyglow.js` | Uniforms of `SKYGLOW_CHUNK` (`shaders/skyglow.glsl.js`), filled from `snap.skyglow`: the moonlit sky and the city light dome per direction, for the dome, ground, stars and Milky Way; `readNightMap`, the globe's night map around a place on the CPU. |
 | | `js/render/sky.js`, `bodies.js`, `ground.js` | Stars, constellations, Milky Way and grids; Sun (with totality's thin crescent, corona, chromosphere and prominences under `SUN_ECLIPSE`), planets and the true-scale Moon; sky-view dome and plain ground (totality's 360° horizon ring, sea sectors, twilight- and moonlit land). |
 | | `js/render/scenery.js` | The real surroundings drawn over the plain ground; imported by `ground.js` when the sky view first needs it. Holds the colours of each hour (`HOURS`) and hands the picture's grade to `rc.setMood`. |
-| | `js/render/weather.js` | Clouds in three layers at infinity, rain and snow about the eye, from the weather sample. `sunVeil`, `moonVeil` and `veil` say what the clouds hide; the land's light, the flare, constellation figures and star names follow. |
-| | `js/render/cloudscape.js` | The low clouds, marched in 3D into an octahedral map of the sky, a few tiles a frame, then only looked up; their shadows on the land and the rays between them. |
+| | `js/render/weather.js` | Clouds in three layers at infinity, snow about the eye, from the weather sample; rain is `rainfall.js`. `sunVeil`, `moonVeil` and `veil` say what the clouds hide; the land's light, the flare, constellation figures and star names follow. Loaded with the first sky view (`loadWeather` in `main.js`), before the surroundings, which share its uniforms; without them it compiles before it goes live, and after a failed load it is asked for again only on an occasion (the sky view is entered, the network is back). Where the sky was measured as covered, or something falls, `closed()` shuts the low layer: the layers' shares do not say where their gaps lie. |
+| | `js/render/moods.js` | How each weather and the low Sun look. `weigh` says how much of overcast, rain, winter and fog there is; `LOOKS` and the `GOLD` tables say what each does to light, contrast, colour, tints, mist and the picture's edges. Pure. |
+| | `js/render/sky-cube.js` | The clear sky and the mist before it, drawn into two small cubes only when a uniform of theirs changes, while the surroundings are on screen (about 2 ms a frame saved on an integrated GPU). The horizon's edge is worked out where it is looked up. `link()` compiles what is drawn into a target (cubes, probe, shadow map) for a target: on low the picture itself goes to the canvas and has other programs. Until then (`ready`) both are drawn directly; the direct materials stay among the stand-ins for the next tier switch. |
+| | `js/render/cloudscape.js` | The low clouds, marched in 3D into an octahedral map of the sky, a few tiles a frame, then only looked up; their shadows on the land and the rays between them. A band about the horizon in the same target holds the clouds that stand far off by day (`turretsOf` in `weather.js`: decoration, chosen by the air's warmth and humidity). |
 | | `js/render/film.js` | The surroundings' tone curve on the low tier, which has no final pass: it sits in three's place for a custom curve. |
 | | `js/render/sunshadow.js`, `irradiance.js` | The surroundings' sun shadows (a cached atlas) and indirect light (probes). |
 | | `js/render/town.js`, `flora.js`, `flora-atlas.js`, `flora-worker.js` | Parts of the surroundings: town detail; plants, their pictures painted in code in a worker of their own, and what drifts in the air. |
-| | `js/audio/soundscape.js` | The place's sound, made in code with Web Audio: wind, rain, birds, crickets, the far city, sparse notes. `mixFor` and `nextNote` are pure. |
+| `js/audio/soundscape.js` | The place's sound, made in code with Web Audio: wind, rain, surf wave by wave, birds, crickets, the far city, sparse notes, thunder. `mixFor`, `nextNote` and `thunderOf` are pure. |
+| | `js/render/sea.js`, `shaders/sea.glsl.js` | A part that comes with the first open shore: the sea as a mesh that moves, swell, breaking waves, foam, the wash on the sand. |
 | | `js/render/air.js` | `AirPass`, between the scene and the bloom while the real surroundings show (medium up): soft screen-space occlusion, screen-space reflections where the scenery's alpha says so, and beams of light in the mist, past the shadow atlas. It also lays the multisampled scene into the composer's plain buffer, where all later passes work: drawn back into the multisampled one, each would cost another resolve. |
+| | `js/render/rainfall.js` | The falling rain (and the snow of `weather.js`, laid over the picture the same way): instanced streaks as thin as drops are, about the viewer and in a swarm about every lamp near by (`mood.lamps`). `RainPass` draws them over the finished picture, after the long exposure and the supersampling mean, which would string every drop like beads, and before the bloom; each bends the picture behind it. That picture is kept, so the loop can draw the rain alone between two frames of the scene (`rc.renderRain`). The low tier has the same streaks in the scene. |
+| | `js/core/storm.js` | When and where the lightning of an hour and place strikes, its strokes, its hail: pure, the same for the same moment, never more than three flashes a second. |
+| | `js/render/storm.js`, `shaders/storm.glsl.js` | Lightning and hail, loaded with the first thunderstorm (§7). |
+| | `js/render/shaders/bow.glsl.js` | The rainbow, one function for the air pass (over the picture by its distance, and in mirrors) and for the clouds' dome (light probe, low tier). |
+| | `js/render/shaders/rain.glsl.js` | The streaks; the flakes, and the ring of ice crystals round the Sun; the sheets of rain far off, which the air pass lays over the scene; the rings on wet ground, one function for the ground and for its reflections. |
+| | `js/render/shaders/fog.glsl.js` | The sky view's fog (`weights.fog` in `moods.js`). `fogLight` is the one light of everything that looks into it (mist, sky, mirrors, probes), set by `uFogL` (0 outside fog). `banks` is its volume: the air pass marches the clouds' billows through the lowest 9 m, lit by the ground map's lamplight, drifting with the wind. While it runs `uMist` holds only the even rest; the low tier has it all even. |
 | | `js/render/planets.js` | Planet medallions: each orbit-view beam ends in a magnified (~26 px) mini-globe at its label anchor, drawn by the shared impostor `PLANET_CHUNK` (`shaders/planets.glsl.js`: oblate spheroid on the IAU pole, true phase, Saturn's rings and their shadows, Jupiter's moons and shadows; reusable at true scale via `writeDiscInstance`/`writeJupiterMoons`). |
 | | `js/render/totality.js` | Baily's beads and the diamond ring: up to eight HDR point sprites at `snap.eclipse.beads` (the flare's starburst follows the brightest). |
 | | `js/render/beams.js`, `pin.js`, `labels.js` | Signature beams, observer pin and horizon disc, DOM label pool. A second instance of each (`{second: true}`: `beams2`, `pin2`) draws the second place from `snap.second`: amber pin, dashed amber-tinted beams. The pin rides the map morph onto the map. |
@@ -170,10 +185,11 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/camera/aim.js` | 'Point at the sky' (loaded on first use, no three.js): device orientation → the rear camera's direction and the screen's up in ENU (`deviceVectors`), a level look (`lookOf`), an adaptive vector low-pass (`aimFilterStep`), and `createAim` (sensor events, iOS compass learning, deadband, Align offset, idle and hidden stops; holds the shared wake lock's `'aim'` reason, `deps.wake`). |
 | Data | `data/tle.json` | Two-line element sets of the six satellites (`scripts/fetch-tle.mjs`, CelesTrak); rewritten in the staged site by every deploy (daily), network-first in `sw.js`. |
 | Data | `data/craft.json` | Spacecraft knots (TDB JD, 1e-6 AU, 1e-8 AU/day), built by `scripts/build-craft.mjs` from JPL Horizons; fetched after boot, precached by `sw.js`. |
+| | `data/seasons.png` | How long snow and sea ice lie, 1° (32 KB; `scripts/build-seasons.mjs` from NOAA PSL's files; `geo/seasons.js` says how to read it); the texture plan's `LATE_KEYS`: fetched after everything else, precached. |
 | | `data/dso.json` | 140 deep-sky objects (`scripts/build-dso.mjs`; Messier from d3-celestial, the rest hand-entered); fetched after boot, precached. |
 | | `data/starinfo.json` | Parallaxes and designations of the base stars (`scripts/build-sky.mjs` from `data/raw/hip2.json` and starnames); fetched on the first star selection, precached. |
 | | `data/stars8.json` | The max tier's 36,367 deeper stars (`scripts/build-stars.mjs`, Hipparcos V 6–8); fetched only on max, cached on first use (not precached). |
-| | `js/render/meteors.js` | Layer `meteors` (`r`, sky view): radiant rings with label anchors (`anchors()`, appended by the labels feed's `getSkyExtras`) for showers within 25 % of maximum, and illustrative meteors on a `METEOR` line layer: live (medium+, clock running, no reduced motion; launched as sim time passes each hash-seeded meteor, played for 0.3–0.8 s of wall time, launches capped at 2.5/s, frames requested only while a streak flies) or a static one-hour composite (paused or reduced motion, any tier). `stats()`. |
+| | `js/render/meteors.js` | Layer `meteors` (`r`, sky view): radiant rings with label anchors (`anchors()`, appended by the labels feed's `getSkyExtras`) for showers within 25 % of maximum, and illustrative meteors on a `METEOR` line layer: live (medium+, clock running, no reduced motion; launched as sim time passes each hash-seeded meteor, played for 0.3–0.8 s of wall time, launches capped at 2.5/s, frames requested only while a streak flies) or, with the clock stopped or reduced motion (any tier), nothing, except on a shower's night (`astro/meteors.js pictured`) and in a long exposure: then a static picture of the last hour's meteors, which the radiant's label and `onPicture` (a notice) explain. `stats()`. |
 | | `js/render/sunpath.js` | Layer `sunPath` (`y`): today's path with hour ticks, the solstice and equinox paths and the noon analemma as line layers in the observer's ENU frame (sky view), and the subsolar figure-8 as a line on the globe (Earth-fixed); figures from the worker via `request(snap)` (main.js `requestSunFigures`), only while the layer is on. `stats()`. |
 | UI | `js/ui/index.js` and its modules | Shell, top bar, time bar (its strip coloured by `sky-palette.js`, the sky's colours by the Sun's altitude; the Time popover: go to, stepping, loop, time zone, 24-hour clock, legend), the five panel tabs (`shell.js TABS`: Up now, Details, Events, Explore, Display; on the phone in the bottom tab bar), Up now (the plain-words summary with its ⓘ; the list; one Charts card holding `sky-dome.js`, the all-sky chart, or `tonight.js`, the dusk-to-dawn chart, which also draws the rows' 24-h sparklines; all also in text mode), Details (`body-card.js`: the verdict, at most four actions with a More menu, the Display switches, More positions and What these numbers mean; with `eyepiece.js`: the 2D-canvas eyepiece portrait, also in text mode; `year-planner.js`: The year ahead, the planets' 12-month chart on a 2D canvas and the Sun's solstice paths in words, from the worker, also in text mode), events (the calendar: the Moon/Planets/Eclipses/Meteors/Satellites/Seasons filters as a radiogroup, 8 weeks then 'Show the rest'; `event-glyphs.js`: each event's inline SVG glyph; `ics.js`: 'Add to calendar', the pure RFC 5545 builder and the file hand-off), Eclipse Companion (plain contact names, folding on the phone and while a playback runs in Sky view), the tour's lower third (`tour-bar.js`), Explore (`explore.js`: the guided tours, the sky you were born under, Moments and Famous comets, a second place, Stand on Mars), Display (`layers.js mountDisplay`: one disclosure per group, its summary carrying the group's live state, for the layer switches grouped by the current view, Quality, Sky conditions, Comfort with the Night vision switch, `actions.setNightVision`, Shift+N in `shortcuts.js`, before plain N, and About this app from `about.js`; then Replay intro and Reset all settings), help, toasts, shortcuts, announcer; the share menu, `postcard.js` (postcard and Save-image dialog, the typographic band), `video.js` (the time-lapse video dialog: presets, frame size, progress and preview, the burned-in date stamp) and `expose.js` (the long-exposure presets and the exposure's mode chip); the toolbar (`view-switch.js`: `[Globe | Sky | Map] [Tools] [Share] [⋯]`, menus built by `dom.js menu()`, the viewpoint, map, telescope and following chips); the status stack (`modes.js`: `ui.modes`, one chip per active mode, the shortcut flash, Esc's `exitTop`); the ruler's and pointing's chips (`sky-tools.js`); the body card's 'Find it' line; the second place (`Compare with…` in the place search); the place search's sky preview per result (`location.js placeSky`) and its In the sky section (`rankSky`); the film's words (`film-caption.js`), the light of the day (`light-row.js`, its skies painted by `sky-picture.js`), the interface that steps back (`still.js`); first-run tips: `coach.js` (one card at a time, `ui.showTips()`), `install.js` (About this app's Install group, ⋯ › Install the app and the one-time iOS hint), the help dialog's gestures and mouse (`help.js GESTURES`, `MOUSE`) and the ⋯ menu on every layout (`view-switch.js`) |
 | | `js/ui/report.js` | About's 'Report a problem' (`mountReport`): Copy diagnostics (`actions.copyDiagnostics`; a selectable textarea when the clipboard is blocked) and `issueUrl()`, a new issue on `REPO_URL` with a short template. |
@@ -336,10 +352,17 @@ critical CSS read them.
   occultation on the Moon at 5°, and a meteor shower paused on its best hour here facing `ev.look`
   (the radiant; events without a body carry `look`), on the meteor composite.
 - **Entering Sky view** (`viewModeLook`): the selected body, else where the user last turned to from
-  this place, else `openingLook` (the Sun by day, else the Moon, else the brightest planet that is
-  easy to see, the look held 15–20° up so the horizon stays in the picture). `main.js` computes it at
-  the clock's own instant; a view left as it was aimed (`R.skyAim`) is aimed afresh. 'Reset the view'
-  is still the rig's default, toward the equator.
+  this place, else with the Sun above 12° down the street one stands at, else `openingLook` (the Sun
+  by day, else the Moon, else the brightest planet that is easy to see, the look held 15–20° up so the
+  horizon stays in the picture). `main.js` computes it at the clock's own instant; a view left as it
+  was aimed (`R.skyAim`) is aimed afresh.
+- **The street** (`geo/scenery.js openSpot`): the spot and the azimuth of a street's vanishing point
+  are chosen together, once per place, whoever asks: long, straight, open at its end, the viewer at
+  its edge and in the shade if possible. By the water and in a park there is none. What is tall keeps
+  out of that line (`sightOf`), one tree frames it, the poles go down the far side. The rig's default
+  look (`setStreet`, `homeLook`, also 'Reset the view') goes down it. A place that arrives after the
+  view was chosen turns it once, in 2.6 s (`landOn` on the way down from the globe; a cut under reduced
+  motion), and only while nobody has touched it.
 - **Almanac requests** (`ui/index.js checkAlmanac`) run on readouts, each kind at most once per
   `GAP`. With the clock paused no readout follows the first, so whatever a gap (or a failure's
   back-off) holds back arms one timer that asks again (`retryIn`).
@@ -535,10 +558,11 @@ critical CSS read them.
   on the left, the globe beside them. Display's layers (`LAYER_GROUPS`, each with `where`: 'globe'
   (the map and the solar system count as the globe), 'sky' or 'both', checked against the render
   modules) list the current view's first (`layersFor(view)`, pure) and the other view's in an 'Only in
-  Sky view' / 'Only on the globe' group; Reset layers writes `DEFAULT_STATE.layers` once. Every
-  group in Display (Beams and labels, Stars, Guides, Earth, In orbit, the other view's, then Quality,
+  Sky view' / 'Only on the globe' group; Reset layers writes `DEFAULT_STATE.layers` once. Graphics
+  (the quality tier) comes first and is always open: the choices, what the chosen one gives and which one runs; ⋯ → Graphics…
+  leads there. Every other group in Display (Beams and labels, Stars, Guides, Earth, In orbit, the other view's, then
   Sky conditions, Comfort, About this app) is a `<details data-reveal="{id}">` whose summary is its
-  title and its live state on the right ('6 of 6 on', 'Auto (running Low)', 'Bortle 9 · Typical
+  title and its live state on the right ('6 of 6 on', 'Bortle 9 · Typical
   aurora', 'Night vision off', 'Version 2.1.0'), so the tab reads as a table of contents (1.0
   screen at 1440×900 in both views). A first visit opens Beams and labels; after that pref
   `displayOpen` (the open ids, any toggle or reveal) restores what was left open.
@@ -1068,6 +1092,10 @@ frame(now):  dt = min(now − last, 100)
   too, so the Sky panel's "Bortle 8 · limiting mag 4.1" works in text mode. `fi.exposure` gains the
   sky term (zenith limiting magnitude) and `vision` (the night-vision weight, sky view only), which
   the sky module passes to `rc.setVision`.
+- **Aurora from the ground.** `bindAurora` (`main.js`) imports `render/aurora-sky.js` when `auroraSeen(snap, 4)` first holds in a sky
+  view: an oval near enough, the Sun within the half hour of −8°. Nothing is loaded before, and nothing drawn while there is none, under
+  a closed deck or without the atmosphere layer. It joins the loop with `replaceModule`; `alive` keeps frames coming where curtains are to be seen (§7). `ground.js` reads its
+  `light` (into `setLight`, over the hour's ambient) and its `serial` (into the light probe's key, every 1.5 s, and when it comes or goes: like the clouds it is hidden after the probe was drawn, so it asks for a frame more).
 - **Aurora.** `main.js` hands the Aurora activity setting (`display.aurora`) to
   `loop.setAuroraActivity`, and the loop fills `snap.aurora` next to `snap.skyglow` (headless too,
   for the Sky panel's "Under the aurora oval" line). The curtains move with simulated time only (the
@@ -1207,15 +1235,44 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
 - *Parts.* Town detail (`render/town.js`) and plants (`render/flora.js`) are parts: `{object3d, standIns, casters, install,
   clear, setQuality, update, dispose}`, made with the scenery's `kit`. Detail is a function of the distance from the
   viewer, who never walks, so it is fixed when the place is built and nothing pops.
+- *The sea* (`geo/surf.js`, `render/sea.js`). Where the tiles hold open water (`openWater`) the worker imports `surf.js` and hands it to
+  `buildSite`. `coastOf` first asks how high the usual waves are (the fetch from 16 sides): below `WORTH` it is null, and nothing of a sea is left in ground,
+  houses, plants or water. The first glimpse and the whole place must agree: what the first found (`site.shore`) goes along as `was` and shifts the limit. Else it gives the
+  elevation a shore (`shape`), so everything built later stands on it (roofs keep the height they had), and `site.coast`: `waves`, how much of the water in each
+  cell is this sea (a harbour beside a beach: 0; the ground is lowered up to 0.3, the water fades in from there); `shore`, a map stretched to be finest
+  underfoot (metres from the shore, the way out, sand), the fetch from 16 sides on a grid of 75 m, and a polar mesh of the water (`waterMesh`).
+  Without a sea the terrain draws the water, as ever, and nothing of this is loaded. Where there is one but the terrain draws it (the low tier; elsewhere until the sea stands)
+  `uOpenSea` has it take the ocean's slopes, not a harbour's.
+  `render/scenery.js` imports `sea.js` as soon as the worker finds the first shore (`shore: true`, while the place is still being built), has its two programs linked and draws each
+  once (`tide`), not before the camera stands still: a slow driver thinks for a third of a second there. It is a part from the moment it is made, so weather and quality reach it meanwhile, but only then is it seen; until then the terrain's water shows,
+  then the waves rise within 2.5 s. The mesh hides the terrain beneath it, so the sea costs an integrated GPU no more than the water it replaces. The rest is laid over the ground, far to near: the
+  shoreline's own cells, and the sand the waves run up, by a cheaper variant (`FILM`) that only darkens and mirrors. Weather and hour change a
+  64² texture of heights and a dozen uniforms (`seaState`, `trainOf`), at most once an hour of the clock or 0.1 m/s; phases are summed up, never computed from the time, so the waves go on
+  when their period changes. `shaders/sea.glsl.js` reckons with the numbers of `waves.js`; `test/geo.surf.test.mjs` holds the two together.
 - *State.* `ground.scenery` is `{state, maxEyeM}`, also sent as the bus event `scenery`: `off` (layer
   off, globe, Mars), `loading`, `ready` or `none` (offline, no data, past ±85°). In every state but
   `ready` the plain ground shows. `problem` says what could not be had; `main.js` puts it on screen once
   (`NOTICES`) with Retry.
+- *Beyond the map* (`geo/found.js`, `pmtiles.js`, `cog.js`). Two extras come beside the tiles: `plan.feet`, found buildings out
+  of one 254 GB archive, and `plan.tall`, a grid of heights out of Google's GeoTIFFs of 12.5 km a side, both read by byte ranges.
+  They are asked for only where they can matter (`inHeights`, `mayLack`): Tokyo and Paris contact nobody more. The
+  Which found houses are taken is decided once per tile (`judge`), from that tile and the map there alone, so the
+  neighbourhood and the whole place agree on every house; one on a tile's border belongs to the tile its middle is in. The
+  neighbourhood waits up to 3 s for the extras; if they are later it is not shown early, for no house may pop up in a street one
+  stands in; the whole place waits 9 s at most. `data/footprints-head.bin` (the archive's first directory) and
+  `data/heights.json` (which files hold which city; those that meet near it are joined) save the slowest round trips; `scripts/build-heights-index.mjs` writes
+  both, and without them the app finds its way by itself. Range requests go past the browser's cache (`no-store`): Chrome
+  hands out parts of one URL one after the other, which cost up to 1.5 s a tile.
+- *Hidden houses.* `markStreet` (`geo/scenery.js`) finds the buildings an eye up to `STREET_EYE` can see: 284 of 20 400 in
+  Saigon. The index holds those first (`groups`), then the others (`rest`), drawn once the eye rises. Shadows know them all.
 - *Failing sources* (`geo/scenery-source.js`). A download is given up only when nothing arrives for 8 s, and tried
   once more. A service that fails twice without ever answering, or answers in a format the reader does not know, is
   replaced by its backup (VersaTiles for the map, AWS Terrain Tiles for elevation). Every tile is kept in the Cache
   `scenery-tiles-1` and answers when no service does. A place missing its map or terrain is asked for again after 8 s,
   20 s, 50 s … and when the network returns. Any new online source needs the same: a way on without it, and a notice.
+- *The first glimpse* is built from the nearest tiles while the others are on their way (`firstTiles`), and must be the same
+  place: what is worked out from several tiles (the smoothed elevation, `calmed`; how many trees stand, `within` in `buildFlora`) leaves
+  out what is missing instead of being spoilt by it.
 - *The ground's maps* (`groundMap`) are painted with soft edges: `coverRings` stores the share of each cell inside an
   outline, so a kerb or a shore runs true between the cells (within 3 cm on half-metre cells). Of two coats the fuller
   counts, not their sum: neighbouring tiles both draw what lies near their border.
@@ -1227,6 +1284,14 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
 - *Depth first.* Once the surroundings are opaque (`rc.covered`), their depth is drawn before anything else: the sky,
   the clouds and every wall behind a wall are then never shaded. Vertex shaders end in `sceneryClip()`, whose
   `gl_Position` is `invariant`.
+- *A look for every weather.* The measured weather decides what there is, `moods.js` how it feels, laid over the hour's look
+  (`HOURS`) in `setLight`: a fine noon is cream and blue-violet, with thrown light (`uNoon`); a low Sun gold over lilac (`uGold`); a deck
+  heavy and soft (`uOver`); rain rich and wet; fog dark and without a direction (`uFogL`); deep cold one family of ice blues (`uFrost`). Each has a
+  weight that is 0 outside it, and its code is behind that weight: it must cost next to nothing in any other weather. Measure on
+  an integrated GPU, against a control run before and after: machines drift by more than such a change costs.
+  - *Thrown light* (`thrown` in `scenery.glsl.js`): at a high Sun a wall in shade is lit from the sunny ground before it, cream from
+    paving, green from a lawn, by looks into the shadow atlas; and green about the crowns (the second channel of `uGroundN`, `leafyAir`).
+    Leaves lie many deep: they take it without the looks (`LEAFY`).
 - *Light.* Surfaces take all their light from `shade()`, or from its parts `sunAt(p, n)` and `indirect(p, n)`
   (`scenery.glsl.js`). The land's light and haze (`LAND_LIGHT_CHUNK`) are shared with the plain ground, so the two meet at
   the horizon.
@@ -1242,6 +1307,12 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
     round through the ground map and hold sky light, light off sunlit ground and walls, and lamplight, bounce upon bounce.
     `uWalls` (the houses from above, 2 m a texel) gives each wall its own colour and tells which house has shops.
     Some twenty passes after a change of light, then rest. Low and everything farther out use the analytic part of `indirect()`.
+  - **The low Sun and the overcast day** (`js/render/moods.js`: `goldAt`, `LOOKS.overcast`). In fair weather between about −9° and
+    16° `goldAt` gives the hour a light of its own, evening and morning each by its own table: `gilded()` lets the burning side of the sky light
+    what looks that way over the roofs, the probes make sunlit walls throw more, windows, streets, leaves and wires take the fire (`uGold`, `uGoldCol`).
+    Under a deck (`uOver`) light falls from above and the stone is damp-dark with a sheen, but not wet. The first look of a low Sun is
+    `goldenAzimuth()` (`js/geo/horizon.js`): down a street toward it, else at the walls it reaches. Not above the roofs (`aloft` in `main.js`; a chase after
+    the light always is): there it is the Sun itself. A look the user had is never turned (`keepLook`).
   - Functions called often must stay small: Direct3D pastes each call in again. (`skyAt` with the city's glow inside it
     cost 8 of 15 s of compile time.)
 - *Air.* One rule keeps the distance right: the air never adds more light than the sky behind it has. A
@@ -1250,16 +1321,45 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
   (`mistLight`, never brighter than the horizon behind it, and nearly colourless once it is fog), and the
   same mist veils the sky in `GROUND_FRAG` (`uVeil`), so a hill in fog and the sky beside it end in one
   light. Lamplight hangs in it at night, before the walls (`lampAir`) and the sky (`scenery.glow`) alike.
-  Windows and water read the same map.
+  Windows and water read the same map. `uAmbient` is the light of a whole sky together: what mirrors or splashes
+  gets a fifth of it at most, times the exposure (`mood.display`), or wet streets turn white as snow.
+- *Wet ground.* `uWet` is the film, `uPool` the standing water (`geo/weather.js`). `soaked()` darkens the albedo and never the light; `uSoak` (`soakMap` in
+  `geo/scenery.js`, 128 m about the viewer) knows what awnings and balconies keep dry and where wheels run. Lamps are lights here, not pictures: `lampSight` picks
+  at build time those whose light reaches the street in view, `uStreaks` of them shine on the film with a highlight of its own each, broken by a grain
+  that stands still because the viewer does. What the picture itself shows is left to the screen-space mirror, rough on the film and sharp in a puddle.
+  Whatever lies before the Moon has a depth of its own (`gl_Position.z = 0`): the Moon's would cut its disc out of it.
 - *Weather.* `bindWeather` (`main.js`) hands one sample to the ground, the weather module and the interface.
   A failing service leaves the sky clear, with a notice and Retry. While rain or snow falls (`falling`) the
-  loop draws at the twinkle's pace, also when paused; reduced motion shows none.
+  loop draws at the twinkle's pace, also when paused; reduced motion shows none. Rain needs more to look fast: between
+  those frames its drops alone are drawn, at the display's rate up to some 80 a second (`RAIN_FRAME_MS`), unless the
+  machine keeps coming late.
+- *Lightning* (`render/storm.js`, `rc.rain.flash`). A flash is shorter than the supersampling mean is long. So `rc.render` asks
+  `flash.begin(mean)` first. Where the frame would go into the mean, the mean waits: the scene is drawn as the flash at its brightest lights it, three
+  times a stroke, into a picture of its own (`supersample.js` `aside`, `lit`), and `RainPass` mixes that with the mean by `flash.k`, the light of the very moment, in every frame of the rain. (Light adds up, so a mix of the two is the picture under so
+  much of the flash.) Else (low tier, camera on the move) the scene has the moment's light itself; so it has while a mean would have to begin (`rc.render` `waits`: the camera
+  has just stopped, something changed), for there is none of this view to mix with yet, and that mean begins when the flash is over. The bloom fades with the flash (`renderRain`). The uniforms (`uFlash`: cloud,
+  mist, `skyAt`, `indirect`; the bolt; for a near bolt the key light with the shadow atlas, `mood.strike`) are set only between `begin()` and `end()`: cubes, probes and everything else that is
+  kept never see a flash. A coming bolt's shadows are drawn some seconds before it (`mood.expect`), and the Sun's are left alone while it burns (`throws`). Over the surroundings the bolt is
+  drawn after the land and tested against its depth: before the hills behind it, behind the houses before it. Time runs on while the clock stands; between two flashes
+  of a storm without rain a still picture rests, and `stirs` (through `falling`) wakes the loop in time for the next.
+- *Rainbow.* `weather.js` says where and how strong (`rc.rain.bow`); `air.js` lays it over the scene after the sheets of rain and before the mean, by the depth of what
+  is behind it, and adds that of the mirrored ray to what mirrors show. The clouds' dome has it only for the light probe (windows, water beyond the picture's edge) and where there is no air pass.
+- *Deep winter* (`frostOf` in `render/moods.js`, `shaders/winter.glsl.js`). Two uniforms every surface knows, 0 in any other
+  weather: `uFrost` (how deep; ice on fresh water; on the sea, which freezes last; the sea's level) and `uBlow` (downwind, how
+  far the wind has run, how much snow it drives along the ground). Snow lies on the streets too and is carved along the wind
+  (`carved`), walls are rimed (`rimed`), panes frost over, water is ice (`iceBody`), and snow streams over the ground inside
+  `finish()` (`driven`). Drifts and icicles are built with every town (`geo/town.js`, `MAT.drift`, `MAT.icicle`); the vertex
+  shader puts them out of sight until the frost raises them. The sky's own share is `uCold` (dome, clouds, `rc.cold` for the
+  Sun's disc) and `uHalo`. Snowflakes and ice crystals are the instanced quads of `weather.fall`, at their true depth.
+  Spindrift and crystals ask for frames through `ground.alive`, falling snow through `falling`.
 - *Living motion.* While leaves or water near the viewer move in the wind (`ground.alive`), the loop draws at the same
   pace and blends each frame into the last few (`SS_ALIVE_WEIGHT`), which also calms edges and grain. A machine that cannot
-  keep up (40 late frames) lets the world stand still until the tier changes; `display.lively` false and reduced
-  motion switch it off.
+  keep up (40 late frames, each wanted since the tick before: a rest between two looks is none) lets the world stand still until the tier changes; `display.lively` false and reduced
+  motion switch it off. What nobody can see must ask for nothing: stars under a closed deck (`weather.shut`) do not twinkle, and an aurora is
+  `alive` only while a curtain of it stands in the picture and above the skyline (`curtainsAt`), else for one frame in four seconds, to look again.
+  A fade that runs in `update()` asks for its own frames (`rc.invalidate()`) until it is done, or it stops halfway where nothing else moves.
 - *Interpolated attributes can leave [0, 1]* at a triangle's edge under MSAA: clamp before `pow()`, or
-  Direct3D writes NaN (black specks along the edges).
+  Direct3D writes NaN (black specks along the edges), and before `exp()`: one such pixel blazes like a searchlight in the bloom.
 
 **Globe ↔ sky transitions.** The rig (`stepToSky` / `stepToOrbit`) drives `skyBlend`. The sky
 dome, stars and exposure follow it. The sky-view ground, the clouds and the atmosphere shell follow
@@ -1339,6 +1439,7 @@ change.
 | Clouds (sculpted) | — | relief, Beer-powder, silver lining, erosion | as Medium + self-shadow march | as High, relief from the 8192 map |
 | Night side | moonlight, close-zoom lights | + moonglint | + moonglint | + moonglint |
 | Aurora | face-on oval | face-on oval | + limb-curtain shell (24 samples) | + shell (48 samples) |
+| Aurora in the sky view | 448 px sky, 11 steps, 1 curtain an arc, 4 times a second | 640 px, 14 steps, 2, 8 times | 1088 px, 26 steps, 3, 16 times | 1536 px, 36 steps, 3, 30 times |
 | Moon map / anisotropy | 1k / 8× | 1k / 8× | 1k / 8× | `moon4k` (1k first) / 16× |
 | Atmosphere | analytic | analytic | ray-marched (8 steps) | ray-marched (32 steps) |
 | Stars to mag | 5.0 | 6.0 | 6.5 | 6.5 (the whole catalog) |
@@ -1349,7 +1450,7 @@ change.
 - **Choosing the tier.** `detectTier` uses the renderer string, touch input, device memory, max
   texture size and Save-Data. Software renderers get Low. Touch devices are capped at Medium.
   Discrete GPUs get High. Auto never picks Max (`isAutoTier`).
-- **Max.** "No budget": Display → Quality → Max, `#q=max`, or a saved choice. It is always pinned,
+- **Max.** "No budget": Display → Graphics → Max, `#q=max`, or a saved choice. It is always pinned,
   so the governor never touches it. Its 8192 px Earth maps and 4096 px Moon load only on Max, after
   the 4096 (and 1024 Moon) maps of the same imagery (`INTERIM` in `textures.js`), which show
   meanwhile; so Max is ready as fast as High and sharpens in place. A GPU that cannot take a knob
@@ -1357,7 +1458,7 @@ change.
   4k-only features, and postfx clamps MSAA to the context. The service worker never precaches them;
   they are cached on first use (checked against the version's hashes), so Max works offline after
   one visit, and an update carries them over while their bytes are unchanged.
-- **Switching.** Display's Quality and `?q=` pin a tier. Auto lets the governor step down, never up. If the
+- **Switching.** Display's Graphics and `?q=` pin a tier. Auto lets the governor step down, never up. If the
   frame-time EMA stays above 1.3 × the budget for 2 s, it lowers the DPR by 0.25 and then drops a
   tier, with a 5 s cooldown. Under `navigator.webdriver` the governor is never sampled.
 - **Budget.** 16.7 ms (33.4 ms on touch), or the display's own frame interval when that is longer:
@@ -1486,7 +1587,7 @@ change.
 | Failure | Behaviour |
 |---|---|
 | No WebGL2, or no import maps | Text mode: banner, no canvas, a fully working panel UI. |
-| A module script fails to load or has a syntax error before boot | The inline loader shows "Something went wrong loading Planet Location Marker." with Reload and details. |
+| A module script fails to load or has a syntax error before boot | The inline loader shows "Something went wrong loading Hereabove 3D." with Reload and details. |
 | Boot throws after the UI is mounted | Text mode with the "3D view stopped working" banner. |
 | A render module throws at creation | That feature is skipped and the rest renders. |
 | A render module throws per frame | Three strikes, then it is hidden, with one toast. |
@@ -1598,8 +1699,9 @@ report carries the version.
   The installed app's Events shortcut is `./#tab=events`; its Sky view shortcut is `./#view=sky`.
 - `lang` (`en`, `vi`) sets the interface's language for this visit without saving it (§12
   'Strings and locales'); like `debug=1`, `bindUrl` keeps it in the address bar.
-- `wx` (`clear`, `broken`, `overcast`, `rain`, `snow`, `fog`) is imagined weather in sky view
-  (`core/weather-taste.js`). It is written only by 'Share link with this weather', never by the address bar.
+- `wx` (`clear`, `broken`, `overcast`, `rain`, `storm`, `snow`, `fog`) is imagined weather in sky view
+  (`core/weather-taste.js`). The address bar has it while it is on screen (a reload keeps it) and
+  an address edited to another one, or to none, changes the weather at once (`applyHash`); a shared link has it only by 'Share link with this weather'.
 - Night vision (`display.red`) is never written to or read from the hash: it is a preference of
   the device you observe with (saved with the display prefs), not part of the sky being shared, so
   a link from a red screen opens in full colour (`test/app.actions.test.mjs`).

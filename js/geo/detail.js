@@ -12,7 +12,7 @@ export const DETAIL_N = 512;
 const rand = (i, j, k) => { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(k, 2147483647 % 1274126177) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 
 /** Tileable value noise of p cells to the tile. */
-function value(N, p, k) {
+export function value(N, p, k) {
     const out = new Float32Array(N * N), s = p / N;
     for (let y = 0; y < N; y++) {
         const v = y * s, j = Math.floor(v), f = v - j, g = f * f * (3 - 2 * f), j1 = (j + 1) % p;
@@ -26,7 +26,7 @@ function value(N, p, k) {
 }
 
 /** Tileable cells: nearest and second nearest distance (in cells) and the nearest's own number, at warped places. */
-function cells(N, p, k, warpX, warpY, warp) {
+export function cells(N, p, k, warpX, warpY, warp) {
     const px = new Float32Array(p * p), py = new Float32Array(p * p), id = new Float32Array(p * p);
     for (let i = 0; i < p * p; i++) { px[i] = rand(i, 1, k); py[i] = rand(i, 2, k); id[i] = rand(i, 3, k); }
     const near = new Float32Array(N * N), edge = new Float32Array(N * N), own = new Float32Array(N * N), s = p / N;

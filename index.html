@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Planet Location Marker — where every planet is, right now</title>
-<meta name="description" content="Stand anywhere on Earth and see where the Sun, the Moon and every planet are right now: a real-time 3D globe with a beam to each world, the true star sky, and astronomy computed entirely in your browser.">
-<meta name="application-name" content="Planet Location Marker">
-<meta name="apple-mobile-web-app-title" content="Planet Marker">
+<title>Hereabove 3D — the solar system, live, from where you stand</title>
+<meta name="description" content="A real-time 3D digital twin of the solar system, seen from Earth. Search any place, stand in its streets as they are today, and wind the sky above forward or back, from the year 1000 to 3000. Free, in your browser.">
+<meta name="application-name" content="Hereabove 3D">
+<meta name="apple-mobile-web-app-title" content="Hereabove 3D">
 <meta name="theme-color" content="#03060d">
 <meta name="color-scheme" content="dark">
 <script>
@@ -21,24 +21,24 @@
   } catch (e) { /* storage blocked: the app applies it once it loads */ }
 })();
 </script>
-<link rel="canonical" href="https://anshler.github.io/planet-location-marker/">
+<link rel="canonical" href="https://anshler.github.io/hereabove-3d/">
 <link rel="icon" href="assets/icons/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/icons/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
 
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Planet Location Marker">
-<meta property="og:title" content="Planet Location Marker — where every planet is, right now">
-<meta property="og:description" content="A real-time 3D globe that points a beam from wherever you stand to the Sun, the Moon and every planet. Accurate positions, the real star sky, no install.">
-<meta property="og:url" content="https://anshler.github.io/planet-location-marker/">
-<meta property="og:image" content="https://anshler.github.io/planet-location-marker/assets/og.jpg">
+<meta property="og:site_name" content="Hereabove 3D">
+<meta property="og:title" content="Hereabove 3D — the solar system, live, from where you stand">
+<meta property="og:description" content="Search any place on Earth, stand in its streets in 3D, and wind the real sky forward or back: Sun, Moon, planets and stars. In your browser, no install.">
+<meta property="og:url" content="https://anshler.github.io/hereabove-3d/">
+<meta property="og:image" content="https://anshler.github.io/hereabove-3d/assets/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="The Earth at night seen from space, with glowing beams rising from one city toward the Sun, the Moon and the planets.">
+<meta property="og:image:alt" content="An October evening over Onomichi in Japan, drawn by the app: a town below a wooded hill, the sky gold and violet, and the name Hereabove 3D.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Planet Location Marker — where every planet is, right now">
-<meta name="twitter:description" content="A real-time 3D globe that points a beam from wherever you stand to the Sun, the Moon and every planet.">
-<meta name="twitter:image" content="https://anshler.github.io/planet-location-marker/assets/og.jpg">
+<meta name="twitter:title" content="Hereabove 3D — the solar system, live, from where you stand">
+<meta name="twitter:description" content="Search any place on Earth, stand in its streets in 3D, and wind the real sky forward or back: Sun, Moon, planets and stars.">
+<meta name="twitter:image" content="https://anshler.github.io/hereabove-3d/assets/og.jpg">
 
 <!-- The import map must come before any module script or modulepreload. -->
 <script type="importmap">
@@ -79,6 +79,7 @@
 <link rel="modulepreload" href="js/app/extras-setup.js">
 <link rel="modulepreload" href="js/astro/client.js">
 <link rel="modulepreload" href="js/astro/skyglow.js">
+<link rel="modulepreload" href="js/astro/geomag.js">
 <link rel="modulepreload" href="js/astro/photometry.js">
 <link rel="modulepreload" href="js/astro/sky-guide.js">
 <link rel="modulepreload" href="js/astro/visibility.js">
@@ -113,7 +114,6 @@
 <link rel="modulepreload" href="js/astro/shadow.js">
 <link rel="modulepreload" href="js/astro/totality.js">
 <link rel="modulepreload" href="js/astro/moons.js">
-<link rel="modulepreload" href="js/astro/geomag.js">
 <link rel="modulepreload" href="js/astro/guest-stars.js">
 <link rel="modulepreload" href="js/astro/comets.js">
 <link rel="modulepreload" href="js/astro/craft.js">
@@ -282,7 +282,7 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
   } catch (e) { /* English */ }
   if (lang === 'vi') {
     VI = {
-      'Planet Location Marker — where every planet is, right now': 'Planet Location Marker — mọi hành tinh đang ở đâu, ngay lúc này',
+      'Hereabove 3D — the solar system, live, from where you stand': 'Hereabove 3D — hệ Mặt Trời, trực tiếp, từ nơi bạn đứng',
       'Where every world is, right now': 'Mọi thiên thể đang ở đâu, ngay lúc này',
       'Loading': 'Đang tải', 'Asking the sky what time it is': 'Đang hỏi bầu trời xem mấy giờ', 'Finding every planet': 'Đang tìm từng hành tinh',
       'Turning the Earth to your side': 'Đang xoay Trái Đất về phía bạn', 'Lighting the cities': 'Đang thắp sáng các thành phố', 'Letting the light in': 'Đang đón ánh sáng vào',
@@ -421,7 +421,7 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
 </div>
 
 <noscript>
-  <div class="pc-noscript"><p>Planet Location Marker computes and draws the sky in your browser, so it needs JavaScript. Please enable it and reload the page.</p></div>
+  <div class="pc-noscript"><p>Hereabove 3D computes and draws the sky in your browser, so it needs JavaScript. Please enable it and reload the page.</p></div>
 </noscript>
 
 <script>
@@ -475,25 +475,25 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
     var mods = [/* 3d modules (node scripts/lib/modgraph.mjs --write) */
       'vendor/three/three.module.min.js', 'js/render/context.js', 'js/render/textures.js', 'js/render/streaks.js',
       'js/render/earth.js', 'js/render/atmosphere.js', 'js/render/aurora.js', 'js/render/sky.js', 'js/render/bodies.js',
-      'js/render/totality.js', 'js/render/ground.js', 'js/render/weather.js', 'js/render/trails.js',
-      'js/render/meteors.js', 'js/render/sunpath.js', 'js/render/eclipse-path.js', 'js/render/beams.js',
-      'js/render/planets.js', 'js/render/pin.js', 'js/render/flare.js', 'js/render/extras.js', 'js/render/dso.js',
-      'js/render/precession.js', 'js/render/comets.js', 'js/render/craft.js', 'js/render/satellites.js',
-      'js/render/orrery.js', 'js/render/long-exposure.js', 'js/render/ruler.js', 'js/render/edge-chips.js',
-      'js/render/labels.js', 'js/camera/rig.js', 'js/camera/picking.js', 'js/render/postfx.js', 'js/render/film.js',
+      'js/render/totality.js', 'js/render/ground.js', 'js/render/trails.js', 'js/render/meteors.js',
+      'js/render/sunpath.js', 'js/render/eclipse-path.js', 'js/render/beams.js', 'js/render/planets.js',
+      'js/render/pin.js', 'js/render/flare.js', 'js/render/extras.js', 'js/render/dso.js', 'js/render/precession.js',
+      'js/render/comets.js', 'js/render/craft.js', 'js/render/satellites.js', 'js/render/orrery.js',
+      'js/render/long-exposure.js', 'js/render/ruler.js', 'js/render/edge-chips.js', 'js/render/labels.js',
+      'js/camera/rig.js', 'js/camera/picking.js', 'js/render/postfx.js', 'js/render/film.js',
       'js/render/shaders/earth.glsl.js', 'js/render/shaders/clouds.glsl.js', 'js/render/shaders/atmosphere.glsl.js',
-      'js/render/shaders/aurora.glsl.js', 'js/render/shaders/sky.glsl.js', 'js/render/skyglow.js',
+      'js/geo/seasons.js', 'js/render/shaders/aurora.glsl.js', 'js/render/shaders/sky.glsl.js', 'js/render/skyglow.js',
       'js/render/shaders/bodies.glsl.js', 'js/astro/orrery.js', 'js/render/shaders/totality.glsl.js',
-      'vendor/three/addons/objects/Sky.js', 'js/render/shaders/ground.glsl.js', 'js/render/shaders/weather.glsl.js',
-      'js/render/cloudscape.js', 'js/render/shaders/cloudscape.glsl.js', 'js/render/shaders/beam.glsl.js',
+      'vendor/three/addons/objects/Sky.js', 'js/render/shaders/ground.glsl.js', 'js/render/shaders/beam.glsl.js',
       'js/render/shaders/planets.glsl.js', 'js/render/shaders/skyglow.glsl.js', 'js/astro/precession.js',
       'js/astro/satellites.js', 'js/render/shaders/orrery.glsl.js', 'vendor/three/addons/controls/OrbitControls.js',
       'vendor/three/addons/postprocessing/EffectComposer.js', 'vendor/three/addons/postprocessing/RenderPass.js',
       'vendor/three/addons/postprocessing/UnrealBloomPass.js', 'vendor/three/addons/postprocessing/OutputPass.js',
       'vendor/three/addons/postprocessing/ShaderPass.js', 'vendor/three/addons/postprocessing/Pass.js',
       'js/render/shaders/common.glsl.js', 'js/render/accum.js', 'js/render/supersample.js', 'js/render/air.js',
-      'js/astro/sgp4.js', 'vendor/three/addons/shaders/CopyShader.js', 'vendor/three/addons/postprocessing/MaskPass.js',
-      'vendor/three/addons/shaders/LuminosityHighPassShader.js', 'vendor/three/addons/shaders/OutputShader.js'
+      'js/render/shaders/fog.glsl.js', 'js/astro/sgp4.js', 'vendor/three/addons/shaders/CopyShader.js',
+      'vendor/three/addons/postprocessing/MaskPass.js', 'vendor/three/addons/shaders/LuminosityHighPassShader.js',
+      'vendor/three/addons/shaders/OutputShader.js', 'js/render/shaders/rain.glsl.js', 'js/render/shaders/bow.glsl.js'
     /* /3d modules */];
     for (var i = 0; i < mods.length; i++) preload('modulepreload', mods[i]);
   }

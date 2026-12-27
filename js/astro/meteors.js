@@ -81,6 +81,17 @@ export const EVENT_MIN_ZHR = 10;
 /** A radiant is marked in sky view while its shower is within this fraction of its maximum. */
 export const RADIANT_MARK_FRACTION = 0.25;
 
+/**
+ * Whether tonight is worth an hour's exposure (render/meteors.js: a stopped clock then shows one): a shower with an
+ * Events entry, at half its maximum or still at that entry's ZHR, and a few of its meteors an hour from here.
+ * @param {Shower} s
+ * @param {number} zhr its ZHR now
+ * @param {number} rateH meteors an hour here (hourlyRate)
+ */
+export function pictured(s, zhr, rateH) {
+    return s.zhr >= EVENT_MIN_ZHR && (zhr >= 0.5 * s.zhr || zhr >= EVENT_MIN_ZHR) && rateH >= 3;
+}
+
 const wrap180 = (d) => ((((d + 180) % 360) + 360) % 360) - 180;
 const wrap360 = (d) => ((d % 360) + 360) % 360;
 
@@ -249,6 +260,9 @@ export function hash01(a, b, c, d) {
     h = Math.imul(h ^ (b | 0) ^ (h >>> 16), 0x27d4eb2f);
     h = Math.imul(h ^ (c | 0) ^ (h >>> 15), 0x165667b1);
     h = Math.imul(h ^ (d | 0) ^ (h >>> 13), 0x85ebca6b);
+    // (Two rounds more: with one, draws whose last words are neighbours (distance and angle) went together.)
+    h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
     h ^= h >>> 16;
     return (h >>> 0) / 4294967296;
 }

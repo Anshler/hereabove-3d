@@ -6,6 +6,17 @@
  */
 import { PROJECT_CHUNK, FRAG_HEAD, VIEW_CHUNK, SKIN_CHUNK } from './scenery.glsl.js';
 
+/** Is a signal's lamp lit? Sixteen steps: seven green, one amber, eight red; the other street half a round later. */
+const SIGNAL_CHUNK = /* glsl */`
+uniform float uSignal;
+float signalOn(int code) {
+    int c = code - 1;
+    ivec2 p = (int(uSignal) + (c >> 3) + (c & 4) * 2 - ivec2(1, 0)) & 15;
+    vec2 on = vec2(equal(ivec2(greaterThan(p, ivec2(6))) + ivec2(greaterThan(p, ivec2(7))), ivec2(c & 3)));
+    return mix(on.x, on.y, smoothstep(0.0, 0.08, fract(uSignal)));
+}
+`;
+
 export const TOWN_VERT = /* glsl */`
 attribute vec4 aN;        // normal, parameter
 attribute vec4 aTone;     // colour, material
@@ -15,6 +26,7 @@ varying vec3 vN;
 varying vec3 vTone;
 varying vec2 vUv;
 flat varying ivec2 vMat;
+uniform vec4 uFrost, uBlow;
 ${PROJECT_CHUNK}
 void main() {
     vP = position;
@@ -22,7 +34,12 @@ void main() {
     vTone = aTone.rgb;
     vUv = aUv * 0.01;
     vMat = ivec2(aTone.a * 255.0 + 0.5, aN.w * 127.0 + 0.5);
-    gl_Position = sceneryClip(position);
+    if (vMat.x == 16) {                                // a drift against a wall (geo/town.js), highest in its lee
+        float high = uFrost.x * vUv.y * (0.34 + 0.66 * smoothstep(-0.3, 0.8, dot(aN.xy, uBlow.xy)));
+        vP.z += high * vUv.x * vUv.x;
+        vN = normalize(vec3(aN.xy * high * vUv.x, 1.0));
+    }
+    gl_Position = vMat.x > 15 && uFrost.x <= aN.w ? vec4(2.0, 2.0, 2.0, 1.0) : sceneryClip(vP);
 }
 `;
 
@@ -35,6 +52,7 @@ flat varying ivec2 vMat;
 uniform vec3 uLit;
 ${FRAG_HEAD}
 ${SKIN_CHUNK}
+${SIGNAL_CHUNK}
 float line(float x, float period, float half_, float a) { float d = abs(fract(x / period + 0.5) - 0.5) * period; return 1.0 - smoothstep(half_, half_ + a, d); }
 void main() {
 ${VIEW_CHUNK}
@@ -43,7 +61,7 @@ ${VIEW_CHUNK}
     if (n.z < 0.0 && mat < 4) n = -n;                  // (a slope's normal may point either way)
     if (dot(n, e) > 0.0) { n = -n; if (mat > 0 && mat < 4) mat = 15; }   // under the eaves: boards
     float par = float(vMat.y), px = max(max(length(dFdx(vUv)), length(dFdy(vUv))), 1e-4), ao = 1.0, mir = 0.0;
-    vec3 base = plaster(vTone) * 0.62, glowing = vec3(0.0), T = abs(n.z) > 0.995 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-n.y, n.x, 0.0)), B = cross(n, T);
+    vec3 base = tinge(plaster(vTone) * 0.62, 0.35), glowing = vec3(0.0), T = abs(n.z) > 0.995 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-n.y, n.x, 0.0)), B = cross(n, T);
     vec2 tilt = vec2(0.0);
     float patches = 0.88 + 0.24 * (0.6 * rough(vUv * 0.55 + par) + 0.4 * rough(vec2(vUv.x * 1.9, vUv.y * 0.25) + par));
     if (mat == 1) {                                    // clay tiles: a wave across, a lip at every course
@@ -85,7 +103,7 @@ ${VIEW_CHUNK}
         vec3 hue = h < 0.25 ? vec3(0.65, 0.10, 0.07) : h < 0.45 ? vec3(0.06, 0.24, 0.52) : h < 0.65 ? vec3(0.16, 0.42, 0.16) : h < 0.85 ? vec3(0.72, 0.50, 0.12) : vec3(0.80);
         vec3 show = mix(vec3(0.82, 0.86, 0.88), hue, can * (1.0 - smoothstep(0.03, 0.08, px)) * 0.9);
         base = mix(base * (1.0 - 0.7 * within2(vec2(vUv.x - 0.46, vUv.y - 0.30), vec2(0.30, 0.10))), show, win);
-        glowing = show * win * (0.10 + 1.5 * uNightK);
+        glowing = show * win * (0.42 + 1.2 * uNightK);     // (lit by day too, for nobody)
     } else if (mat == 7) {                             // the grille of an air conditioner's fan
         float d0 = length(vUv - vec2(0.47, 0.30)), k = 1.0 - smoothstep(0.01, 0.05, px);
         base *= mix(1.0 - 0.30 * (1.0 - smoothstep(0.24, 0.26 + px, d0)), 1.0 - 0.75 * (1.0 - smoothstep(0.24, 0.25 + px, d0)) * step(0.35, fract(d0 * 26.0)), k);
@@ -93,7 +111,7 @@ ${VIEW_CHUNK}
         glowing = vec3(1.0, 0.78, 0.48) * uNightK * 3.2;
         base = vec3(0.62, 0.60, 0.55);
     } else if (mat == 9) { mir = 0.62; base *= 0.35 + 0.2 * patches; }
-    else if (mat == 10) glowing = base * (1.6 + 0.8 * uNightK);
+    else if (mat == 10) { float on = signalOn(vMat.y); glowing = base * (1.6 + 0.8 * uNightK) * on; base *= 0.22 + 0.78 * on; }
     else if (mat == 11) {                              // solar cells
         float g = max(line(vUv.x, 1.0, 0.012, px), line(vUv.y, 0.55, 0.012, px)) * (1.0 - smoothstep(0.05, 0.3, px));
         base = mix(base, vec3(0.45), g * 0.7);
@@ -110,6 +128,13 @@ ${VIEW_CHUNK}
         base = mix(base * 0.8, vec3(0.42, 0.40, 0.36), (par > 60.0 ? line(vUv.x, 0.5, 0.12, px) : 0.0));
         base *= patches;
         if (n.z < 0.0) glowing = base * uKeyCol * max(uKeyDir.z, 0.0) * 0.07 * sunAt(vP + vec3(0.0, 0.0, 0.4), vec3(0.0, 0.0, 1.0));
+    } else if (mat == 16) {                            // the snow of a drift, as the ground's
+        vec3 h = carved(vP.xy, px);
+        n = normalize(n - vec3(h.xy, 0.0));
+        base = mix(vec3(0.60, 0.64, 0.71), packed(h.z), uFrost.x);
+    } else if (mat == 17) {                            // icicles: the light behind them
+        base = vec3(0.20, 0.32, 0.38);
+        glowing = skyAt(dW, 3.0) * vec3(0.20, 0.31, 0.35) + uKeyCol * vec3(0.10, 0.34, 0.40) * pow(max(dot(e, uKeyDir), 0.0), 3.0);
     } else if (mat == 15) base = vec3(0.20, 0.17, 0.14) * (0.8 + 0.2 * line(vUv.x, 0.16, 0.06, px));
     else {
         base *= patches;
@@ -117,7 +142,14 @@ ${VIEW_CHUNK}
         if (vMat.y == 2) mir = 0.10;
     }
     vec3 nb = normalize(n + T * tilt.x + B * tilt.y);
-    base = mix(base * (1.0 - 0.25 * uWet * step(0.3, n.z)), vec3(0.56, 0.60, 0.66), uSnow * smoothstep(0.35, 0.75, n.z));
+    if (uFrost.x > 0.0 && mat < 16 && mat != 8 && mat != 10) base = rimed(base, n, 1.2, vUv + par);
+    if (uWet > 0.0 && (mat < 5 || mat == 12 || mat == 14)) {
+        // Rain: clay, slate, stone and cloth drink it, paint and sheet hardly; all of them shine. What faces the wind and the sky gets it.
+        float hit = uWet * smoothstep(-0.05, 0.45, n.z + 0.45 * max(-dot(n.xy, uBlow.xy), 0.0));
+        base = soaked(base, hit, mat == 2 ? 0.88 : mat == 0 ? 0.74 : mat > 11 ? 0.72 : 0.56);
+        mir = max(mir, 0.02 + 0.05 * n.z) * hit + mir * (1.0 - hit);
+    }
+    base = mix(base, mix(vec3(0.56, 0.60, 0.66), vec3(0.66, 0.78, 0.86), uFrost.x), mat > 15 ? 0.0 : max(uSnow, 0.5 * uHoar.x) * smoothstep(0.35, 0.75, n.z));
     vec3 sky = indirect(vP, n), c = base * (uKeyCol * max(dot(nb, uKeyDir), 0.0) * sunAt(vP, n) + sky * ao * (1.0 + 0.5 * dot(nb - n, vec3(0.0, 0.0, 1.0)))) + glowing;
 #if SHADOW_STEPS <= 16
     if (mat < 5) mir = 0.0;                            // (a roof's dull sheen costs a look at the sky)
@@ -143,6 +175,7 @@ attribute vec4 aN;
 attribute vec4 aTone;
 attribute vec2 aUv;
 uniform float uPxPerRad;
+uniform vec4 uFogL;
 varying vec3 vP;
 varying vec3 vTone;
 varying vec3 vUv;
@@ -163,8 +196,9 @@ void main() {
     } else if (kind == 4) {
         float s = max(aN.z * 12.7, 3.0 * px);
         vec3 a = normalize(vec3(-v.y, v.x, 0.0) + vec3(1e-6, 0.0, 0.0)), b = cross(v / max(r, 1e-3), a);
-        p += (a * aN.x + b * aN.y) * s * 0.5 - v / max(r, 1e-3) * min(0.3, 0.2 * r);
-        vUv = vec3(aN.xy, aN.z * 12.7 / s);
+        float big = vMat.y > 0 ? 1.0 + 7.0 * uFogL.a : 1.0;        // (a signal colours the fog about it)
+        p += (a * aN.x + b * aN.y) * s * big * 0.5 - v / max(r, 1e-3) * min(0.3, 0.2 * r) * (0.75 + 0.25 * big);
+        vUv = vec3(aN.xy * big, aN.z * 12.7 / s);
     } else if (kind != 2) p = eye + v * 0.9935;
     vP = p;
     gl_Position = sceneryClip(p);
@@ -179,20 +213,22 @@ export const FINE_FRAG = /* glsl */`
 varying vec3 vTone;
 varying vec3 vUv;
 flat varying ivec2 vMat;
-uniform sampler2D uGrain;
 uniform vec3 uLit;
 ${FRAG_HEAD}
 float rough(vec2 p) { return texture(uGrain, p * 0.0078125).r; }
+${SIGNAL_CHUNK}
 // Paint, worn and cracked, or a cast-iron lid: how much brighter or darker than the asphalt under it.
 vec3 onGround(float px) {
     vec3 k = plaster(vTone) * 2.8 - 1.0;
+    if (vMat.x == 1) k = (k + 1.0) * mix(vec3(1.0), vec3(1.48, 1.36, 1.20), uNoon * step(0.0, k.b)) - 1.0;       // (white paint keeps its white on the day's blue road)
     if (vMat.x == 1) k *= 0.35 + 0.65 * smoothstep(0.20, 0.44, rough(vP.xy * 2.3) * 0.35 + rough(vP.xy * 11.0) * 0.35 + rough(vP.xy * 41.0) * 0.30);
     else {
         float d = length(vUv.xy - 0.33), near = 1.0 - smoothstep(0.01, 0.05, px);
         k = vec3(-0.50 + 0.30 * near * step(0.5, fract(d * 14.0)) * step(0.4, fract(atan(vUv.y - 0.33, vUv.x - 0.32999) * 3.82)) - 0.25 * (1.0 - smoothstep(0.0, 0.02 + px, abs(d - 0.29))));
         k *= 1.0 - smoothstep(0.32 - px, 0.32 + px, d);
     }
-    return k * (1.0 - 0.9 * uSnow) * exp(-(uMist.x + uMist.z) * length(vec3(vP.xy, uEyeM)));
+    k = mix(k, vec3(dot(k, vec3(0.2126, 0.7152, 0.0722))), 0.6 * uFogL.a);
+    return k * (1.0 - uSnow * mix(0.9, 1.0, uFrost.x)) * exp(-(uMist.x + uMist.z) * length(vec3(vP.xy, uEyeM)));
 }
 void main() {
     int kind = vMat.x;
@@ -200,10 +236,15 @@ void main() {
     if (kind == 1 || kind == 3) { gl_FragColor = vec4(onGround(px) * shown, 0.0); return; }
 ${VIEW_CHUNK}
     vec3 base = plaster(vTone);
+    if (kind < 3) base = mix(base, vec3(0.62, 0.74, 0.82), uFrost.x * (kind == 0 ? 0.62 : 0.45));     // (wires and rails carry a line of snow)
     if (kind > 3) {
         float d2 = dot(vUv.xy, vUv.xy), near = float(vMat.y) * 0.25;
         vec3 c = base * (exp(-d2 * 26.0) * 4.6 + exp(-d2 * 4.5) * 0.32) * (1.0 - smoothstep(0.6, 1.0, d2)) * vUv.z * vUv.z;
-        if (kind == 5) c = base * exp(-vUv.y / 1.4) * (1.0 - smoothstep(3.0, 5.0, vUv.y)) * smoothstep(0.0, 1.8, min(vUv.x, near + 2.0 - vUv.x)) * 0.30 * uLit.z;   // a shop's light on the pavement
+        if (kind == 5) c = base * exp(-max(vUv.y, 0.0) / 1.4) * (1.0 - smoothstep(3.0, 5.0, vUv.y)) * smoothstep(0.0, 1.8, min(vUv.x, near + 2.0 - vUv.x)) * 0.30 * uLit.z * (1.0 - 0.45 * uWet);   // a shop's light on the pavement (a sample at its edge, seen flat, asks far outside of it)
+        if (kind == 4 && vMat.y > 0) {
+            if (uFogL.a > 0.0) { float m = sqrt(max(d2, 0.0)); c += base * uFogL.a * (0.55 * exp(-m * 1.5) + 0.10 * exp(-m * m * 0.10)) * (1.0 - smoothstep(0.5, 1.0, m / (1.0 + 7.0 * uFogL.a))); }
+            c *= signalOn(vMat.y);
+        }
         gl_FragColor = vec4(c * uNightK * exp(-uMist.x * r * 0.7) * uCover * shown * uDisplay, 0.0);
     } else {
         vec3 n = normalize(vec3(-e.xy, 0.25));
@@ -219,7 +260,10 @@ ${VIEW_CHUNK}
         }
         if (a < 0.004) discard;
         // (A dark wire is not worth a look at the shadow map.)
-        vec4 o = finish(kind == 0 ? base * (uKeyCol * 0.08 + uAmbient * 0.60 + skyglowGround()) : shade(base * 0.7, vP, n), dW, e, r, 0.0);
+        vec3 c = kind == 0 ? base * (uKeyCol * 0.08 + uAmbient * 0.60 + skyglowGround()) : shade(base * 0.7, vP, n);
+        // (Before a low Sun wires and railings are drawn in light.)
+        if (uGold.x > 0.0) c += (uGoldCol * 0.22 + uKeyCol * 0.10) * smoothstep(-0.02, 0.07, e.z) * pow(max(dot(e, normalize(vec3(uGlow.xy, 0.12))), 0.0), 7.0);
+        vec4 o = finish(c, dW, e, r, 0.0);
         gl_FragColor = vec4(o.rgb * a, (uOpaque > 0.5 ? 1.0 : o.a) * a);
     }
     #include <tonemapping_fragment>

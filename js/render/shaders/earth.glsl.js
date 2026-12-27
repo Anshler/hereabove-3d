@@ -23,6 +23,7 @@
 import { COMMON, SURFACE_FRAG } from './common.glsl.js';
 import { ATMO_MODEL } from './atmosphere.glsl.js';
 import { AURORA_CHUNK } from './aurora.glsl.js';
+import { HALF_MIN, HALF_MAX, SHIFT_MAX } from '../../geo/seasons.js';
 
 /**
  * Shared by the Earth and the cloud shell (both are spheres in the Earth group).
@@ -140,13 +141,66 @@ float cloudAt(sampler2D tex, vec2 uv) {
 }
 `;
 
+/**
+ * Snow and sea ice on this day of the mean year (geo/seasons.js), the edge broken by noise and, with the relief map, by heights.
+ * The day map was put together from summers and springs: where it is white and the season says bare, tundra and open sea take
+ * its place; ice sheets and high mountains stay.
+ */
+const SEASON_CHUNK = /* glsl */ `
+uniform sampler2D uSeason;  // half the white season's length on land and sea, how far its middle is off
+uniform vec4 uYear;         // days since that middle: the north's land and sea, the south's
+uniform float uSeasonK;     // 1 once the map is in
+const float HALF_MIN = ${HALF_MIN.toFixed(1)}, HALF_SPAN = ${(HALF_MAX - HALF_MIN).toFixed(1)}, SHIFT_MAX = ${SHIFT_MAX.toFixed(1)};
+
+// Seen from over the pole, where most of the edge lies: nothing is drawn out along a parallel. y: rougher, for floes.
+vec2 seasonNoise(vec2 p, float px) {
+    vec2 s = vec2(0.0);
+    float a = 0.5, cell = 11.0;
+    p *= cell;
+    for (int k = 0; k < SEASON_OCTAVES; k++) {
+        vec2 i = floor(p), f = p - i;
+        f = f * f * (3.0 - 2.0 * f);
+        float h0 = hash12(i), h1 = hash12(i + vec2(1.0, 0.0)), h2 = hash12(i + vec2(0.0, 1.0)), h3 = hash12(i + vec2(1.0, 1.0));
+        vec2 n = mix(mix(vec2(h0, fract(h0 * 37.0)), vec2(h1, fract(h1 * 37.0)), f.x), mix(vec2(h2, fract(h2 * 37.0)), vec2(h3, fract(h3 * 37.0)), f.x), f.y) - 0.5;
+        s += vec2(a, 0.30) * n * (1.0 - smoothstep(0.35, 0.7, px * cell));
+        p = mat2(1.76, 1.27, -1.27, 1.76) * p + 31.7 + 0.9 * n;
+        cell *= 2.17;
+        a *= 0.70;
+    }
+    return s;
+}
+void seasons(inout vec3 c, inout float ocean, inout float lum, vec3 pl, vec2 uv, float ridge, float px) {
+    vec3 t = pcTextureBSpline(uSeason, uv).rgb;
+    vec2 half2 = HALF_MIN + HALF_SPAN * t.rg, far = abs((pl.y > 0.0 ? uYear.xy : uYear.zw) - (2.0 * t.b - 1.0) * SHIFT_MAX);
+    far = min(far, 365.25 - far);
+    // (Bare land and open water so long before or after that no noise reaches there: most of the globe, most of the year.)
+    vec2 most = half2 - far;
+    if (abs(pl.y) < 0.80 && most.x + ridge < -43.1 && most.y + 98.2 * smoothstep(-40.0, -12.0, half2.y) < -9.0) { lum = dot(c, vec3(0.2126, 0.7152, 0.0722)); return; }
+    vec2 n = seasonNoise(pl.xz + pl.y * 0.37, px), more = most + vec2(52.0 * n.x + ridge, (55.0 * n.x + 80.0 * n.y) * smoothstep(-40.0, -12.0, half2.y)), k = smoothstep(vec2(-7.0, -9.0), vec2(7.0, 9.0), more) * uSeasonK;
+    float top = max(c.r, max(c.g, c.b)), grey = 1.0 - smoothstep(0.28, 0.45, (top - min(c.r, min(c.g, c.b))) / max(top, 1e-3)), pale = smoothstep(0.16, 0.42, lum);
+    // A forest keeps its snow under the crowns. (The shore's own blue is no forest.)
+    float wood = (1.0 - smoothstep(0.035, 0.13, lum)) * (1.0 - 0.5 * smoothstep(0.0, 0.05, c.b - c.r));
+    float gone = pale * grey * smoothstep(0.80, 0.86, pl.y) * (1.0 - smoothstep(146.0, 172.0, half2.x)) * uSeasonK;
+    vec3 land = mix(c, vec3(0.115, 0.098, 0.048) * (0.45 + 1.3 * lum) * (1.0 + 0.9 * n.x), gone);
+    land = mix(land, mix(vec3(0.75, 0.77, 0.80) * (0.78 + 0.30 * sqrt(max(lum, 0.0))), c * 0.70 + vec3(0.150, 0.160, 0.175), wood), k.x * (1.0 - pale * (1.0 - gone) * smoothstep(0.45, 0.6, lum)));
+    vec3 sea = mix(c, vec3(0.013, 0.045, 0.175), smoothstep(0.055, 0.075, lum) * step(0.80, abs(pl.y)) * uSeasonK);
+    float old = smoothstep(0.0, 75.0, more.y);
+    sea = mix(sea, mix(vec3(0.42, 0.52, 0.62), vec3(0.74, 0.78, 0.83), old) * (1.0 + 0.30 * n.x), k.y * (0.80 + 0.20 * old) * (1.0 - 0.35 * smoothstep(0.08, 0.30, -n.y)));
+    c = mix(land, sea, ocean);
+    ocean *= 1.0 - k.y;
+    lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+`;
+
 const vertex = SURFACE_VERTEX;
 
 const fragment = /* glsl */ `
 #ifdef BUMP
 #define GRAIN_OCTAVES 4
+#define SEASON_OCTAVES 5
 #else
 #define GRAIN_OCTAVES 2
+#define SEASON_OCTAVES 4
 #endif
 uniform sampler2D uDay;
 uniform sampler2D uNight;
@@ -193,6 +247,7 @@ ${COMMON}
 ${SURFACE_FRAG}
 ${ATMO_MODEL}
 ${CLOUD_LOOKUP}
+${SEASON_CHUNK}
 ${AURORA_CHUNK}
 ${MAP_FRAG}
 
@@ -340,6 +395,18 @@ void main() {
                   * (1.0 - smoothstep(0.25, 0.45, lum));   // bright = ice or cloud, not water
     float ocean = uMaskMode < 0.5 ? derived : 1.0 - smoothstep(0.25, 0.45, maskTex.g);
     albedo *= 1.0 + day.a * (1.0 - max(ocean, derived));
+    float plPx = length(fwidth(pl));
+    if (uSeasonK > 0.0 && abs(pl.y) > 0.36) {
+        float ridge = 0.0;
+#ifdef BUMP
+        // (Five days or so to a hundred metres; not at the shore, which the map outlines, and whose mean height is the sea's too.)
+        if (uBumpOn > 0.5) {
+            vec2 round = textureLod(uMask, uv, 4.5).rg;
+            ridge = clamp((maskTex.r - round.r / max(round.g, 0.3)) * 250.0, -60.0, 60.0) * smoothstep(0.80, 0.99, textureLod(uMask, uv, 2.5).g);
+        }
+#endif
+        seasons(albedo, ocean, lum, pl, uv, ridge, plPx);
+    }
 
     float cloud = cloudAt(uClouds, uv);
 
@@ -365,7 +432,7 @@ void main() {
         // The polar rows of the height map are smeared JPEG noise: fade relief out above ~70 deg.
         float polar = 1.0 - smoothstep(0.93, 0.985, abs(pl.y));
         grad *= land * polar / max(1.0, length(grad) * 5.0);   // clamp outliers to |grad| <= 0.2
-        N = normalize(Ng - uBumpScale * (grad.x * eW + grad.y * nW));
+        N = normalize(Ng - uBumpScale * (1.0 - 0.3 * smoothstep(0.35, 0.65, lum)) * (grad.x * eW + grad.y * nW));
     }
 #endif
 
@@ -433,9 +500,11 @@ void main() {
     // --- city lights, night side only, dimmed under clouds (HDR: they bloom). A per-cell jitter
     //     (±0.015 in mu, ~20 km cells) switches them on progressively across the terminator ---
     float jn = (hash12(floor(vec2(fract(uv.x), uv.y) * vec2(2048.0, 1024.0))) - 0.5) * 0.03;
-    float nightW = 1.0 - smoothstep(-0.12 + jn, 0.03 + jn, mu);
-    // In the Moon's umbra it is dark enough for cities to show through.
-    nightW = max(nightW, (1.0 - sunVis) * (1.0 - sunVis) * 0.8);
+    // They answer to the daylight that is left, in powers of ten: a thousand lux at 1 (none lit), a few at 0. A high Sun
+    // stands above that, and an eclipse takes (what is left of its face)^1.4: no lamp shows before the last hundredths.
+    float dusk = (mu - jn + 0.12) / 0.15;
+    if (dusk > 1.0) dusk = 1.0 + 0.68 * (1.0 - exp(-4.0 * max(mu - jn - 0.03, 0.0)));
+    float nightW = 1.0 - smoothstep(0.0, 1.0, dusk + 0.217 * log(max(sunVis, 1e-5)));
     col += nightLights(uv) * nightW * (1.0 - 0.8 * cloud);
 
 #ifdef MOON_GLINT
@@ -447,7 +516,10 @@ void main() {
         float NoHm = max(dot(Ng, Hm), 0.0);
         float specM = 0.8 * D_GGX(NoHm, 0.09) * V_SmithFast(NoV, NoLm, 0.09)
                     + 6.5 * D_GGX(NoHm, A_SHEEN) * V_SmithFast(NoV, NoLm, A_SHEEN);
-        float mg = min(specM * F_Schlick(0.02, max(dot(V, Hm), 0.0)) * NoLm, 2.0);
+        float mg = specM * F_Schlick(0.02, max(dot(V, Hm), 0.0)) * NoLm, mx = mg / (0.5 * NoV);
+        // (Toward the limb both lobes and the mirror grow without end: there the sea would outshine sunlit snow.)
+        mx *= mx;
+        mg *= inversesqrt(max(sqrt(max(1.0 + mx * mx, 1.0)), 1.0));
         col += vec3(0.75, 0.85, 1.05) * (mg * uMoonK * 0.6 * ocean * nightW * (1.0 - cloud));
     }
 #endif

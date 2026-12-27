@@ -61,6 +61,8 @@ const EVENT_FLY_EXTRA_MS = 400;
 const LINK_SKY_FOV_DEG = 70;
 /** The opening sky look (degrees): low enough for the ground to show, the body OPEN_LIFT above its centre (past OPEN_FIT, out of view). */
 const OPEN_ALT_MIN = 15, OPEN_ALT_MAX = 20, OPEN_LIFT = 12, OPEN_FIT = 42;
+/** With the Sun higher than this (degrees) the first look goes down the street; a lower Sun is looked at itself. */
+const STREET_SUN = 12;
 const DAY_MS = 864e5;
 /** A total or annular eclipse jump lands this long before second contact, playing at 1×. */
 export const ECLIPSE_LEAD_MS = 20e3;
@@ -256,7 +258,7 @@ export function eventFraming(ev) {
     // A transit seen from here: the Sun at a 2° field when it is up; a star occultation: the Moon at 5°.
     if (ev.kind === 'transit' && ev.view === 'sky') return { tMs: vis, aimMs: vis, play: false, fovDeg: TRANSIT_FOV_DEG };
     if (ev.kind === 'occultation') return { tMs: at, aimMs: at, play: false, fovDeg: ECLIPSE_FOV_DEG };
-    // A meteor shower: its best hour here, facing the radiant (ev.look), paused on the composite.
+    // A meteor shower: its best hour here, facing the radiant (ev.look), paused on the hour's picture.
     if (ev.kind === 'meteor-shower' && Number.isFinite(ev.visibleMs)) return { tMs: vis, aimMs: vis, play: false, fovDeg: undefined };
     return { tMs: at, aimMs: at, play: false, fovDeg: undefined };
 }
@@ -372,8 +374,8 @@ export function openingLook(snap) {
 
 /**
  * The look a view-mode change asks the rig for (main.js's view.mode subscriber): entering sky view
- * turns to the selected body, else to where the user last looked from this place (`last`), else to
- * the opening look. An event jump (store source 'event') has already aimed the rig at the
+ * turns to the selected body, else to where the user last looked from this place (`last`), else by day
+ * down the street one stands in (`street`: the rig's homeLook), under a low Sun where its light is best there (`street.gold`), else to the opening look. An event jump (store source 'event') has already aimed the rig at the
  * event's own instant (jumpToEvent); a look from the pre-sweep frame would queue a second move
  * after it, so it gets none.
  * @param {string} mode the new view.mode
@@ -381,11 +383,14 @@ export function openingLook(snap) {
  * @param {string|null|undefined} selection
  * @param {import('../core/types.js').Snapshot|null|undefined} snap at the clock's instant
  * @param {{azDeg:number, altDeg:number}|null} [last]
+ * @param {{azDeg:number, altDeg:number, gold?:(sunAz:number, sunAlt:number) => {azDeg:number, altDeg:number}}|null} [street]
  * @returns {{azDeg:number, altDeg:number}|undefined}
  */
-export function viewModeLook(mode, source, selection, snap, last = null) {
+export function viewModeLook(mode, source, selection, snap, last = null, street = null) {
     if (mode !== 'sky' || source === 'event') return undefined;
-    return selectionLook(selection, snap) ?? last ?? openingLook(snap);
+    const day = snap?.observer?.sunAltDeg > STREET_SUN && !(snap.eclipse?.obscurationAtObserver > 0);
+    const sun = snap?.bodies?.[0], low = !day && sun?.altDeg > -9 && !(snap.eclipse?.obscurationAtObserver > 0) ? street?.gold : null;
+    return selectionLook(selection, snap) ?? last ?? (day && street ? street : low ? low(sun.azDeg, sun.altDeg) : openingLook(snap));
 }
 
 /**
@@ -983,7 +988,7 @@ export function createActions(deps) {
             active = setting === 'auto' ? q.ceiling : setting;
         }
         store.set({ quality: { ...q, setting, active } }, 'actions');
-        say(setting === 'auto' ? t('Quality: automatic ({tier})', { tier: t(TIERS[active] ?? active) }) : t('Quality: {tier}', { tier: t(TIERS[setting]) }));
+        say(setting === 'auto' ? t('Graphics: automatic ({tier})', { tier: t(TIERS[active] ?? active) }) : t('Graphics: {tier}', { tier: t(TIERS[setting]) }));
     }
 
     /** @param {'observer'|'device'|'utc'} m */

@@ -23,9 +23,9 @@ const num = (x, d = 0) => (Number.isFinite(x) ? x : d);
 const LOOK = {
     broad: ['2a4634', '8a9d50', '75665a', 0.35, '7a4a16', 'd79a2e', 0], zelkova: ['304b36', '93a559', '867a6e', 0.25, '7c3f1a', 'cf7f33', 0],
     cherry: ['2c4833', '8a9f52', '4b3c3a', 0.35, '7e2c17', 'd4622f', -12], maple: ['335036', '9bae5a', '746a60', 0.2, '86140f', 'e04a22', 6],
-    ginkgo: ['385439', '9db05c', '7f7568', 0.15, 'a8760c', 'f2c62c', 2], birch: ['375639', '9cb060', 'd8d4ca', 0.25, '9c7412', 'ecc23a', -8],
-    evergreen: ['1e362a', '6d8a48', '6e6153', 0.8], pine: ['20352c', '66804f', '6b4a38', 0.25], spruce: ['1d3328', '4f7748', '4c3f36', 0.2],
-    cypress: ['22392a', '557b41', '5d4435', 0.2], palm: ['2c4632', '879c56', '776a5a', 0.8], shrub: ['223d2b', '76914c', '54483c', 0.6],
+    ginkgo: ['385439', '9db05c', '7f7568', 0.15, 'a8760c', 'f2c62c', 2], birch: ['375639', '9cb060', 'b4b0a6', 0.25, '9c7412', 'ecc23a', -8],
+    evergreen: ['1e362a', '6d8a48', '6e6153', 0.8], pine: ['20352c', '587247', '6b4a38', 0.25], spruce: ['1a2f26', '41643f', '4c3f36', 0.2],
+    cypress: ['1d3325', '45663a', '5d4435', 0.2], palm: ['2c4632', '879c56', '776a5a', 0.8], shrub: ['223d2b', '76914c', '54483c', 0.6],
     grass: ['34482c', '5e7a46', '7a6a4a', 0.2, '665a3c', 'a1916a'], flower: ['33491f', '86a146', 'ffffff', 0.1], ivy: ['223f2c', '718f4c', '4c3f33', 0.6, '6a1c14', 'b5432a'],
 };
 const FRESH = ['527a38', 'bcd46e'], PINK = ['ad7389', 'f0dbe0'];      // (nearly white; the pink is what the petals do to the light among them)
@@ -45,7 +45,8 @@ export function createFlora(kit) {
         uShare: { value: V4() }, uAir: { value: new THREE.Vector3() }, uBirds: { value: 0 }, uDriftC: { value: [new THREE.Color('#e6bccb'), new THREE.Color('#c67f28')] },
     };
     kit.uniforms.uStraw ??= { value: 0 };                    // (the lawns read it too)
-    const U = { ...kit.uniforms, ...own }, defines = { PICTURES: CELLS.length, PLANTS: PLANT_IDS.length, CHERRY: id('cherry'), BIRCH: id('birch'), FLOWER: id('flower'), LEAVES: cellOf('leaves'), BLOSSOM: cellOf('blossom') };
+    kit.uniforms.uLeafy ??= { value: 1 };                    // (and the ground under the crowns, how dry they keep it)
+    const U = { ...kit.uniforms, ...own }, defines = { PICTURES: CELLS.length, PLANTS: PLANT_IDS.length, CHERRY: id('cherry'), BIRCH: id('birch'), PINE: id('pine'), CYPRESS: id('cypress'), FLOWER: id('flower'), LEAVES: cellOf('leaves'), BLOSSOM: cellOf('blossom') };
     const material = (name, vert, frag, more) => { const m = kit.material(name, vert, frag, { uniforms: U, ...more }); Object.assign(m.defines, defines); return m; };
     const cardMat = material('scenery.flora', CARD_VERT, CARD_FRAG, { side: THREE.DoubleSide }), woodMat = material('scenery.wood', WOOD_VERT, WOOD_FRAG);
     const driftMat = material('scenery.drift', DRIFT_VERT, DRIFT_FRAG, { side: THREE.DoubleSide, depthWrite: false });
@@ -66,7 +67,7 @@ export function createFlora(kit) {
     const cast = [mesh(cardMat), mesh(woodMat)];
     for (const m of [cardMat, woodMat, driftMat]) mesh(m, 0, standIns);
     const quad = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), square = new THREE.PlaneGeometry(2, 2);
-    const instanced = (from) => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', from.getAttribute('position')); g.setIndex(from.getIndex()); return g; };
+    const instanced = (from) => { const g = kit.geometry(new THREE.InstancedBufferGeometry()); g.setAttribute('position', from.getAttribute('position')); g.setIndex(from.getIndex()); return g; };
     const air = drift.geometry = instanced(square);
     let s = 7;
     air.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(DRIFT.max * 4).map(() => (s = (s * 48271) % 2147483647) / 2147483647), 4));
@@ -114,7 +115,7 @@ export function createFlora(kit) {
     }
 
     // ---- a place ----------------------------------------------------------------------------------
-    let site = null, day = NaN, weather = null, season = null, stirring = false;
+    let site = null, day = NaN, weather = null, season = null, stirring = false, lastS = 0;
     function clear() {
         for (const m of [...cards, wood, ...cast]) { if (m.geometry !== empty) m.geometry.dispose(); m.geometry = empty; m.visible = false; }
         drift.visible = false;
@@ -133,7 +134,7 @@ export function createFlora(kit) {
         f.cards.groups.forEach(([from, n], i) => { if (n) cards[i].geometry = deck(f.cards, from, n); });
         if (f.cast.n) cast[0].geometry = deck(f.cast, 0, f.cast.n);
         if (f.wood) {
-            const w = wood.geometry = cast[1].geometry = new THREE.BufferGeometry();
+            const w = wood.geometry = cast[1].geometry = kit.geometry();
             w.setAttribute('position', new THREE.BufferAttribute(f.wood.pos, 3));
             w.setAttribute('aNormal', new THREE.BufferAttribute(f.wood.normal, 4, true));
             w.setAttribute('aBark', new THREE.BufferAttribute(f.wood.bark, 4, true));
@@ -152,13 +153,14 @@ export function createFlora(kit) {
             const [dark, light, bark, gloss, turnD = dark, turnL = light, late] = LOOK[name], sheds = late !== undefined, cherry = name === 'cherry', D = hex(own.uDark.value[i], dark), L = hex(own.uLight.value[i], light);
             const blend = (to, k) => { D.lerp(hex(A, to[0]), k); L.lerp(hex(A, to[1]), k); }, under = cherry && y.petals > 0 ? PINK : [turnD, turnL];
             if (sheds || name === 'grass') blend(FRESH, y.fresh * (sheds ? 0.85 : 0.14));
-            if (cherry) blend(PINK, pink);
+            if (cherry) blend(PINK, Math.min(1, 3 * pink));
             // (What lies under a cherry in spring are its petals.)
             hex(own.uTurnD.value[i], under[0]);
             hex(own.uTurnL.value[i], under[1]);
+            if (sheds) { own.uTurnD.value[i].lerp(hex(A, '4a3a2c'), 0.8 * y.old); own.uTurnL.value[i].lerp(hex(A, '8a6f52'), 0.8 * y.old); }
             hex(own.uBarkC.value[i], bark);
             const leaf = name === 'flower' ? y.flowers : sheds ? Math.max(y.leaf(late), cherry ? pink : 0) : 1;
-            own.uSeason.value[i].set(leaf, gloss, cherry ? y.petals : y.fallen, name === 'grass' ? y.straw : turnD === dark || pink > 0 ? 0 : y.turn(late));
+            own.uSeason.value[i].set(leaf, gloss, cherry ? y.petals : y.fallen, name === 'grass' ? y.straw : turnD === dark ? 0 : pink > 0 || y.bud > 0 ? -y.bud : y.turn(late));
         });
     }
 
@@ -181,7 +183,7 @@ export function createFlora(kit) {
         drift.visible = false;
         if (!ready) return;
         const d = Math.floor(num(fi.tMs) / 864e5), ms = num(weather?.windMs, 2), cam = fi.camera || rc.camera, wind = own.uWind.value, turn = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
-        if (d !== day) { dress(num(fi.tMs)); kit.uniforms.uStraw.value = season.straw; kit.recast?.(); }
+        if (d !== day) { dress(num(fi.tMs)); kit.uniforms.uStraw.value = season.straw; kit.uniforms.uLeafy.value = season.leaf(); kit.recast?.(); }
         day = d;
         // Only the sectors the camera looks into (a card leans out of its own by a few degrees at most).
         cam.getWorldDirection(look);
@@ -194,9 +196,10 @@ export function createFlora(kit) {
         cardMat.blendDst = opaque ? THREE.ZeroFactor : THREE.OneMinusSrcAlphaFactor;
         cardMat.blendDstAlpha = opaque ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor;
         if (reducedMotion) return;
-        // The wind's clock runs only while frames are drawn, so nothing jumps when they start again.
-        const dt = Math.min(num(fi.dtMs), 50) / 1000, a = num(weather?.windDeg, 240) * Math.PI / 180, p = own.uAir.value;
-        wind.set(-Math.sin(a), -Math.cos(a), Math.min(0.95, 0.03 * ms + 0.0032 * ms * ms), (wind.w + dt * (0.75 + 0.05 * ms)) % 7200);
+        // The wind's clock runs only while frames are drawn, so nothing jumps when they start again. (Not fi.dtMs: see drift() in scenery.js.)
+        const now = num(fi.timeS), dt = Math.min(Math.max(now - lastS, 0), 0.1), a = num(weather?.windDeg, 240) * Math.PI / 180, p = own.uAir.value;
+        lastS = now;
+        wind.set(-Math.sin(a), -Math.cos(a), Math.min(1.9, 0.03 * ms + 0.0032 * ms * ms), (wind.w + dt * (0.75 + 0.05 * ms)) % 7200);
         p.set(p.x + wind.x * ms * 0.35 * dt, p.y + wind.y * ms * 0.35 * dt, (p.z + dt) % 7200);
         const key = U.uKeyCol.value;
         stir(ms, num(U.uSunAltDeg.value, 90), smooth(0.4, 1.4, Math.max(key.x, key.y)) * smooth(0.30, 0.70, look.dot(U.uSunDir.value)));

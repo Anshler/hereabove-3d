@@ -38,7 +38,8 @@ vec3 skyRay(vec3 d) {
     vec3 seen = textureLod(uSky, w, 2.6).rgb, mean = textureLod(uSky, uUp, 5.4).rgb;
     float k = dot(uAmbient, vec3(0.2126, 0.7152, 0.0722)) / max(dot(mean, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
     vec3 even = uAmbient * (0.80 + 0.35 * d.z);
-    return uProbe > 0.5 ? mix(even, min(seen * k, uAmbient * 3.5 + uGlowCol * 2.0), 0.55) : even;
+    if (uOver > 0.0) even *= mix(1.0, (0.64 + 0.72 * d.z) * (1.0 + 0.35 * dot(d.xy, uGlow.xy)), uOver);
+    return uProbe > 0.5 ? mix(even, min(seen * k, uAmbient * 3.5 + uGlowCol * 2.0), 0.55 * (1.0 - uFogL.a)) : even;
 }
 vec2 slope(vec2 p, float s) {
     return vec2(reliefAt(p + vec2(s, 0.0), s).x - reliefAt(p - vec2(s, 0.0), s).x, reliefAt(p + vec2(0.0, s), s).x - reliefAt(p - vec2(0.0, s), s).x);
@@ -47,7 +48,9 @@ vec3 surface(vec3 p, bool wall, vec3 n) {
     vec4 c = coverAt(p.xy), house = texture(uWalls, (p.xy - (wall ? n.xy * 1.6 : vec2(0.0))) / uMapM.x + 0.5);
     vec3 own = house.a > 0.25 ? plaster(house.rgb) * 0.70 + 0.02 : vec3(0.36, 0.33, 0.29), a = wall ? own : house.a > 0.25 ? own * 0.6 : mix(mix(mix(vec3(0.25, 0.235, 0.21), vec3(0.15), c.r), vec3(0.10, 0.13, 0.065), c.g), vec3(0.03, 0.045, 0.05), c.b);
     if (!wall) a = mix(a, vec3(0.72, 0.76, 0.82), uSnow * 0.85 * (1.0 - c.b));
-    vec3 light = uKeyCol * max(dot(n, uKeyDir), 0.0) * sunAt(p + n * 0.25, n) + indirect(p + n * 0.2, n);
+    vec3 sun = uKeyCol * max(dot(n, uKeyDir), 0.0) * sunAt(p + n * 0.25, n), light = sun + indirect(p + n * 0.2, n);
+    // (A low Sun's street is lit by its burning walls: they throw more than their paint would.)
+    if (wall) a = mix(a, vec3(0.80, 0.50, 0.40), uGold.x * min(dot(sun, vec3(0.5)), 0.75));
     if (!wall) return a * (light + LAMP * c.a * uNightK * 3.4);
     // The lit windows of a wall, on the whole; at the foot of a house with shops, what falls out of them.
     float shop = smoothstep(0.7, 0.95, house.a) * (1.0 - smoothstep(3.0, 4.6, p.z - groundAt(p.xy + n.xy * 2.0))) * uLit.z;

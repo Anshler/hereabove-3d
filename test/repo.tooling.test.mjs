@@ -1,5 +1,5 @@
 // Unit tests for the zero-dependency build/CI tooling in scripts/.
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { encodePng, decodePng, crc32 } from '../scripts/lib/png.mjs';
 import { readZipEntry, listZipEntries } from '../scripts/lib/zip.mjs';
 import { createStaticServer, resolveRequest, mimeFor, download } from '../scripts/lib/http.mjs';
+import { sweepProfiles } from '../scripts/lib/chrome.mjs';
 import { scanJs, findImports } from '../scripts/lib/jsscan.mjs';
 import { parseHtml, resolveSpecifier, resolveDocumentUrl, crawlModules } from '../scripts/lib/modgraph.mjs';
 import { siteFiles } from '../scripts/stage-site.mjs';
@@ -17,7 +18,10 @@ import { tierTextureKeys, TIER_BUDGETS, INFO_TIERS, STAGING_BUDGET } from '../sc
 import { iconShapes, rasterize, toSvg } from '../scripts/build-icons.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pc-tooling-'));
+/** Every folder made here goes when the file's tests are over. */
+const made = [];
+const tmpDir = () => { made.push(fs.mkdtempSync(path.join(os.tmpdir(), 'pc-tooling-'))); return made.at(-1); };
+after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
 
 // ---------------------------------------------------------------- png
 
@@ -295,4 +299,17 @@ test('icons: SVG and raster come from the same geometry', () => {
     assert.equal(alphaAt(0, 0), 255, 'full-bleed background is opaque in the corner');
     const tile = rasterize(iconShapes({ tile: true }), 32, 3);
     assert.equal(tile[3], 0, 'rounded tile leaves the corner transparent');
+});
+
+// ---------------------------------------------------------------- leftovers
+
+test('sweepProfiles: only our own profiles, and only those a day old', () => {
+    const dir = tmpDir(), now = Date.now(), old = new Date(now - 2 * 864e5);
+    for (const n of ['pc-smoke-old111', 'pc-smoke-new222', 'pc-other-old333', 'somebody-else']) {
+        fs.mkdirSync(path.join(dir, n, 'Default'), { recursive: true });
+        if (!n.includes('new')) fs.utimesSync(path.join(dir, n), old, old);
+    }
+    sweepProfiles(dir, now);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['pc-other-old333', 'pc-smoke-new222', 'somebody-else']);
+    sweepProfiles(path.join(dir, 'not there'), now);
 });

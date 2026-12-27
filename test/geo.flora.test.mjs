@@ -150,6 +150,10 @@ test('the seasons: blossom for about ten days, later to the north; bare winters;
     assert.ok(days >= 9 && days <= 13, `${days} days`);
     assert.ok(on('2026-05-05', 43.06, 141.35).bloom > 0.9 && on('2026-04-02', 43.06, 141.35).bloom === 0, 'Sapporo a month after Tokyo');
     assert.ok(on('2026-04-09', 48.86, 2.35).bloom > 0.9, 'Paris in April');
+    const march = on('2026-03-20', 48.86, 2.35), bare = on('2026-01-10', 48.86, 2.35);
+    assert.ok(march.leaf() === 0 && march.bloom > 0.7 && march.bud > 0.2 && march.bud < 0.7 && bare.bud === 0 && bare.bloom === 0, 'plum blossom and swelling buds in late March');
+    assert.ok(on('2026-03-20', 42.38, -71.14).bloom < 0.05, 'not yet in Boston');
+    assert.ok(bare.old > 0.9 && on('2026-12-31', 48.86, 2.35).old > 0.9 && on('2026-10-25', 48.86, 2.35).old === 0, 'last year\'s leaves are brown');
     for (const [lat, lon] of [[35.66, 139.7], [48.86, 2.35], [64.15, -21.94]]) {
         assert.ok(on('2026-07-15', lat, lon).leaf() === 1 && on('2026-01-15', lat, lon).leaf() === 0);
         assert.ok(on('2026-07-15', lat, lon).turn() === 0 && on('2026-07-15', lat, lon).fallen === 0);
@@ -161,6 +165,48 @@ test('the seasons: blossom for about ten days, later to the north; bare winters;
     assert.ok(hanoi.leaf() === 1 && hanoi.turn() === 0 && hanoi.bloom === 0);
     for (let d = 0; d < 366; d += 5) for (const lat of [-60, -34, 0, 24, 36, 48, 65]) for (const lon of [0, 120]) {
         const s = seasonOf(Date.UTC(2024, 0, 1) + d * 864e5, lat, lon, 200);
-        for (const v of [s.leaf(), s.leaf(6), s.turn(-8), s.fallen, s.fresh, s.bloom, s.petals, s.flowers, s.straw, s.warm, s.dropping]) assert.ok(v >= 0 && v <= 1, `${lat} day ${d}: ${v}`);
+        for (const v of [s.leaf(), s.leaf(6), s.turn(-8), s.fallen, s.fresh, s.bloom, s.bud, s.old, s.petals, s.flowers, s.straw, s.warm, s.dropping]) assert.ok(v >= 0 && v <= 1, `${lat} day ${d}: ${v}`);
+    }
+});
+
+test('where no month is cold the trees keep their leaves; a dry season parches the grass; by the ocean it stays green all winter', () => {
+    const on = (d, [lat, lon, e]) => seasonOf(Date.parse(`2026-${d}T12:00:00Z`), lat, lon, e);
+    const Miami = [25.76, -80.19, 2], Dubai = [25.2, 55.27, 5], Taipei = [25.03, 121.56, 10], LasPalmas = [28.12, -15.43, 10], Delhi = [28.61, 77.21, 215], Brisbane = [-27.47, 153.03, 10];
+    for (const p of [Miami, Dubai, Taipei, LasPalmas, Delhi, Brisbane]) {
+        const c = climateOf(...p);
+        assert.equal(c.zone, 'warm', String(p));
+        assert.ok(c.street.includes(PLANT_IDS.indexOf('palm')) && !c.street.includes(PLANT_IDS.indexOf('birch')));
+        for (const d of ['01-15', '07-15']) assert.ok(on(d, p).leaf() === 1 && on(d, p).turn() === 0, `${p} ${d}`);
+    }
+    for (const [p, zone] of [[[31.2, 121.5, 4], 'east'], [[33.75, -84.39, 320], 'temperate'], [[-26.2, 28.05, 1750], 'temperate'], [[27.71, 85.32, 1300], 'temperate'], [[41.9, 12.5, 20], 'mild']]) assert.equal(climateOf(...p).zone, zone, String(p));
+    const straw = (d, p) => on(d, p).straw, Ouagadougou = [12.37, -1.53, 300], Darwin = [-12.46, 130.84, 10];
+    assert.ok(straw('05-20', Delhi) > 0.8 && straw('08-15', Delhi) < 0.15 && straw('01-15', Delhi) < 0.6, 'before the monsoon and after');
+    assert.ok(straw('03-15', Ouagadougou) > 0.8 && straw('08-15', Ouagadougou) < 0.15 && straw('09-15', Darwin) > 0.8 && straw('02-15', Darwin) < 0.15);
+    for (const d of ['01-15', '04-15', '07-15', '10-15']) assert.ok(straw(d, [-1.29, 36.8, 1700]) < 0.15 && straw(d, Miami) < 0.4, 'none at the equator');
+    for (const p of [[51.5, -0.13, 20], [48.86, 2.35, 35], [47.61, -122.33, 50]]) assert.ok(straw('01-15', p) <= 0.2);
+    for (const p of [[40.75, -73.98, 20], [46.02, 7.75, 1610], [52.23, 21.01, 110]]) assert.ok(straw('01-15', p) > 0.6);
+});
+
+test('far rows of trees follow the slope they stand on: none sticks out of a hillside like a slab', () => {
+    const wood = { green: [{ kind: KIND.wood, ring: box(-2900, -2900, 2900, 2900) }] }, slope = 0.4;
+    const rowsOf = (f) => Array.from({ length: f.cards.n }, (_, i) => i).filter((i) => CELLS[f.cards.look[4 * i]].name.startsWith('row'));
+    const leafy = { sat: () => LEAFY }, flat = plant(wood, leafy), hill = plant(wood, { ...leafy, elev: (x) => 1500 + slope * x });
+    assert.ok(rowsOf(flat).length > 50 && rowsOf(flat).every((i) => flat.cards.axis[4 * i + 3] === 0), 'level on level ground');
+    const tilt = rowsOf(hill).map((i) => hill.cards.axis[4 * i + 3] / 127);
+    assert.ok(Math.max(...tilt) > 0.2 && Math.min(...tilt) < -0.2, `${Math.min(...tilt)} … ${Math.max(...tilt)}`);
+    assert.ok(tilt.every((s) => Math.abs(s) <= 1));
+});
+
+test('a hedge is leafy on every side one sees, its end too, and no sprig of it is seen on edge', () => {
+    const base = { map: { green: [], water: [], roads: [], buildings: [], lamps: new Float32Array(0) }, elev: () => 0, z0: 0, lat: 48, lon: 8, tier: 'high', frame: { cx: 0.52, cy: 0.35, mpp: 2.6e7 }, fill() {}, rect: [-3000, -3000, 3000, 3000], colour: (x, y, out) => { out[0] = out[1] = out[2] = 120; } };
+    // It runs away from the viewer, its near end 3 m off: x 3 … 9, a little to the left.
+    const c = buildFlora({ ...base, town: { props: [], hedges: [3, 1, 9, 1, 0, 1.4, 0.34], pots: [] } }).cards, at = (i) => c.pos.subarray(3 * i, 3 * i + 3), all = Array.from({ length: c.n }, (_, i) => i);
+    assert.ok(c.n > 250 && c.n <= 1005, String(c.n));
+    for (const i of all) { const [x, y, z] = at(i); assert.ok(x > 2.85 && x < 9.15 && Math.abs(y - 1) < 0.42 && z > -0.2 && z < 1.5, `${x} ${y} ${z}`); }
+    const end = all.filter((i) => at(i)[0] < 3.2), cell = new Set(end.map((i) => `${Math.floor((at(i)[1] - 0.66) / 0.23)},${Math.floor(Math.max(at(i)[2], 0) / 0.35)}`));
+    assert.ok(end.length > 50 && cell.size >= 11, `the end: ${end.length} sprigs in ${cell.size} of 12 parts`);
+    for (const i of all) {
+        const [x, y, z] = at(i), a = c.axis.subarray(4 * i, 4 * i + 3), k = Math.abs(a[0] * x + a[1] * y + a[2] * (z - 1.7)) / (Math.hypot(...a) * Math.hypot(x, y, z - 1.7));
+        assert.ok(k < 0.75, `sprig ${i} points at the eye: ${k}`);
     }
 });

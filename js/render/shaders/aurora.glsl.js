@@ -14,6 +14,9 @@
  *    from the face term as the view turns oblique: weights smoothstep(0.15, 0.45, n·V) and its
  *    complement, at the same 110 km point in both shaders (AURORA_SHELL in the surface shaders).
  *
+ * From the ground (render/aurora-sky.js) the same arcs are drawn once more, with the finer folds and rays of a near curtain:
+ * aurPlace, aurFold, aurArc and the rest below are shared, so what stands over a place is what the globe shows there.
+ *
  * Animation runs on simulated time only (uAur.y, the phase of a 65536 s cycle, with every drift a
  * whole number of laps per cycle so the wrap is seamless): a paused app stays still, and at Live
  * rate the curtains barely move between the half-second snapshots. uAur.z fades the fine structure
@@ -44,56 +47,61 @@ float aurNoise(float x, float n, float seed) {
     return mix(a, b, f * f * (3.0 - 2.0 * f));
 }
 
+// Where the unit direction n lies, all geomagnetic: latitude (deg), local time (h), the oval's two edges there (deg).
+vec4 aurPlace(vec3 n) {
+    float mlt = 12.0 + atan(dot(n, cross(uAurPole, uAurNoon)), dot(n, uAurNoon)) * (12.0 / PI);
+    float h = mod(mlt, 24.0);
+    float i0 = floor(h);
+    float w = h - i0;
+    int a = int(clamp(i0, 0.0, 23.0));
+    int b = a == 23 ? 0 : a + 1;
+    return vec4(degrees(asin(clamp(abs(dot(n, uAurPole)), 0.0, 1.0))), h,
+        mix(uAurOval[a], uAurOval[b], w), mix(uAurOval[a + 24], uAurOval[b + 24], w));
+}
+// Three folded arcs along the oval, each fading in and out along it, drifting with simulated time; a shared large fold
+// plus a curl of their own keeps them from running parallel. x: turns of local time. Arc k: (its middle and its
+// half width across the band, its strength).
+float aurFold(float x) { return aurNoise(x + 3.0 * uAur.y, 24.0, 1.0) * 0.6 + aurNoise(x - 5.0 * uAur.y, 37.0, 2.0) * 0.4; }
+vec3 aurArc(float fk, float x, float fold) {
+    float own = aurNoise(x + (11.0 - 6.0 * fk) * uAur.y, 53.0 + 31.0 * fk, 20.0 + fk) - 0.5;
+    return vec3(0.15 + 0.32 * fk + 0.4 * (fold - 0.5) + 0.14 * own, 0.045 + 0.02 * fk,
+        smoothstep(0.3, 0.85, aurNoise(x + (7.0 + 4.0 * fk) * uAur.y, 9.0 + 5.0 * fk, 3.0 + fk)));
+}
+// Brightest before magnetic midnight (substorms), faint at the dayside cusp.
+float aurSect(float h) { return max(0.5 + 0.5 * cos((h - 23.0) * (PI / 12.0)), 0.0); }
+float aurBand(float u) { return smoothstep(-0.2, 0.08, u) * (1.0 - smoothstep(0.75, 1.15, u)); }
+float aurDiffuse(float u) { return 0.1 * smoothstep(-0.7, 0.0, u) * (1.0 - smoothstep(0.0, 0.4, u)); }
+// Patches of activity along the oval.
+float aurPatch(float x) { return 0.3 + 0.7 * smoothstep(0.2, 0.8, aurNoise(x - 2.0 * uAur.y, 7.0, 8.0)); }
+
 // Column emission of the oval above unit direction n (world): about 1 on a bright arc. Also returns
 // the red share and a ray value in [0, 1] (the shell makes bright rays taller). px: a pixel's
 // footprint in turns of magnetic local time (fades the rays).
 float aurStrength(vec3 n, float px, out float red, out float ray) {
     red = 0.0;
     ray = 0.5;
-    float m = abs(dot(n, uAurPole));
-    if (m < 0.7) return 0.0;   // below 44° geomagnetic: even the storm oval's glow stops near 50°
-    float lat = degrees(asin(clamp(m, 0.0, 1.0)));
-    vec3 dusk = cross(uAurPole, uAurNoon);
-    float mlt = 12.0 + atan(dot(n, dusk), dot(n, uAurNoon)) * (12.0 / PI);
-    float h = mod(mlt, 24.0);
-    float i0 = floor(h);
-    float w = h - i0;
-    int a = int(clamp(i0, 0.0, 23.0));
-    int b = a == 23 ? 0 : a + 1;
-    float eq = mix(uAurOval[a], uAurOval[b], w);
-    float po = mix(uAurOval[a + 24], uAurOval[b + 24], w);
-    float u = (lat - eq) / max(po - eq, 1.0);   // 0 at the equatorward edge, 1 at the poleward edge
+    if (abs(dot(n, uAurPole)) < 0.7) return 0.0;   // below 44° geomagnetic: even the storm oval's glow stops near 50°
+    vec4 P = aurPlace(n);
+    float u = (P.x - P.z) / max(P.w - P.z, 1.0);   // 0 at the equatorward edge, 1 at the poleward edge
     if (u < -1.0 || u > 1.3) return 0.0;
 
-    float x = h / 24.0;
-    float ph = uAur.y;
+    float x = P.y / 24.0;
     float det = uAur.z;
-    // Brightest before magnetic midnight (substorms), faint at the dayside cusp.
-    float sect = max(0.5 + 0.5 * cos((h - 23.0) * (PI / 12.0)), 0.0);
-    float nightK = 0.18 + 0.82 * sect * sect;
-    float band = smoothstep(-0.2, 0.08, u) * (1.0 - smoothstep(0.75, 1.15, u));
-    float diffuse = 0.1 * smoothstep(-0.7, 0.0, u) * (1.0 - smoothstep(0.0, 0.4, u));
-    // Three folded arcs along the oval, each fading in and out along it, drifting with simulated
-    // time; a shared large fold plus a curl of their own keeps them from running parallel.
-    float fold = aurNoise(x + 3.0 * ph, 24.0, 1.0) * 0.6 + aurNoise(x - 5.0 * ph, 37.0, 2.0) * 0.4;
+    float sect = aurSect(P.y);
+    float fold = aurFold(x);
     float arcs = 0.0;
     for (int k = 0; k < 3; k++) {
-        float fk = float(k);
-        float own = aurNoise(x + (11.0 - 6.0 * fk) * ph, 53.0 + 31.0 * fk, 20.0 + fk) - 0.5;
-        float c = 0.15 + 0.32 * fk + 0.4 * (fold - 0.5) + 0.14 * own;
-        float d = (u - c) / (0.045 + 0.02 * fk);
-        float amp = smoothstep(0.3, 0.85, aurNoise(x + (7.0 + 4.0 * fk) * ph, 9.0 + 5.0 * fk, 3.0 + fk));
-        arcs += amp * exp(-d * d);
+        vec3 A = aurArc(float(k), x, fold);
+        float d = (u - A.x) / A.y;
+        arcs += A.z * exp(-d * d);
     }
-    // Patches of activity along the oval.
-    float patchK = 0.3 + 0.7 * smoothstep(0.2, 0.8, aurNoise(x - 2.0 * ph, 7.0, 8.0));
     // Rays: fine striations along the arcs, gone once they are smaller than a pixel.
     float rayVis = 1.0 - smoothstep(0.3, 0.9, px * 720.0);
-    ray = aurNoise(x + 41.0 * ph, 720.0, 9.0);
+    ray = aurNoise(x + 41.0 * uAur.y, 720.0, 9.0);
     float rays = 1.0 + det * rayVis * 1.2 * (ray - 0.5);
     red = clamp(0.08 + 0.3 * smoothstep(0.55, 1.1, u) + 0.4 * (1.0 - sect)
         + 0.5 * uAur.w * (1.0 - smoothstep(-0.6, 0.4, u)), 0.0, 1.0);
-    return (band * patchK * mix(0.5, 0.1 + 1.1 * arcs, det) * rays + diffuse) * nightK;
+    return (aurBand(u) * aurPatch(x) * mix(0.5, 0.1 + 1.1 * arcs, det) * rays + aurDiffuse(u)) * (0.18 + 0.82 * sect * sect);
 }
 
 // The oval seen from above at a surface or cloud fragment (normal Ng, unit V toward the camera,

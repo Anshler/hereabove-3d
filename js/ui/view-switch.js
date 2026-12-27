@@ -20,6 +20,7 @@ import { mountVideo } from './video.js';
 import { mountExpose, EXPOSE_PRESETS } from './expose.js';
 import { mountSkyTools, canPointAtSky, isDarkSite, toggleDarkSky } from './sky-tools.js';
 import { offerNow, install } from './install.js';
+import { TIER_NAME } from './layers.js';
 import { solarFilter } from '../astro/photometry.js';
 import { load as loadPref, save as savePref } from '../core/prefs.js';
 import { imaginedWeather } from '../core/store.js';
@@ -158,6 +159,7 @@ export function mountViewSwitch(root, ctx) {
     const coarse = () => document.body.classList.contains('is-coarse');
     const moreMenu = menu({
         button: moreBtn, label: t('More'), host, placement, items: () => [
+            { icon: 'sparkle', name: t('Graphics…'), detail: () => (TIER_NAME[st().quality?.setting] ? t(TIER_NAME[st().quality.setting]) : t('Auto')), hidden: () => !gl(), run: () => ui.openPanel('display', { reveal: 'quality' }) },
             { icon: gl() && coarse() ? 'help' : 'keyboard', name: !gl() ? t('Keyboard shortcuts') : coarse() ? t('Gestures and help') : t('Keyboard shortcuts and mouse'), kbd: '?',
                 detail: !gl() ? t('The keys, and what each one does') : coarse() ? t('Drag, pinch and tap: what each one does') : t('The keys, and what the mouse does'), run: () => ui.toggleHelp(true) },
             { icon: 'sparkle', name: t('Interface tips'), detail: t('The tips from the first visit, again'), hidden: () => !gl(), run: () => ui.showTips() },

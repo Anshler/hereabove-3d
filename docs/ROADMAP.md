@@ -297,3 +297,49 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   the sound was checked by measurement, not by ear; the Vietnamese of the new strings wants a native read; goldens; the graph (on hold).
   Then the owner on the Sun in sky view: the overlay "make[s] the actual sun look like it has a dark spot". The lens flare is gone from the
   ground (from space and at the diamond ring it stays), bright light past white gives up its hue, and no reflection outshines the Sun.
+- 2026-12-27, later: the map's gaps (after b817a86). Owner: "can we make it even more accurate, more structures, more fidelity, and also
+  improving performance further?" Measured first: within 800 m of the first visit's place in Ho Chi Minh City the map had 422 of some
+  6 300 buildings. Added: found buildings (VIDA's merge on Source Cooperative), heights seen by satellite (Google, 2.5D Temporal), the
+  map's own shops, bus stops, bins, racks … and narrow canals. Not used, and why: Overture's tiles ("Don't use these tiles in
+  production"), the public Overpass servers (all four tried failed or timed out), GlobalBuildingAtlas heights (non-commercial). Faster:
+  tile decoding ×3–5, building a site about a quarter, no cache lock on range requests, only what the street sees is drawn. An old
+  benchmark had counted two frames as one: the integrated GPU takes about 17 ms at 1280×720 on medium, not 34. Open: aerial photos
+  for roof colours and single trees (open services exist for Japan, France, Switzerland, the Netherlands and the USA). One review: 17
+  findings, all fixed. The weightiest: which found houses are taken depended on how much of the place was being built, so some ten a
+  place came or went after the first glimpse (now decided per tile: none); the heights' index missed cities filed under another cell
+  or UTM zone (some 330 files, now 720 cities of the 944 that lie where the dataset may reach; the rest it does not cover).
+- 2026-12-27, later still: a look for every weather, and a new name. Owner: "i want more art direction, so it's unmistakably ours", then for
+  each weather what it should be: fog dark and scary, rain that refracts light, winter an arctic desolation in blue ice, overcast with an
+  Unreal demo's realism, a low Sun "the most beautiful thing in the world", noon with the strong indirect light of The Garden of Words.
+  Built by five artists, merged by hand: `moods.js` weighs the weathers and grades the picture; drops bend what stands behind them; banks of
+  fog drift with the lamps in them; carved snow, rime, ice and haloes; light thrown up by sunlit ground; far cloud towers; the first look
+  goes down a street. The sky and the mist come out of small cubes, which pays for it on an integrated GPU (medium as before, high +7 %).
+  One review (logic, graphics, a critic who only looked at pictures): 24 findings, all settled. The weightiest: wet streets white wherever
+  a mirrored ray met nothing (light without the exposure), a chase after the sunset that looked away from the Sun, rain out of a blue
+  sky, snow drifts cut off in the air, a hatched pattern on far hills, a measured visibility of 0 m drawn as clear air.
+- 2026-12-27: the app is called Hereabove 3D (before: Planet Location Marker); repository and Pages address `hereabove-3d`. The UIDs of
+  calendar events keep the old name, so that calendars recognise what they have. New README (short, every picture a link to its place and
+  moment), docs/GUIDE.md and docs/DEVELOPMENT.md from the old one, a new share card. Open: real phones, Safari and Firefox untried;
+  aerial photos for roofs and trees; the knowledge graph on hold.
+- 2026-12-27, evening: rain that wets. Owner: "it's light raining, but no wet road … the droplet so slow and so thick, there should be lots of it
+  surrounding the light, very slim and very fast", and then: "a light rain won't flood the street, it will wet the street". The drops had been
+  averaged over five frames by the supersampling mean. Now they are drawn after it, a hair wide, at their real speed, most of them where a lamp
+  shows them; the picture beneath stays while the rain alone goes on (`render/rainfall.js`). How wet a street is comes from the hours before
+  (`wet`: a film that darkens, `pool`: water that stands, only in real rain). Hedges and street furniture rebuilt after a look at every one.
+- 2026-12-27, night: "review every other physical earth phenomenon, do they appear correctly as one would expect". 85 phenomena looked at by three
+  people with a physics book in their hands (`wrong` 39, `right` 29, `missing` 17), then repaired: the light of a solar eclipse falls with the
+  light that is left, the eclipsed Moon is copper, sunsets, first light on peaks rose then gold, one horizon from a mountain, the sea's slope by
+  the wind (Cox and Munk) and its whitecaps, frost, snow line and lake ice from the days before, dry seasons, meteors, a night sky measured on
+  the night map. Kept on purpose, against nature: dark fog, blue deep winter, the glare of noon.
+- 2026-12-27, night, later: five things nature has and the app did not. Owner: "yes, build all five". Thunderstorms (flashes in the cloud, bolts,
+  thunder that takes its time; never more than three flashes a second, none with reduced motion), rainbows where sunlit rain is, the aurora from
+  the ground (the globe's own curtains, seen from below), swell and surf on open shores, snow and sea ice on the globe by season (mean year,
+  `data/seasons.png`). Building a place is 10 to 25 % faster with the same bytes.
+- 2026-12-27, last: the review before the push. Owner: "make sure to review thoroughly for any bug and avenue for performance gain and implement
+  them". Three reviewers (logic, graphics, a critic) proved 33 faults; three repaired them, a skeptic each took the repairs apart and found 14 more,
+  which are repaired too. The weightiest: the first glimpse of a place stood on other ground than the whole of it, metres off on hills (a tile not
+  yet there is no longer part of the mean); a cold week froze the open Atlantic (the winter is now counted from its real days, one request more a
+  winter); quays, houses and jetties sank in Venice and calm lakes lost their mirrors (only shores where waves worth the name come are touched);
+  the old view came back when one turned during a flash; a still picture never came to rest under an aurora nobody could see. Whitecaps were hard
+  white lenses, now torn crests. New README: every scene taken again from its own link, a rainy evening added.
+  Open: phones, Safari and Firefox; thunder and surf by ear; a quay on an open shore is a steep slope, not a wall; the knowledge graph on hold.

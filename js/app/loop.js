@@ -13,6 +13,7 @@
 //     pointer held, running time in a telescope-narrow sky view, running time with a satellite up
 //     in sky view: attach's liveMotion): module.update(fi) → rc.render() → labels
 //     star twinkle alone (sky view, stars actually visible) renders at most at ~30 Hz
+//     rain goes on between two such frames: rc.renderRain draws its drops alone over the picture that stands
 //     idle supersampling (tiers with `supersample`, core/sampling.js): once nothing moves, extra
 //     frames each jittered by a Halton sub-pixel offset blend into a running mean until the cap,
 //     then the loop idles again; a frame that only moved sim time a sub-pixel (Live 1Ã—) keeps the
@@ -74,6 +75,13 @@ export const TWINKLE_MIN_STARS = 0.005;
  * a 60 Hz display draws every second frame and a 120/144 Hz display every fourth/fifth.
  */
 export const TWINKLE_FRAME_MS = 1000 / 30 - 4;
+/**
+ * Rain falls at the display's rate, its drops alone drawn over the picture that stands (rc.renderRain): at least this far
+ * apart (ms), so every frame of a 60 or 75 Hz display and every second one of a faster.
+ */
+export const RAIN_FRAME_MS = 12.5;
+/** A frame after one of those later than this (ms) counts against them. */
+const RAIN_LATE_MS = 28;
 /** A frame of the living surroundings later than this counts against them. */
 const ALIVE_LATE_MS = 58;
 
@@ -189,7 +197,9 @@ export function createLoop(deps) {
     /** attach's predicate: leaves or water near the viewer move in the wind (render/scenery.js `alive`). */
     let alive = null;
     /** Late frames in a row of that motion; a machine that cannot keep the pace lets the world stand still. */
-    let aliveLate = 0, aliveOff = false, aliveTier = '';
+    let aliveLate = 0, aliveOff = false, aliveTier = '', wasLively = false;
+    /** The rain's own frames: when the last was drawn, was it just now, how many, how often in a row the next came late; too often, and there are none. */
+    let rainAt = -Infinity, rainLast = false, rainFrames = 0, rainLate = 0;
     /** attach's reading: how much of the sky view's sky is behind cloud, 0…1. */
     let overcast = null;
     let lift = null;
@@ -473,6 +483,7 @@ export function createLoop(deps) {
         if (!running) return;
         const dt = last > 0 ? Math.min(Math.max(now - last, 0), MAX_DT_MS) : 1000 / 60;
         last = now;
+        if (rainLast) { rainLate = dt > RAIN_LATE_MS ? rainLate + 1 : Math.max(0, rainLate - 0.25); rainLast = false; }
         // What was dirty before this frame's own snapshot step (supersampling: drift vs a change).
         const dirtyIn = dirty || observerDirty || jumped || !snapValid;
 
@@ -600,13 +611,15 @@ export function createLoop(deps) {
                 dirty = true;
             }
             // Twinkle alone: only while stars are actually shown, and at most ~30 Hz.
-            if (cfg && cfg.name !== aliveTier) { aliveTier = cfg.name; aliveOff = false; aliveLate = 0; }
+            if (cfg && cfg.name !== aliveTier) { aliveTier = cfg.name; aliveOff = false; aliveLate = rainLate = 0; }
             const lively = !motion && living(skyBlend);
             const twinkleDue = !motion && !dirty && now - lastRenderAt >= TWINKLE_FRAME_MS && (lively || twinkling(cfg, skyBlend));
-            if (lively && twinkleDue && !dirty) {
+            // (Late is only a frame that was wanted before: what looks again every few seconds is at rest between, not slow.)
+            if (lively && wasLively && twinkleDue) {
                 aliveLate = now - lastRenderAt > ALIVE_LATE_MS ? aliveLate + 1 : Math.max(0, aliveLate - 2);
                 if (aliveLate > 40) aliveOff = true;
             }
+            wasLively = lively;
             // Before a step with no fresh cadence, the governor holds a few frames back to measure it.
             const held = governor !== null && probeCadence();
             // Another jittered frame while the history wants one.
@@ -617,6 +630,7 @@ export function createLoop(deps) {
                 if (ssIdle) {
                     // Nothing changed but the jitter: no module updates, labels or governor sample.
                     try {
+                        rc.rain?.step(now / 1000);       // (or its drops would hang still in it)
                         rc.render(ssFor('idle', camera, skyBlend));
                         renderStrikes = 0;
                     } catch (err) {
@@ -706,6 +720,9 @@ export function createLoop(deps) {
                 renderedLastFrame = true;
                 idleLastFrame = false;
                 lastRenderAt = now;
+            } else if (!held && now - Math.max(lastRenderAt, rainAt) >= RAIN_FRAME_MS && rainDraws(now)) {
+                renderedLastFrame = false;
+                idleLastFrame = false;
             } else {
                 renderedLastFrame = false;
                 if (fpsWindowStart !== 0 && now - fpsWindowStart >= 1000) {
@@ -720,6 +737,14 @@ export function createLoop(deps) {
         }
 
         handle = raf(tick);
+    }
+
+    /** Between two frames of the scene: the falling rain alone, where the chain can and the machine keeps up. */
+    function rainDraws(now) {
+        if (rainLate > 20 || reducedMotion || typeof rc.renderRain !== 'function') return false;
+        try { rainLast = rc.renderRain(now / 1000) === true; } catch (err) { reportOnce('rain', err); }
+        if (rainLast) { rainAt = now; rainFrames++; }
+        return rainLast;
     }
 
     /** The label feed's live points and the label pool's options for this frame's camera and view. */
@@ -916,7 +941,7 @@ export function createLoop(deps) {
         if (falling !== null && falling() === true) return true;      // rain or snow, on every tier
         if (!(cfg && cfg.twinkle)) return false;
         if (!store.get().layers?.stars) return false;
-        return exposure.stars > TWINKLE_MIN_STARS;
+        return exposure.stars * (1 - (overcast ? overcast() : 0)) > TWINKLE_MIN_STARS;       // (none is seen through a closed deck)
     }
 
     /** Do the surroundings move by themselves now (and may they)? */
@@ -1156,6 +1181,7 @@ export function createLoop(deps) {
             return {
                 fps: Math.round(fps * 10) / 10,
                 frames,
+                rainFrames,
                 renderMs: Math.round(lastRenderMs * 100) / 100,
                 cadenceMs: governor?.cadenceMs ?? null,
                 rendering: rc !== null && !renderPaused && !renderFailed,

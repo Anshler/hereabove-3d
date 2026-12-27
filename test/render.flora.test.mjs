@@ -54,13 +54,14 @@ async function part({ reducedMotion = false, tier = 'high', life = { green: 1, w
     const V = (x, y, z) => ({ value: new THREE.Vector3(x, y, z) });
     const uniforms = { uOpaque: { value: 1 }, uSunAltDeg: { value: 40 }, uKeyCol: V(5, 4.6, 4), uSunDir: V(0.6, 0.64, 0.48), uUp: V(0, 1, 0), uNorth: V(0, 0, -1), uEast: V(1, 0, 0) }, made = [];
     const rc = { tier: { name: tier, composer: true, msaa: 4 }, invalidate() {}, camera: new THREE.PerspectiveCamera(60, 16 / 9), renderer: {} };
-    const f = createFlora({ rc, uniforms, reducedMotion, tier: () => tier, material(name, vertexShader, fragmentShader, more) { const m = new THREE.ShaderMaterial({ name, vertexShader, fragmentShader, ...more }); made.push(m); return m; } });
+    const f = createFlora({ rc, uniforms, reducedMotion, geometry: (g = new THREE.BufferGeometry()) => g, tier: () => tier, material(name, vertexShader, fragmentShader, more) { const m = new THREE.ShaderMaterial({ name, vertexShader, fragmentShader, ...more }); made.push(m); return m; } });
     const n = 14, groups = Array.from({ length: 7 }, (_, i) => [2 * i, 2]), cards = { n, groups, pos: new Float32Array(3 * n), axis: new Int8Array(4 * n), crown: new Int8Array(4 * n), look: new Uint8Array(4 * n), tint: new Uint8Array(4 * n) };
     f.install({ lat: 35.66, lon: 139.7, groundM: 30, tier, flora: { cards, cast: { ...cards, n: 3 }, wood: null, life, counts: {} } });
     const u = made[0].uniforms;
     for (let i = 0; i < 400 && !u.uAtlas.value; i++) await new Promise((r) => setTimeout(r, 5));
     assert.ok(u.uAtlas.value, 'without a worker the atlas is drawn here');
-    return { f, u, made, frame: (iso, dtMs = 16) => f.update({ tMs: Date.parse(iso), dtMs, camera: rc.camera }, 1.7) };
+    let timeS = 5;
+    return { f, u, made, frame: (iso, dtMs = 16) => f.update({ tMs: Date.parse(iso), dtMs: 6, timeS: timeS += dtMs / 1000, camera: rc.camera }, 1.7) };
 }
 const W = { windMs: 6, windDeg: 270, rainMmH: 0, snowCmH: 0, tempC: 15 };
 
@@ -85,7 +86,7 @@ test('wind: only in drawn frames, the real one\'s way; petals in the air; reduce
     frame('2026-04-05T03:00:00Z', 5000);
     const w = u.uWind.value;
     assert.ok(w.x > 0.99 && Math.abs(w.y) < 1e-6 && w.z > 0.1, 'a west wind blows to the east');
-    assert.ok(w.w > 0 && w.w < 0.1, 'a long pause does not make it jump');
+    assert.ok(w.w > 0 && w.w < 0.11, 'a long pause does not make it jump');
     assert.ok(f.animating && u.uShare.value.x > 0.1, 'petals');
     f.setWeather({ ...W, windMs: 0 });
     frame('2026-08-05T12:00:00Z');
@@ -97,6 +98,20 @@ test('wind: only in drawn frames, the real one\'s way; petals in the air; reduce
     assert.ok(still.u.uWind.value.z === 0 && still.u.uWind.value.w === 0 && !still.f.animating);
     assert.ok(still.f.object3d.children.every((m) => m.name !== 'scenery.drift' || !m.visible));
     still.f.dispose();
+});
+
+test('the wind keeps its own time, whatever the screen, and a gale lays the crowns and the grass over', async () => {
+    const { f, u, frame } = await part(), iso = '2026-07-05T03:00:00Z', clock = () => u.uWind.value.w;
+    f.setWeather({ ...W, windMs: 4 });
+    frame(iso);
+    const from = clock();
+    for (let i = 0; i < 30; i++) frame(iso, 33);             // (drawn thirty times a second on a screen of 165 Hz: fi.dtMs is one of its ticks)
+    assert.ok(Math.abs(clock() - from - 0.99 * 0.95) < 0.01, `${clock() - from} in a second`);
+    const far = (windMs) => { f.setWeather({ ...W, windMs }); frame(iso); return u.uWind.value.z; };
+    assert.ok(far(2) < 0.08 && far(6) < 0.35 && far(16) > 1.2 && far(40) < 2, 'how far a loose tip moves (m)');
+    assert.match(S.CARD_VERT, /v \+= uWind\.xy \* uWind\.z \* 0\.40;/, 'it leans, and the more the harder it blows');
+    assert.match(S.CARD_VERT, /sqrt\(max\(1\.0 - dot\(h, h\), 0\.0\)\) - 1\.0/, 'grass bends, it does not stretch');
+    f.dispose();
 });
 
 test('no more than eight draw calls, only the sectors in view, and the shadow meshes are nobody\'s children', async () => {

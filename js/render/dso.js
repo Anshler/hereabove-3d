@@ -10,7 +10,8 @@
  * across, near the limit of visibility; the structure (spiral arms, resolved stars, nebula noise
  * octaves) fades in only as an object grows past ~20 px on screen. Visibility uses the stars' own
  * limit (twilight, skyglow per direction, the aperture gain, the tier), an extended object's
- * effective magnitude (astro/dso.js dsoEffMag) standing for its total magnitude. Illustrative.
+ * effective magnitude (astro/dso.js dsoEffMag) standing for its total magnitude, and its contrast
+ * (dsoContrast): in dusk and over towns the patches go before the stars. Illustrative.
  *
  * A RenderModule (main.js adds it) plus `pick(tapDir, radPerPx)`: the visible object under a tap,
  * large objects (the LMC, M31) pickable anywhere inside their outline. Buffers are built once from
@@ -25,7 +26,9 @@ import { INFINITY_VERT_CHUNK, EXTINCTION_CHUNK, SMOOTH_FALL_CHUNK } from './shad
 import { SKYGLOW_CHUNK } from './shaders/skyglow.glsl.js';
 import { createSkyglowUniforms, applySkyglow } from './skyglow.js';
 import { skyViewExposure } from './sky.js';
-import { DSO_TYPE_CODE, DSO_TYPES, dsoVisibility } from '../astro/dso.js';
+import { DSO_TYPE_CODE, DSO_TYPES, dsoVisibility, dsoGlow, dsoContrast } from '../astro/dso.js';
+import { adaptingLuminance, NL_TO_CDM2 } from '../astro/photometry.js';
+import { NATURAL_NL } from '../astro/skyglow.js';
 
 const ARCMIN = Math.PI / (180 * 60);
 const DEG = Math.PI / 180;
@@ -42,12 +45,13 @@ uniform float uBoost;
 uniform float uExposure;
 uniform float uSkyBlend;
 uniform float uSgLimZen;
+uniform float uTwilight;  // the twilight's light, in natural-sky units
 uniform float uDisplay;
 uniform float uPxPerRad;
 uniform vec3 uUp;
 attribute vec3 iDir;
 attribute vec4 iAxes;    // semi-major, semi-minor (rad), position angle (rad), type
-attribute vec4 iMeta;    // effective magnitude, seed, -, -
+attribute vec4 iMeta;    // effective magnitude, seed, surface brightness (natural-sky units), -
 varying vec2 vUv;
 varying float vType;
 varying float vAlpha;
@@ -74,6 +78,8 @@ void main() {
     bright /= grow * grow;
     if (uSkyBlend > 0.0) {
         float sinAlt = dot(d, uUp);
+        float c = iMeta.z / (exp(0.921034 * sgExcessMag(d)) + uTwilight) * exp2(1.5 * uBoost);   // astro/dso.js dsoContrast
+        bright *= mix(1.0, smoothstep(0.05, 0.30, c), uSkyBlend);
         bright *= mix(1.0, extinctionRGB(sinAlt).g, uSkyBlend) * smoothstep(-0.02, 0.02, sinAlt + (1.0 - uSkyBlend));
     }
     // Tangent basis: north toward the J2000 pole, east = increasing right ascension.
@@ -121,7 +127,6 @@ float fbm(vec2 p) {
     }
     return s / (1.0 - pow(0.5, uOctaves));
 }
-float smoothFallR(float r) { return 1.0 - smoothstep(0.55, 1.1, r); }
 // Resolved stars: one sparkle per cell at most, cells ~3 px across.
 float sparkles(vec2 uv, float density) {
     float cells = max(4.0, vPx / 3.0);
@@ -156,8 +161,9 @@ void main() {
                            // catalogue's), gone once the field is resolved
         I = 0.16 * exp(-2.0 * r * r) * (1.0 - 0.85 * vDetail);
     } else if (t == 5 || t == 6) {   // emission / reflection nebula
-        float n = fbm(sp);
-        I = (0.35 + 0.9 * n * n) * smoothFallR(r) + 0.45 * exp(-r * r / 0.03);
+        // (No rim: seen small, an even disc with an edge is a little moon.)
+        float n = fbm(sp), q = r * (1.35 - 0.7 * n);
+        I = (0.25 + 1.1 * n * n) * exp(-3.4 * q * q) + 0.45 * exp(-r * r / 0.03);
     } else if (t == 7) {   // planetary nebula: a ring
         I = exp(-pow((r - 0.62) / 0.22, 2.0)) + 0.3 * exp(-r * r / 0.08);
     } else if (t == 8) {   // supernova remnant: filaments
@@ -204,7 +210,7 @@ export function createDsoLayer(rc, deps = {}) {
     const uniforms = {
         ...sg,
         uMagLimit: { value: 6.0 }, uBoost: { value: 0 }, uExposure: { value: 1 }, uSkyBlend: { value: 0 },
-        uSgLimZen: { value: 6.6 }, uDisplay: { value: 1 }, uPxPerRad: { value: 1000 }, uUp: { value: upS },
+        uSgLimZen: { value: 6.6 }, uTwilight: { value: 0 }, uDisplay: { value: 1 }, uPxPerRad: { value: 1000 }, uUp: { value: upS },
         uOctaves: { value: 3 }, uTints: { value: tints },
         uRefrUp: { value: upS }, uRefrK: { value: 0 },
     };
@@ -223,6 +229,7 @@ export function createDsoLayer(rc, deps = {}) {
     let list = [];
     let effMag = new Float32Array(0);
     let semiMaj = new Float32Array(0);
+    let glow = new Float32Array(0);
     let layers = { deepSky: true };
     let selection = null;
     let skyBlend = 0;
@@ -230,7 +237,7 @@ export function createDsoLayer(rc, deps = {}) {
     let sunAltDeg = -90;
     let obscuration = 0;
     let exposure = 1;
-    let lastSnap = null;
+    let zenithR = 1;
 
     function setProvider(p) {
         list = Array.isArray(p?.list) ? p.list : [];
@@ -238,6 +245,7 @@ export function createDsoLayer(rc, deps = {}) {
         const dir = new Float32Array(3 * n), axes = new Float32Array(4 * n), meta = new Float32Array(4 * n);
         effMag = new Float32Array(n);
         semiMaj = new Float32Array(n);
+        glow = new Float32Array(n);
         list.forEach((d, i) => {
             dir.set(d.dirS, 3 * i);
             const code = DSO_TYPE_CODE[d.type] ?? 10;
@@ -248,6 +256,7 @@ export function createDsoLayer(rc, deps = {}) {
             axes[4 * i + 3] = d.type === 'ast' ? 10 : code;
             meta[4 * i] = d.effMag;
             meta[4 * i + 1] = ((i * 0.6180339887) % 1);
+            meta[4 * i + 2] = glow[i] = dsoGlow(d);
             effMag[i] = d.effMag;
             semiMaj[i] = 0.5 * d.majArcmin * ARCMIN;
         });
@@ -270,13 +279,14 @@ export function createDsoLayer(rc, deps = {}) {
         setProvider,
         apply(snap) {
             if (!snap || !snap.observer) return;
-            lastSnap = snap;
             const o = snap.observer;
             sunAltDeg = Number.isFinite(o.sunAltDeg) ? o.sunAltDeg : -90;
             obscuration = snap.eclipse && Number.isFinite(snap.eclipse.obscurationAtObserver) ? snap.eclipse.obscurationAtObserver : 0;
             upS.set(o.upS[0], o.upS[1], o.upS[2]);
             applySkyglow(sg, snap);
             if (snap.skyglow) uniforms.uSgLimZen.value = snap.skyglow.limitMag;
+            zenithR = snap.skyglow?.zenithR ?? 1;
+            uniforms.uTwilight.value = adaptingLuminance(sunAltDeg, 0, obscuration) / (NATURAL_NL * NL_TO_CDM2);
         },
         update(fi) {
             if (!fi) return;
@@ -317,7 +327,7 @@ export function createDsoLayer(rc, deps = {}) {
             let best = null, bestScore = Infinity;
             for (let i = 0; i < list.length; i++) {
                 const d = list[i];
-                if (d.id !== selection && dsoVisibility(effMag[i], lim) < 0.15) continue;
+                if (d.id !== selection && dsoVisibility(effMag[i], lim) * dsoContrast(glow[i], zenithR + uniforms.uTwilight.value, uniforms.uBoost.value) < 0.15) continue;
                 const dir = d.dirS;
                 // Compared at its true place (tap has the drawn lift taken off).
                 const dot = dir[0] * tap[0] + dir[1] * tap[1] + dir[2] * tap[2];

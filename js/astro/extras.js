@@ -63,11 +63,11 @@ const RAD2DEG = 180 / Math.PI;
  * drawn, picked and ringed by render/satellites.js, which follows it every frame). `label` 'always',
  * 'selected' (only while selected) or 'never'. `layer`: a Layers key that must be on for it to be
  * drawn and labelled (e.g. 'stars', 'spacecraft'); absent = always. Label refinements (app/labels-feed.js):
- * `skyOnly` labels it only in sky view (unless selected), `nightMag` gates the label like a star name
+ * `skyOnly` labels it only in sky view (unless selected), `nightMag` gates the label like a star name (with `nightGlow`, its surface brightness, also where a bright sky drowns the patch)
  * of that magnitude (gone by day and under a bright sky; deep-sky objects), `priority` replaces the
  * extras' 78 in the declutter.
  * @typedef {{ name:string, color:string, glyph:'star'|'marker'|'coma'|'disc'|'none'|'sat', label:'always'|'selected'|'never',
- *   layer?:string, short?:string, skyOnly?:boolean, nightMag?:number, priority?:number }} ExtraMeta
+ *   layer?:string, short?:string, skyOnly?:boolean, nightMag?:number, nightGlow?:number, priority?:number }} ExtraMeta
  *
  * The body card's content for an extra (ui/body-card.js). `lines`: sentences under the title
  * (the light-time or radio-time line goes here); `facts`: label/value pairs for the fact grid;

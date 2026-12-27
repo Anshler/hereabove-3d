@@ -176,12 +176,30 @@ test('viewModeLook: entering sky view turns to the selected body, except after a
     // here, else the opening look; the rig's default without a snapshot to choose from.
     assert.deepEqual(viewModeLook('sky', 'actions', null, snap), openingLook(snap));
     assert.deepEqual(viewModeLook('sky', 'actions', 'pluto', snap), openingLook(snap));
+    // The user's own last look is handed back as it is (main.js knows it by that, and does not turn it when the streets arrive).
+    const mine = { azDeg: 184.8, altDeg: 26.1 };
+    assert.equal(viewModeLook('sky', 'actions', null, snap, mine, { azDeg: 84, altDeg: 11 }), mine);
     const last = { azDeg: 12, altDeg: 30 };
     assert.equal(viewModeLook('sky', 'actions', null, snap, last), last);
     assert.deepEqual(viewModeLook('sky', 'actions', 'jupiter', snap, last), selectionLook('jupiter', snap), 'a selection wins');
     assert.equal(viewModeLook('sky', 'event', null, snap, last), undefined);
     assert.equal(viewModeLook('orbit', 'actions', null, snap, last), undefined);
     assert.equal(viewModeLook('sky', 'actions', null, null), undefined);
+    // By day down the street one stands in, if there is one; a low or eclipsed Sun is looked at itself.
+    const street = { azDeg: 140, altDeg: 13 }, noon = snapAt(Date.parse('2027-06-02T10:05:00Z'), LUXOR), dusk = snapAt(Date.parse('2027-06-02T16:20:00Z'), LUXOR);
+    assert.equal(viewModeLook('sky', 'actions', null, noon, null, street), street);
+    assert.equal(viewModeLook('sky', 'actions', null, noon, last, street), last, 'not where the user looked elsewhere');
+    assert.deepEqual(viewModeLook('sky', 'actions', 'sun', noon, null, street), selectionLook('sun', noon));
+    assert.equal(viewModeLook('sky', 'event', null, noon, null, street), undefined);
+    assert.ok(dusk.observer.sunAltDeg > 0 && dusk.observer.sunAltDeg < 12);
+    assert.deepEqual(viewModeLook('sky', 'actions', null, dusk, null, street), openingLook(dusk));
+    assert.deepEqual(viewModeLook('sky', 'actions', null, snap, null, street), openingLook(snap), 'the eclipse of 2027');
+    // Where the skyline is known the low Sun's light is looked for (geo/horizon.js goldenAzimuth).
+    const lit = { ...street, gold: (az, alt) => ({ azDeg: az - 20, altDeg: alt }) }, s = dusk.bodies[0];
+    assert.deepEqual(viewModeLook('sky', 'actions', null, dusk, null, lit), { azDeg: s.azDeg - 20, altDeg: s.altDeg });
+    assert.equal(viewModeLook('sky', 'actions', null, dusk, last, lit), last);
+    assert.equal(viewModeLook('sky', 'actions', null, noon, null, lit), lit);
+    assert.deepEqual(viewModeLook('sky', 'actions', null, snap, null, lit), openingLook(snap));
     const down = ['sun', 'moon', 'mercury', 'venus', 'mars', 'saturn', 'uranus', 'neptune']
         .find((id) => !snap.bodies[BODY_INDEX[id]].above);
     assert.ok(down, 'some body is below the horizon');
@@ -217,6 +235,30 @@ test('openingLook: the first sky view faces something worth seeing, with the hor
         assert.ok(b.id === 'sun' ? b.altDeg > -10 : b.altDeg > 5 && b.mag < 3 && seeNow(b, s) === 'eye', `${d} ${h}h ${lat}°: ${b.id}`);
     }
     assert.equal(openingLook(null), undefined);
+});
+
+test('setStreet: the default look goes down the street; landOn changes where a descent lands, or turns after it', async () => {
+    const snap = snapAt(Date.parse('2026-11-03T11:00:00Z'), PARIS), h = makeRig();
+    h.rig.setView('o:-20,120,5');
+    h.rig.update(0, snap);
+    assert.equal(h.rig.homeLook.azDeg, 180, 'no street: toward the equator');
+    h.rig.setStreet({ azDeg: 130, side: 1 });
+    const L = h.rig.homeLook;
+    assert.ok(L.azDeg > 131 && L.azDeg < 142 && L.altDeg > 5 && L.altDeg < 20, `${L.azDeg}, ${L.altDeg}`);
+    assert.equal(h.rig.landOn(L), false, 'no descent on');
+    for (const wait of [64, 1500]) {
+        h.rig.setMode('orbit', { animate: false });
+        h.run(32, snap);
+        h.rig.setMode('sky', { animate: true, look: { azDeg: 300, altDeg: 20 } });
+        h.run(wait, snap);
+        assert.ok(h.rig.tweening && h.rig.landOn(L, { animate: true }), `on the way down after ${wait} ms`);
+        for (let i = 0; i < 4; i++) { h.run(1500, snap); await new Promise((r) => setTimeout(r)); }
+        const v = h.rig.getView();
+        near(v.azDeg, L.azDeg, 1e-6, `az after ${wait} ms`);
+        near(v.altDeg, L.altDeg, 1e-6, 'alt');
+    }
+    h.rig.setStreet(null);
+    assert.equal(h.rig.homeLook.azDeg, 180);
 });
 
 test('main.js: the view.mode subscriber takes its look from viewModeLook (with the store source)', () => {

@@ -160,10 +160,10 @@ test('max: 8192 maps of the same imagery, each after its 4096 stand-in; only max
         }
     }
     // Cache on first use only (sw.js cache-first): an install precaches the shell, the module graph,
-    // the boot data and the two 512 px previews, never a tier's maps (staged: sw-manifest.json's
+    // the boot data, the two 512 px previews and the seasons, never a tier's maps (staged: sw-manifest.json's
     // precache; dev: sw.js DEV_PRECACHE).
     const staged = precacheList(ROOT).filter((p) => p.startsWith('assets/textures/') || /\.(jpe?g|webp|png)$/.test(p) && p.startsWith('data/'));
-    assert.deepEqual(staged.sort(), [ASSET_URLS.dayPreview, ASSET_URLS.nightPreview].sort(), 'only the previews');
+    assert.deepEqual(staged.sort(), [ASSET_URLS.dayPreview, ASSET_URLS.nightPreview, ASSET_URLS.seasons].sort(), 'only the previews and the small map of the seasons');
     const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
     const dev = sw.match(/const DEV_PRECACHE = (\[[^\]]*\])/)?.[1] ?? '';
     assert.ok(dev.length > 2, 'DEV_PRECACHE found');

@@ -32,7 +32,7 @@ test('sw.js VERSION equals js/version.js', () => {
 
 test('manifest.webmanifest is valid and its icons exist', () => {
     const m = JSON.parse(read('manifest.webmanifest'));
-    assert.equal(m.name, 'Planet Location Marker');
+    assert.equal(m.name, 'Hereabove 3D');
     assert.equal(m.start_url, './');
     assert.equal(m.scope, './');
     assert.equal(m.display, 'standalone');

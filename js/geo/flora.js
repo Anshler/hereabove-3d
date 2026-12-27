@@ -8,6 +8,7 @@
  * geo/scenery.js. Pure (worker, Node).
  * @module geo/flora
  */
+import { inBox, parched } from '../core/weather-taste.js';
 
 const TAU = 2 * Math.PI, GOLD = 2.39996, DROP = 1 / (2 * (7 / 6) * 6371008), { sin, cos, min, max, floor, round, hypot } = Math;
 const clamp = (x, a, b) => min(b, max(a, x));
@@ -100,6 +101,7 @@ function noise(x, y, k) {
 
 const LISTS = {
     tropic: 'evergreen6 broad2 palm2,evergreen6 palm2 broad2 shrub2,evergreen8 broad2 palm1,evergreen3 palm3 shrub3',
+    warm: 'evergreen6 palm3 broad2,evergreen6 broad3 palm2 pine1 shrub2,evergreen5 pine3 broad3 palm1,evergreen3 palm3 broad1 shrub4',
     east: 'cherry5 zelkova4 ginkgo3 evergreen2,cherry4 zelkova3 evergreen3 maple2 pine2 ginkgo1 shrub2,evergreen4 cypress3 zelkova3 maple1 pine1,maple3 evergreen3 pine2 cherry1 shrub4',
     mild: 'zelkova4 evergreen4 palm1 broad2,evergreen4 broad3 pine2 cypress1 palm1 shrub2,evergreen5 pine4 broad1,evergreen4 broad3 cypress1 palm1 cherry1 shrub4',
     temperate: 'zelkova4 broad4 maple1,broad5 zelkova2 birch1 maple1 pine1 cherry1 shrub2,broad7 birch1 pine1 spruce1,broad3 maple2 birch1 cherry2 spruce1 shrub4',
@@ -116,9 +118,11 @@ const LISTS = {
  * @returns {{zone:string, lineM:number, street:number[], park:number[], wood:number[], garden:number[], low:number[], fruit:number[]}}
  */
 export function climateOf(lat, lon, elevM, dry = false) {
-    const a = Math.abs(lat), lineM = clamp(4000 - max(0, a - 25) * 86, 0, 3900), within = (w, e, s, n) => lon >= w && lon <= e && lat >= s && lat <= n;
-    const zone = dry && a > 12 && a < 42 ? 'arid' : a > 57 ? 'north' : elevM > lineM * 0.52 ? 'mountain' : a < 23.8 ? 'tropic' : within(100, 150, 23, 46) ? 'east'
-        : within(-10, 44, 30, 44.5) || within(-126, -114, 30, 42) || (lat < 0 && a > 27 && a < 38) ? 'mild' : 'temperate';
+    const a = Math.abs(lat), lineM = clamp(4000 - max(0, a - 25) * 86, 0, 3900), box = (...b) => inBox(lat, lon, ...b);
+    // The coldest month's mean (°C; colder in China than anywhere so far south): from some 10 on the trees keep their leaves.
+    const coldest = 19 - 1.1 * (a - 24) - 0.0065 * elevM - (box(100, 125, 20, 40) ? 5 : 0);
+    const zone = dry && a > 12 && a < 42 ? 'arid' : a > 57 ? 'north' : elevM > lineM * 0.52 ? 'mountain' : a < 23.8 ? 'tropic' : coldest > 10.8 ? 'warm' : box(100, 150, 23, 46) ? 'east'
+        : box(-10, 44, 30, 44.5) || box(-126, -114, 30, 42) || box(-114, -109, 30, 35) || (lat < 0 && a > 27 && a < 38) ? 'mild' : 'temperate';
     const list = (s) => s.split(' ').flatMap((w) => Array(Number(w.match(/\d+/)[0])).fill(ID[w.match(/[a-z]+/)[0]]));
     const [street, park, wood, garden] = LISTS[zone].split(',').map(list);
     return { zone, lineM, street, park, wood, garden, low: list('shrub9 maple1'), fruit: list('cherry3 shrub1') };
@@ -255,12 +259,12 @@ function grow(t, detail, k, full, deck, wood) {
         trunk(0.97, 0.05);
         for (let z = h * S.stem, q = 0; z < h * 0.985; q++) {
             const s = (z / h - S.stem) / (1 - S.stem), R = cone ? r * (1 - s) ** 0.85 * (0.86 + 0.22 * sin(q * 2.3 + seed * 9)) + 0.18 : r * bulge(s, 0.22) + 0.1;
-            const size = near ? (cone ? R * 1.12 : clamp(0.62 + d * 0.012, 0.62, 1.2) * k) : max(R, step) * 1.25, m = max(3, round(near ? (cone ? 6.2 : TAU * R / (size * 0.42)) : TAU * R / (size * 0.62))), [tx, ty] = trunkAt(z);
+            const size = near ? (cone ? R * 1.12 : clamp(0.62 + d * 0.012, 0.62, 1.2) * k) : max(R, step) * 1.25, m = max(3, round(near ? (cone ? 6 : TAU * R / (size * 0.40)) : TAU * R / (size * 0.62))), [tx, ty] = trunkAt(z);
             const out = near && cone ? 0 : R * 0.5, side = near && cone ? 1 : 0.5;
             for (let a = 0; a < m; a++) {
                 const az = TAU * (a + 0.7 * rnd()) / m + q * 2.4, ux = sin(az), uy = cos(az);
                 deck.shade(ux * 0.85, uy * 0.85, 0.1 + 0.5 * s);
-                leaf(tx + ux * out, ty + uy * out, z + off(step), ux * side, uy * side, near || !cone ? 0.45 * s - S.hang + 0.2 * rnd() : -0.7, off(near ? 0.8 : 0.2), size * (0.85 + 0.3 * rnd()));
+                leaf(tx + ux * out, ty + uy * out, z + off(step), ux * side, uy * side, near || !cone ? 0.45 * s - S.hang + 0.2 * rnd() : -0.7, off(near ? 0.8 : 0.2), size * (cone && near ? 0.62 + 0.56 * rnd() : 0.85 + 0.3 * rnd()));
             }
             z += step * (cone ? 1.15 - 0.45 * s : 1);
         }
@@ -326,20 +330,21 @@ const PITCH = 6, NEAR_N = 768, FAR_N = 1024, FAR_CELL = 5;
  * @returns {{cards:object, cast:object, wood:object|null, feet:Float32Array, life:object, counts:object}|null} `feet`: x, y, z, crown radius
  *   and height of the trees within 200 m; `life` (0…1): how green it is close by, whether there is water, a cherry, trees that shed
  */
-export function buildFlora({ map, elev, z0, lat, lon, tier, frame, colour, fill, rect, soil = null, town = null, within = Infinity }) {
+export function buildFlora({ map, elev, z0, lat, lon, tier, frame, colour, fill, rect, soil = null, town = null, within = Infinity, clear = () => true, az, side = 1 }) {
     const props = town?.props;
-    // (`within`: only the neighbourhood is being built; the slopes far off come with the rest.)
+    // (`within`: only the neighbourhood is being built; the slopes far off come with the rest. As many trees stand in it as there will be then.)
     const full = GROWTH[tier] ?? GROWTH.medium, G = within < full.tree ? { ...full, tree: within, row: 0 } : full, climate = climateOf(lat, lon, z0, barren(colour)), high = climate.zone === 'north' || climate.zone === 'mountain';
     // Whole-number cells fixed to the map, not to the viewer.
     const K = cos(round(lat) * TAU / 360) * TAU * 6378137, X0 = frame.cx * K, Y0 = -frame.cy * K, toM = frame.mpp / K;
     const spot = (x, y, k, m = 2) => hash(round((x + X0) * m), round((y + Y0) * m), k), blot = (x, y, m, k) => noise((x + X0) / m, (y + Y0) / m, k);
     const ground = (x, y) => elev(x, y) - z0 - (x * x + y * y) * DROP;
 
-    // What lies where: 0 open or unknown, 1 street, 2 building, 3 water, 4 footway or square, 10 + kind green.
+    // What lies where: 0 open or unknown, 1 street, 2 building, 3 water, 4 footway or square, 5 sand or bare rock, 10 + kind green.
     const plans = [[new Uint8Array(NEAR_N ** 2), NEAR_N, 1], [new Uint8Array(FAR_N ** 2), FAR_N, FAR_CELL]], greens = map.green.slice().sort((a, b) => a.kind - b.kind);
     for (const [a, n, cell] of plans) {
         const lay = (rings, v) => fill(rings, n, cell, (i) => { a[i] = v; });
         for (const g of greens) lay(g, 10 + g.kind);
+        for (const s of [...map.sand ?? [], ...map.rock ?? []]) lay(s, 5);
         for (const w of map.water) lay(w, 3);
         for (const v of [4, 1]) for (const q of map.roads) if (WALK.has(q.cls) === (v === 4) && q.half * 2 > cell * 0.7) lay(q.rings, v);
         for (const b of map.buildings) if (!(b.min > 3)) lay(b.rings, 2);
@@ -381,7 +386,7 @@ export function buildFlora({ map, elev, z0, lat, lon, tier, frame, colour, fill,
         let h = mix(S.h0, S.h1, hash(s, 1)) * scale * stunt(e), r = h * S.r * (0.88 + 0.26 * hash(s, 2));
         if (r > room) { h *= mix(1, room / r, 0.65); r = room; }
         // (Three trees close by at most: the sky stays in sight.)
-        if (room < 1 || d < (id === ID.shrub ? 4.5 : 3.5) || (d < 14 && id !== ID.shrub && framing++ > 2)) return;
+        if (room < 1 || (id !== ID.shrub && !clear(x, y, r)) || d < (id === ID.shrub ? 4.5 : 3.5) || (d < 14 && id !== ID.shrub && framing++ > 2)) return;
         const t = { x, y, z: ground(x, y), id, h, r, seed, d };
         trees.push(t);
         if (d < 520) taken.set(key(x, y), t);
@@ -401,13 +406,13 @@ export function buildFlora({ map, elev, z0, lat, lon, tier, frame, colour, fill,
         for (let s = pace * (1 - spot(ax, ay, 14, 1)); s < l; s += pace) {
             for (const off of [-q.half - 1.3, q.half + 1.3]) {
                 const x = ax + dx * s - dy * off, y = ay + dy * s + dx * off, at = on(x, y), seed = spot(x, y, 15);
-                if (seed > 0.14 && (at < 1 || at > 3) && hypot(x, y) < G.tree && wallM(x, y) > 1.5 && free(x, y, 5)) plant(x, y, pick(climate.street, hash(u, v, 12)), seed, 0.78);
+                if (seed > 0.14 && (at < 1 || at === 4 || at > 9) && hypot(x, y) < G.tree && wallM(x, y) > 1.5 && free(x, y, 5)) plant(x, y, pick(climate.street, hash(u, v, 12)), seed, 0.78);
             }
         }
     }
 
     // In the green, on a jittered grid; from `thin` on ever fewer stand for the rest.
-    const cells = Math.ceil(G.tree / PITCH), i0 = round(X0 / PITCH), j0 = round(Y0 / PITCH), thin = (G.tree * 0.42) ** 2;
+    const cells = Math.ceil(G.tree / PITCH), i0 = round(X0 / PITCH), j0 = round(Y0 / PITCH), thin = (full.tree * 0.42) ** 2;
     for (let j = j0 - cells; j <= j0 + cells; j++) {
         for (let i = i0 - cells; i <= i0 + cells; i++) {
             const mx = ((i + 0.5) * PITCH - X0) * toM, my = ((j + 0.5) * PITCH - Y0) * toM, d2 = mx * mx + my * my;
@@ -438,14 +443,14 @@ export function buildFlora({ map, elev, z0, lat, lon, tier, frame, colour, fill,
         }
     }
 
-    // One or two trees close enough to frame the view, where one could really stand.
-    const spots = [], tall = (t) => t.id !== ID.shrub, close = trees.filter((t) => t.d < 14 && tall(t));
+    // One or two trees close enough to frame the view, where one could really stand; on a street over one's own pavement.
+    const aside = (x, y) => (az === undefined ? 0 : Math.abs(((Math.atan2(x, y) * 360 / TAU - az + side * 43 + 900) % 360) - 180) * 0.02), spots = [], tall = (t) => t.id !== ID.shrub, close = trees.filter((t) => t.d < 14 && tall(t));
     leafy ||= trees.some((t) => t.d < 60);
     for (let i = 0; i < 160; i++) {
         const d = 6.5 + 7 * hash(i, round(X0), 20), x = sin(i * GOLD) * d, y = cos(i * GOLD) * d, at = on(x, y);
         seen(x, y);
         leafy ||= dark > 0.15 || at > 10;
-        if ((at < 1 || at > 3) && wallM(x, y) > 2 && free(x, y, 5)) spots.push([(at > 10 ? 0.5 : 0) + green + 0.12 * min(wallM(x, y), 5) - Math.abs(d - 8.5) * 0.12 + 0.3 * hash(i, round(Y0), 21), x, y, i]);
+        if ((at < 1 || at === 4 || at > 9) && wallM(x, y) > 2 && free(x, y, 5)) spots.push([(at > 10 ? 0.5 : 0) + green + 0.12 * min(wallM(x, y), 5) - Math.abs(d - 8.5) * 0.12 - aside(x, y) + 0.3 * hash(i, round(Y0), 21), x, y, i]);
     }
     for (const [, x, y, i] of leafy ? spots.sort((a, b) => b[0] - a[0]) : []) {
         if (close.length > 1) break;
@@ -468,27 +473,33 @@ export function buildFlora({ map, elev, z0, lat, lon, tier, frame, colour, fill,
     const deck = new Deck(G.cards + G.grass), wood = new Wood(G.wood), keep = 1.6 * min(1, G.cards * 0.34 / max(1, trees.filter((t) => t.d > clump * 1.12).length));
     for (const t of trees) {
         const d = t.d * (0.88 + 0.24 * hash(t.seed * 1e6, 4)), room = deck.n < G.cards * 0.7;
-        if (t.d < clump * 1.12 || hash(t.seed * 1e6, 11) < keep * (1 - 0.6 * t.d / G.tree)) grow(t, room && d < spray ? 3 : room && d < clump ? 2 : 1, k, G.full, deck, wood);
+        if (t.d < clump * 1.12 || hash(t.seed * 1e6, 11) < keep * (1 - 0.6 * t.d / full.tree)) grow(t, room && d < spray ? 3 : room && d < clump ? 2 : 1, k, G.full, deck, wood);
     }
 
     // The town's hedges and what grows in its troughs and pots.
     const { hedges = [], pots = [] } = town ?? {};
     for (let i = 0; i < hedges.length && deck.n < G.cards * 0.9; i += 7) {
-        const [ax, ay, bx, by, lo, hi, w] = hedges.slice(i, i + 7), l = hypot(bx - ax, by - ay), dx = (bx - ax) / l, dy = (by - ay) / l, side = Math.sign(ax * dy - ay * dx) || 1, d = hypot((ax + bx) / 2, (ay + by) / 2);
-        const fine = d < 32 && G.spray > 0, size = (fine ? 0.42 + d * 0.012 : 0.8 + d * 0.006) * (0.6 + 0.4 * k), H = hi - lo, W = H + 2 * w, rnd = dice(spot(ax, ay, 71)), m = min(420, l * W / (size * size * (fine ? 0.30 : 0.42)));
-        for (let q = 0; q < m; q++) {
-            // Its side toward the viewer, then over the top.
-            const s = rnd() * l, u = rnd() * W, top = u > H, o = top ? w - (u - H) : w, nx = -dy * side, ny = dx * side, up = top ? 1 : u / H;
-            deck.shade(top ? 0 : nx * 0.8, top ? 0 : ny * 0.8, top ? 0.95 : 0.1 + 0.5 * up);
-            deck.hue.fill(120 + 26 * (rnd() - 0.5) + 10 * blot(ax + dx * s, ay + dy * s, 2.5, 72));
-            deck.add(ax + dx * s + nx * o, ay + dy * s + ny * o, lo + min(u, H) * 0.96, nx * 0.5 + dx * (rnd() - 0.5), ny * 0.5 + dy * (rnd() - 0.5), top ? 1 : 0.45 + 0.5 * rnd(), rnd() - 0.5, fine ? (size > 0.6 ? C.small : C.glossy) : C.clump, ID.shrub, rnd(), size * (0.8 + 0.5 * rnd()), 0.03, rnd());
-        }
-        // And over the end one looks at.
-        for (const [ex, ey, nx, ny] of [[ax, ay, -dx, -dy], [bx, by, dx, dy]]) for (let q = 0, n = nx * ex + ny * ey < 0 ? 2 * w * H / (size * size * (fine ? 0.22 : 0.34)) : 0; q < n; q++) {
-            const u = rnd() * H, o = (2 * rnd() - 1) * w, up = u / H;
-            deck.shade(nx * 0.8, ny * 0.8, 0.1 + 0.5 * up);
-            deck.hue.fill(120 + 26 * (rnd() - 0.5));
-            deck.add(ex - nx * 0.12 - dy * o, ey - ny * 0.12 + dx * o, lo + u * 0.96, nx * 0.5 - dy * (rnd() - 0.5), ny * 0.5 + dx * (rnd() - 0.5), 0.45 + 0.5 * rnd(), rnd() - 0.5, fine ? (size > 0.6 ? C.small : C.glossy) : C.clump, ID.shrub, rnd(), size * (0.8 + 0.5 * rnd()), 0.03, rnd());
+        const [ax, ay, bx, by, lo, hi, w] = hedges.slice(i, i + 7), l = hypot(bx - ax, by - ay), dx = (bx - ax) / l, dy = (by - ay) / l, cx = (ax + bx) / 2, cy = (ay + by) / 2, d = hypot(cx, cy), H = hi - lo;
+        const fine = d < 32 && G.spray > 0, size = (fine ? 0.40 + d * 0.012 : 0.8 + d * 0.006) * (0.6 + 0.4 * k), rnd = dice(spot(ax, ay, 71)), per = size * size * (fine ? 0.13 + min(d, 32) * 0.004 : 0.34);
+        // Where the viewer stands, along it and across it: they see the side and the end toward them, the top, and what shows over the far edges.
+        const va = -(cx * dx + cy * dy), vc = cx * dy - cy * dx, sa = va < 0 ? -1 : 1, sc = vc < 0 ? -1 : 1, end = Math.abs(va) > l / 2, R = min(w, H / 2) * 0.62;
+        // (The narrow ones the thicker: a gap in them is the first thing one sees.)
+        const faces = [l * H, 1.5 * 2 * w * l, end ? 2.6 * 2 * w * H : 0, 0.5 * l * H, 0.6 * 2 * w * H], fit = min(1, 1000 * per / faces.reduce((a, f) => a + f, 0));
+        for (let face = 0; face < 5; face++) for (let q = 0, m = faces[face] / per * fit, from = rnd(); q < m; q++) {
+            // A place on the box (spread evenly, not thrown), drawn in to its rounded shape: there the leaves grow, outward and up, some from deeper inside.
+            const s = 2 * ((from + q * 0.7548777) % 1) - 1, t = (from + q * 0.5698403) % 1;
+            let a = s * l / 2, c = s * w, u = H * t ** 1.3;
+            if (face === 0) c = sc * w; else if (face === 1) { u = H; c = (2 * t - 1) * w; } else if (face === 2) a = sa * l / 2; else if (face === 3) { c = -sc * w; u = H * (0.45 + 0.55 * t); } else { a = -sa * l / 2; u = H * (0.5 + 0.5 * t); }
+            const ia = clamp(a, R - l / 2, l / 2 - R), ic = clamp(c, R - w, w - R), iu = min(u, H - R), n = hypot(a - ia, c - ic, u - iu) || 1, na = (a - ia) / n, nc = (c - ic) / n, nu = (u - iu) / n;
+            const deep = R * (0.62 + 0.38 * Math.sqrt(rnd())) + 0.05 * blot(cx + dx * a, cy + dy * a, 1.3, 72), pa = ia + na * deep, pc = ic + nc * deep, nx = dx * na - dy * nc, ny = dy * na + dx * nc, up = u / H;
+            deck.shade(nx * 0.8, ny * 0.8, 0.1 + 0.45 * up + 0.4 * nu);
+            deck.hue.fill(114 + 10 * deep / R + 26 * (rnd() - 0.5) + 10 * blot(cx + dx * a, cy + dy * a, 2.5, 72));
+            const x = cx + dx * pa - dy * pc, y = cy + dy * pa + dx * pc, z = lo + max(iu + nu * deep, 0.02) - 0.3 * size * (1 - nu) * up, off = hypot(x, y, z - 1.7) || 1;
+            // (A sprig that grows straight at the eye is a card seen on edge, and nothing: they lean across the look, and on top every way.)
+            let ux = nx * 0.6 + (0.8 + 1.2 * nu) * (rnd() - 0.5), uy = ny * 0.6 + (0.8 + 1.2 * nu) * (rnd() - 0.5), uz = 0.35 + 0.45 * rnd();
+            const at = 0.9 * (ux * x + uy * y + uz * (z - 1.7)) / (off * off);
+            ux -= at * x; uy -= at * y; uz -= at * (z - 1.7);
+            deck.add(x, y, z, ux, uy, uz, rnd() - 0.5, fine ? (size > 0.6 ? C.small : C.glossy) : C.clump, ID.shrub, rnd(), size * (0.75 + 0.5 * rnd()), 0.03, rnd());
         }
     }
     for (let i = 0; i < pots.length && deck.n < G.cards * 0.92; i += 5) {
@@ -513,7 +524,9 @@ export function buildFlora({ map, elev, z0, lat, lon, tier, frame, colour, fill,
             if (at !== 10 + KIND.wood && dark < 0.55) continue;
             const h = size * stunt(e) * (0.8 + 0.4 * hash(a, ring, 33)), cone = hash(round(az * 40), ring >> 2, 34) < firs, l = 384 / max(72, c[0] + c[1] + c[2]);
             put(deck.hue, 0, c[0] * l, c[1] * l, c[2] * l);
-            deck.add(x, y, ground(x, y) - h * 0.12, 0, 0, 1, 0, cone ? C.rowCone : C.row, cone ? ID.spruce : ID.broad, hash(a, ring, 35), h, 0.3, hash(a, ring, 36));
+            // (A row is some fifty metres long: it lies along its slope, or its ends stand out of the hill like slabs. Its card runs to the left.)
+            const w = h * 1.4, left = ground(x - cos(az) * w, y + sin(az) * w), right = ground(x + cos(az) * w, y - sin(az) * w);
+            deck.add(x, y, min(ground(x, y), (left + right) / 2) - h * 0.12, 0, 0, 1, (left - right) / (2 * w), cone ? C.rowCone : C.row, cone ? ID.spruce : ID.broad, hash(a, ring, 35), h, 0.3, hash(a, ring, 36));
         }
     }
 
@@ -588,30 +601,38 @@ export function buildFlora({ map, elev, z0, lat, lon, tier, frame, colour, fill,
 
 /**
  * What time of the plants' year it is at a place. Spring comes later toward the poles and up the hills, autumn
- * earlier; near the equator there is neither.
+ * earlier; where no month is cold there is neither, but a dry season.
  * @param {number} tMs
  * @param {number} lat
  * @param {number} lon
  * @param {number} elevM
- * @returns {{leaf:(late?:number) => number, turn:(late?:number) => number, fallen:number, fresh:number, bloom:number, petals:number,
+ * @returns {{leaf:(late?:number) => number, turn:(late?:number) => number, fallen:number, fresh:number, bloom:number, bud:number, old:number, petals:number,
  *   flowers:number, straw:number, warm:number, dropping:number}} each 0…1: leaves still on the deciduous trees, how far they have
- *   turned (`late`: days this kind comes later), leaves on the ground, spring green, cherry blossom on the trees and in
- *   the air, wild flowers, dry grass, the season of fireflies, leaves coming down now
+ *   turned (`late`: days this kind comes later), leaves on the ground, spring green, cherry blossom on the trees, buds
+ *   swelling, last year's leaves gone brown, petals in the air, wild flowers, dry grass, the season of fireflies, leaves coming down now
  */
 export function seasonOf(tMs, lat, lon, elevM) {
-    const a = Math.abs(lat), year = 365.2425, d = ((tMs / 864e5 - 10957 + (lat < 0 ? year / 2 : 0)) % year + year) % year, { zone } = climateOf(lat, lon, elevM), east = zone === 'east', up = elevM * 0.022;
-    const bloom = (east ? 93 + (a - 35.6) * 4.4 : 90 + (a - 41) * 1.25) + up, out = bloom + (east ? -5 : zone === 'north' ? 18 : 4), gold = (east ? 327 - (a - 35.6) * 4 : 324 - (a - 40) * 2.4) - up;
+    const a = Math.abs(lat), year = 365.2425, d = ((tMs / 864e5 - 10957 + (lat < 0 ? year / 2 : 0)) % year + year) % year, { zone } = climateOf(lat, lon, elevM), east = zone === 'east', mild = lon > -12 && lon < 14 && lat > 44 ? 4 : 0, up = elevM * 0.022;
+    const bloom = (east ? 93 + (a - 35.6) * 4.4 : 90 + (a - 41) * 1.25 - mild) + up, out = bloom + (east ? -5 : zone === 'north' ? 18 : 4), gold = (east ? 327 - (a - 35.6) * 4 : 324 - (a - 40) * 2.4 + mild) - up;
     const hump = (from, to, soft, x = d) => smooth(from - soft, from + soft, x) * (1 - smooth(to - soft, to + soft, x));
-    if (zone === 'tropic') return { leaf: () => 1, turn: () => 0, fallen: 0.04, fresh: 0.15, bloom: 0, petals: 0, flowers: 0.7, straw: 0.1, warm: 1, dropping: 0.05 };
+    if (zone === 'tropic' || zone === 'warm') {
+        const dry = parched(lat, lon, d), cool = 0.35 * smooth(25, 30, a) * (1 - hump(60, 335, 25));
+        return { leaf: () => 1, turn: () => 0, fallen: 0.04, fresh: 0.15 * (1 - dry), bloom: 0, bud: 0, old: 0, petals: 0, flowers: 0.7 * (1 - 0.8 * dry), straw: max(0.1, 0.9 * dry, cool), warm: 1, dropping: 0.05 };
+    }
+    // Green lawns all winter: western Europe, Oregon to Vancouver, New Zealand, southern Chile.
+    const ocean = elevM < 700 && (mild || inBox(lat, lon, -126, -121.5, 44, 53) || inBox(lat, lon, 165, 180, -48, -35) || inBox(lat, lon, -76, -71, -50, -38));
     return {
         leaf: (late = 0) => smooth(out + late * 0.4, out + 18 + late * 0.4, d) * (1 - smooth(gold - 4 + late, gold + 20 + late, d)),
         turn: (late = 0) => smooth(gold - 26 + late, gold + 4 + late, d),
         fallen: max(smooth(gold - 8, gold + 14, d), 0.55 * (1 - smooth(20, 80, d))),
         fresh: 1 - smooth(out + 22, out + 60, d),
-        bloom: hump(bloom - 4.5, bloom + 6.5, 2),
+        // (In western Europe the plums flower three weeks before the cherries.)
+        bloom: hump(bloom - (mild ? 22 : 4.5), bloom + 6.5, 2),
+        bud: smooth(out - 40, out + 4, d) * (1 - smooth(200, 201, d)),
+        old: 1 - smooth(10, 100, d) + smooth(gold + 20, gold + 45, d),
         petals: hump(bloom - 1, bloom + 10, 2.5),
         flowers: hump(105, 275, 14, d - (a - 40)),
-        straw: zone === 'mild' ? hump(165, 310, 30) * 0.85 : 0.75 * (1 - hump(85 + (a - 36) * 1.5, 325 - (a - 36) * 1.5, 22)),
+        straw: zone === 'mild' ? hump(165, 310, 30) * 0.85 : (ocean ? 0.2 : 0.75) * (1 - hump(85 + (a - 36) * 1.5, 325 - (a - 36) * 1.5, 22)),
         warm: hump(158, 238, 8),
         dropping: hump(gold - 12, gold + 16, 6),
     };

@@ -87,6 +87,8 @@ test('moonlight: a phase-scaled term toward the Moon replaces the constant night
     assert.doesNotMatch(frag, /vec3\(0\.55, 0\.75, 1\.3\) \* 0\.008;/, 'the old constant is gone');
     assert.match(frag, /\(NIGHT_FLOOR \+ MOON_E \* uMoonK \* NoM\)/);
     assert.match(frag, /#ifdef MOON_GLINT[\s\S]*uMoonK \* 0\.6 \* ocean \* nightW \* \(1\.0 - cloud\)[\s\S]*#endif/);
+    // Bounded by how steeply one looks down on it: at the limb it stays below what the Sun does to snow.
+    assert.match(frag, /mx = mg \/ \(0\.5 \* NoV\);\s*mx \*= mx;\s*mg \*= inversesqrt\(max\(sqrt\(max\(1\.0 \+ mx \* mx, 1\.0\)\), 1\.0\)\);/);
     const { CLOUDS_SHADER } = await shader('clouds.glsl.js');
     assert.match(stripComments(CLOUDS_SHADER.fragment), /uMoonK \* wrapM/);
     const earth = stripComments(read('js/render/earth.js'));

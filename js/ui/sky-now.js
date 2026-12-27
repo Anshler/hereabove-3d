@@ -468,6 +468,7 @@ export function mountSkyNow(root, ctx) {
             }
             const aur = auroraText(snap);
             if (aur) why.push(`${aur}.`);
+            if (aur && ui.weather && Math.max(ui.weather.low, ui.weather.mid) >= 0.9) why.push(t('Clouds hide the aurora now.'));
         }
         setText(dark, l1);
         setText(sun, l2);

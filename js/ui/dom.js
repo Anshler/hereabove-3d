@@ -1,5 +1,5 @@
 /**
- * Tiny DOM toolkit for the Planet Location Marker UI (no framework, no innerHTML).
+ * Tiny DOM toolkit for the Hereabove 3D UI (no framework, no innerHTML).
  *
  * - `h()` builds elements declaratively; text is always inserted as text nodes,
  *   so place names from geocoders can never inject markup.

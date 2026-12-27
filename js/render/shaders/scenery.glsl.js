@@ -15,6 +15,8 @@ import { SMOOTH_FALL_CHUNK } from './sky.glsl.js';
 import { SKYGLOW_CHUNK } from './skyglow.glsl.js';
 import { ECLIPSE_RING_CHUNK, LAND_LIGHT_CHUNK } from './ground.glsl.js';
 import { CLOUD_SHADE_CHUNK } from './cloudscape.glsl.js';
+import { RINGS_CHUNK } from './rain.glsl.js';
+import { WINTER_CHUNK } from './winter.glsl.js';
 
 /**
  * Local metres → clip space. Only the view's rotation applies (the globe's camera sits kilometres up);
@@ -54,8 +56,10 @@ varying vec3 vP;
 varying vec3 vN;
 varying vec4 vTone;
 varying float vSeen;
+flat varying vec2 vWide;
 ${PROJECT_CHUNK}
 void main() {
+    vWide = vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
     vP = position;
     vN = aNormal.xyz;
     vSeen = aNormal.w;                                   // the share of the sky the hills leave (geo/scenery.js hillMap)
@@ -99,7 +103,8 @@ uniform float uNightK;     // 0 by day … 1 when the lamps are on
 uniform float uReveal;     // 0 … 1 as the place appears out of the mist
 uniform float uEnter;      // 0 … 1 on the way down from the globe
 uniform vec4 uRect;        // the ground the vector tiles cover: west, south, east, north (m)
-uniform float uWet;        // 0 dry … 1 after rain
+uniform float uWet;        // the film on everything that rain reaches: 0 dry … 1 dark and glossy
+uniform float uPool;       // the water standing in the low spots, 0…1
 uniform float uSnow;       // snow lying, 0…1
 uniform float uSeed;       // other noise for every frame that is averaged
 uniform float uOpaque;     // 1 once revealed: alpha carries the mirror strength
@@ -119,11 +124,16 @@ uniform float uCastPx;     // texels along a square
 uniform float uSunSoft;    // how fast a shadow's edge widens with the caster's distance
 uniform highp sampler3D uHills;           // geo/scenery.js hillMap
 uniform vec2 uKeyAzAlt;    // the light's azimuth (turns) and altitude (degrees)
-uniform sampler2D uGroundN; // the bare ground's height over the near map
+uniform sampler2D uGroundN; // over the near map: the bare ground's height, and how leafy the air is above it
 uniform sampler2D uGiR;    // the light probes (render/irradiance.js), one texture a colour: mean, then the slope along x, y, z
 uniform sampler2D uGiG;
 uniform sampler2D uGiB;
 uniform float uGiOn;
+uniform float uNoon;       // how far the day's own colours are in (render/scenery.js)
+uniform vec2 uGold;        // a low Sun in fair weather: how much of it; how much of that is morning (render/moods.js goldAt)
+uniform vec3 uGoldCol;     // the light of the burning half of the sky on what faces it
+uniform float uOver;       // an overcast day, 0…1
+uniform vec3 uFlashL;      // where the lightning is (local axes); its light: uFlash (ground.glsl.js)
 const int GI_N = 80, GI_LAYERS = 6;
 const float GI_BOX = 240.0;
 varying vec3 vP;
@@ -161,21 +171,24 @@ vec2 reliefAt(vec2 p, float s) {
     return h;
 }
 #endif
-// How much of a soft light along L reaches p, past the buildings and hills on the maps.
-float reach(vec3 p, vec3 L, float hard) {
+// How much of a soft light along L reaches p, past the buildings and hills on the maps. (from: nothing stands nearer than that; it looks 650 times as far.)
+float reach(vec3 p, vec3 L, float hard, float from) {
     float vis = 1.0;
 #if SHADOW_STEPS > 0
     float lh = max(length(L.xy), 1e-3);
     vec2 dir = L.xy / lh;
     float slope = L.z / lh;
-    float grow = exp(6.477 / float(SHADOW_STEPS));   // to 650 m
-    float t = mix(1.0, grow, fract(ign(gl_FragCoord.xy) + uSeed));   // the steps' bands dissolve into fine grain
+    float grow = exp(6.477 / float(SHADOW_STEPS)), gap0 = 1.0, t0 = 0.0;
+    float t = from * mix(1.0, grow, fract(ign(gl_FragCoord.xy) + uSeed));   // the steps' bands dissolve into fine grain
     for (int i = 0; i < SHADOW_STEPS; i++) {
         vec2 q = p.xy + dir * t;
         float z = p.z + slope * t;
-        if (z > uTopM || max(abs(q.x), abs(q.y)) > 0.49 * uMapM.z) break;
-        vis = min(vis, 0.5 + hard * (z - reliefAt(q, t * (grow - 1.0) * 0.6).x) / (t + 3.0));
+        if (p.z + slope * t0 > uTopM || max(abs(q.x), abs(q.y)) > 0.49 * uMapM.z) break;
+        float gap = z - reliefAt(q, t * (grow - 1.0) * 0.6).x;
+        // (Hills go on where the look ends: they fade out over the last 40 m, by how high the ray meets them, or their mirror would end in a dotted line.)
+        vis = min(vis, max(0.5 + hard * gap / (t + 3.0), 1.0 - 0.025 * (uTopM - z + slope * (t - t0) * clamp(-gap / max(gap0 - gap, 1e-3), 0.0, 1.0))));
         if (vis <= 0.0) break;
+        gap0 = gap; t0 = t;
         t *= grow;
     }
 #endif
@@ -235,11 +248,34 @@ float castShade(vec3 p, vec3 n) {
     return textureGrad(uCastMap, vec3(c, z), vec2(0.0), vec2(0.0));   // (Direct3D has no other way to compare without derivatives)
 #endif
 }
-float sunAt(vec3 p, vec3 n) {
+// (free: nothing stands that could throw a shadow there.)
+float sunOn(vec3 p, vec3 n, bool free) {
     if (dot(uKeyCol + uKeyHigh, vec3(1.0)) < 1e-4) return 0.0;
     float s = hillShade(p);
     if (s <= 0.0 || dot(n, uKeyDir) <= 0.0) return 0.0;
-    return s * castShade(p, n) * cloudShade(p.xy);
+    // (A Sun this low shines in under the clouds.)
+    return s * (free ? 1.0 : castShade(p, n)) * mix(cloudShade(p.xy), 1.0, 0.7 * uGold.x);
+}
+float sunAt(vec3 p, vec3 n) { return sunOn(p, n, false); }
+// How open the low sky toward dir is over the roofs, seen from p: 0 behind houses … 1. (Up to the medium tier the street's depth must do.)
+float overRoofs(vec3 p, vec2 dir) {
+#ifdef OPEN_SKY
+    return OPEN_SKY;                                         // (leaves, which lie many deep, where that would cost too much)
+#elif SHADOW_STEPS > 16
+    float steep = 0.0;
+    for (float t = 5.0; t < 60.0; t *= 3.0) steep = max(steep, (reliefAt(p.xy + dir * t, t * 0.35).x - p.z) / t);
+    return 1.0 - smoothstep(0.02, 0.75, steep);
+#else
+    float open = openSky(reliefAt(p.xy, 3.0).y, max(p.z, 0.0));
+    return open * open;
+#endif
+}
+// A low Sun's sky is a lamp of its own: the burning side of it lights what looks that way over the roofs across the street, so a
+// wall in the shade of others still glows, the more the higher up; what is turned away has the rose of the other horizon.
+vec3 gilded(vec3 p, vec3 n) {
+    if (uGold.x <= 0.0) return vec3(0.0);
+    float to = dot(n.xy, uGlow.xy), face = max(0.36 + 0.64 * to, 0.0), open = overRoofs(p + vec3(n.xy * 1.6, 0.0), to > -0.45 ? uGlow.xy : n.xy);
+    return (uGoldCol * face * face + dot(uGoldCol, vec3(0.3)) * vec3(0.58, 0.27, 0.44) * smoothstep(0.45, 1.0, -to)) * (0.10 + 0.90 * open);
 }
 float groundAt(vec2 p) { return textureLod(uGroundN, p / uMapM.x + 0.5, 0.0).r; }
 vec3 probesAt(vec3 p, vec3 n) {
@@ -253,28 +289,91 @@ vec3 probesAt(vec3 p, vec3 n) {
     vec3 mean = vec3(r.x, g.x, h.x);
     return max(mean + 0.6667 * vec3(dot(r.yzw, n), dot(g.yzw, n), dot(h.yzw, n)), mean * 0.32);
 }
+#ifndef GI_PASS
+// By day what the Sun does not reach is blue and violet, whatever the walls across the street send back.
+vec3 cool() { return mix(vec3(1.0), vec3(1.26, 1.33, 1.50), uNoon); }
+// But noon's shade is full of thrown light. Where the Sun lies on the ground before a wall, that ground lights the wall from
+// below: cream from paving, green from a lawn, blue from the road; and under and beside leaves the shade itself is green. So a wall
+// in shade goes from warm at its foot to cool at its top.
+vec3 thrown(vec3 p, vec3 n) {
+    vec3 c = vec3(0.0);
+    // (A house's breadth off nobody tells what lights a wall in shade; it fades out there.)
+    float near = 1.0 - smoothstep(0.55, 1.0, length(p.xy) / THROWN_M);
+    if (uNoon > 0.0 && near > 0.0) {
+        vec2 g0 = textureLod(uGroundN, (p.xy + n.xy * 2.0) / uMapM.x + 0.5, 0.0).rg;
+        float up = max(p.z - g0.x, 0.0), turned = 1.0 - max(n.z, 0.0);
+#if SUN_TAPS > 1 && !defined(LEAFY)
+        if (turned > 0.05 && up < 30.0) {
+            // Looks along the ground, the farther out the higher on the wall one stands; scattered, or every edge of
+            // the shade out there would show as a line on the wall.
+            float turn = fract(ign(gl_FragCoord.xy + 5.0) + uSeed);
+            for (int i = 0; i < THROWN; i++) {
+                float k = (float(i) + turn) / float(THROWN), w = (0.5 + 9.0 * k * k) * (1.0 + 0.10 * up), side = (fract(turn * 7.0 + float(i) * 0.618) - 0.5) * (2.0 + 1.4 * w);
+                vec2 at = p.xy + n.xy * w + vec2(-n.y, n.x) * side;
+                vec3 q = vec3(at, groundAt(at) + 0.15), o = vec3(dot(q, uCastX), dot(q, uCastY), dot(q, uCastS));
+                float far = max(abs(o.x), abs(o.y));
+                int j = far < uCastE.x * 0.95 ? 0 : far < uCastE.y * 0.95 ? 1 : far < uCastE.z * 0.95 ? 2 : 3;
+                float E = uCastE[j], sun = far > E * 0.97 ? 1.0 : textureGrad(uCastMap, vec3(o.xy / E * 0.25 + vec2(j & 1, j >> 1) * 0.5 + 0.25, 0.5 - o.z / 6000.0), vec2(0.0), vec2(0.0));
+                vec4 on = textureLod(uCoverN, at / uMapM.x + 0.5, 1.0);
+                c += sun * mix(mix(vec3(0.46, 0.37, 0.25), vec3(0.17, 0.20, 0.27), smoothstep(0.3, 0.7, on.r)), vec3(0.22, 0.36, 0.06), smoothstep(0.3, 0.7, on.g));
+            }
+            c *= turned * exp(-up / 7.5) / float(THROWN) * cloudShade(p.xy + n.xy * 4.0);
+        }
+#else
+        c = vec3(0.16, 0.13, 0.09) * turned * exp(-up / 7.5) * smoothstep(0.0, 0.2, uKeyDir.z);
+#endif
+        // Light that has come through leaves, or off them: it hangs about the crowns and fills what they shade.
+        c += vec3(0.085, 0.175, 0.020) * g0.y * exp(-up / 9.0) * (0.7 + 0.3 * n.z);
+    }
+    return uKeyCol * uKeyDir.z * c * (uNoon * near);
+}
+#endif
 #ifdef GI_PASS
-vec3 indirect(vec3 p, vec3 n) { return uGiOn > 0.0 ? probesAt(p, n) : uAmbient * (0.62 + 0.38 * n.z); }
+vec3 indirect(vec3 p, vec3 n) { return (uGiOn > 0.0 ? probesAt(p, n) : uAmbient * (0.62 + 0.38 * n.z)) + gilded(p, n); }
 #else
 vec3 indirect(vec3 p, vec3 n) {
+    vec3 c = vec3(0.0);
+    float in01 = 0.0;
 #ifdef GI
     vec2 far = abs(p.xy) / GI_BOX;
-    float in01 = uGiOn * (1.0 - smoothstep(0.80, 0.97, max(far.x, far.y)));
-    vec3 near = in01 > 0.0 ? probesAt(p, n) + skyglowGround() * 3.0 : vec3(0.0), least = uAmbient * 0.20 + 1e-4;
-    // (Never quite dark: at the bottom of the deepest street the eye still makes out a fifth of the sky's light.)
-    if (in01 >= 1.0) return near + least * least / (near + least);
+    in01 = uGiOn * (1.0 - smoothstep(0.80, 0.97, max(far.x, far.y)));
 #endif
-    float ao = streetAo(reliefAt(p.xy + n.xy * 2.2, 3.0).y, max(p.z, 0.0));
-    float glow = max(dot(n.xy, uGlow.xy) * 0.7 + 0.3, 0.0) * uGlow.z;
-    float up = max(p.z - reliefAt(p.xy, 0.0).x, 0.0);
-    vec3 c = uAmbient * (0.62 + 0.38 * n.z) * ao + uGlowCol * glow * ao + uBounce * (1.0 - 0.6 * n.z) * (0.35 + 0.65 * ao)
-        + skyglowGround() * 4.0 * ao + LAMP * coverAt(p.xy + n.xy * 1.5).a * uNightK * 1.2 * exp(-up / 5.5);
+    if (in01 < 1.0) {
+        float ao = streetAo(reliefAt(p.xy + n.xy * 2.2, 3.0).y, max(p.z, 0.0));
+        float glow = max(dot(n.xy, uGlow.xy) * 0.7 + 0.3, 0.0) * uGlow.z;
+        float up = max(p.z - reliefAt(p.xy, 0.0).x, 0.0);
+        c = uAmbient * (0.62 + 0.38 * n.z) * ao + uGlowCol * glow * ao + uBounce * (1.0 - 0.6 * n.z) * (0.35 + 0.65 * ao)
+            + skyglowGround() * 4.0 * ao + LAMP * coverAt(p.xy + n.xy * 1.5).a * uNightK * 1.2 * exp(-up / 5.5);
+    }
 #ifdef GI
-    c = mix(c, near + least * least / (near + least), in01);
+    if (in01 > 0.0) {
+        // (Never quite dark: at the bottom of the deepest street the eye still makes out a fifth of the sky's light.)
+        vec3 near = probesAt(p, n) + skyglowGround() * 3.0, least = uAmbient * 0.20 + 1e-4;
+        c = mix(c, near + least * least / (near + least), in01);
+    }
 #endif
+    // Under a deck the light falls from above, three times what comes from the sides, and leans to where the Sun hides: warm from
+    // there, cold from the other side.
+    if (uOver > 0.0) c *= mix(vec3(1.0), (0.96 + 0.22 * n.z + 0.20 * dot(n.xy, uGlow.xy)) * mix(vec3(0.93, 0.99, 1.08), vec3(1.08, 1.01, 0.90), 0.5 + 0.5 * dot(n.xy, uGlow.xy)), uOver);
+    c = c * cool() + thrown(p, n) + gilded(p, n);
+    // Out of the whole cloud, most from where it strikes: hardly a shadow, but the depth of a street.
+    if (uFlash.r > 0.0) c += uFlash.rgb * (0.17 + 0.05 * n.z + 0.20 * max(dot(n, uFlashL), 0.0)) * streetAo(reliefAt(p.xy + n.xy * 2.2, 3.0).y, max(p.z, 0.0));
     return c;
 }
 #endif
+// By day nothing is a neutral grey: what has no colour of its own leans to cream or to blue, each thing its own way.
+vec3 tinge(vec3 c, float lean) {
+    float most = max(c.r, max(c.g, c.b)), least = min(c.r, min(c.g, c.b));
+    return c * mix(vec3(1.0), mix(vec3(0.90, 0.99, 1.14), vec3(1.07, 1.00, 0.88), lean), uNoon * (1.0 - smoothstep(0.08, 0.34, (most - least) / max(most, 1e-3))));
+}
+// Water in the pores lets light in and not out: what drinks it turns dark and deep in colour, never grey. k: how wet; keep: what is left, soaked.
+vec3 soaked(vec3 c, float k, float keep) {
+    if (k <= 0.0) return c;
+    float l = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+    return c * mix(vec3(1.0), keep * (0.24 + 0.76 * sqrt(clamp(c / l, 0.0, 8.0))), k);
+}
+// How much white frost is left where so much Sun falls.
+float hoarLeft(float sun) { return 1.0 - 0.9 * sun * smoothstep(0.03, 0.14, uKeyDir.z) * (1.0 - uNightK); }
 vec3 shade(vec3 albedo, vec3 p, vec3 n) { return albedo * (uKeyCol * max(dot(n, uKeyDir), 0.0) * sunAt(p, n) + indirect(p, n)); }
 // Seen edge-on, a multisampled triangle's colours are extrapolated far past its corners: under 0 the power is NaN, over 1 it
 // can overflow a half float, and the bloom makes a false sun of that one sample.
@@ -290,7 +389,7 @@ vec3 skyToward(vec3 R) { return skyAt(uEast * R.x + uNorth * R.y + uUp * R.z, 0.
 // Lamplight hanging in the mist between the eye and the surface.
 vec3 lampAir(vec3 e, float r) {
 #if AIR_STEPS > 0
-    if (uNightK <= 0.0) return vec3(0.0);
+    if (uNightK <= 0.0 || uFogL.a >= 1.0) return vec3(0.0);        // (in deep fog a lamp's own glow and the banks do this)
     float far = min(r, 380.0), sum = 0.0, a = 0.0;
     float j = fract(ign(gl_FragCoord.xy) + uSeed);
     for (int i = 0; i < AIR_STEPS; i++) {
@@ -303,10 +402,19 @@ vec3 lampAir(vec3 e, float r) {
         sum += l * exp(-max(q.z - 2.0, 0.0) / 7.0 - uMist.x * b) * (b - a);
         a = b;
     }
-    return LAMP * sum * min(uMist.x, 0.006) * 5.0 * uNightK;
+    return LAMP * sum * min(uMist.x, 0.006) * 5.0 * uNightK * (1.0 - uFogL.a);
 #else
     return vec3(0.0);
 #endif
+}
+// By day the distance stands in planes, one behind the other: from a hundred metres on each is paler and bluer than
+// the one before it, and all of them are a step under the sky they stand against. The air that does it lies low:
+// peaks rise out of it, and high places have less of it. (After mistLight, which read that sky.)
+vec3 planes(vec3 c, float r) {
+    if (r < 100.0) return c;
+    vec3 back = mix(mistBack, dot(mistBack, vec3(0.2126, 0.7152, 0.0722)) * vec3(0.62, 0.98, 1.56), 0.5);
+    float h = max(vP.z, 1.0) / 350.0, thick = uMist.z * 19.0 * (1.0 - exp(-h)) / h;
+    return mix(c, back * mix(vec3(0.58, 0.72, 0.86), vec3(0.94, 0.96, 0.98), smoothstep(1000.0, 24000.0, r)), uNoon * 0.68 * (1.0 - exp((100.0 - r) * thick)));
 }
 // What the air does to a surface r metres away: haze first, then the mist that pools on the ground and
 // thins with height (LAND_LIGHT_CHUNK's throughAir and mistLight, the sky's own).
@@ -314,7 +422,10 @@ vec4 finish(vec3 c, vec3 dW, vec3 e, float r, float mirrorK) {
     float H = uMist.y, a = uEyeM / H, b = max(vP.z, -40.0) / H;
     float k = abs(b - a) < 1e-3 ? exp(-a) : (exp(-a) - exp(-b)) / (b - a);
     float low = uMist.x * k * r + (1.0 - uReveal) * (0.6 + 5.0 * smoothstep(5.0, 400.0, r)), haze = uMist.z * r;
-    c = mix(throughAir(c, dW, haze), mistLight(dW), 1.0 - exp(-low));
+    if (uBlow.w > 0.0 && r < 400.0) low += driven(vP.xy, nearK(vP.xy) > 0.5 ? vP.z - groundAt(vP.xy) : 0.0, -e.z, r) * (1.0 - smoothstep(200.0, 400.0, r));
+    vec3 mist = mistLight(dW);
+    c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), 0.55 * uFogL.a);      // (in fog only the lamps have a colour)
+    c = mix(planes(throughAir(c, dW, haze), r), mist, 1.0 - exp(-low));
     float A = uCover * smoothstep(0.0, 0.35, uReveal) * uEnter;
     vec3 o = (c + lampAir(e, r)) * A * uDisplay;
     return vec4(o, uOpaque > 0.5 ? 1.0 - clamp(mirrorK * exp(-low - haze), 0.0, 0.98) : A);
@@ -331,6 +442,7 @@ ${ECLIPSE_RING_CHUNK}
 ${SKYGLOW_CHUNK}
 ${LAND_LIGHT_CHUNK}
 ${CLOUD_SHADE_CHUNK}
+${WINTER_CHUNK}
 ${SHADE_CHUNK}
 `;
 
@@ -343,17 +455,106 @@ export const VIEW_CHUNK = /* glsl */`
     landLight(dW, clamp(e.z, -1.0, 0.0));
 `;
 
+/** Lamps in view that a wet street throws back, at most (the tier's own number: LAMPS). */
+export const STREAKS = 24;
+/** What water on the street does with light: all of it behind uWet. */
+export const WET_CHUNK = /* glsl */`
+uniform vec4 uStreak[LAMPS];   // place (m); how far its light runs toward the viewer before a house stops it
+uniform int uStreaks;
+uniform sampler2D uSoak;       // geo/scenery.js soakMap
+uniform float uLeafy;          // how much of their leaves the trees have
+uniform float uPxPerRad;
+// Light from L off a wet surface (GGX over its 1/pi). m: the normal; a: how rough, and half as rough again along the look.
+float thrownBack(vec3 m, vec3 e, vec2 along, vec3 L, float a) {
+    vec3 h = L - e;
+    h.xy -= along * dot(h.xy - m.xy * h.z, along) * 0.38;
+    h = normalize(h);
+    float nh = max(dot(m, h), 0.0), nl = max(dot(m, L), 0.0), nv = max(-dot(m, e), 0.02), a2 = a * a, q = 1.0 - nh * nh * (1.0 - a2), f = 1.0 - max(dot(L, h), 0.0), f2 = f * f;
+    return a2 / max(q * q, 1e-9) * (0.02 + 0.98 * f2 * f2 * f) * 0.5 * nl / max(nl * (nv * (1.0 - a) + a) + nv * (nl * (1.0 - a) + a), 1e-3);
+}
+// Every lamp leaves a long streak, no brighter than its own glass; in standing water (still) it is the lamp itself, upside down.
+float streaks(vec3 p, vec3 e, vec2 along, vec3 m, float a, float still) {
+    float sum = 0.0;
+    for (int i = 0; i < uStreaks; i++) {
+        vec3 v = uStreak[i].xyz - p;
+        float d2 = max(dot(v, v), 1.0), d = inversesqrt(max(d2, 1.0));
+        vec3 L = v * d;
+        // (Too far to the side of this one for any grain: most lamps, most places.)
+        if (abs(L.x * along.y - L.y * along.x) > (0.10 + 6.0 * a) * (L.z - e.z) || length(v.xy) > uStreak[i].w) continue;
+        float l = 30.0 / d2 * thrownBack(m, e, along, L, a);
+        l /= 1.0 + 0.7 * l;
+        if (still > 0.01) {
+            float off = max(1.0 - dot(reflect(e, m), L), 0.0) * 2.0, f = 1.0 - max(L.z, 0.0), f2 = f * f;
+            l = mix(l, 5.0 * (0.03 + 0.97 * f2 * f2 * f) * exp(-off / (0.00012 + 0.09 / d2)), still);
+        }
+        sum += l;
+    }
+    return sum;
+}
+// Made of points: a grain that leans right shows the whole lamp, the others nothing. (n: the grain's own number, 0…1.)
+float glitter(float l, float n) {
+    float p = l / (l + 0.55);
+    return l * (0.28 + 0.90 * smoothstep(0.80 - 0.62 * p, 0.98 - 0.45 * p, n) / (0.16 + p));
+}
+`;
+
+/** Open water under the wind (the sea itself: sea.glsl.js). */
+export const SEA_CHUNK = /* glsl */`
+// Mean square slope of water in a wind of U m/s: the sea's after Cox and Munk (1954); sheltered water, which no swell comes to and which mostly has
+// a film on it, a fifth of that, and nearly a mirror until some 1.5 m/s. fetch: how far the wind has blown over it, 0 a pond or a canal … 1 open water.
+float seaSlope(float U, float fetch, float sea) { return 0.0002 + mix(0.0005 + 0.0010 * max(U - 1.4, 0.0), 0.003 + 0.00512 * U, sea) * mix(0.05, 1.0, fetch * fetch); }
+// White water: where a crest runs through it lights up in patches that stay where they are, and is gone behind it. As much of the water is white as Monahan (1971) counted, 1 % at 10 m/s, 3 % at 14.
+// (t: where the noise is cut for that; farther off than a crest is wide, the mean.)
+float whitecaps(vec2 p, vec2 gx, vec2 gy, float U, float px) {
+    float W = 3.84e-6 * pow(max(U, 0.0), 3.41), t = 0.515 - 0.055 * log(max(W, 1e-4));
+    vec2 q = downwind(p), f = vec2(7.0, 17.0);
+    float n = textureLod(uDetail, vec2(q.x - uBlow.z, q.y) / vec2(55.0, 170.0), 3.0).g + 0.7 * (textureGrad(uDetail, q / f, downwind(gx) / f, downwind(gy) / f).g - 0.48);
+    // (Lace, not paint.)
+    float cap = 0.0;
+    if (n > t) cap = smoothstep(t, t + 0.12, n) * smoothstep(0.30, 0.56, textureLod(uDetail, p / 1.7, max(log2(max(px * 301.0, 1.0)) - 1.5, 0.0)).g + 0.6 * (n - t));
+    return mix(cap, 1.5 * W, smoothstep(0.8, 5.0, px));
+}
+// The water at p in the wind (wave: how far the ripples have run, in tiles; m/s): its slope (xy), the mean square of that (z) and white crests (w).
+// Two trains of the texture's soft waves run before the wind, one a little beside it, finer ones on top close by, longer ones farther out, all of it in
+// gusts. Bent and turned against each other, and each leaning both ways, or the tile would stand in rows like a net.
+// Far out they are smaller than a pixel, but as steep: they widen the Sun's path and break what is mirrored. (gx, gy: how p runs over the picture.)
+vec4 wavesAt(vec2 p, vec2 gx, vec2 gy, float px, vec3 wave, float fetch, float sea) {
+    float v = seaSlope(wave.z, fetch, sea), close = 1.0 - smoothstep(0.05, 0.5, px), far = smoothstep(0.2, 0.7, px), U = wave.z - 2.5 * (1.0 - sea);
+    vec4 o = vec4(0.0, 0.0, v, U > 5.5 ? whitecaps(p, gx, gy, U, px) * fetch : 0.0);
+    if (px > 8.0) return o;
+    const mat2 A = mat2(0.799, 0.602, -0.602, 0.799), B = mat2(0.326, -0.946, 0.946, 0.326);
+    float g = textureLod(uDetail, p / 410.0, 2.0).g;
+    vec2 w = wave.xy, n = vec2(0.0), q = p + vec2(26.0, 21.0) * (g - 0.48);
+    if (far < 1.0) n = (vec2(textureGrad(uDetail, q / 13.0 + w, gx / 13.0, gy / 13.0).g, textureGrad(uDetail, A * (q / 8.3 + 1.3 * w + 0.4 * vec2(w.y, -w.x)) + 0.4, A * gx / 8.3, A * gy / 8.3).g) - 0.48) * mix(2.0, 2.9, sea) * (1.0 - far);
+    if (far > 0.0) n += (vec2(textureGrad(uDetail, B * (q / 47.0 + 0.4 * w), B * gx / 47.0, B * gy / 47.0).g, textureGrad(uDetail, A * (q / 71.0 + 0.3 * w) + 0.7, A * gx / 71.0, A * gy / 71.0).g) - 0.48) * mix(1.6, 2.2, sea) * far;
+    vec2 tilt = vec2(n.x + n.y, n.x - n.y);
+    if (close > 0.0) { vec2 f = A * (p / 2.9 + 2.6 * w); tilt += (textureGrad(uDetail, f, A * gx / 2.9, A * gy / 2.9).gr - vec2(0.48, 0.45)) * mix(1.5, 2.2, sea) * close; }
+    o.xy = tilt * sqrt(max(v, 0.0)) * (0.1 + 1.8 * g) * (1.0 - smoothstep(1.0, 8.0, px));
+    return o;
+}
+// The Sun or the Moon (h: halfway between it and the eye) in such ripples: a path as wide as they are steep, in sparks a pixel wide, each there for a moment.
+float sparks(vec3 p, vec3 e, vec3 h, vec3 wave, float px, float t) {
+    vec2 d = h.xy / max(h.z, 0.05) - wave.xy, cell = vec2(atan(p.x, p.y + 1e-5), -e.z) * exp2(floor(log2(max(uPxPerRad, 1.0)) + 0.4)) / 128.0;
+    float v = wave.z * mix(0.4, 1.0, smoothstep(0.1, 2.0, px)) + 3e-5, l = 0.006 * exp(-dot(d, d) / v) / (v * max(-e.z, 0.05));
+    if (l > 0.002) l = glitter(l, fract(textureLod(uGrain, cell, 0.0).r * 3.0 + floor(t * 6.0 + textureLod(uGrain, cell * 0.37, 0.0).r * 9.0) * 0.618034));
+    return l;
+}
+`;
+
 export const TERRAIN_FRAG = /* glsl */`
 varying vec3 vN;
 varying vec4 vTone;
 varying float vSeen;
+flat varying vec2 vWide;   // how the picture is projected
 uniform vec3 uKeyGlint;
 uniform vec3 uKeyDisc;     // the most a ripple can mirror of it: no reflection outshines the Sun itself
-uniform sampler2D uDetail;
 uniform vec4 uPave;
 uniform float uStraw;      // how dry the grass is (render/flora.js)
-uniform vec3 uWave;        // how far the ripples have run (xy, in tiles), how rough the wind makes them (z)
+uniform vec2 uRain;        // how hard it rains, 0…1, and the time (s)
+${RINGS_CHUNK}uniform vec3 uWave;        // how far the ripples have run (xy, in tiles), the wind (z, m/s)
+uniform vec2 uOpenSea;     // 1: the ground draws a shore that waves come to (geo/surf.js); the far map's level of 1200 m to a texel
 ${FRAG_HEAD}
+${WET_CHUNK}${SEA_CHUNK}
 void main() {
     vec4 tone = clamp(vTone, 0.0, 1.0);                      // (see plaster)
 ${VIEW_CHUNK}
@@ -368,8 +569,10 @@ ${VIEW_CHUNK}
     // The painted edges are ramps about 2 m wide: sharpened to a kerb as fine as the pixels allow.
     float w = clamp(px * 0.45, 0.05, 0.5);
     float road = smoothstep(0.5 - w, 0.5 + w, cover.r), lawn = smoothstep(0.5 - w, 0.5 + w, cover.g);
-    float water = max(smoothstep(0.5 - w, 0.5 + w, cover.b), smoothstep(0.62, 0.92, tone.a) * (1.0 - onMap));
+    float water = mix(smoothstep(0.62, 0.92, tone.a), smoothstep(0.5 - w, 0.5 + w, cover.b / max(onMap, 0.001)), onMap) * smoothstep(0.72, 0.88, n.z);      // (a cliff's foot is no water)
     float kerb = smoothstep(0.36, 0.46, cover.r) * (1.0 - road) * close;
+    float sea = water <= 0.0 ? 0.0 : 1.0 - smoothstep(0.8, 2.5, vP.z + r * r / 1.2742e7 - uFrost.w), frozen = water * mix(uFrost.y, uFrost.z, sea);
+    water -= frozen;
     // Beyond the maps the satellite colour. In town: pale paving, worn asphalt, grass; out of town the bare earth.
     float green = max(tone.g - max(tone.r, tone.b), 0.0), town = clamp(tone.a * 2.55, 0.0, 1.0);
     vec3 far = hush(tone.rgb, mix(0.5, 0.82, onMap));
@@ -389,7 +592,8 @@ ${VIEW_CHUNK}
     pave = mix(pave * (1.0 + 0.45 * grit + 0.75 * stain), vec3(0.082, 0.090, 0.060), joint * (0.45 + 0.4 * d2.g));
     // Trodden earth: stones, damp hollows, a skin of dry grass where nobody walks.
     vec3 earth = mix(far, vec3(0.225, 0.188, 0.140) * (0.55 + 1.6 * dot(far, vec3(0.33))), smoothstep(-0.02, 0.03, green - 0.01) * onMap);     // (green there is what grows beside the path)
-    earth *= (0.74 + 0.50 * d2.g + 1.3 * grit) * mix(vec3(1.08, 0.98, 0.84), vec3(1.0), town);
+    float dune = onMap * (1.0 - town) * smoothstep(0.03, 0.09, tone.r - tone.b) * smoothstep(0.42, 0.55, tone.r);      // (pale sand: finer than any stones)
+    earth *= (0.74 + 0.50 * d2.g + mix(1.3, 0.25, dune) * grit) * mix(vec3(1.08, 0.98, 0.84), vec3(1.0), town);
     earth = mix(earth, vec3(0.150, 0.146, 0.070) * (0.75 + 0.6 * d1.r), 0.55 * smoothstep(0.44, 0.66, d3.g * 0.5 + d2.g * 0.5) * smoothstep(0.0, 0.04, green + 0.02) * onMap);
     vec3 base = mix(earth, pave, 0.92 * onMap * town);
     vec3 grass = mix(vec3(0.080, 0.120, 0.044), vec3(0.150, 0.184, 0.072), clamp(d2.g * 0.9 + d3.g * 0.7 - 0.35, 0.0, 1.0)) * (0.82 + 0.5 * d1.r * fine);
@@ -398,7 +602,10 @@ ${VIEW_CHUNK}
     // Asphalt: grit, old repairs a shade darker, open cracks, a polished track where the wheels run.
     vec3 tar = mix(vec3(0.150, 0.150, 0.157), vec3(0.200, 0.194, 0.185), clamp(d3.g * 1.5 - 0.28, 0.0, 1.0));
     float mended = smoothstep(0.45, 0.55, texture(uDetail, vP.xy / 38.0 + 0.13).a) * close, crack = (1.0 - d2.b) * smoothstep(0.42, 0.62, d3.g) * close;
-    tar *= (1.0 + 0.75 * grit + 0.7 * stain) * (1.0 - 0.07 * mended) * (1.0 - 0.50 * crack);
+    // (By day the road is what most pictures are made of: blue and violet in slow turns, not grey.)
+    float slow = clamp(d3.g * 1.9 - 0.42, 0.0, 1.0);
+    tar = mix(tar, mix(vec3(0.082, 0.105, 0.140), vec3(0.130, 0.135, 0.150), slow) * (0.92 + 0.18 * d3.g), uNoon);
+    tar *= (1.0 + (0.75 - 0.35 * uNoon) * grit + 0.7 * stain) * (1.0 - 0.07 * mended) * (1.0 - 0.50 * crack);
     base = mix(base, tar, road);
     // The kerb stone: a pale top, its face lit or in shade by where the light stands.
     vec2 toRoad = vec2(dFdx(cover.r), dFdy(cover.r));
@@ -408,57 +615,178 @@ ${VIEW_CHUNK}
     float lit01 = dot(down / max(length(down), 1e-4), uKeyDir.xy), edge = 1.0 - lawn;
     base *= 1.0 + kerb * edge * 0.34;
     base *= 1.0 + smoothstep(0.46, 0.50, cover.r) * (1.0 - smoothstep(0.50, 0.56, cover.r)) * close * edge * (0.45 * lit01 - 0.30);
+    // (Looked down on, a rough street hides its own light: deep underfoot, paler the farther it runs.)
+    float street = uNoon * (1.0 - lawn) * max(road, onMap * town);
+    base = mix(base, dot(base, vec3(0.42)) * mix(vec3(1.03, 1.00, 0.96), vec3(1.10, 1.00, 0.86), slow), 0.8 * street * (1.0 - road));      // (paving: cream)
+    base *= 1.0 - 0.26 * street * smoothstep(0.05, 0.50, -e.z);
+    // Rain: a film on all it reaches. It dries in patches, high and open spots first, joints, cracks and gutters last. Water stands only
+    // from uPool on: along the kerb, in wheel tracks, sunken slabs, old repairs.
+    float film = 0.0, stand = 0.0, brim = 0.0, paved = (1.0 - road) * onMap * town, hard = max(road, (1.0 - lawn) * mix(0.35, 1.0, town * onMap));
+    if (uWet > 0.0) {
+        // Kept dry: under awnings and balconies, under crowns for a while, in the lee of a wall.
+        vec2 lee = vP.xy - uBlow.xy * 0.45, soak = max(abs(lee.x), abs(lee.y)) < 63.5 ? textureLod(uSoak, lee / 128.0 + 0.5, 0.0).rg : vec2(0.0);
+        float crown = nearK(vP.xy) > 0.5 ? textureLod(uGroundN, vP.xy / uMapM.x + 0.5, 0.0).g * uLeafy * (1.0 - smoothstep(0.35, 0.7, uRain.x)) * (1.0 - smoothstep(0.1, 0.4, uPool)) : 0.0;
+        float under = max(0.85 * soak.r, 0.72 * crown), foot = (1.0 - 0.7 * smoothstep(0.35, 0.9, uRain.x)) * smoothstep(0.8, 6.5, reliefAt(vP.xy - uBlow.xy * 0.6, 1.0).x - vP.z);      // (at a wall it is only lighter)
+        float low = d3.g * 0.6 + d2.g * 0.4 + close * (0.15 * smoothstep(0.50, 0.53, cover.r) * (1.0 - smoothstep(0.58, 0.95, cover.r)) + 0.05 * road * soak.g)
+            + paved * (0.045 * joint + 0.05 * (hash1(vec3(floor(sq), 8.0)) - 0.5) * fine) + road * (0.022 * mended + 0.03 * crack);
+        float dries = 0.62 * (1.0 - clamp(0.5 + 2.7 * (low - 0.48), 0.0, 1.0)), at = low - 0.03 * grit, soft = max(0.05 * px, 0.0025);
+        film = smoothstep(dries, dries + 0.16, uWet) * (1.0 - water) * (1.0 - frozen) * (1.0 - smoothstep(0.30, 0.62, under + 0.35 * (d2.g - 0.48) + 0.10 * grit)) * (1.0 - 0.55 * foot);
+        float lip = 0.69 - 0.19 * smoothstep(0.0, 1.0, uPool) + 0.5 * (1.0 - smoothstep(0.05, 0.2, uPool));
+        stand = smoothstep(lip - soft, lip + soft, at) * film * close * hard * smoothstep(0.985, 0.998, n.z);
+        brim = max(stand, smoothstep(lip - 0.045, lip, at) * film * hard);
+        // In a frost the road dries but for patches, and a puddle has a dull grey lid.
+        if (uHoar.z > 0.0) {
+            film *= 1.0 - uHoar.z * (1.0 - 0.7 * smoothstep(0.48, 0.60, d2.g * 0.5 + d3.g * 0.5));
+            base = mix(base, vec3(0.31, 0.34, 0.37) * (0.70 + 0.55 * d2.g + 0.5 * grit) * (1.0 + 0.5 * cracks(vP.xy, 3.1, px, 0.0)), 0.9 * stand * uHoar.z);
+            stand *= 1.0 - uHoar.z; brim *= 1.0 - uHoar.z;
+        }
+        base = soaked(base, film, mix(mix(mix(0.42, 0.78, smoothstep(0.0, 0.05, green) * (1.0 - onMap * town)), 0.80, lawn), 0.45, road) * (1.0 - 0.30 * brim));
+    }
+    // An overcast day is damp: the stone and the tar dark, in patches, and with the sky's sheen on them.
+    float moist = 0.0;
+    if (uOver > 0.0) {
+        // (Patches only where they are larger than a pixel or two, or the tiles they come from show; far hills are not damp stone.)
+        moist = uOver * mix(0.35 + 0.65 * smoothstep(0.34, 0.66, d3.g * 0.55 + d2.g * 0.45), 0.675, smoothstep(0.35, 2.0, px)) * (1.0 - water) * (1.0 - 0.7 * lawn) * (1.0 - 0.7 * smoothstep(600.0, 2400.0, r)) * (1.0 - film);
+        base *= (1.0 - 0.42 * moist) * (1.0 + 0.45 * grit * moist);
+    }
     float ao = streetAo(relief.y, 0.0);
-    // Wet streets darken and shine; puddles gather in the low spots of the asphalt.
-    float puddle = uWet <= 0.0 ? 0.0 : uWet * road * smoothstep(0.62 - 0.30 * uWet, 0.78 - 0.24 * uWet, grain(vP.xy * 0.31) * 0.7 + grain(vP.xy * 1.3) * 0.3) * close;
-    float damp = uWet * (0.55 * road + 0.25 * (1.0 - road) * (1.0 - lawn)) * (1.0 - water);
-    base *= 1.0 - 0.45 * max(damp, puddle);
-    float snow = uSnow <= 0.0 ? 0.0 : uSnow * (1.0 - water) * smoothstep(0.55, 0.85, n.z) * (1.0 - 0.66 * road * smoothstep(0.42, 0.54, grain(vP.xy * 0.45) * 0.50 + d2.g * 0.32 + d1.g * 0.18));
+    float damp = 0.7 * uFogL.a * smoothstep(0.9, 1.2, uFogL.b / max(uFogL.r, 1e-4)) * (1.0 - 0.6 * lawn) * (1.0 - water) * (1.0 - film);      // (fog settles on stone, and it shines a little toward the lamps; dust does not)
+    base *= 1.0 - 0.45 * damp;
+    // Higher up it lies while the valley is green, from a ragged line on.
+    float up = vP.z + r * r / 1.2742e7 - uHoar.y, lies = uSnow;
+    if (up > -260.0) lies = max(lies, smoothstep(-150.0, 170.0, up + 220.0 * (grain(vP.xy * 0.0031) + 0.5 * grain(vP.xy * 0.013) - 0.75)));
+    float snow = lies <= 0.0 ? 0.0 : lies * (1.0 - water) * smoothstep(0.55, 0.85, n.z) * (1.0 - 0.66 * (1.0 - uFrost.x) * road * smoothstep(0.42, 0.54, grain(vP.xy * 0.45) * 0.50 + d2.g * 0.32 + d1.g * 0.18));
     // A wood is dark under its snow: far off, where the satellite saw trees, crowns and trunks show through it.
     if (snow > 0.0 && r > 120.0) snow *= 1.0 - (0.74 - 0.5 * smoothstep(0.35, 0.65, grain(vP.xy * 0.07) * 0.6 + d3.g * 0.4)) * smoothstep(120.0, 500.0, r) * (1.0 - onMap * town)
         * smoothstep(0.035, 0.11, (2.0 * tone.g - tone.r - tone.b) / (tone.r + tone.g + tone.b + 0.004)) * (1.0 - smoothstep(0.27, 0.45, (tone.r + tone.g + tone.b) / 3.0));
-    base = mix(base, vec3(0.60, 0.64, 0.71), snow);
+    vec3 lying = mix(vec3(0.60, 0.64, 0.71), vec3(0.67, 0.655, 0.63), uNoon), ns = n;
+    if (frozen > 0.0) {
+        // The snow on it keeps to long tongues, and to the shore.
+        vec2 q = downwind(vP.xy);
+        base = mix(base, iceBody(vP.xy, e, px), frozen);
+        snow *= mix(1.0, 0.96 * smoothstep(0.49, 0.56, texture(uDetail, q / vec2(210.0, 38.0) + 0.2).g * 0.62 + texture(uDetail, q / vec2(47.0, 9.0)).g * 0.38
+            + 0.10 * (1.0 - smoothstep(0.5, 1.0, cover.b)) + 0.10 * (d2.g - 0.5) * close + 0.05 * grit), frozen);
+    }
+    if (uFrost.x > 0.0 && snow > 0.0) {
+        vec3 h = carved(vP.xy, px);
+        float seen = uFrost.x * (1.0 - smoothstep(0.6, 3.0, px));
+        ns = normalize(n - vec3((h.xy * snow * (1.0 - 0.6 * frozen) - down * 0.48 * cover.r * (1.0 - cover.r) * close) * seen, 0.0));      // (the kerb: a soft step)
+        lying = mix(lying, packed(mix(0.6, h.z, seen)) * (1.0 + 0.22 * grit), uFrost.x);
+    }
+    base = mix(base, lying, snow);
     float shadow = sunAt(vP, n), spark = 0.0;
-    vec3 ns = n;
+    // White frost: thick on grass, thin on stone.
+    if (uHoar.x > 0.0) base = mix(base, vec3(0.50, 0.56, 0.61), uHoar.x * hoarLeft(shadow) * (1.0 - snow) * (1.0 - water) * (1.0 - frozen) * mix(mix(0.42, 0.20, paved), 0.60, lawn) * (1.0 - 0.65 * road) * (0.70 + 0.6 * d2.g + 0.5 * grit));
     if (snow > 0.05 && px < 0.6) {
         // Drifts and hollows, and here and there a crystal that throws the Sun back as one moves the eye.
-        ns = normalize(n + vec3((vec2(grain(vP.xy * 0.55), grain(vP.yx * 0.55 + 9.0)) - 0.5) * 0.55 + (vec2(grain(vP.xy * 2.3), grain(vP.yx * 2.3 + 5.0)) - 0.5) * 0.22 + (vec2(d1.r, d1.g) - 0.45) * 0.20 * fine, 0.0) * snow * close);
+        if (uFrost.x < 1.0) ns = normalize(ns + (1.0 - uFrost.x) * vec3((vec2(grain(vP.xy * 0.55), grain(vP.yx * 0.55 + 9.0)) - 0.5) * 0.55 + (vec2(grain(vP.xy * 2.3), grain(vP.yx * 2.3 + 5.0)) - 0.5) * 0.22 + (vec2(d1.r, d1.g) - 0.45) * 0.20 * fine, 0.0) * snow * close);
         float cell = exp2(ceil(log2(max(px * 2.2, 0.004)))), h1 = hash1(vec3(floor(vP.xy / cell), 9.0));
         spark = step(0.9975, h1) * smoothstep(0.6, 1.0, sin(h1 * 9e4 + 60.0 * dot(e, uKeyDir))) * snow * close;
     }
-    vec3 c = base * (mix(uKeyCol, uKeyHigh, smoothstep(200.0, 2000.0, vP.z)) * max(dot(ns, uKeyDir), 0.0) * shadow + indirect(vP, n) * clamp(vSeen, 0.0, 1.0) * (1.0 + 0.7 * dot(ns - n, vec3(uGlow.xy * 0.6, 1.0)))) + uKeyCol * shadow * spark * 1.6;
-    c += base / (1.0 + 3.0 * snow) * LAMP * cover.a * uNightK * 2.3;   // the eye settles on snow's own brightness
-    c += LAMP * cover.a * uNightK * 0.22 * max(damp, puddle) * (0.5 + d1.r);     // (wet, it takes a gleam from every lamp)
+    vec3 round = indirect(vP, n), c = base * (mix(uKeyCol, uKeyHigh, smoothstep(200.0, 2000.0, vP.z)) * max(dot(ns, uKeyDir), 0.0) * shadow + round * clamp(vSeen, 0.0, 1.0) * max(1.0 + (0.7 + 0.5 * uFrost.x) * dot(ns - n, vec3(uGlow.xy * 0.6, 1.0)), 0.45)) + uKeyCol * shadow * spark * 1.6;
+    c += base / (1.0 + 3.0 * snow) * LAMP * (uFrost.x > 0.0 ? pow(max(cover.a, 0.0), 1.0 + 0.9 * uFrost.x) : cover.a) * uNightK * 2.3;   // the eye settles on snow's own brightness
+    c += LAMP * cover.a * uNightK * 0.22 * damp * (0.5 + d1.r);     // (damp, it takes a gleam from every lamp)
     // A dry street has only a dull sheen toward the light at grazing angles.
     vec3 hv = normalize(uKeyDir - e);
-    c += uKeyCol * shadow * ao * (0.035 * road + 0.30 * max(damp, puddle)) * pow(max(dot(hv, n), 0.0), mix(24.0, 160.0, uWet));
+    c += uKeyCol * shadow * ao * (0.035 * road * (1.0 - film) + 0.30 * damp) * pow(max(dot(hv, n), 0.0), 24.0);
+    // Seen along it a dry street takes on the sky it leads to: dark and cool underfoot, falling away to light.
+    float skim = street * (0.24 + 0.26 * road) * (1.0 - water) * (1.0 - snow) * (1.0 - film) * pow(clamp(1.0 + e.z, 0.0, 1.0), 13.0) * (0.55 + 0.45 * shadow);
+    if (skim > 0.004) c = mix(c, skyAt(dW + uUp * 0.16, 1.6) * vec3(0.84, 0.88, 0.92) + uKeyCol * shadow * 0.05, skim);
+    // With the Sun low a street that runs toward it shines like metal, far into the picture.
+    if (uGold.x + moist > 0.0) {
+        float to = max(dot(e.xy, uGlow.xy), 0.0), sheen = max(uGold.x * (0.34 + 0.66 * to * to), moist * (0.75 + 0.5 * grit)) * (0.55 + 0.35 * road) * (1.0 - lawn) * (1.0 - water) * (1.0 - snow) * pow(clamp(1.0 + e.z, 0.0, 1.0), 9.0);
+        if (sheen > 0.01) c = mix(c, skyAt(dW + uUp * (0.10 + 0.20 * moist), 1.4) * (0.85 + 0.5 * d1.r) * (1.0 - 0.25 * moist) + uKeyCol * shadow * 0.10 * to, sheen *
+#if SHADOW_STEPS > 16
+            overRoofs(vP, normalize(e.xy + 1e-4)));
+#else
+            (0.35 + 0.65 * openSky(relief.y, 0.0)));
+#endif
+    }
     float mirrorK = 0.0;
-    if (water > 0.01 || uWet > 0.0) {
-        float k = max(water, max(puddle, damp * 0.42) * (1.0 - snow));
-        // Ripples: two trains of the texture's soft waves crossing downwind, finer ones on top close by. Far out
-        // they are smaller than a pixel: there the mean tilt lengthens reflections instead.
-        vec2 wind = vec2(uWave.x, uWave.y);
-        vec2 w1 = texture(uDetail, vP.xy / 13.0 + wind).gr - 0.45, w2 = texture(uDetail, vP.yx / 8.3 - wind.yx * 1.3 + 0.4).gr - 0.45;
-        vec2 w3 = texture(uDetail, vP.xy / 2.9 + wind * 2.6).rg - 0.45;
-        float calm = water * uWave.z;
-        vec2 tilt = (vec2(w1.x, w2.x) * 0.10 + vec2(w3.y, w3.x) * 0.055 * (1.0 - smoothstep(0.05, 0.5, px))) * calm;
-        vec3 m = normalize(vec3(tilt + (1.0 - water) * (vec2(d1.r, d1.b) - 0.5) * 0.006, 1.0));
+    if (frozen > 0.01) {
+        // A dull mirror, and no glitter: a broad cold sheen toward the light.
+        vec3 R = vec3(e.xy, abs(e.z) + 0.004);
+        float open = reach(vP + vec3(0.0, 0.0, 0.3), R, 20.0, 1.0), f = (0.03 + 0.80 * pow(max(1.0 + min(e.z, 0.0), 0.0), 4.0)) * frozen * (1.0 - snow);
+        c = mix(c, skyAt(uEast * R.x + uNorth * R.y + uUp * R.z, 2.2) * mix(0.25, 0.92, open) + uKeyCol * shadow * pow(max(hv.z, 0.0), 220.0) * 0.5, f);
+        mirrorK = f * (1.0 - open) * 0.6;
+    }
+    if (water > 0.01 || uWet > 0.0 || uFogL.a > 0.0) {
+        float still = max(water, stand * (1.0 - snow)), k = max(still, max(damp * 0.42, film * hard * mix(mix(0.42, 0.62, road), 0.80, max(brim, uRain.x))) * (1.0 - snow));
+        vec4 waves = vec4(0.0);                              // the slope; its mean square, drawn or not; white crests
+        // (The ocean's slopes only where waves come in or water lies far round: a river at the sea's height is no ocean.)
+        if (water > 0.0) waves = water * wavesAt(vP.xy, vec2(gx.x, gy.x), vec2(gx.y, gy.y), px, uWave, mix(1.0, smoothstep(0.10, 0.95, textureLod(uCoverF, vP.xy / uMapM.z + 0.5, uOpenSea.y - 2.0).b), onMap),
+            sea <= 0.0 || uOpenSea.x > 0.0 ? uOpenSea.x : sea * mix(1.0, smoothstep(0.75, 0.98, textureLod(uCoverF, vP.xy / uMapM.z + 0.5, uOpenSea.y).b), onMap));
+        vec2 tilt = waves.xy;
+        float drop = 0.0, ring = 1.0, blunt = waves.z * mix(0.45, 1.0, smoothstep(0.1, 2.0, px)) + 0.004 * water * uRain.x * smoothstep(0.004, 0.03, px);      // (what is too fine to be drawn; the drops' rings farther out)
+        float rough = sqrt(max(blunt, 0.0)), clean = exp(-blunt / 0.0064);      // (how much of a mirror is left)
+        if (uRain.x > 0.0 && px < mix(0.05, 0.08, water)) {
+            vec3 g = rings(vP.xy, uRain.x, uRain.y) * mix(vec3(vec2(1.0 - smoothstep(0.010, 0.030, px)), 1.0 - smoothstep(0.02, 0.05, px)), vec3(1.0 - smoothstep(0.02, 0.08, px)), water);
+            tilt += g.xy * mix(0.16, 0.32, water);
+            tilt *= still;                                   // (a film shows no rings, only the splash)
+            drop = g.z;
+            ring -= 0.7 * water * clamp(dot(g.xy, normalize(e.xy + 1e-4)), -1.0, 1.0);
+        }
+        // The film smooths the stone, not flat: every grain and slab leans its own way. Farther out the cells of a grid about the viewer,
+        // who never walks, as fine as the pixels (K a radian), stand for the grains.
+        vec2 slope = vec2(0.0);
+        float matte = 0.02, grains = 0.5;
+        if (film > 0.0) {
+            float K = exp2(floor(log2(max(uPxPerRad, 1.0)) + 0.4));
+            vec2 cell = vec2(atan(vP.x, vP.y + 1e-5), -e.z) * K;
+            grains = textureLod(uGrain, r > 0.011 * K ? cell / 128.0 : vP.xy / 0.93, 0.0).r * 0.85 + 0.15 * textureLod(uGrain, cell * vec2(0.0013, 0.0035), 0.0).r;
+            slope = (vec2(d1.r - 0.515, grains - 0.5) * mix(0.10, 0.20, road) * fine + (rnd2(floor(sq) + 3.0) - 0.5) * 0.07 * paved * fine) * (1.0 - 0.6 * brim) * (1.0 - still);
+            matte = mix(mix(0.085, 0.13, road), 0.028, max(still, 0.5 * brim));
+            k *= mix(0.55 + 0.90 * grains, 1.0, still);
+        }
+        // (Seen flat, waves show their near sides.)
+        vec3 m = normalize(vec3(tilt - normalize(e.xy + 1e-4) * rough * (1.0 - clean) * (1.0 - smoothstep(0.0, 0.5, -e.z)) + (1.0 - water) * (vec2(d1.r, d1.b) - 0.5) * 0.006 + 0.5 * slope, 1.0));
         vec3 R = reflect(e, m);
+        // (Ripples too fine to be drawn scatter it.)
+        if (water > 0.0) R.xy += (fract(vec2(ign(gl_FragCoord.xy + 7.0), ign(gl_FragCoord.yx + 3.0)) + uSeed * vec2(1.0, 1.618)) - 0.5) * 1.5 * rough;
         R.z = abs(R.z) + 0.004;
-        float open = reach(vP + vec3(0.0, 0.0, 0.3), R, 34.0);
+        // (Damp stone in deep fog has nothing far off to mirror: not worth the way there.)
+        float keeps = max(clean, 0.4 + 0.4 * uNightK);                       // (however rough: what is mirrored is drawn out long, render/air.js, and stays)
+#if SHADOW_STEPS > 0
+        float shown = 0.0, soaking = smoothstep(0.0, 0.4, uWet);
+        if (uWet > 0.0) {
+            // (All that the picture itself shows, its sky too, is the air pass's to mirror: render/air.js. On a river that comes and goes slowly with the film, never at once.)
+            vec3 V = mat3(viewMatrix) * (uEast * R.x + uNorth * R.y + uUp * R.z);
+            vec2 at = 0.5 - 0.5 * abs(V.xy * vWide) / max(-V.z, 1e-3), edge = smoothstep(vec2(0.0), vec2(0.07, 0.10), at);
+            shown = V.z < -0.05 ? edge.x * edge.y * uOpaque * mix(1.0, keeps * soaking, water) : 0.0;
+        }
+        // (A rough sea by day looks up, over what stands behind it: not worth the way there either. Else it is asked along the still water's ray: ripple by ripple the far shore would lie on it in flecks.)
+        float open = 1.0 - shown, far1 = uNightK > 0.0 ? 1.0 : max(smoothstep(0.02, 0.1, clean), soaking);
+        if (uFogL.a >= 1.0 && water < 0.01) open = 0.3;
+        else if (shown < 0.999 && far1 > 0.0) open *= mix(1.0, reach(vP + vec3(0.0, 0.0, 0.3), vec3(R.xy, mix(R.z, 0.02 - e.z, water)), mix(34.0, 1.0 / (0.03 + 1.5 * rough), water), 1.0 + 2.6 * water), far1);
+#else
+        float open = uWet > 0.0 ? mix(1.0, openSky(relief.y, 0.0) * openSky(relief.y, 0.0), 1.0 - water) : 1.0;
+#endif
         vec3 h = normalize(uKeyDir - e);
         float g = max(dot(h, m), 0.0);
         // The light's path: sparks where a ripple tilts just right, and a soft column under them.
-        float glint = pow(max(g, 0.0), 2400.0) * 5.0 + pow(max(g, 0.0), mix(420.0, 90.0, calm)) * 0.22;
-        vec3 sky = skyToward(R) + min(uKeyGlint * shadow * glint, uKeyDisc);
-        float f = clamp(0.02 + 0.98 * pow(max(1.0 + min(dot(e, m), 0.0), 0.0), 5.0) + 0.03, 0.0, 1.0);
+        float glint = (pow(max(g, 0.0), 2400.0) * 5.0 + pow(max(g, 0.0), 420.0) * 0.22) * (1.0 - film);
+        if (water * shadow > 0.0) glint = mix(glint, sparks(vP, e, h, waves.xyz + vec3(0.0, 0.0, 0.003), px, uRain.y), water);      // (on the stillest lake too a low Sun leaves more than a dot)
+        vec3 sky = open <= 0.0 ? vec3(0.0) : skyAt(uEast * R.x + uNorth * R.y + uUp * R.z, 0.8 + 2.4 * (1.0 - clean)) + min(uKeyGlint * shadow * glint, uKeyDisc);
+        float f = clamp(0.02 + 0.98 * pow(max(1.0 + min(dot(e, m), 0.0) - 0.07 * film * (1.0 - still), 0.0), 5.0) + 0.03, 0.0, 1.0);
         // Looking down one sees into it: green-blue, lighter over the shallows at the edge.
         float shore = 1.0 - smoothstep(0.55, 0.98, cover.b * onMap + (1.0 - onMap));
-        vec3 body = mix(vec3(0.010, 0.030, 0.036), vec3(0.055, 0.085, 0.070), shore * 0.8) * (indirect(vP, vec3(0.0, 0.0, 1.0)) * 1.5 + uKeyCol * max(uKeyDir.z, 0.0) * shadow * 0.5);
-        vec3 deep = mix(c, body, water);
-        c = mix(c, mix(deep, sky * open + (1.0 - open) * uAmbient * 0.05, f), k);
+        vec3 body = water <= 0.0 ? vec3(0.0) : mix(vec3(0.010, 0.030, 0.036), vec3(0.055, 0.085, 0.070), shore * 0.8) * (round * 1.5 + uKeyCol * max(uKeyDir.z, 0.0) * shadow * 0.5);
+        vec3 deep = mix(c, body * ring, water);
+        float seen = mix(open, 1.0, 0.8 * uFogL.a);            // (what would stand in the mirror is lost in the fog itself)
+        c = mix(c, mix(deep, sky * seen + (1.0 - seen) * uAmbient * mix(0.30, 0.05, clean), f), k);
+        c = mix(c, 0.42 * (round + uKeyCol * max(uKeyDir.z, 0.0) * shadow), min(waves.w, 1.0));
+        c += (uAmbient * 0.24 + LAMP * cover.a * uNightK * 1.1) * drop * 0.55;      // the splash
         c *= 1.0 - 0.35 * smoothstep(0.30, 0.45, cover.b) * (1.0 - smoothstep(0.45, 0.62, cover.b)) * onMap;   // the wet line along the bank
-        mirrorK = k * f * (1.0 - open);
+        mirrorK = max(mirrorK, k * f * (1.0 - open) * (1.0 - 0.4 * uFogL.a) * mix(1.0, keeps, water) * (1.0 - min(waves.w, 1.0)));
+        if (film > 0.0) {
+            vec3 M = normalize(vec3(tilt + slope, 1.0));
+            // (Grass, soil and rock scatter the light; far off no grain is as large as a pixel.)
+            float on = film * (1.0 - snow) * max(smoothstep(0.35, 0.9, hard), still) * (1.0 - smoothstep(150.0, 600.0, r)), single = 1.0 - smoothstep(35.0, 80.0, r);
+            vec2 along = normalize(e.xy + 1e-4);
+            float lamps = uNightK > 0.0 ? streaks(vP, e, along, M, matte, still) * on : 0.0, key = shadow > 0.0 ? thrownBack(M, e, along, uKeyDir, max(matte, 0.04)) * on : 0.0;
+            c += vec3(1.0, 0.70, 0.39) * uNightK * mix(lamps, glitter(lamps, grains), (1.0 - still) * single) + min(uKeyCol * mix(key, glitter(key, grains), (1.0 - still) * single), uKeyDisc) * shadow;
+            c += uKeyCol * shadow * 0.02 * film * lawn * (1.0 - snow) * pow(max(dot(hv, n), 0.0), 8.0);      // (wet grass: a dull sheen)
+        }
     }
     // Past the mapped streets a bright town goes on as far as its own light in the sky says: steady points, one at
     // most to a cell of a polar grid, each a pixel or so wide however far.
@@ -481,12 +809,11 @@ ${VIEW_CHUNK}
  * px: metres a pixel spans there; whatever is finer than a pixel fades into its mean.
  */
 export const SKIN_CHUNK = /* glsl */`
-uniform sampler2D uGrain;  // smooth noise, 128 cells a tile (render/town.js); its mips fade it to the mean
 float rough(vec2 p) { return texture(uGrain, p * 0.0078125).r; }
 float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt) {
     // Rain runs down, dust stays: long upright stains over broad patches.
     float worn = rough(vec2(p.x * 1.3 + seed * 3.0, p.y * 0.09)) * 0.55 + rough(p * 0.21 + seed) * 0.45;
-    float c = 0.86 + 0.28 * worn;
+    float c = 0.80 + 0.40 * worn;
     vec4 s = vec4(0.0);                                // course: length, height, joint, spread of tones
     float bond = 0.5;
     tilt = vec2(0.0);
@@ -496,10 +823,13 @@ float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt) {
         c *= 1.0 + 0.07 * sin(a) * k;
     } else if (skin == 1) { s = vec4(0.235, 0.085, 0.010, 0.13); bond = 0.0; }
     else if (skin == 2) s = vec4(0.25, 0.083, 0.011, 0.30);
-    else if (skin == 3) { s = vec4(1.8, 0.9, 0.014, 0.05); bond = 0.0; }
+    else if (skin == 3) { s = vec4(1.8, 0.9, 0.014, 0.12); bond = 0.0; }
     else if (skin == 4) { s = vec4(3.7, 0.185, 0.012, 0.08); }
     else if (skin == 6) s = vec4(0.92, 0.44, 0.012, 0.09);
-    c *= 1.0 + (rough(p * 31.0) - 0.5) * 0.07 * (1.0 - smoothstep(0.008, 0.04, px));
+    c *= 1.0 + (rough(p * 31.0) - 0.5) * 0.10 * (1.0 - smoothstep(0.008, 0.04, px));
+    // The hand of whoever laid it on: a soft unevenness that a low or a dull light finds.
+    float hand = max(uGold.x, uOver) * (1.0 - smoothstep(0.02, 0.09, px));
+    vec2 uneven = hand > 0.0 ? (vec2(rough(p * 11.0 + 0.3), rough(p.yx * 11.0 + 5.7)) - 0.5) * 0.14 * hand : vec2(0.0);
     if (s.x > 0.0) {
         float k = 1.0 - smoothstep(0.22 * s.y, 0.62 * s.y, px), row = floor(p.y / s.y);
         vec2 q = vec2(p.x / s.x + bond * mod(row, 2.0), p.y / s.y), f = fract(q), d = min(f, 1.0 - f) * s.xy;
@@ -513,6 +843,7 @@ float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt) {
             c *= 1.0 - 0.35 * (1.0 - smoothstep(0.018, 0.026 + px, length(h))) * (1.0 - smoothstep(0.01, 0.04, px));
         }
     }
+    tilt += uneven;
     return c;
 }
 `;
@@ -529,6 +860,8 @@ varying vec4 vWall;        // along the wall, above its foot, the wall's height 
 varying vec4 vTone;
 flat varying vec4 vFace;   // bays, floors, kind and flags, skin and variant
 uniform vec3 uLit;         // share of windows lit at this hour: homes, offices, shops
+uniform float uSignal;     // the town's clock (render/town.js)
+uniform vec2 uRain;
 ${FRAG_HEAD}
 ${SKIN_CHUNK}
 // 1 inside |x| < w, b < y < t, with edges a wide.
@@ -547,9 +880,9 @@ ${VIEW_CHUNK}
     int bits = int(vFace.z + 0.5), kind = bits & 7, skinV = int(vFace.w + 0.5), skin = skinV & 7;
     vec2 grid = max(vec2(length(vec2(dFdx(vWall.x), dFdy(vWall.x))), length(vec2(dFdx(vWall.y), dFdy(vWall.y)))), 1e-4);
     float px = max(grid.x, grid.y);
-    vec3 wall = plaster(vTone.rgb) * 0.62, T = vec3(-n.y, n.x, 0.0), nb = n;
+    vec3 wall = tinge(plaster(vTone.rgb) * 0.62, hash1(vec3(vTone.a * 91.0, 2.0, 8.0))), T = vec3(-n.y, n.x, 0.0), nb = n;
     vec3 glass = vec3(0.0), glowing = vec3(0.0);
-    float pane = 0.0, ao = 1.0, sun = 1.0;
+    float pane = 0.0, ao = 1.0, sun = 1.0, drench = 0.0;
     // The light and the view in the wall's own axes: along, up, out of it (l) or into it (d).
     vec3 l = vec3(dot(uKeyDir, T), uKeyDir.z, dot(uKeyDir, n)), d = vec3(dot(e, T), e.z, max(-dot(e, n), 0.03));
     vec3 sky = indirect(vP, n);
@@ -561,21 +894,41 @@ ${VIEW_CHUNK}
         wall = mix(deck, wall * 0.6, 0.25) * (0.80 + 0.36 * rough(vP.xy * 0.35 + seed)) * (1.0 + (rough(vP.xy * 9.0) - 0.5) * 0.14 * (1.0 - smoothstep(0.05, 0.3, rx)));
         vec2 j = abs(fract(vP.xy / 3.1 + seed) - 0.5) * 3.1;
         wall *= 1.0 - 0.13 * smoothstep(1.55 - max(0.03, rx), 1.55, max(j.x, j.y)) * (1.0 - smoothstep(0.1, 0.8, rx));
-        wall *= 1.0 - 0.35 * uWet;
-        wall = mix(wall, vec3(0.60, 0.64, 0.71), uSnow);
+        drench = uWet;
+        wall = mix(wall, vec3(0.60, 0.64, 0.71), max(uSnow, 0.5 * uHoar.x * hoarLeft(key)));
+        if (uFrost.x > 0.0) { vec3 h = carved(vP.xy, rx); wall = mix(wall, packed(h.z), uFrost.x); nb = normalize(n - vec3(h.xy * 0.7 * uFrost.x * (1.0 - smoothstep(0.6, 3.0, rx)), 0.0)); }
     } else {
         bool tall = (bits & 8) != 0, shop = (bits & 16) != 0, built = (bits & 32) != 0, painted = (bits & 64) != 0 && kind == 2, pitched = (bits & 128) != 0;
         vec2 tilt;
-        wall *= skinOf(skin, vec2(vWall.x, up), px, seed, tilt);
+        float laid = skinOf(skin, vec2(vWall.x, up), px, seed, tilt);
+        wall *= laid;
         nb = normalize(n + T * tilt.x + vec3(0.0, 0.0, tilt.y));
         float cap = pitched ? 0.25 : clamp(0.05 * H, 0.35, 0.9) + 0.25, top = H - up;
         wall *= 1.0 - 0.18 * exp(-up / 0.5) * rough(vec2(vWall.x * 2.0, seed));     // splashes at the foot
+        // What years of weather do: damp climbs from the foot, and rain drags the roof's dirt down the wall in runs that part and thin out.
+#if SHADOW_STEPS > 16
+        float runs = px > 0.5 ? 0.0 : smoothstep(0.50, 0.80, rough(vec2(vWall.x * 5.5 + seed, up * 0.35)) * 0.6 + rough(vec2(vWall.x * 1.1, seed + 7.0)) * 0.4), stale = exp(-up / 0.9);
+        if (stale > 0.02) stale *= smoothstep(0.30, 0.62, rough(vec2(vWall.x * 1.7 + seed, up * 0.8)));
+#else
+        float runs = 0.7 * smoothstep(1.00, 1.14, laid), stale = exp(-up / 0.9) * smoothstep(0.92, 1.06, laid);
+#endif
+        float under = max(top - (pitched ? 0.0 : cap), 0.0);
+        wall *= mix(vec3(1.0), vec3(0.66, 0.68, 0.64), clamp(runs * (0.16 + 0.50 * exp(-under / 2.2)) * (1.0 - smoothstep(0.1, 0.5, px)) + 0.75 * stale, 0.0, 1.0));
         if (pitched) { ao *= 0.62 + 0.38 * smoothstep(0.0, 1.3, top); sun *= smoothstep(-0.03 - grid.y, 0.03 + grid.y, top * l.z / max(l.y, 0.04) - 0.5); }
         else {
             // The parapet's band, and the streaks that run from its coping.
             wall *= 1.0 + 0.07 * (1.0 - smoothstep(cap - 0.27, cap - 0.23 + grid.y, top));
             wall *= 1.0 - 0.20 * smoothstep(0.45, 0.85, rough(vec2(vWall.x * 2.6 + seed, 3.0))) * exp(-top / 2.6) * (1.0 - smoothstep(0.1, 0.5, px));
         }
+        if (uWet > 0.0) {
+            // Rain: dark from the foot as high as it splashes, in runs under the coping, in patches where the wind drives it; dry under eaves.
+            float to = max(-dot(n.xy, uBlow.xy), 0.0), broad = textureLod(uGrain, vec2(vWall.x * 0.9 + seed, up * 0.45) / 128.0, log2(max(px, 1.0))).r, slim = textureLod(uGrain, vec2(vWall.x * 7.0 + seed, up * 0.16) / 128.0, log2(max(px * 7.0, 1.0))).r;
+            float high = (0.22 + 0.85 * broad) * (0.8 + 0.5 * uRain.x + 0.4 * to), foot = 1.0 - smoothstep(0.65 * high, 1.15 * high, up + 0.18 * (slim - 0.5));
+            float hit = to * (0.62 + 0.55 * uRain.x), face = smoothstep(0.95 - hit, 1.20 - hit, 0.55 * broad + 0.45 * slim + 0.12) * smoothstep(0.75, 0.95, uWet);
+            float run = smoothstep(0.52, 0.72, slim) * exp(-under / (1.2 + 3.5 * to)) * (1.0 - smoothstep(0.2, 0.7, px));
+            drench = uWet * max(foot, max(max(face, 0.85 * run), smoothstep(0.75, 0.95, uWet) * (0.18 + 0.62 * broad)) * (pitched ? smoothstep(0.3, 1.5, top) : smoothstep(0.0, 0.25, under)));
+        }
+        if (uFrost.x > 0.0) wall = rimed(wall, n, min(up, top * 1.6), vec2(vWall.x, up) + seed);
         float bays = vFace.x, g = tall ? 1.3 : 1.0, fh = (H - cap) / (vFace.y - 1.0 + g);
         if (bays > 0.5 && top > cap - 0.05) {
             float fl = up < g * fh ? 0.0 : floor(up / fh - g) + 1.0, base = fl < 0.5 ? 0.0 : (fl - 1.0 + g) * fh, hh = fl < 0.5 ? g * fh : fh;
@@ -605,6 +958,7 @@ ${VIEW_CHUNK}
                 float hang = built ? 1.22 : 0.9;
                 sun *= fl > vFace.y - 1.5 ? 1.0 : mix(1.0, smoothstep(-0.04 - grid.y, 0.04 + grid.y, (hh - c.y) * l.z / max(l.y, 0.04) - hang), fine);
                 ao *= mix(0.72, 0.50 + 0.50 * smoothstep(0.0, 2.4, hh - c.y), fine);
+                drench *= mix(0.5, 0.15 + 0.85 * smoothstep(1.2, 2.6, hh - c.y), fine);
             }
             float hole = within(c, w, b, t, a) * step(0.0, w);
             float dk = deep * fine;
@@ -616,19 +970,38 @@ ${VIEW_CHUNK}
             vec3 side = wall * (uKeyCol * max(dot(rn, uKeyDir), 0.0) * key * sunIn + sky * (p1.y > t ? 0.45 : 0.72));
             // Glass: never quite flat, so every pane catches another piece of the sky.
             vec3 gn = normalize(n + vec3(one - 0.5, two - 0.5, 0.7 * (col - 0.5)) * (kind == 4 ? 0.030 : 0.055)), R = reflect(e, gn);
-            float F = 0.05 + 0.95 * pow(max(1.0 - abs(dot(e, gn)), 0.0), 5.0), open = openSky(reliefAt(vP.xy + n.xy * 2.2, 3.0).y, up + max(R.z, 0.0) * 30.0);
-            vec3 street = sky * 0.30 + uKeyCol * 0.035;
-            vec3 refl = mix(street, skyToward(R), smoothstep(-0.08, 0.10, R.z) * (0.30 + 0.70 * open));
+            float F = 0.05 + 0.95 * pow(max(1.0 - abs(dot(e, gn)), 0.0), 5.0), across = reliefAt(vP.xy + n.xy * 2.2, 3.0).y, open = openSky(across, up + max(R.z, 0.0) * 30.0);
+            vec3 street = sky * 0.30 + uKeyCol * 0.035, above = skyToward(R);
+            vec3 refl = mix(street, above, smoothstep(-0.08, 0.10, R.z) * (0.30 + 0.70 * open));
             float mir = clamp(F * 1.4 + (kind == 4 ? 0.34 : kind == 3 ? 0.20 : 0.11), 0.0, 1.0);
+            float glaze = max(uNoon, max(uGold.x * (1.0 - 0.8 * uNightK), 0.8 * uOver));
+            if (glaze > 0.0) {
+                above *= 1.0 + 1.1 * uGold.x * max(dot(R.xy, uGlow.xy), 0.0);      // (… and with the Sun low, of its fire)
+                // By day a window is a piece of the sky: over the roofs across the street its blue and its clouds, brighter
+                // toward the top, under them only their walls, one darker, one lighter.
+                float there = hash1(vec3(floor((vWall.x + dot(R, T) / max(dot(R, n), 0.08) * 15.0) / 7.5), seed, 12.0)), soft = mix(0.30, 0.03, fine);
+                float over = (across - up) / 15.0 + 0.5 * there - 0.25, high = smoothstep(over - soft, over + soft, R.z / max(length(R.xy), 0.05));
+                vec3 day = mix(mix(sky * vec3(0.18, 0.23, 0.29), sky * 0.30 + uKeyCol * 0.034, there), above * (0.86 + 0.30 * smoothstep(b, t, c.y)), smoothstep(-0.05, 0.05, R.z) * high);
+                refl = mix(refl, day, glaze);
+                mir = mix(mir, clamp(F + (kind == 4 ? 0.66 : kind == 3 ? 0.58 : front ? 0.34 : 0.46) * (0.50 + 0.50 * high), 0.0, 1.0), glaze);
+            }
             // Who is in: more windows early in the evening, a few after midnight.
             float some = front ? uLit.z : homes ? uLit.x * (0.55 + 0.9 * own) : uLit.y * (own < 0.25 ? 0.25 : 1.0);
+            if (!front) some *= 1.0 - 0.95 * uFogL.a;                                      // (in fog the fronts are dead)
             float lit1 = step(hash1(vec3(bay, fl * 1.7 + 0.5, seed + 21.0)), some) * smoothstep(0.0, 0.30, uNightK - 0.5 * two);
+            if (uFogL.a > 0.0 && !front && fl > 1.5) {
+                // But high up in one of them somebody has a light on. Now and then it is out.
+                float who = hash1(vec3(seed, H, 57.0));
+                lit1 = max(lit1, uFogL.a * step(who, 0.36) * step(abs(bay - floor(who * 2.77 * bays)), 0.5) * step(abs(fl - vFace.y + 1.0 + step(0.18, who)), 0.5) * step(0.22, fract(floor(uSignal) / 41.0 + who * 9.0)));
+            }
             vec3 bulb = homes ? mix(vec3(1.0, 0.56, 0.22), vec3(1.0, 0.78, 0.50), one) : mix(vec3(1.0, 0.84, 0.62), vec3(0.80, 0.92, 1.0), step(0.55, own));
             if (homes && two > 0.93) bulb = vec3(0.35, 0.60, 1.0);                         // someone's screen
+            if (front) bulb = mix(bulb, vec3(1.0, 0.68, 0.36), 0.7 * uGold.x);                 // (a lit shop in a blue street)
+            bulb = mix(bulb, vec3(1.0, 0.40, 0.09), 0.9 * uFrost.x);
             vec3 behind = sky * 0.10;
             if (fine > 0.0) {
                 vec3 indoors = bulb * (front ? 0.85 : 0.55 + 0.5 * two);
-                float work = front ? max(0.18 * uLit.z, lit1) : max(lit1, homes ? 0.0 : 0.05 * step(two, 0.7));
+                float work = front ? max((0.18 + 0.75 * uGold.x) * uLit.z, lit1) : max(lit1, homes ? 0.0 : 0.05 * step(two, 0.7));
 #if SHADOW_STEPS > 16
                 // The room: a box behind the glass, its walls, a lamp, and what stands at the back.
                 float D = homes ? 3.6 : 6.5, hr = hh - 0.22;
@@ -665,6 +1038,7 @@ ${VIEW_CHUNK}
                 vec3 dye = homes ? mix(vec3(0.66, 0.64, 0.58), one < 0.5 ? vec3(0.50, 0.44, 0.34) : vec3(0.42, 0.50, 0.52), step(0.6, two)) : vec3(0.58, 0.58, 0.55);
                 behind = mix(behind, dye * fold * (sky * 0.62 + uKeyCol * max(l.z, 0.0) * sunIn * key * 0.75 + indoors * lit1 * near), cloth * 0.92);
             }
+            behind *= 1.0 - 0.45 * uNoon;                                                    // (from the bright street rooms are dark)
             vec3 lum2 = bulb * (homes ? 0.62 : 0.72) * (0.55 + 0.9 * two);
             glass = behind * (1.0 - mir * 0.9) + refl * mir + uKeyCol * key * sunIn * min(pow(max(dot(R, uKeyDir), 0.0), 900.0) * 26.0, 2.6) * (0.12 + 0.88 * fine);      // (a sparkle, not a second Sun)
             if (fine > 0.0) {
@@ -682,6 +1056,12 @@ ${VIEW_CHUNK}
                 if (front && hash1(vec3(bay, seed, 31.0)) > uLit.z) {      // closed: a rolled-down shutter
                     float rib = fract(p1.y * 11.0), k = 1.0 - smoothstep(0.012, 0.05, grid.y);
                     glass = vec3(0.38, 0.39, 0.39) * (0.9 + 0.2 * own) * (1.0 + (0.28 * rib - 0.14) * k) * (uKeyCol * max(l.z, 0.0) * key * sunIn + sky * 0.9);
+                }
+                if (uFrost.x > 0.0 && !door) {
+                    // Frost grows from the edges of the pane, in ferns; a room's light is a glow in it.
+                    float in1 = min(min(w - abs(p1.x), p1.y - b), t - p1.y), fern = crumb(p1 * vec2(5.3, 3.5) + seed);
+                    glass = mix(glass, dot(glass, vec3(0.33)) * vec3(0.52, 0.86, 1.10), 0.75 * uFrost.x * (1.0 - lit1));
+                    glass = mix(glass, vec3(0.50, 0.66, 0.76) * (sky * 0.8 + uKeyCol * max(l.z, 0.0) * key * sunIn) + (front ? vec3(0.0) : bulb * lit1 * 0.34), uFrost.x * (0.18 + 0.72 * (1.0 - smoothstep(-0.12, 0.10, in1 - 0.55 * one * (0.4 + fern) - 0.5 * (fern - 0.5)))));
                 }
                 glass = mix(side, glass, seen);
                 pane = hole;
@@ -705,6 +1085,7 @@ ${VIEW_CHUNK}
                 // A sill's line; the stone round old windows and along the floors; shutters folded back.
                 float sill = bar(c.y - b + 0.04, 0.045, a.y) * bar(c.x, w + 0.08, a.x) * step(0.2, b) * step(0.0, w) * fine;
                 wall *= 1.0 + 0.22 * sill;
+                if (uFrost.x > 0.0) { float heap = bar(c.y - b - 0.02, 0.06, a.y) * bar(c.x, w + 0.06, a.x) * step(0.2, b) * step(0.0, w) * fine * uFrost.x; wall = mix(wall, vec3(0.80, 0.90, 0.96), heap); pane *= 1.0 - heap; }
                 if (kind == 5) {
                     float ring = within(c, w + 0.15, b - 0.1, t + 0.18, a) * fine;
                     wall *= 1.0 + 0.10 * ring + 0.10 * bar(c.y - 0.06, 0.07, a.y) * fine;
@@ -717,6 +1098,12 @@ ${VIEW_CHUNK}
                     }
                 }
                 wall *= 1.0 - 0.16 * exp(-max(b - c.y, 0.0) / 0.5) * step(c.y, b) * bar(c.x, w, 0.05) * step(0.3, b) * rough(vec2(vWall.x * 5.0, seed)) * fine;
+#if SHADOW_STEPS > 16
+                // (Most of it runs off at the sill's two ends.)
+                float ends = exp(-max(b - c.y, 0.0) / (0.35 + 0.7 * two)) * step(c.y, b) * step(0.3, b) * step(0.0, w) * fine;
+                wall *= 1.0 - 0.34 * ends * bar(abs(c.x) - w - 0.02, 0.015, 0.05 + a.x);
+                drench = max(drench, 0.9 * uWet * ends * bar(abs(c.x) - w - 0.02, 0.03 + 0.05 * one, 0.10 + a.x));
+#endif
             } else {
                 // The board over a shop: flat colours and plain shapes, lit from within at night.
                 float y0 = t + 0.14, y1 = min(hh - 0.10, t + 1.05), run = floor(vWall.x / max(bw * 2.0, 5.0)), hue = hash1(vec3(run, seed, 41.0));
@@ -725,7 +1112,7 @@ ${VIEW_CHUNK}
                 float sx = vWall.x * 1.9, cellX = floor(sx), hx = hash1(vec3(cellX, seed, 6.0));
                 float mark = within(vec2(fract(sx) - 0.5, (c.y - y0) / max(y1 - y0, 0.1)), 0.16 + 0.26 * hx, 0.28, 0.42 + 0.34 * hash1(vec3(cellX, 2.0, seed)), vec2(grid.x * 1.9, grid.y * 1.6)) * step(0.35, hx) * step(0.25, fract(cellX * 0.13 + hue));
                 vec3 face = mix(ink, dot(ink, vec3(0.33)) > 0.3 ? vec3(0.16, 0.12, 0.10) : vec3(0.78, 0.74, 0.64), mark * (1.0 - smoothstep(0.1, 0.4, px)));
-                wall = mix(wall, face, board);
+                wall = mix(wall, mix(face, dot(face, vec3(0.4)) * vec3(0.62, 0.92, 1.12), 0.6 * uFrost.x), board);
                 nb = mix(nb, n, board);
                 float openS = step(hash1(vec3(run, seed, 32.0)), uLit.z);
                 glowing += face * board * uNightK * openS * vec3(1.5, 1.4, 1.25) / (0.8 + face.g);
@@ -733,12 +1120,18 @@ ${VIEW_CHUNK}
             }
         }
     }
+    if (uWet > 0.0) wall = soaked(wall, drench * (1.0 - (roof ? uSnow : 0.0)), skin == 5 || skin == 1 ? 0.88 : 0.58);
     vec3 c = wall * (uKeyCol * max(dot(nb, uKeyDir), 0.0) * step(0.0, l.z + (roof ? 1.0 : 0.0)) * key * sun + sky * ao * (1.0 + 0.35 * dot(nb - n, vec3(0.0, 0.0, 1.0))));
+    if (roof && uWet > 0.0) {
+        // Water stands on flat roofs too.
+        float lies = smoothstep(0.60 - 0.16 * uPool, 0.63 - 0.16 * uPool, textureLod(uGrain, (vP.xy * 0.35 + seed) / 128.0, 0.0).r) * smoothstep(0.05, 0.25, uPool), dull = pow(max(1.0 + e.z, 0.0), 5.0);
+        c = mix(c, skyToward(vec3(e.xy, max(-e.z, 0.004))), (0.03 + 0.90 * dull) * uWet * (1.0 - uSnow) * mix(0.45, 1.0, lies));
+    }
     c = mix(c, glass, pane) + glowing;
 #if SHADOW_STEPS > 16
     // Edges turned toward a bright sky take a little of it: light wraps round them.
     float rim = pow(max(1.0 - abs(dot(n, e)), 0.0), 4.0);
-    c += skyAt(dW, 3.0) * rim * 0.16 * ao * (1.0 - pane);
+    c += skyAt(dW, 3.0) * rim * (0.16 + 0.5 * uGold.x * max(dot(e.xy, uGlow.xy), 0.0)) * ao * (1.0 - pane);
 #endif
     gl_FragColor = finish(c, dW, e, r, 0.0);
     #include <tonemapping_fragment>
@@ -784,7 +1177,9 @@ uniform float uEnter;
 uniform float uCover;
 uniform float uDisplay;
 uniform vec3 uMist;
+uniform vec4 uFogL;
 varying float vGain;
+varying vec2 vFog;         // how much fog the lamp stands in; how wide its glow is drawn (m)
 ${PROJECT_CHUNK}
 void main() {
     float r = length(vec3(aLamp.xy, aLamp.z - uEyeM));
@@ -792,18 +1187,26 @@ void main() {
     float H = uMist.y, a = uEyeM / H, b = aLamp.z / H;
     float k = abs(b - a) < 1e-3 ? exp(-a) : (exp(-a) - exp(-b)) / (b - a);
     float px = uPxPerRad * 6.5 / r;
-    gl_PointSize = clamp(px, 3.0, 420.0);
+    gl_PointSize = clamp(px * (1.0 + 1.6 * uFogL.a), 3.0, 420.0 + 480.0 * uFogL.a);
+    vFog = vec2(uFogL.a, 0.5 * gl_PointSize * r / uPxPerRad);
     vGain = uNightK * smoothstep(0.6, 1.0, uReveal) * uEnter * uCover * uDisplay * exp(-uMist.x * k * r * 0.6) * min(1.0, px / 3.0 + 0.12)
         * step(aLamp.w * 0.5, uNightK) * smoothstep(1.5, 6.0, r);
 }
 `;
 export const LAMP_FRAG = /* glsl */`
 varying float vGain;
+varying vec2 vFog;
 void main() {
     float d = length(gl_PointCoord - 0.5) * 2.0;
     // The lamp, its bloom in the mist, and the air a long way round it.
     float core = exp(-d * d * 420.0), halo = exp(-d * d * 26.0), air = pow(max(1.0 - d, 0.0), 3.0);
-    gl_FragColor = vec4((vec3(1.0, 0.80, 0.52) * core * 2.4 + vec3(1.0, 0.58, 0.24) * (0.20 * halo + 0.075 * air)) * vGain, 0.0);
+    vec3 c = vec3(1.0, 0.80, 0.52) * core * 2.4 + vec3(1.0, 0.58, 0.24) * (0.20 * halo + 0.075 * air);
+    if (vFog.x > 0.0) {
+        // Drowned in fog: shells of light one in the other, each fainter and redder, and all of it gone a few metres off.
+        float m = d * vFog.y;
+        c = mix(c, (vec3(1.0, 0.82, 0.56) * (2.4 * exp(-m * m * 26.0) + 0.75 * exp(-m * 3.4)) + vec3(1.0, 0.62, 0.27) * 0.36 * exp(-m * m * 0.55) + vec3(1.0, 0.52, 0.20) * 0.165 * exp(-m * m * 0.060)) * (1.0 - smoothstep(0.55, 1.0, d)), vFog.x);
+    }
+    gl_FragColor = vec4(c * vGain, 0.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 }

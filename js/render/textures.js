@@ -20,13 +20,13 @@
  */
 import * as THREE from 'three';
 import {
-    ASSETS, INTERIM, PREVIEW, interimKeyFor, previewKeyFor, setMaxTextureSize, dayKeyFor, nightKeyFor, moonKeyFor,
+    ASSETS, INTERIM, PREVIEW, LATE_KEYS, interimKeyFor, previewKeyFor, setMaxTextureSize, dayKeyFor, nightKeyFor, moonKeyFor,
     maskKeyFor, cloudsKeyFor, keysForTier, download,
 } from '../core/texture-plan.js';
 
 // The plan (which keys each tier loads, and their URLs) is pure: js/core/texture-plan.js.
 export {
-    ASSETS, INTERIM, PREVIEW, interimKeyFor, previewKeyFor, dayKeyFor, nightKeyFor, moonKeyFor, maskKeyFor, cloudsKeyFor,
+    ASSETS, INTERIM, PREVIEW, LATE_KEYS, interimKeyFor, previewKeyFor, dayKeyFor, nightKeyFor, moonKeyFor, maskKeyFor, cloudsKeyFor,
     keysForTier,
 };
 

@@ -18,11 +18,25 @@ test('the film sits in three\'s own place for a custom curve, once, and is ACES 
     assert.match(c, /if \(uFilmA\.w <= 0\.0\) return ACESFilmicToneMapping\(color\);/);
     assert.ok(c.indexOf('vec3 ACESFilmicToneMapping') < c.indexOf('CustomToneMapping'), 'defined before it is called');
     assert.equal(FILM.uFilmA.value.w, 0);
-    setFilm({ k: 0.5, shadow: new THREE.Vector3(0.8, 0.9, 1.2), light: new THREE.Vector3(1.1, 1, 0.9), sat: 1.3 });
+    setFilm({ k: 0.5, shadow: new THREE.Vector3(0.8, 0.9, 1.2), light: new THREE.Vector3(1.1, 1, 0.9), sat: 1.3, lift: new THREE.Vector3(0.002, 0.003, 0.009), noon: 0.7 });
     assert.deepEqual(FILM.uFilmA.value.toArray(), [0.8, 0.9, 1.2, 0.5]);
     assert.deepEqual(FILM.uFilmB.value.toArray(), [1.1, 1, 0.9, 1.3]);
+    assert.deepEqual(FILM.uFilmC.value.toArray(), [0.002, 0.003, 0.009, 0.7]);
     setFilm(null);
     assert.equal(FILM.uFilmA.value.w, 0, 'the final pass grades, or nothing does');
+});
+
+test('two colours of light by day: the cream goes to what the Sun lights, the sky and the shade keep their blue', () => {
+    const film = read('render/film.js'), post = read('render/postfx.js');
+    const [, most, a, b] = film.match(/return 1\.0 - ([\d.]+) \* noon \* smoothstep\(([\d.]+), ([\d.]+), \(c\.b - c\.r\) \/ max\(c\.b, 1e-4\)\)/).map(Number);
+    const cream = (c, noon) => { const t = Math.min(1, Math.max(0, ((c[2] - c[0]) / Math.max(c[2], 1e-4) - a) / (b - a))); return 1 - most * noon * t * t * (3 - 2 * t); };
+    assert.equal(cream([0.9, 0.8, 0.6], 1), 1, 'a sunlit wall');
+    assert.ok(cream([0.12, 0.35, 0.75], 1) < 0.25, 'the sky');
+    assert.equal(cream([0.12, 0.35, 0.75], 0), 1, 'nothing of it with a low Sun');
+    // Both ways to the screen, and the function only once in a program that has three's chunk.
+    assert.match(film, /\$\{CREAM_CHUNK\}vec3 CustomToneMapping/);
+    assert.match(post, /#ifndef TONE_MAPPING\n\$\{CREAM_CHUNK\}#endif/);
+    for (const s of [film, post]) assert.match(s, /creamOf\(c(olor)?, uFilmC\.w\)|creamOf\(c, uNoon\)/);
 });
 
 test('everything of the sky view that draws straight to the canvas shares the grade', () => {

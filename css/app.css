@@ -1,5 +1,5 @@
 /* =============================================================================
-   Planet Location Marker v2 — application stylesheet (G7)
+   Hereabove 3D v2 — application stylesheet (G7)
    Dark-only instrument UI over a WebGL scene. Sections:
      1 tokens · 2 base & scene · 3 labels · 4 primitives · 5 tooltips
      6 desktop layout · 7 top bar · 8 panel & tabs · 9 time bar · 10 view switch
@@ -1445,6 +1445,15 @@ body.is-coarse .ev__cal { width: 44px; height: 44px; }
 .group .switch-row, .fold__body > .switch-row { margin: 0 -10px; width: calc(100% + 20px); }
 .display-layers { margin-bottom: 20px; }
 .fold__body { padding-bottom: var(--sp-3); }
+/* Graphics, the first thing in Display and always open. */
+.graphics { margin-bottom: 20px; padding: 14px; border: 1px solid var(--line-2); border-radius: var(--r-m); background: rgba(124, 196, 255, .06); }
+.graphics__head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--accent); }
+.graphics__head h3 { flex: 1; color: var(--text); font-size: var(--fs-3); font-weight: var(--fw-3); }
+.graphics__now { color: var(--text-2); font-size: var(--fs-2); }
+.graphics .seg { display: flex; }
+.graphics .seg__btn { height: 38px; padding: 0 4px; }
+.graphics .seg__btn.is-on { background: var(--accent); color: var(--accent-ink); }
+.graphics .note { min-height: 2.9em; margin-top: 10px; }
 /* A Display group's state ("6 of 6 on"). */
 .fold__state { float: right; margin-left: var(--sp-3); color: var(--muted); font-weight: var(--fw-1); }
 /* A state that wraps below a long title (Vietnamese) stays in its summary. */

@@ -2,11 +2,13 @@
 // service stalls, disappears or changes its format.
 import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLoader, NoTile } from '../js/geo/scenery-source.js';
+import { tiff } from './fixtures/tiff.mjs';
+import { s2Token, utm } from '../js/geo/cog.js';
+import { createLoader, HEIGHT_STEP, HEIGHTS_YEAR, NoTile } from '../js/geo/scenery-source.js';
 
 const calls = [];
 let answer = null;
-mock.method(globalThis, 'fetch', async (url, init) => { calls.push([url, init]); init.signal.throwIfAborted(); return answer(url, init); });
+mock.method(globalThis, 'fetch', async (url, init) => { calls.push([url, init]); init?.signal?.throwIfAborted(); return answer(url, init); });
 const bytes = (...b) => new Response(new Uint8Array(b));
 const index = () => Response.json({ tiles: ['https://tiles.openfreemap.org/planet/v1/{z}/{x}/{y}.pbf'] });
 const host = (u) => new URL(u).host;
@@ -17,7 +19,8 @@ globalThis.caches = { open: async () => ({
     keys: async () => [...store.keys()], delete: async (k) => store.delete(k),
 }) };
 const read = (b, service) => ({ first: b[0], service });
-beforeEach(() => { calls.length = 0; store.clear(); });
+// (What earlier places brought is put away first: all loaders share it.)
+beforeEach(async () => { await createLoader().keep(); calls.length = 0; store.clear(); });
 
 test('requests carry no referrer and no credentials, and wrap longitude', async () => {
     answer = () => bytes(1);
@@ -99,4 +102,100 @@ test('leaving a place stops its downloads and counts against nobody', async () =
     const l = createLoader();
     await assert.rejects(l.get('dem', { z: 11, x: 0, y: 0 }, read, c.signal), { name: 'AbortError' });
     assert.equal(l.used.dem.failed, 0);
+});
+
+test('OpenFreeMap learns which site asks, nothing more; nobody else does', async () => {
+    answer = (u) => (u.endsWith('/planet') ? index() : bytes(1));
+    await createLoader().get('vec', { z: 14, x: 8, y: 9 }, read);
+    assert.ok(calls.length && calls.every(([u, i]) => host(u) === 'tiles.openfreemap.org' && i.referrerPolicy === 'strict-origin'));
+});
+
+/** A one-tile archive (zoom 0) with these bytes in it, as `answer` serves it: by ranges, or badly. */
+function archive(body, { shift = 0 } = {}) {
+    const file = new Uint8Array(16384 + shift + body.length), v = new DataView(file.buffer);
+    file.set(new TextEncoder().encode('PMTiles')); file[7] = 3;
+    const root = [1, 0, 1, body.length, shift + 1];
+    v.setBigUint64(8, 127n, true); v.setBigUint64(16, BigInt(root.length), true); v.setBigUint64(56, 16384n, true);
+    file[97] = 1; file[98] = 1;
+    file.set(root, 127); file.set(body, 16384 + shift);
+    return (init) => { const [, a, b] = /bytes=(\d+)-(\d+)/.exec(init.headers.Range).map(Number); return new Response(file.slice(a, b + 1), { status: 206 }); };
+}
+test('found buildings come by byte ranges out of one archive, past the browser\'s cache; a server that would send all of it is refused', async () => {
+    const serve = archive([5, 6, 7]);
+    answer = (u, init) => (init.headers?.Range ? serve(init) : bytes(1));
+    const l = createLoader();
+    assert.deepEqual(await l.get('feet', { z: 0, x: 0, y: 0 }, (b) => [...b]), [5, 6, 7]);
+    const asked = calls.filter(([, i]) => i?.headers?.Range);
+    assert.ok(asked.length >= 1 && asked.every(([u, i]) => host(u) === 'data.source.coop' && i.cache === 'no-store' && i.credentials === 'omit' && i.referrerPolicy === 'no-referrer'));
+    let read = 0;
+    answer = () => new Response(new ReadableStream({ pull(c) { read++; c.enqueue(new Uint8Array(1024)); } }), { status: 200 });
+    await assert.rejects(createLoader().get('feet', { z: 0, x: 0, y: 0 }, (b) => b), /HTTP 200/);
+    assert.ok(read < 5, 'nothing of it is read');
+    answer = (u, init) => (init.headers?.Range ? new Response('', { status: 404 }) : bytes(1));
+    const l2 = createLoader();
+    await assert.rejects(l2.get('feet', { z: 0, x: 0, y: 0 }, (b) => b), (err) => !(err instanceof NoTile), 'an archive that is gone is a failure, not an empty place');
+    assert.equal(l2.used.feet.failed, 1);
+});
+
+/** A shelf of height files a kilometre a side, whose heights come from `value(easting, northing)`; `dead`: names that fail. */
+function shelf(files, { index = null, dead = [] } = {}) {
+    const made = files.map(({ name, x, y, projection = 32631, value }) => [name, tiff(512, 128, [x, y], projection, (p, c, r) => (p === 1 ? value(x + 2 * c, y - 2 * r) : 0), 2)]);
+    return (u, init) => {
+        const url = decodeURIComponent(String(u));
+        if (url.endsWith('data/heights.json')) return index ? Response.json({ v: 2, year: HEIGHTS_YEAR, size: 1024, rows: index }) : new Response('', { status: 404 });
+        if (url.includes('prefix=')) return Response.json({ items: files.map((f) => ({ name: f.name })) });
+        const hit = made.find(([name]) => url.includes(`/${name}?`)), [, a, b] = /bytes=(\d+)-(\d+)/.exec(init.headers.Range);
+        if (!hit || dead.includes(hit[0])) return new Response('', { status: 404 });
+        return new Response(new Uint8Array(hit[1].subarray(Number(a), Number(b) + 1)), { status: 206 });
+    };
+}
+const LAGOS = [6.5, 3.4], [E, N] = utm(...LAGOS, 31), region = s2Token(...LAGOS, 7), name = (id, t = region) => `v1/geotiffs/${t}_${HEIGHTS_YEAR}/tile_${id}.tif`;
+/** The height seen at so many metres east and north of the place. */
+const seenAt = (g, e, n) => g.data[Math.floor((g.y - N - n) / g.m) * g.w + Math.floor((E + e - g.x) / g.m)];
+
+test('heights: outside the dataset nobody answers for long, and it is remembered; a place seen before needs no network; a dead service is an error', async () => {
+    answer = (u) => (String(u).includes('prefix=') ? Response.json({}) : new Response('', { status: 404 }));
+    const l = createLoader();
+    assert.equal(await l.heights(48.86, 2.34, undefined), null);
+    assert.equal(calls.filter(([u]) => String(u).includes('googleapis')).length, 1, 'one question');
+    await l.keep();
+    calls.length = 0;
+    assert.equal(await createLoader().heights(48.86, 2.34), null);
+    assert.equal(calls.length, 0, 'not asked again');
+    const b = new Uint8Array(56 + 6);
+    b.set(new Uint8Array(Float64Array.of(1000, 2000, 4, 3, 2, 48, 1).buffer)); b.set([1, 2, 3, 4, 5, 255], 56);
+    store.set('http://localhost/scenery-tile/tall/google/10.820/106.630', b);
+    const g = await createLoader({ offline: true }).heights(10.82, 106.63);
+    assert.deepEqual({ ...g, data: [...g.data] }, { x: 1000, y: 2000, m: 4, w: 3, h: 2, zone: 48, south: true, data: [1, 2, 3, 4, 5, 255] });
+    assert.equal(calls.length, 0);
+    answer = () => { throw new TypeError('Failed to fetch'); };
+    const dead = createLoader();
+    await assert.rejects(dead.heights(...LAGOS));
+    assert.equal(dead.used.tall.failed, 1);
+});
+
+test('heights: the one file out of a region that covers the place is found, though others are gone; if it is the one gone, that is an error', async () => {
+    const files = [{ name: name('far'), x: E + 5000, y: N, value: () => 9 }, { name: name('gone'), x: E - 9000, y: N, value: () => 9 }, { name: name('here'), x: E - 600, y: N + 600, value: (e, n) => (e > E && n > N ? 30 : 8) }];
+    answer = shelf(files, { dead: [name('gone')] });
+    const g = await createLoader().heights(...LAGOS);
+    assert.deepEqual([g.zone, g.south, g.m], [31, false, 4]);
+    assert.deepEqual([seenAt(g, 100, 100), seenAt(g, -100, 100), seenAt(g, 100, -100)], [30, 8, 8].map((v) => Math.round(v / HEIGHT_STEP)));
+    answer = shelf(files, { dead: [name('here')] });
+    const l = createLoader();
+    await assert.rejects(l.heights(...LAGOS), /HTTP 404/);
+    assert.equal(l.used.tall.none, 0, 'a file that is not there is no answer that nothing stands there');
+    answer = shelf(files.slice(0, 1));
+    assert.equal(await createLoader().heights(...LAGOS), null);
+});
+
+test('heights: a listed city needs no search, its files are joined at their edges, and one filed in the next zone is found', async () => {
+    const west = { name: name('west'), x: E - 1024 + 200, y: N + 600, value: (e) => (e > E + 180 ? 0 : 12) }, east = { name: name('east', '103bd'), x: E + 200, y: N + 600, value: () => 24 };
+    const index = [[region, 31, 0, [['west', west.x, west.y]]], ['103bd', 31, 0, [['east', east.x, east.y], ['off', E + 5000, N]]], ['103bf', 32, 0, [['other', 1, 1]]]];
+    answer = shelf([west, east], { index });
+    const g = await createLoader().heights(...LAGOS);
+    assert.ok(!calls.some(([u]) => String(u).includes('prefix=')), 'no search');
+    assert.deepEqual([seenAt(g, 0, 0), seenAt(g, 300, 0), seenAt(g, 500, 300)], [12, 24, 24].map((v) => Math.round(v / HEIGHT_STEP)));
+    answer = shelf([west, east], { index, dead: [east.name] });
+    const half = await createLoader().heights(...LAGOS);
+    assert.deepEqual([seenAt(half, 0, 0), seenAt(half, 300, 0)], [Math.round(12 / HEIGHT_STEP), 255], 'what lies beyond the edge is unknown then');
 });

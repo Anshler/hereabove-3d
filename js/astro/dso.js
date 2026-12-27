@@ -7,7 +7,8 @@
  * same total magnitude, so it is judged by an effective magnitude, its total magnitude plus
  * 0.8·log10(major axis in arcminutes) (M31 3.4 → 5.2, M13 5.8 → 6.8, the LMC 0.9 → 3.2), against
  * the same limiting magnitude as the stars (twilight, the Moon, light pollution, the telescope's
- * aperture gain). Illustrative: real detection thresholds depend on surface-brightness contrast.
+ * aperture gain). It must also stand out from the sky behind it ({@link dsoContrast}): large faint
+ * patches drown first. Illustrative: the thresholds are fitted to common experience.
  *
  * @module astro/dso
  */
@@ -65,6 +66,32 @@ export function dsoEffMag(mag, majArcmin) {
  */
 export function dsoVisibility(eff, limit) {
     const x = Math.min(1, Math.max(0, (eff - (limit + 0.35)) / ((limit - 0.45) - (limit + 0.35))));
+    return x * x * (3 - 2 * x);
+}
+
+/** Types whose light crowds toward the middle, which is that much brighter than their mean. */
+const PEAKED = Object.freeze({ sg: 3.5, eg: 3.5, ig: 3.5, gc: 3.5 });
+/**
+ * An object's surface brightness in natural-sky units (22.0 mag/arcsec² = 1). Wide ones are held at the Milky
+ * Way's: their catalogue magnitudes count the stars in them.
+ * @param {{mag:number, type:string, majArcmin:number, minArcmin:number}} d
+ */
+export function dsoGlow(d) {
+    const sb = d.mag + 2.5 * Math.log10(Math.PI / 4 * d.majArcmin * Math.max(0.05, d.minArcmin) * 3600);
+    const glow = Math.pow(10, 0.4 * (22 - sb)) * (PEAKED[d.type] ?? 1);
+    return d.majArcmin > 30 ? Math.min(1.5, glow) : glow;
+}
+
+/**
+ * How much of an object of that glow a sky `skyR` times the natural one leaves, 0…1. Spread over more of the
+ * eye by the telescope (`boostMag`, its aperture gain) less contrast will do. Mirrored by render/dso.js VERT.
+ * @param {number} glow {@link dsoGlow}
+ * @param {number} skyR
+ * @param {number} [boostMag]
+ */
+export function dsoContrast(glow, skyR, boostMag = 0) {
+    const c = glow / Math.max(1, skyR) * Math.pow(2, 1.5 * boostMag);
+    const x = Math.min(1, Math.max(0, (c - 0.05) / 0.25));
     return x * x * (3 - 2 * x);
 }
 
@@ -134,7 +161,7 @@ export function createDsoProvider(list) {
                 name: d.name, short: d.messier || d.name, color: DSO_TYPES[d.type].color, glyph: 'none',
                 label: d.effMag <= DSO_LABEL_EFF_MAG ? 'always' : 'selected', layer: 'deepSky',
                 // labels-feed: only in sky view, gated like a star name by how visible it is drawn.
-                skyOnly: true, nightMag: d.effMag, priority: 46,
+                skyOnly: true, nightMag: d.effMag, nightGlow: dsoGlow(d), priority: 46,
             };
         },
         fill(snap, id, out) {

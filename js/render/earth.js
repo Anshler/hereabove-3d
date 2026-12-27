@@ -26,6 +26,7 @@ import { ATMO_SUN_I, ATMO_EXPOSURE } from './shaders/atmosphere.glsl.js';
 import { dayKeyFor, nightKeyFor, maskKeyFor, cloudsKeyFor, interimKeyFor, previewKeyFor } from './textures.js';
 import { groundCover } from './sky.js';
 import { createAuroraUniforms, createAuroraDriver, auroraShellFor } from './aurora.js';
+import { seasonNow } from '../geo/seasons.js';
 import { BODIES, MOON_RADIUS_ER, SUN_ANG_RADIUS_1AU_RAD, sunAngularRadius } from '../astro/bodies.js';
 
 const CLOUD_RADIUS = 1.006;
@@ -149,6 +150,9 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
         uMapN: { value: new THREE.Vector3(0, 0, 1) },
         uMapLift: { value: 0 },
         uMapClip: { value: 1 / 48 },
+        uSeason: { value: store.get('seasons') },
+        uYear: { value: new THREE.Vector4() },
+        uSeasonK: { value: 0 },
     };
     // The face-on aurora (shaders/aurora.glsl.js), shared with the cloud shell.
     const aur = createAuroraUniforms();
@@ -362,6 +366,13 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
 
     bindTier();
     refreshVisibility();
+    // Snow and sea ice (geo/seasons.js) come with their map, after the first pictures.
+    let snowing = NaN;
+    const offSeason = store.onReady('seasons', (tex) => {
+        u.uSeason.value = tex;
+        if (reducedMotion) u.uSeasonK.value = 1; else snowing = -1;
+        invalidate();
+    });
 
     // ---- RenderModule -------------------------------------------------------
     return {
@@ -411,6 +422,7 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
                 }
             }
             if (Number.isFinite(snap.tMs)) {
+                seasonNow(snap.tMs, u.uYear.value);
                 const laps = (snap.tMs - CLOUD_DRIFT_EPOCH_MS) / CLOUD_DRIFT_PERIOD_MS;
                 u.uCloudShift.value = laps - Math.floor(laps);
             }
@@ -423,6 +435,11 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
             const now = Number.isFinite(fi?.timeS) ? fi.timeS : 0;
             sharpen(PREV.day, now);
             sharpen(PREV.night, now);
+            if (snowing) {
+                if (snowing < 0) snowing = now;
+                const k = u.uSeasonK.value = Math.min(1, Math.max(0, (now - snowing) * 1000 / SHARPEN_MS));
+                if (k < 1) invalidate(); else snowing = NaN;
+            }
             const sb = Math.min(1, Math.max(0, fi?.skyBlend ?? 0));
             if (sb !== skyBlend) {
                 skyBlend = sb;
@@ -519,6 +536,7 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
 
         dispose() {
             for (const p of Object.values(PREV)) { if (p.off) p.off(); p.off = null; }
+            offSeason?.();
             for (const k of Object.keys(pending)) { if (pending[k]) pending[k](); pending[k] = null; }
             for (const k of Object.keys(pendingInterim)) { if (pendingInterim[k]) pendingInterim[k](); pendingInterim[k] = null; }
             mesh.geometry.dispose();

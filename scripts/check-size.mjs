@@ -89,9 +89,20 @@ const MB = 1e6, KB = 1e3;
 // of it at once. So the tiers count what opening the page takes, and what the sky view adds has a line and a budget of
 // its own (SKY_ENTRIES: these modules and all that only they lead to; an idle globe fetches them ahead). Together medium
 // is over the owner's 6 MB line, opening it is not: both numbers are printed, so nobody has to take that on trust.
+// 2026-12-27, later: the owner asked for a look of its own for every weather (rain that bends the light, dark fog, an arctic
+// winter, a painted noon). To keep opening the page under 6 MB the clouds and the rain (render/weather.js, cloudscape.js and
+// their GLSL, ≈ 90 KB) no longer load with it but with the sky view: its line goes from 480 to 640 KB, of which 90 only moved
+// (≈ 218 KB gzipped with all of it: noon, low sun, overcast, rain, fog and winter).
+// The same day: rain that falls drop by drop and wets what it falls on (render/rainfall.js, the wet street in scenery.glsl.js),
+// ≈ 25 KB raw, 9 KB gzipped: 660 KB.
+// The same day, last: thunderstorms and rainbows (render/storm.js, bow.glsl.js, ≈ 41 KB), the aurora over the land (render/aurora-sky.js,
+// ≈ 36 KB) and breaking waves (geo/surf.js, waves.js, render/sea.js, ≈ 62 KB), asked for by the owner: measured 801 KB, ≈ 286 KB
+// gzipped, budget + ~2.5 %. The waves load with the first open shore only.
+// 2026-12-27, after the review: which shores are open at all, a mirror that draws lights out long, rain on water, a winter counted from its real
+// days: measured 844 KB (≈ 301 KB gzipped), budget 865 KB.
 export const TIER_BUDGETS = { low: 5550 * KB, medium: 5990 * KB, high: 8 * MB };
-export const SKY_ENTRIES = ['js/render/scenery.js', 'js/geo/weather.js', 'js/audio/soundscape.js'];
-export const SKY_BUDGET = 480 * KB;
+export const SKY_ENTRIES = ['js/render/scenery.js', 'js/render/weather.js', 'js/render/aurora-sky.js', 'js/geo/weather.js', 'js/audio/soundscape.js'];
+export const SKY_BUDGET = 865 * KB;
 /** Tiers that are measured and printed but have no budget (max: a deliberate, manual choice). */
 export const INFO_TIERS = ['max'];
 // The max tier's 8192 px maps (≈ 15.2 MB) ship with the site; 32 MB keeps headroom (Pages allows 1 GB).
@@ -106,6 +117,11 @@ export const FILE_BUDGETS = {
     'data/tle.json': 4 * KB,
     // The deep-sky showpieces (scripts/build-dso.mjs; fetched after boot, precached by sw.js).
     'data/dso.json': 16 * KB,
+    // How long snow and sea ice lie (scripts/build-seasons.mjs; fetched after boot, precached by sw.js).
+    'data/seasons.png': 40 * KB,
+    // Which files hold the building heights of the cities the app knows (scripts/build-heights-index.mjs; fetched in sky view where there are such heights; about 38 KB gzip).
+    'data/heights.json': 96 * KB,
+    'data/footprints-head.bin': 17 * KB,
     // Star designations and parallaxes (scripts/build-sky.mjs; fetched on the first star selection, precached).
     'data/starinfo.json': 160 * KB,
     // The max tier's deeper stars (scripts/build-stars.mjs; fetched on max only, outside every tier budget).
