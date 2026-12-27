@@ -652,7 +652,7 @@ export function createGround(rc, deps = {}) {
         retryScenery() { scenery?.retry(); if (!scenery) syncScenery(); },
         /**
          * The real surroundings: {state: 'off'|'loading'|'ready'|'none', problem: null or what could not be had
-         * ('offline', 'saver', 'none', 'map', 'terrain', 'colour'), maxEyeM, counts, look, shown, revealing, serial}.
+         * ('offline', 'saver', 'none', 'map', 'terrain', 'colour'), maxEyeM, counts, look, shown, revealing, warming, serial}.
          */
         get scenery() {
             status.counts = scenery?.counts ?? null;
@@ -660,6 +660,7 @@ export function createGround(rc, deps = {}) {
             status.shown = !!scenery && scenery.veil > 0;
             status.groundM = scenery ? scenery.groundM : null;
             status.revealing = !!scenery && scenery.revealing;
+            status.warming = !!scenery && scenery.warming;
             status.serial = scenery ? scenery.serial : 0;
             return status;
         },

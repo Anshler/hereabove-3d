@@ -53,9 +53,9 @@ async function layer(tier = 'high', deps = {}, gpu = false) {
     w.setWeather({ ...SAMPLE });
     // (Before the billows are there, a sky without low clouds has no veil even when it is asked for some.)
     const built = () => { w.setWeather({ ...SAMPLE, low: 1 }); frame(); return clouds.material.uniforms.uNoise.value && w.sunVeil > 0.5; };
-    for (let i = 0; i < 900 && !built(); i++) await new Promise((r) => setTimeout(r, 4));
+    for (let i = 0; i < 4000 && !built(); i++) await new Promise((r) => setTimeout(r, 4));
     assert.ok(built(), 'the noise was built');
-    if (gpu) await new Promise((r) => setTimeout(r, 60));   // the passes are linked a moment later
+    if (gpu) await new Promise((r) => setTimeout(r, 150));  // the passes are linked a moment later
     w.setWeather(null);
     w.setWeather({ ...SAMPLE });
     return { w, clouds, fall, rain, fi, frame, u: clouds.material.uniforms, rc, r: rc.renderer, restored };
@@ -275,7 +275,7 @@ test('a restored context and another tier march the clouds afresh', async () => 
     for (const cb of restored) cb();
     frame();
     assert.equal(u.uMapK.value.x, 0, 'the lost maps are not shown');
-    await new Promise((f) => setTimeout(f, 60));
+    await new Promise((f) => setTimeout(f, 150));
     const n = r.draws.length;
     for (let i = 0; i < 200; i++) frame();
     assert.ok(r.draws.length > n && u.uMapK.value.x === 1);

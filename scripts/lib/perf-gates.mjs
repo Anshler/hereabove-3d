@@ -104,8 +104,10 @@ export async function perfProbe({ windowMs, quietMs = 1500, settleMs = 90000, sh
     if (!R || !R.rc || !R.loop || !R.rig) return { error: 'no render context (text mode?)' };
     const c = A.clock;
     const frames = () => A.stats().frames;
-    // (A place still being asked for ends in one more frame, whatever the answer.)
-    const asked = () => R.mods?.ground?.scenery?.state === 'loading';
+    // (A place still being asked for ends in one more frame, whatever the answer; and its programs are drawn once each when they are linked,
+    // which a slow machine gets round to only long after the view stands still.
+    // The maps that come after the first picture redraw it, too.)
+    const asked = () => { const s = R.mods?.ground?.scenery, t = R.textures?.progress?.(); return (!!s && (s.state === 'loading' || s.warming === true)) || (!!t && t.loaded < t.total); };
     const ssDone = () => { const s = R.loop.supersample; return !(s && s.cap > 1) || s.samples >= s.cap; };
     const counts = () => { const s = A.stats(); return { programs: s.programs, drawCalls: s.drawCalls }; };
     const settle = async () => {
@@ -147,7 +149,10 @@ export async function perfProbe({ windowMs, quietMs = 1500, settleMs = 90000, sh
         // twinkling tier never goes quiet: it gets a few seconds instead.
         const tq = performance.now();
         while (performance.now() - tq < settleMs && !ssDone()) await sleep(100);
-        if (twinkling.includes(A.tier)) await sleep(4500);
+        if (twinkling.includes(A.tier)) {
+            while (performance.now() - tq < settleMs && asked()) await sleep(100);
+            await sleep(4500);
+        }
         else await settle();
         out.sky = counts();
         const marks = [];

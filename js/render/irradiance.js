@@ -126,6 +126,7 @@ export function createIrradiance(rc, uniforms) {
                 name: 'scenery.gi', glslVersion: THREE.GLSL3, uniforms: Object.assign(own, uniforms), vertexShader: VERT, fragmentShader: FRAG,
                 defines: { SHADOW_STEPS: 0, AIR_STEPS: 0, SUN_TAPS: 1, GI: 1, GI_PASS: 1, RAYS: RAYS[tier] ?? RAYS.medium }, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false,
             });
+            material.userData.offscreen = true;              // (context.js compile)
             quad = new FullScreenQuad(material);
         }
         return material;

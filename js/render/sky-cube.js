@@ -96,6 +96,7 @@ export function createSkyCube(rc, { sky, ground }) {
         name: 'ground.cube', uniforms: plain.uniforms, vertexShader: plain.vertexShader, fragmentShader: plain.fragmentShader,
         defines: { ...plain.defines, TO_CUBE: '' }, side: THREE.BackSide, depthWrite: false, depthTest: false,
     });
+    into.userData.offscreen = true;                          // (context.js compile)
     const make = (mesh, material, shown) => {
         const rt = new THREE.WebGLCubeRenderTarget(SIZE, { type: THREE.HalfFloatType, generateMipmaps: false, minFilter: THREE.LinearFilter, depthBuffer: false });
         const scene = new THREE.Scene(), copy = new THREE.Mesh(mesh.geometry, material), cam = new THREE.CubeCamera(0.01, 2000, rt);
@@ -122,9 +123,9 @@ export function createSkyCube(rc, { sky, ground }) {
         ready = false;
         if (!r?.compile || !r.setRenderTarget) return;
         const old = r.getRenderTarget(), programs = [];
-        r.setRenderTarget(skyC.rt);
         try {
             for (const m of [skyC.copy.material, into, skyC.shown, mistC.shown, ...also]) {
+                r.setRenderTarget(rc.direct && (m === skyC.shown || m === mistC.shown) ? null : skyC.rt);      // (those two are the picture)
                 stand.material = m;
                 r.compile(stand, eye);
                 programs.push(r.properties.get(m).currentProgram);

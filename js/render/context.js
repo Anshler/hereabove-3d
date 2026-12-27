@@ -632,7 +632,8 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
     /**
      * What compile() covers, as [root, camera, scene, toCanvas, …]: the scene (and the overlay) drawn
      * into the post chain's input target (the canvas on the direct path), then each pass material
-     * (postfx passMaterials) on the stand-in quad, which is the root and the scene in one.
+     * (postfx passMaterials) on the stand-in quad, which is the root and the scene in one. What only ever draws into a target of
+     * its own (material.userData.offscreen: shadow maps, cubes, the clouds' passes) is compiled for one, also where the scene goes to the canvas.
      * @param {boolean} perObject one entry per object with a material instead of one per scene
      */
     function compileUnits(perObject) {
@@ -641,19 +642,21 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         const scenes = overlay ? [[scene, camera], [overlay.scene, overlay.camera]] : [[scene, camera]];
         for (const [sc, cam] of scenes) {
             if (!perObject) units.push(sc, cam, sc, toCanvas);
-            else sc.traverse((o) => { if (o.material) units.push(o, cam, sc, toCanvas); });
+            else sc.traverse((o) => { if (o.material) units.push(o, cam, sc, toCanvas && !o.material.userData?.offscreen); });
         }
         const pass = postfx?.passMaterials?.() ?? [];
         for (let i = 0; i < pass.length; i += 2) units.push(pass[i], null, null, pass[i + 1]);
         return units;
     }
 
+    /** Stands for any target where there is no post chain. */
+    let aside = null;
     /** renderer.compile for one unit at its target; a material unit compiles on the stand-in quad. */
     function compileUnit(units, i, run) {
         const prev = renderer.getRenderTarget();
         const q = units[i + 1] ? null : passQuad();
         try {
-            renderer.setRenderTarget(units[i + 3] ? null : postfx?.inputTarget ?? null);
+            renderer.setRenderTarget(units[i + 3] ? null : postfx?.inputTarget ?? (aside ??= new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false })));
             if (q) {
                 q.mesh.material = units[i];
                 return run(q.mesh, q.camera, q.mesh);
@@ -717,7 +720,7 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         };
         const pending = [];
         try {
-            const units = compileUnits(false);
+            const units = compileUnits(!postfx?.inputTarget);
             for (let i = 0; i < units.length; i += 4) pending.push(compileUnit(units, i, run));
         } finally {
             for (const o of hidden) o.visible = false;
@@ -971,6 +974,8 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         setMood,
         setRain,
         renderRain,
+        /** True where the scene is drawn straight to the canvas (no post chain: the low tier). */
+        get direct() { return !postfx?.inputTarget; },
         /** True when the post chain draws the rain, over the finished picture. */
         get rains() { return postfx?.rains === true; },
         /** The surroundings' mood object (k: 0…1 on screen), or null. */

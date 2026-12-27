@@ -62,6 +62,7 @@ export function createSunShadow(rc, uniforms) {
                 name: `${from.name}.cast`, uniforms: from.uniforms, vertexShader: from.vertexShader, fragmentShader: frag ?? CAST_FRAG,
                 defines: { ...from.defines, CAST: '' }, side: THREE.DoubleSide, toneMapped: false,
             });
+            m.userData.offscreen = true;                     // (context.js compile)
             materials.set(from, m);
         }
         return m;

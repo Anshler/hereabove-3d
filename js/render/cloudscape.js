@@ -133,6 +133,7 @@ export function createCloudscape(rc, { field, heaps, far, key, onBegin }) {
     });
     const march = mat('march', MARCH_FRAG), farMat = mat('far', MARCH_FRAG, { TURRETS: NEAR_N }), shadeMat = mat('shade', SHADE_FRAG), raysMat = mat('rays', RAYS_FRAG);
     const mats = [march, farMat, shadeMat, raysMat], mine = new Float32Array(far.a.length);
+    for (const m of mats) m.userData.offscreen = true;       // (context.js compile)
     const quad = new FullScreenQuad(march);
     const target = (w, h, name) => {
         const t = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, stencilBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });

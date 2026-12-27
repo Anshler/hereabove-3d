@@ -57,6 +57,11 @@ test('nothing drawn into a cube is compiled in the frame that needs it, and the 
     done = false;
     back();
     assert.ok(!cube.ready && compiled.length === 10, 'a restored context compiles them again');
+    // On the low tier the picture goes to the canvas: the two that show the cubes are compiled for that, and nothing twice.
+    rc.direct = true;
+    back();
+    assert.deepEqual(compiled.slice(10).filter(([, into]) => !into).map(([n]) => n).sort(), ['ground.mist.look', 'ground.sky.look']);
+    assert.ok(cube.standIns.children.find((m) => m.material.name === 'ground.cube').material.userData.offscreen, 'context.js compiles it for a target, too');
     cube.dispose();
     assert.equal(back, null);
 });
@@ -64,4 +69,12 @@ test('nothing drawn into a cube is compiled in the frame that needs it, and the 
 test('at the horizon each side of the mist reads its own texels', () => {
     const cube = fs.readFileSync(new URL('../js/render/sky-cube.js', import.meta.url), 'utf8');
     assert.match(cube, /vec3 from = d \+ uUp \* \(\(h < 0\.0 \? min\(h, -EDGE\) : max\(h, EDGE\)\) - h\);\s*gl_FragColor = vec4\(\(texture\(uCube, from\)\.rgb \+ uFlash\.rgb \* uDisplay \* [^;]+\) \* a, a\);/);
+});
+
+test('what only draws into a target of its own says so, and is compiled and first drawn for one', () => {
+    const src = (f) => fs.readFileSync(new URL(`../js/render/${f}`, import.meta.url), 'utf8');
+    for (const f of ['sunshadow.js', 'irradiance.js', 'cloudscape.js', 'sky-cube.js']) assert.match(src(f), /\.userData\.offscreen = true;/, f);
+    assert.match(src('context.js'), /units\.push\(o, cam, sc, toCanvas && !o\.material\.userData\?\.offscreen\)/);
+    assert.match(src('context.js'), /const units = compileUnits\(!postfx\?\.inputTarget\);/, 'object by object where the scene goes to the canvas');
+    assert.match(src('scenery.js'), /if \(o\.material && !\(rc\.direct && o\.material\.userData\.offscreen\)\) dry\.push\(o\);/);
 });

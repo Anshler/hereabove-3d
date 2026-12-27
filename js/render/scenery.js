@@ -150,7 +150,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     standIns.add(new THREE.Mesh(new THREE.BufferGeometry(), terrainMat), new THREE.Mesh(new THREE.BufferGeometry(), buildingMat),
         new THREE.Points(new THREE.BufferGeometry(), lampMat));
     group.add(standIns);
-    let warmP = Promise.resolve();
+    let warmP = Promise.resolve(), warming = false;
 
     /**
      * Further parts of the surroundings (plants, …), each its own module: `{object3d, standIns?, install(site),
@@ -965,15 +965,20 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         rehearse() { if (!worker) ensureWorker()?.postMessage({ op: 'rehearse' }); },
         /** Compiles the programs in the background; call once `object3d` is in the scene. */
         warm() {
+            warming = true;
             warmP = Promise.resolve(rc.compile?.({ paced: true, quiet: true })).catch(() => {}).then(() => {
                 // Linked is not ready: the driver finishes a program at its first draw. Each draws one triangle without
                 // any area, a few a frame.
-                standIns.traverse((o) => { if (o.material) dry.push(o); });
+                // (Not what draws into a target of its own while the picture goes to the canvas: that would be another program.)
+                standIns.traverse((o) => { if (o.material && !(rc.direct && o.material.userData.offscreen)) dry.push(o); });
+                warming = false;
                 rc.invalidate();
             });
         },
         /** The materials that draw into the shadow map (sky-cube.js link: into a target, not to the canvas). */
         casts,
+        /** Its programs are still being linked or drawn for the first time. */
+        get warming() { return warming || dry.length > 0 || rehearsed; },
         object3d: root, want, setLight, setWeather, setEye, update, setQuality, dispose,
         get state() { return state; },
         get maxEyeM() { return maxEyeM; },
