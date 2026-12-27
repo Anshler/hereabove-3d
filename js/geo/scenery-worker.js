@@ -3,21 +3,27 @@
  * (geo/scenery.js) and answers skyline requests as the viewer rises. Started by render/scenery.js the
  * first time it is needed.
  *
- * In:  {op:'site', id, lat, lon, tier, offline?, whole?} · {op:'skyline', id, eyeM} · {op:'cancel'}
+ * In:  {op:'site', id, lat, lon, tier, offline?, whole?, exact?, home?} · {op:'skyline', id, eyeM, at?} · {op:'cancel'}
  * Out: {id, building:true} (it hears nothing until the site is there; with shore:true once waves are found to come there) · {id, site, skyline, hills, missing, partial} ·
  *      {id, eyeM, skyline} · {id, error}; typed arrays are
  *      transferred, except the terrain positions and wall plans kept here for the skyline. `missing`: what
- *      could not be had, of 'map' | 'terrain' | 'feet' | 'colour' | 'tall' (empty: all of it). `partial`: only the neighbourhood,
- *      the whole site follows under the same id (never with `whole`, when the place is on screen already).
+ *      could not be had, of 'map' | 'terrain' | 'stretch' (either, only farther off) | 'feet' | 'colour' | 'tall' (empty: all of it). `partial`: only the neighbourhood,
+ *      the whole site follows under the same id (never with `whole`, when the place is on screen already). `exact`: one stands at lat, lon itself,
+ *      not at the finest spot near by; `home`: site.home of the site one steps from (geo/scenery.js buildSite), or what an address has kept of it; null on arrival.
+ *
+ * A place's decoded tiles stay here until another asks for others: one a few steps away, or another quality of the same one,
+ * fetches and decodes only what it has not (geo/tile-store.js), and is built whole at once where that takes no more than a second.
+ * Nobody stepping on for a while, they go.
  * @module geo/scenery-worker
  */
-import { LAYERS, TAGS, SHORTBREAD, tilePlan, firstTiles, decodeTerrarium, doubled, fromShortbread, openWater, buildSite, skyline } from './scenery.js';
+import { LAYERS, TAGS, SHORTBREAD, tilePlan, firstTiles, lacking, decodeTerrarium, doubled, fromShortbread, openWater, buildSite, skyline } from './scenery.js';
 import { decodeTile } from './mvt.js';
 import { inflate } from './pmtiles.js';
 import { createLoader, NoTile } from './scenery-source.js';
-import { inHeights, mayLack } from './found.js';
+import { heightSpots, inHeights, mayLack } from './found.js';
 import { HORIZON_SAMPLES } from './horizon.js';
 import { detailTile } from './detail.js';
+import { createTileStore } from './tile-store.js';
 
 /** Room for the neighbourhood's own tiles at once; few enough that on a slow line the far ones do not starve them. */
 const PARALLEL = 16;
@@ -30,8 +36,12 @@ const COLOUR_GRACE_MS = 2500;
 const EXTRA_WAIT_MS = 3000, EXTRA_MOST_MS = 9000;
 /** The found buildings' layer, and what is read of each. */
 const FEET_LAYER = 'goog_msft_osm_building_footprints', FEET = new Set([FEET_LAYER]), FEET_TAGS = new Set(['bf_source', 'confidence']);
-let current = null;      // {id, terrain, edges}
+/** What the skylines are made of, of the last two places built: whoever takes a step stands in the one while the other is made ready. {id, terrain, edges}, the newest last. */
+const sites = [];
 let abort = null;
+/** What the last whole place took to build (ms), and up to where the next one, all of whose tiles are here, needs no neighbourhood first. */
+let lastMs = Infinity;
+const AT_ONCE_MS = 1000;
 /** The street texture goes out once, with the first site. */
 let sent = false;
 
@@ -65,6 +75,15 @@ const READ = {
     },
 };
 
+/** The decoded tiles of the place built last, and of the one being loaded. */
+const store = createTileStore();
+/** How long (ms) they wait for the next step: they are tens of megabytes, and decoded again in a third of a second. Less where memory is short. */
+const KEEP_MS = 180e3, KEEP_SMALL_MS = 30e3;
+let letGo;
+function keepTiles(tier) {
+    clearTimeout(letGo);
+    letGo = setTimeout(() => store.clear(), tier === 'low' || /** @type {any} */ (navigator).deviceMemory <= 4 ? KEEP_SMALL_MS : KEEP_MS);
+}
 /** The found buildings and heights of the last few places: another quality of a place asks for them again at once. */
 const kept = new Map();
 function keepFor(key, signal, make) {
@@ -77,6 +96,8 @@ function keepFor(key, signal, make) {
     if (kept.size > 24) kept.delete(kept.keys().next().value);
     return e.p;
 }
+/** Where on this walk heights were asked for beside the steps (geo/found.js heightSpots). */
+let ahead = [];
 /** The signal of what is here already: leaving the place it was loaded for takes nothing away. */
 const NEVER = new AbortController().signal;
 
@@ -85,26 +106,35 @@ const NEVER = new AbortController().signal;
  * `plan.feet` and `plan.tall` are extras: a place is whole without them, and does not wait for them for ever.
  * @param {() => void} onFirst the neighbourhood is there, with its extras
  */
-async function load(plan, { lat, lon }, first, loader, signal, onFirst) {
+async function load(plan, { lat, lon, home }, first, loader, signal, onFirst) {
     const mid = (list) => {
         const x = list.reduce((s, t) => s + t.x, 0) / list.length, y = list.reduce((s, t) => s + t.y, 0) / list.length;
         return list.slice().sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
     };
-    const kinds = ['vec', 'dem', 'sat'].map((k) => [...mid(plan[k])].map((t) => [k, t]));
+    // (What is here from the last place is not asked for again.)
+    const lacks = (list) => list.filter((t) => !store.has(t)), kinds = ['vec', 'dem', 'sat'].map((k) => lacks(mid(plan[k])).map((t) => [k, t]));
     const jobs = kinds.flat().filter(([, t]) => first.has(t)).concat(kinds.flat().filter(([, t]) => !first.has(t)));
-    let next = 0, shapes = plan.vec.length + plan.dem.length, shaped, begin = [...first].filter((t) => !plan.feet.includes(t)).length, over = false;
+    let next = 0, shapes = lacks(plan.vec).length + lacks(plan.dem).length, shaped, begin = jobs.filter(([, t]) => first.has(t)).length, over = false;
     const ready = new Promise((resolve) => { shaped = resolve; });
     // The extras come beside the queue, or the far tiles would hold them up.
-    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), extra = (first1) => plan.feet.filter((t) => first.has(t) === first1).map(async (t) => {
-        try { Object.assign(t, await keepFor(`${t.z}/${t.x}/${t.y}`, signal, () => loader.get('feet', t, READ.feet, signal, first1 ? 'auto' : 'low'))); } catch (err) { t.none = err instanceof NoTile; t.lost = !t.none; }
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms)), extra = (first1) => lacks(plan.feet).filter((t) => first.has(t) === first1).map(async (t) => {
+        try { store.put('feet', t, await keepFor(`${t.z}/${t.x}/${t.y}`, signal, () => loader.get('feet', t, READ.feet, signal, first1 ? 'auto' : 'low'))); } catch (err) { t.none = err instanceof NoTile; t.lost = !t.none; if (t.none) store.put('feet', t, { none: true }); }
     });
-    const tall = plan.heights ? keepFor(`${lat.toFixed(3)},${lon.toFixed(3)}`, signal, () => loader.heights(lat, lon, signal)).then((g) => { plan.tall = g; }, () => { /* `missing` says so */ }) : null;
+    // (One walk, one set of heights: no house grows or shrinks with a step. The spots they are about, and what came: null where there are none.)
+    const spots = plan.heights ? heightSpots(home?.tall, home?.judged ? ahead : [], lat, lon) : { now: [], ahead: [] }, grid = (at, i, s) => keepFor(String(at), s, () => loader.heights(...at, s)).then((g) => { plan.tall[i] = g; }, () => { /* `missing` says so */ });
+    ahead = spots.ahead;
+    plan.tallAt = [...spots.now, ...ahead];
+    plan.tall = plan.tallAt.map(() => undefined);
+    const tall = plan.heights ? Promise.all(spots.now.map((at, i) => grid(at, i, signal))) : null;
+    ahead.forEach((at, i) => { grid(at, spots.now.length + i, NEVER); });
     const t0 = performance.now(), took = plan.took = {}, at = (k) => () => { took[k] = Math.round(performance.now() - t0); };
     // Where the map is likely whole nobody is asked for more; elsewhere at once, or when the map has shown itself thin.
     let mapped;
-    const ask = inHeights(lat, lon) ? Promise.resolve(true) : new Promise((r) => { mapped = r; }).then(() => mayLack({ lat, lon, vec: plan.vec.filter((t) => first.has(t)) }));
+    // (One walk, one answer: no house comes or goes with a step.)
+    const ask = home?.feet !== undefined ? Promise.resolve(home.feet) : inHeights(lat, lon) ? Promise.resolve(true) : new Promise((r) => { mapped = r; }).then(() => mayLack({ lat, lon, vec: plan.vec.filter((t) => first.has(t)) }));
+    ask.then((y) => { plan.asked = y; });
     const near = ask.then((y) => (y ? Promise.all(extra(true)).then(at('feet')) : null)), extras = Promise.all([near, tall?.then(at('tall'))]);
-    let maps = plan.vec.filter((t) => first.has(t)).length;
+    let maps = lacks(plan.vec).filter((t) => first.has(t)).length;
     const start = async () => {
         const inTime = await Promise.race([extras.then(() => true), wait(EXTRA_WAIT_MS)]);
         // (A tile that stalled may come when the whole place has gone out already.)
@@ -115,15 +145,19 @@ async function load(plan, { lat, lon }, first, loader, signal, onFirst) {
         while (next < jobs.length && !signal.aborted) {
             const [kind, tile] = jobs[next++];
             try {
-                Object.assign(tile, await loader.get(kind, tile, READ[kind], signal));
+                store.put(kind, tile, await loader.get(kind, tile, READ[kind], signal));
             } catch (err) {
                 tile.none = err instanceof NoTile;
+                if (tile.none) store.put(kind, tile, { none: true });
             }
             if (kind === 'vec' && first.has(tile) && --maps === 0) mapped?.();
             if (first.has(tile) && --begin === 0) { at('core')(); start(); }
             if (kind !== 'sat' && --shapes === 0) shaped();
         }
     }));
+    if (!maps) mapped?.();
+    if (!begin) { at('core')(); start(); }
+    if (!shapes) shaped();
     await Promise.race([all, ready.then(() => wait(COLOUR_GRACE_MS))]);
     await Promise.race([Promise.all([extras, more]), wait(EXTRA_MOST_MS)]);
     over = true;
@@ -131,23 +165,37 @@ async function load(plan, { lat, lon }, first, loader, signal, onFirst) {
 
 /** Sends a built site off: its arrays go over whole, the skyline's own data stays. */
 function send(id, s, missing, partial) {
-    current = { id, groundM: s.groundM, terrain: { pos: s.terrain.pos.slice(), A: s.terrain.A, K: s.terrain.K }, edges: s.buildings?.edges ?? null };
+    if (sites.at(-1)?.id === id) sites.pop();
+    const current = { id, groundM: s.groundM, terrain: { pos: s.terrain.pos.slice(), A: s.terrain.A, K: s.terrain.K }, edges: s.buildings?.edges ?? null };
+    sites.push(current);
+    if (sites.length > 2) sites.shift();
     if (s.buildings) delete s.buildings.edges;
     const alt = skyline(current, 1.7, new Float32Array(HORIZON_SAMPLES));
     const hills = skyline({ ...current, edges: null }, 1.7, new Float32Array(360));
     const buffers = new Set([alt.buffer, hills.buffer, s.lamps.buffer, s.soak.buffer, ...(s.walls ? [s.walls.buffer] : [])]);
-    const parts = [s.terrain, s.buildings, s.near, s.far, s.town?.solid, s.town?.fine, s.flora?.cards, s.flora?.cast, s.flora?.wood, s.coast, s.coast?.mesh];
+    const parts = [s.terrain, s.buildings, s.near, s.far, s.town?.solid, s.town?.fine, s.flora?.cards, s.flora?.cast, s.flora?.wood, s.coast, s.coast?.mesh, s.open];
     for (const part of parts) for (const v of Object.values(part ?? {}).flat()) if (ArrayBuffer.isView(v)) buffers.add(v.buffer);
     if (!sent) { s.detail = detailTile(); buffers.add(s.detail.buffer); sent = true; }
     postMessage({ id, site: s, skyline: alt, hills, missing, partial }, [...buffers]);
 }
 
-async function site({ id, lat, lon, tier, offline, whole }) {
+/** What the next steps must know of this site's buildings: whether more were asked for than the map has, and whose heights they stand by. */
+function remember(home, { asked, heights, tall, tallAt }) {
+    home.feet = asked;
+    if (heights) home.tall = tallAt.filter((_, i) => tall[i] !== undefined);
+}
+
+async function site({ id, lat, lon, tier, offline, whole, exact = false, home = null }) {
     abort?.abort();
     const mine = abort = new AbortController();
     const plan = tilePlan(lat, lon, tier);
     if (!plan) throw new Error('no tiles here');
-    const loader = createLoader({ offline }), t0 = performance.now();
+    const loader = createLoader({ offline }), t0 = performance.now(), first = firstTiles(plan, lat, lon);
+    keepTiles(tier);
+    store.fill(plan);
+    // Nothing to wait for: the whole place is nearly as close as its neighbourhood, on a machine that builds quickly.
+    const here = (list) => list.every(store.has), asks = () => inHeights(lat, lon) || mayLack({ lat, lon, vec: plan.vec.filter((t) => first.has(t)) });
+    if (lastMs < AT_ONCE_MS && here(plan.vec) && here(plan.dem) && here(plan.sat) && (here(plan.feet) || !asks())) whole = true;
     // The neighbourhood is built and shown as soon as its own tiles are here, while the rest still downloads.
     let stand = null, was, all = false;
     // (What knows about shores comes with the first of them; and when it has found one, the sea is sent for at once.)
@@ -160,10 +208,11 @@ async function site({ id, lat, lon, tier, offline, whole }) {
         const surf = whole ? null : await surfOf();
         if (whole || all || mine.signal.aborted) return;
         postMessage({ id, building: true });
-        const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, first: true, surf });
+        const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, first: true, surf, exact, home });
         if (!s || !s.buildings) { postMessage({ id, building: false }); return; }
         stand = s.stand;
         was = s.shore;
+        remember(s.home, plan);
         s.counts.took = plan.took;
         s.counts.loadMs = Math.round(t1 - t0);
         s.counts.buildMs = Math.round(performance.now() - t1);
@@ -171,28 +220,28 @@ async function site({ id, lat, lon, tier, offline, whole }) {
         send(id, s, [], true);
     };
     plan.heights = tier !== 'low' && inHeights(lat, lon);
-    await load(plan, { lat, lon }, firstTiles(plan, lat, lon), loader, mine.signal, () => { onFirst().catch(() => { stand = null; was = undefined; postMessage({ id, building: false }); }); });
+    await load(plan, { lat, lon, home }, first, loader, mine.signal, () => { onFirst().catch(() => { stand = null; was = undefined; postMessage({ id, building: false }); }); });
     all = true;
     if (mine.signal.aborted) return;
-    const missing = [];
-    const lost = (l) => l.filter((t) => !t.none && !t.layers && !t.data).length;
-    if (lost(plan.vec) > plan.vec.length / 4) missing.push('map');
-    if (lost(plan.dem) > plan.dem.length / 4) missing.push('terrain');
+    const missing = lacking(plan, lat, lon, tier, !!home?.judged), lost = (l) => l.filter((t) => !t.none && !t.data).length;
     if (plan.feet.filter((t) => t.lost || (!t.none && !t.features)).length > plan.feet.length / 3) missing.push('feet');
     if (lost(plan.sat) > plan.sat.length / 2) missing.push('colour');
-    if (plan.heights && plan.tall === undefined) missing.push('tall');      // (failed, or not here yet; null: there are none)
+    if (plan.heights && plan.tall.every((g) => g === undefined)) missing.push('tall');      // (failed, or not here yet; null: there are none)
     // (A breath first: a place asked for meanwhile is heard before the long build.)
     await new Promise((r) => setTimeout(r, 0));
     const surf = await surfOf();
     if (mine.signal.aborted) return;
     postMessage({ id, building: true });                 // from here on no message is heard: a newer request replaces the worker
-    const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, stand, was, surf });
+    const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, stand, was, surf, exact, home });
     if (!s) throw new Error('no map data');
+    remember(s.home, plan);
+    lastMs = performance.now() - t1;
     s.counts.took = plan.took;
     s.counts.loadMs = Math.round(t1 - t0);
-    s.counts.buildMs = Math.round(performance.now() - t1);
+    s.counts.buildMs = Math.round(lastMs);
     s.counts.sources = loader.used;
     send(id, s, missing, false);
+    keepTiles(tier);
     await loader.keep();
 }
 
@@ -223,8 +272,8 @@ addEventListener('message', async ({ data }) => {
         if (data.op === 'site') await site(data);
         else if (data.op === 'rehearse') rehearse();
         else if (data.op === 'cancel') abort?.abort();
-        else if (data.op === 'skyline' && current?.id === data.id) {
-            const alt = skyline(current, data.eyeM, new Float32Array(HORIZON_SAMPLES));
+        else if (data.op === 'skyline' && sites.some((s) => s.id === data.id)) {
+            const alt = skyline(sites.find((s) => s.id === data.id), data.eyeM, new Float32Array(HORIZON_SAMPLES), data.at ?? null);
             postMessage({ id: data.id, eyeM: data.eyeM, skyline: alt }, [alt.buffer]);
         }
     } catch (err) {

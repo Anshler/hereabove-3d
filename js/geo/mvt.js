@@ -71,8 +71,12 @@ function readValue(r) {
     return v;
 }
 
+/** Where a feature's rings and a ring's numbers are gathered: pushed into arrays of their own they would take twice the room they fill. */
+const RINGS = [], RING = [];
+
 function readFeature(r, keys, values, extent, only) {
-    const f = { type: 0, tags: {}, rings: [] };
+    const f = { type: 0, tags: {}, rings: RINGS };
+    let rings = 0, n1 = 0;
     while (r.p < r.end) {
         const k = r.varint();
         if (k >> 3 === 2) {
@@ -86,7 +90,7 @@ function readFeature(r, keys, values, extent, only) {
         } else if (k >> 3 === 3) f.type = r.varint();
         else if (k >> 3 === 4) {
             const s = r.sub();
-            let x = 0, y = 0, ring = null;
+            let x = 0, y = 0;
             while (s.p < s.end) {
                 const c = s.varint(), id = c & 7;
                 if (id === 7) continue;                      // ClosePath
@@ -94,12 +98,16 @@ function readFeature(r, keys, values, extent, only) {
                     const a = s.varint(), b = s.varint();
                     x += a % 2 ? -(a + 1) / 2 : a / 2;
                     y += b % 2 ? -(b + 1) / 2 : b / 2;
-                    if (id === 1) f.rings.push(ring = []);
-                    ring?.push(x / extent, y / extent);
+                    if (id === 1 && n1) { RINGS[rings++] = RING.slice(0, n1); n1 = 0; }
+                    if (id !== 1 && !n1) continue;
+                    RING[n1++] = x / extent;
+                    RING[n1++] = y / extent;
                 }
             }
         } else r.skip(k & 7);
     }
+    if (n1) RINGS[rings++] = RING.slice(0, n1);
+    f.rings = RINGS.slice(0, rings);
     return f;
 }
 
@@ -133,6 +141,7 @@ export function decodeTile(bytes, want, only = null) {
         }
         if (want.has(name)) for (const f of features) out[name].push(readFeature(f, keys, values, extent, only));
     }
+    RINGS.length = 0;
     return out;
 }
 

@@ -15,12 +15,11 @@
 
 import { h, on, setAttr, trapFocus, menu, rovingKeys } from './dom.js';
 import { icon, swapIcon } from './icons.js';
-import { mountPostcard } from './postcard.js';
-import { mountVideo } from './video.js';
+import { lazyPart } from './lazy.js';
 import { mountExpose, EXPOSE_PRESETS } from './expose.js';
 import { mountSkyTools, canPointAtSky, isDarkSite, toggleDarkSky } from './sky-tools.js';
 import { offerNow, install } from './install.js';
-import { TIER_NAME } from './layers.js';
+import { TIER_NAME } from './layer-list.js';
 import { solarFilter } from '../astro/photometry.js';
 import { load as loadPref, save as savePref } from '../core/prefs.js';
 import { imaginedWeather } from '../core/store.js';
@@ -38,7 +37,7 @@ const TOOLS_NAME = { orbit: N_('Tools for the globe'), map: N_('Tools for the ma
  * Mounts the toolbar.
  * @param {HTMLElement} root `.viewbar`
  * @param {any} ctx UiCtx (with ui.modes)
- * @returns {{destroy(): void}}
+ * @returns {{warm(): Promise<void>, destroy(): void}}
  */
 export function mountViewSwitch(root, ctx) {
     const { store, ui, bus } = ctx;
@@ -149,9 +148,9 @@ export function mountViewSwitch(root, ctx) {
             // Inside the click, so the system share sheet keeps its user activation.
             { icon: 'link', name: t('Share link with this weather'), detail: t('Whoever opens it sees the imagined weather too'), hidden: () => imaginedWeather(st()) === 'real', run: () => share({ weather: true }) },
             { icon: 'link', name: t('Share link'), detail: () => (gl() ? t('Opens exactly this view: place, time, camera and layers') : t('Opens this place and time')), kbd: 'S', run: () => share() },
-            { icon: 'postcard', name: t('Postcard…'), detail: t('A designed image of this view, ready to post'), run: () => postcard.open() },
+            { icon: 'postcard', name: t('Postcard…'), detail: t('A designed image of this view, ready to post'), run: () => ui.openPostcard() },
             { icon: 'video', name: t('Time-lapse video…'), detail: t('A clip of a day here, a night of turning stars or the 2027 eclipse'),
-                hidden: () => !gl(), run: () => videoDlg.open() },
+                hidden: () => !gl(), run: () => ui.openVideo() },
         ],
     });
 
@@ -260,7 +259,7 @@ export function mountViewSwitch(root, ctx) {
         fadeTimer = setTimeout(() => fade.classList.remove('is-on'), 220);
     };
     offs.push(store.subscribe((s) => s.view?.mode, flashFade));
-    offs.push(store.subscribe((s) => s.observer, flashFade));
+    offs.push(store.subscribe((s) => s.observer, (_o, _prev, _st, source) => { if (source !== 'step') flashFade(); }));      // (a step dissolves by itself)
 
     // ---------------------------------------------------------------- share
     const urlInput = h('input', { class: 'input input--url', type: 'text', readonly: true, 'aria-label': t('Link to this view'), spellcheck: 'false' });
@@ -317,14 +316,20 @@ export function mountViewSwitch(root, ctx) {
     }
     ui.share = () => share();
 
-    const postcard = mountPostcard(host, ctx);
-    ui.openPostcard = (opts) => postcard.open(opts);
-    const videoDlg = mountVideo(host, ctx);
-    ui.openVideo = () => videoDlg.open();
-    const subs = [mountExpose(ctx, { savePhoto: (caption) => postcard.open({ mode: 'photo', caption }) }), mountSkyTools(ctx), tools, shareMenu, moreMenu, postcard, videoDlg];
+    // The dialogs come with their first use (ui/lazy.js).
+    const postcard = lazyPart(() => import('./postcard.js').then((m) => m.mountPostcard(host, ctx)), { bus, name: 'the postcard' });
+    ui.openPostcard = (opts) => postcard.use((p) => p.open(opts));
+    const videoDlg = lazyPart(() => import('./video.js').then((m) => m.mountVideo(host, ctx)), { bus, name: 'the video dialog' });
+    ui.openVideo = () => videoDlg.use((p) => p.open());
+    const subs = [mountExpose(ctx, { savePhoto: (caption) => ui.openPostcard({ mode: 'photo', caption }) }), mountSkyTools(ctx), tools, shareMenu, moreMenu, postcard, videoDlg];
     sync();
 
     return {
+        /** Fetches the dialogs ahead of their first use. */
+        async warm() {
+            await postcard.warm();
+            await videoDlg.warm();
+        },
         destroy() {
             offs.forEach((off) => off());
             subs.forEach((x) => x.destroy());

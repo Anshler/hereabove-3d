@@ -128,7 +128,7 @@ test('the real surroundings share the ground\'s light, load on demand and only w
     assert.match(groundJs, /import\('\.\/scenery\.js'\)/);
     assert.match(groundJs, /const wish = inSky && layerOn && !marsHost && [^;]*, need = wish && online;/);
     // The tier picks the shader variants, so it is set before they compile in the background (else the first draw links them: 1 s).
-    assert.match(groundJs, /scenery\.setQuality\(cfg\);[^\n]*\n\s*group\.add\(scenery\.object3d\);\s*clouds\?\.\(\)\?\.standIn\(\);\s*[^\n]*createSkyCube[^\n]*standIns\);\s*scenery\.warm\(\);/);
+    assert.match(groundJs, /scenery\.setQuality\(cfg\);[^\n]*\n\s*group\.add\(scenery\.object3d\);\s*stepper = walks\.createSteps\([^\n]*\n\s*clouds\?\.\(\)\?\.standIn\(\);\s*[^\n]*createSkyCube[^\n]*standIns\);\s*scenery\.warm\(\);/);
     // Depth: the scenery fills the front of the range, before anything the sky wrote (z/w in [-1, -0.1]).
     const n = Number(sc.TERRAIN_VERT.match(/S_NEAR = ([\d.]+)/)[1]), f = Number(sc.TERRAIN_VERT.match(/S_FAR = ([\d.]+)/)[1]);
     const zw = (w) => (0.45 * ((f + n) * w - 2 * f * n) / (f - n) - 0.55 * w) / w;
@@ -165,7 +165,15 @@ test('one air: the mist is held to the sky behind it, and the sky gets the land\
     assert.match(g, /return mix\(held, mix\(m, /);
     assert.match(g, /mist = mistLight\(d\);[\s\S]*mistToSky\(abs\(edge\)\)/);
     assert.match(s, /vec4\(lampAir\(e, 380\.0\)/);
-    assert.match(js, /kept = new Set\(\[standIns, glowDome, /, 'the glow survives a change of place');
+    // Once the place stands the air pass has the lamplight for walls and sky alike: nowhere twice, and in the mirrors too.
+    const air = read('js/render/air.js'), loop = (t, n) => new RegExp(`for \\(int i = 0; i < ${n}[\\s\\S]*?a = b;`).exec(t)[0];
+    assert.match(s, /if \(uNightK <= 0\.0 \|\| uFogL\.a >= 1\.0 \|\| uBeams > 0\.5\) return vec3\(0\.0\);/);
+    assert.match(js, /glowMat\.visible = own\.uNightK\.value > 0 && AIR\[tier\] > 0 && !opaque;/);
+    assert.match(js, /mood\.lampK = opaque && tier !== 'low' \? 5 \* Math\.min\(uMist\.value\.x, 0\.006\) \* own\.uNightK\.value/);
+    assert.match(s, /LAMP \* sum \* min\(uMist\.x, 0\.006\) \* 5\.0 \* uNightK/);
+    assert.equal((air.match(/lampHaze\(/g) ?? []).length, 3);
+    for (const k of [/3\.5\)\)\.a/, /0\.8\)\)\.a/, /exp\(-max\([^;]*- 2\.0, 0\.0\) \/ 7\.0 - uMist\.x \* b\) \* \(b - a\)/, /, 1\.6\)/]) for (const t of [loop(s, 'AIR_STEPS'), loop(air, 'LAMP_STEPS')]) assert.match(t, k);
+    assert.match(js, /for \(const m of p\.made\) group\.remove\(m\);/, 'only what is the place\'s own goes with it: the glow survives');
     // Whole decimetres: a wall on the edge of one more window must not flicker between two layouts.
     assert.match(s, /L = floor\(vWall\.w \* 10\.0 \+ 0\.5\) \* 0\.1/);
 });
@@ -200,8 +208,8 @@ test('indirect light: walls throw back their own colour, shops light the street,
     const gi = read('js/render/irradiance.js'), sc = read('js/render/scenery.js');
     assert.match(gi, /own = house\.a > 0\.25 \? plaster\(house\.rgb\)/);
     assert.match(gi, /shop = smoothstep\(0\.7, 0\.95, house\.a\)[^;]*\* uLit\.z;/);
-    assert.match(sc, /if \(site\.walls\) \(maps\.uWalls = /);
-    assert.match(sc, /own\.uGroundN, own\.uWalls, own\.uSoak\]\) \{ u\.value\?\.dispose\(\)/, 'and is let go of with the place');
+    assert.match(sc, /\.\.\.\(site\.walls && \{ uWalls: /);
+    assert.match(sc, /function leave\(p\) \{[\s\S]*?for \(const t of Object\.values\(p\.maps\)\) t\.dispose\(\);/, 'and is let go of with the place');
     assert.match(read('js/geo/scenery-worker.js'), /s\.walls \? \[s\.walls\.buffer\]/);
 });
 

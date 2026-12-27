@@ -1,7 +1,8 @@
 // Upcoming events (SPEC §C.2, §H): fixtures with stated tolerances plus list invariants.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { upcomingEvents, localSolarEclipseAt } from '../js/astro/events.js';
+import { upcomingEvents } from '../js/astro/events.js';
+import { localSolarEclipseAt } from '../js/astro/local-eclipse.js';
 import { BODY_IDS } from '../js/astro/bodies.js';
 import { AE } from '../js/astro/ae.js';
 

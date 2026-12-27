@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { upcomingEvents, localSolarEclipseAt } from '../js/astro/events.js';
+import { upcomingEvents } from '../js/astro/events.js';
+import { localSolarEclipseAt } from '../js/astro/local-eclipse.js';
 import { setLocale } from '../js/core/i18n.js';
 
 const VI = JSON.parse(fs.readFileSync(new URL('../data/i18n/vi.json', import.meta.url), 'utf8'));

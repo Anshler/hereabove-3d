@@ -31,11 +31,12 @@ import { TWINKLE_FRAME_MS } from '../../js/app/loop.js';
  * 2026-12-27: counted once the view has settled, no longer while programs were still being compiled in the
  * background, and each view for itself. The globe held (50 and 63: the old budgets stay, they guard the opening);
  * the sky view has the town, the plants, the cloud map and the light probes (none on low): 67 → 74, 82 → 90.
+ * 2026-12-28: walking (render/steps.js): the rings, the streaks of the way there and the dissolve: 77 → 80, 92 → 96.
  */
 export const PERF_BUDGETS = Object.freeze({
-    low: Object.freeze({ programs: Object.freeze({ globe: 56, sky: 74 }), drawCalls: Object.freeze({ globe: 24, sky: 14 }) }),
-    medium: Object.freeze({ programs: Object.freeze({ globe: 72, sky: 90 }), drawCalls: Object.freeze({ globe: 42, sky: 31 }) }),
-    high: Object.freeze({ programs: Object.freeze({ globe: 72, sky: 90 }), drawCalls: Object.freeze({ globe: 44, sky: 32 }) }),
+    low: Object.freeze({ programs: Object.freeze({ globe: 56, sky: 80 }), drawCalls: Object.freeze({ globe: 24, sky: 14 }) }),
+    medium: Object.freeze({ programs: Object.freeze({ globe: 72, sky: 96 }), drawCalls: Object.freeze({ globe: 42, sky: 31 }) }),
+    high: Object.freeze({ programs: Object.freeze({ globe: 72, sky: 96 }), drawCalls: Object.freeze({ globe: 44, sky: 32 }) }),
 });
 
 /** The quiet windows (ms): frames are counted over this long with nothing moving. */
@@ -106,8 +107,8 @@ export async function perfProbe({ windowMs, quietMs = 1500, settleMs = 90000, sh
     const frames = () => A.stats().frames;
     // (A place still being asked for ends in one more frame, whatever the answer; and its programs are drawn once each when they are linked,
     // which a slow machine gets round to only long after the view stands still.
-    // The maps that come after the first picture redraw it, too.)
-    const asked = () => { const s = R.mods?.ground?.scenery, t = R.textures?.progress?.(); return (!!s && (s.state === 'loading' || s.warming === true)) || (!!t && t.loaded < t.total); };
+    // The maps and the modules that come after the first picture redraw it, too.)
+    const asked = () => { const s = R.mods?.ground?.scenery, t = R.textures?.progress?.(); return (!!s && (s.state === 'loading' || s.warming === true)) || (!!t && t.loaded < t.total) || A.stats().later > 0; };
     const ssDone = () => { const s = R.loop.supersample; return !(s && s.cap > 1) || s.samples >= s.cap; };
     const counts = () => { const s = A.stats(); return { programs: s.programs, drawCalls: s.drawCalls }; };
     const settle = async () => {

@@ -141,7 +141,18 @@ export const HEIGHTS_YEAR = '2023_06_30';
 const S2_LEVEL = 7, LAYER = 1, HEIGHT_M = 4, HEIGHT_R = 560;
 /** A height as one byte: 0.4 m steps up to 101 m (the data ends at 100); 255 = not known. */
 export const HEIGHT_STEP = 0.4;
-const heightFile = (name) => (from, length, signal) => download(`${HEIGHTS}/${encodeURIComponent(name)}?alt=media`, signal, { from, length });
+/** The parts of the height files read last: a place a few steps away reads the same ones, and need not wait for them again. */
+const parts = new Map(), PARTS = 40;
+/** Forgets them, as a new worker starts (the tests' world changes under them). */
+export function forgetHeights() { parts.clear(); searched = cityFiles = null; }
+const heightFile = (name) => async (from, length, signal) => {
+    const key = `${name} ${from} ${length}`, had = parts.get(key);
+    if (had) return had;
+    const b = await download(`${HEIGHTS}/${encodeURIComponent(name)}?alt=media`, signal, { from, length });
+    parts.set(key, b);
+    if (parts.size > PARTS) parts.delete(parts.keys().next().value);
+    return b;
+};
 
 /**
  * The files that cover a place and what lies round it, from the list of the cities the app knows (data/heights.json,
@@ -162,8 +173,12 @@ async function cityFilesAt(lat, lon) {
     return main ? { zone: main.zone, south: main.south, files: [main, ...near.filter((f) => f !== main && f.zone === main.zone && f.south === main.south && f.by < HEIGHT_R)].map((f) => f.name) } : null;
 }
 
+/** The file such a search found last, and where it lies. */
+let searched = null;
+const covers = (p, lat, lon) => { const [e, n] = utm(lat, lon, p.zone, p.south); return e >= p.x && e < p.x + p.w * p.m && n <= p.y && n > p.y - p.h * p.m; };
 /** The file that covers a place, out of the fifty or so of its region, whose names tell nothing. The first that does ends the search, whatever became of the others. */
 async function regionFileAt(lat, lon, signal) {
+    if (searched && covers(searched.p, lat, lon)) return searched.at;
     const list = JSON.parse(new TextDecoder().decode(await download(`${HEIGHTS}?prefix=v1/geotiffs/${s2Token(lat, lon, S2_LEVEL)}_${HEIGHTS_YEAR}/&fields=items(name)`, signal))).items ?? [];
     if (!list.length) return null;
     const c = new AbortController(), stop = () => c.abort(signal.reason);
@@ -175,8 +190,8 @@ async function regionFileAt(lat, lon, signal) {
                 while (next < list.length && !c.signal.aborted) {
                     const { name } = list[next++];
                     try {
-                        const p = placeOf(await heightFile(name)(0, 4096, c.signal)), [e, n] = utm(lat, lon, p.zone, p.south);
-                        if (e >= p.x && e < p.x + p.w * p.m && n <= p.y && n > p.y - p.h * p.m) { resolve({ files: [name], zone: p.zone, south: p.south }); return; }
+                        const p = placeOf(await heightFile(name)(0, 4096, c.signal));
+                        if (covers(p, lat, lon)) { searched = { p, at: { files: [name], zone: p.zone, south: p.south } }; resolve(searched.at); return; }
                     } catch (err) { failure = err; }
                     if (--left === 0) { if (failure) reject(failure); else resolve(null); }
                 }

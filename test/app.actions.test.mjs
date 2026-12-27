@@ -6,7 +6,8 @@ import {
     telescopeFov, TELESCOPE_FOV_MIN, normalizeObserver,
 } from '../js/app/actions.js';
 import { createSnapshot, computeSnapshot } from '../js/astro/snapshot.js';
-import { localSolarEclipseAt, upcomingEvents } from '../js/astro/events.js';
+import { upcomingEvents } from '../js/astro/events.js';
+import { localSolarEclipseAt } from '../js/astro/local-eclipse.js';
 import { createStore, isGuessedPlace } from '../js/core/store.js';
 import { distanceKm } from '../js/geo/coords.js';
 
@@ -462,4 +463,23 @@ test('choosing the very place the app guessed settles it: saved, and no longer a
     const before = store.get().observer;
     actions.setObserver({ ...guess, source: 'geo' });
     assert.equal(store.get().observer, before, 'the same spot again changes nothing');
+});
+
+test('the very spot (observer.spot): a link or a saved place keeps it, the next place does not, Undo gives it back', () => {
+    const kept = { latDeg: 21.028635, lonDeg: 105.854212, elevM: 0, name: 'Hanoi', country: 'Vietnam', tz: 'Asia/Ho_Chi_Minh', source: 'saved' };
+    assert.equal(normalizeObserver({ ...kept, spot: true, from: { latDeg: 1, lonDeg: 1 } }).spot, true);
+    assert.ok(!('from' in normalizeObserver({ ...kept, spot: true, from: { latDeg: 1, lonDeg: 1 } })), 'after a reload the walk begins where he stands');
+    assert.ok(!('spot' in normalizeObserver({ ...kept, spot: 1 })) && !('spot' in normalizeObserver(kept)));
+    const store = createStore({ observer: kept });
+    const actions = createActions({ store, bus: { emit() {}, on() {} }, clock: {}, prefs: { load: () => [], save() {}, remove() {} }, render: {}, win: null, doc: null, nav: null });
+    actions.setObserver({ ...kept, spot: true, source: 'url' });
+    assert.equal(store.get().observer.spot, true, 'the same coordinates, but exactly there');
+    const from = store.get().observer;
+    store.set({ observer: { latDeg: 21.0288, from } }, 'step');
+    actions.setObserver({ latDeg: 10, lonDeg: 20, name: 'A', country: 'B', tz: 'UTC', source: 'click' }, { undoable: true });
+    assert.deepEqual([store.get().observer.spot, store.get().observer.from], [false, null]);
+    actions.undoObserver();
+    assert.deepEqual([store.get().observer.latDeg, store.get().observer.spot, store.get().observer.from], [21.0288, true, from]);
+    // Nobody there to walk (text mode, no street): the actions say so and do nothing.
+    assert.deepEqual([actions.walkAhead(), actions.stayHere()], [null, false]);
 });

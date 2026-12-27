@@ -6,10 +6,6 @@
  * Every fragment shader ends with the tonemapping/colorspace includes (SPEC R6).
  */
 import { SKYGLOW_CHUNK } from './skyglow.glsl.js';
-import { ZL_S10 } from '../../astro/skyglow.js';
-
-// Leinert's Table 17 (astro/skyglow.js ZL_S10) as ln S10, for MW_FRAG zodiacal().
-const ZL_LN = ZL_S10.map((v) => Math.log(v).toFixed(4)).join(', ');
 
 /**
  * Atmospheric refraction as the sky view draws it (sky-view-refraction): refractLift(d) raises a
@@ -304,8 +300,9 @@ ${SKYGLOW_CHUNK}
 // in natural-sky units (1 S10 = 27.78 mag/arcsec², so the natural sky is ≈ 205 S10): Leinert et al.
 // (1998, A&AS 127, 1) Table 17 by helio-ecliptic longitude |Δλ| (rows: 5° steps to 45°, then 15°)
 // and latitude |β| (columns: 5° steps to 30°, then 15°), bilinear in ln S10. Mirrors
-// js/astro/skyglow.js zodiacalS10.
-const float ZL_LN[${ZL_S10.length}] = float[${ZL_S10.length}](${ZL_LN});
+// js/astro/skyglow.js zodiacalS10. (The table is a texture, render/sky.js: as a constant array Direct3D wrote all its 209 numbers
+// into every pixel's memory first, also where nothing asks for them. That was half a frame on an integrated GPU.)
+uniform sampler2D uZl;
 float zodiacal(vec3 d) {
     vec3 e = uToEcl * d;
     float b = degrees(asin(clamp(abs(e.z), 0.0, 1.0)));
@@ -314,10 +311,7 @@ float zodiacal(vec3 d) {
     float dl = degrees(acos(clamp(cdl, -1.0, 1.0)));
     float x = dl < 45.0 ? dl / 5.0 : 9.0 + (dl - 45.0) / 15.0;
     float y = b < 30.0 ? b / 5.0 : 6.0 + (b - 30.0) / 15.0;
-    int i = min(int(x), 17), j = min(int(y), 9);
-    float fx = clamp(x - float(i), 0.0, 1.0), fy = clamp(y - float(j), 0.0, 1.0);
-    int k = i * 11 + j;
-    float l = mix(mix(ZL_LN[k], ZL_LN[k + 1], fy), mix(ZL_LN[k + 11], ZL_LN[k + 12], fy), fx);
+    float l = textureLod(uZl, (vec2(y, x) + 0.5) / vec2(11.0, 19.0), 0.0).r;
     return max(exp(l) - 77.0, 0.0) / 205.0;
 }
 vec2 sceneDirToRaDecUv(vec3 d) {
@@ -350,14 +344,14 @@ float hash13(vec3 p) {
     p += dot(p, p.zyx + 31.32);
     return fract((p.x + p.y) * p.z);
 }
+// hash13 at the eight corners of p's cell, blended: what the corners have in common is worked out once.
 float vnoise(vec3 p) {
-    vec3 i = floor(p);
-    vec3 f = fract(p);
-    vec3 u = f * f * (3.0 - 2.0 * f);
-    return mix(mix(mix(hash13(i), hash13(i + vec3(1.0, 0.0, 0.0)), u.x),
-                   mix(hash13(i + vec3(0.0, 1.0, 0.0)), hash13(i + vec3(1.0, 1.0, 0.0)), u.x), u.y),
-               mix(mix(hash13(i + vec3(0.0, 0.0, 1.0)), hash13(i + vec3(1.0, 0.0, 1.0)), u.x),
-                   mix(hash13(i + vec3(0.0, 1.0, 1.0)), hash13(i + vec3(1.0, 1.0, 1.0)), u.x), u.y), u.z);
+    vec3 i = floor(p), f = p - i, u = f * f * (3.0 - 2.0 * f), a = fract(i * 0.1031), b = fract((i + 1.0) * 0.1031);
+    vec4 x = vec4(a.x, b.x, a.x, b.x), z = vec4(a.zz, b.zz), m = x * (z + 31.32) + z * (x + 31.32);
+    vec4 s = m + a.y * (a.y + 31.32), t = m + b.y * (b.y + 31.32);
+    vec4 h = mix(fract((x + a.y + 2.0 * s) * (z + s)), fract((x + b.y + 2.0 * t) * (z + t)), u.y);
+    vec2 k = mix(h.xy, h.zw, u.z);
+    return mix(k.x, k.y, u.x);
 }
 const mat3 OCT = mat3(0.00, 0.80, 0.60, -0.80, 0.36, -0.48, -0.60, -0.48, 0.64);
 // Zero-mean fBm (about ±0.5). cellPx is the first octave's cell size in pixels; octaves fade out
@@ -430,14 +424,16 @@ void main() {
             float dens = clamp(1.6 * v, 0.0, 1.0);
             vec3 q = g * vec3(1.0, 1.0, 1.3);      // features elongated along the plane
             float clouds = fbm(q * 40.0, 1.0 / (40.0 * px), 3);
-            float mottle = fbm(q * 160.0 + 23.0, 1.0 / (160.0 * px), 3);
+            float mottle = I * dens > 0.002 ? fbm(q * 160.0 + 23.0, 1.0 / (160.0 * px), 3) : 0.0;      // (fainter than that nobody sees it)
             I *= max(0.0, 1.0 + (0.5 + 0.5 * dens) * clouds + 0.5 * dens * mottle);
-            // Dust: fBm stretched along the plane and gently domain-warped, so lanes come out wispy.
-            vec3 qd = g * vec3(1.0, 1.0, 2.0);
-            vec3 warp = vec3(vnoise(qd * 12.0 + 3.1), vnoise(qd * 12.0 + 9.7), vnoise(qd * 12.0 + 5.3)) - 0.5;
-            float dn = 0.5 + fbm(qd * 30.0 + 41.0 + 2.0 * warp, 1.0 / (30.0 * px), 5);
+            // Dust: fBm stretched along the plane and gently domain-warped, so lanes come out wispy. (Most of the sky has none.)
             float lane = riftLane(l, b) + 0.2 * gauss(b / 2.2);
-            tau = lane * (0.3 + 0.9 * smoothstep(0.45, 0.7, dn)) * vec3(0.82, 1.0, 1.22);
+            if (lane > 0.003) {
+                vec3 qd = g * vec3(1.0, 1.0, 2.0);
+                vec3 warp = vec3(vnoise(qd * 12.0 + 3.1), vnoise(qd * 12.0 + 9.7), vnoise(qd * 12.0 + 5.3)) - 0.5;
+                float dn = 0.5 + fbm(qd * 30.0 + 41.0 + 2.0 * warp, 1.0 / (30.0 * px), 5);
+                tau = lane * (0.3 + 0.9 * smoothstep(0.45, 0.7, dn)) * vec3(0.82, 1.0, 1.22);
+            }
             // Field stars cluster in the bright clouds and thin out in the dust lanes (besides being
             // dimmed by them below), so the lanes read as dark rather than as evenly starry.
             float sd = clamp((0.2 + 0.75 * dens) * (1.0 + 1.5 * clouds) * exp(-1.6 * tau.y), 0.0, 1.0);

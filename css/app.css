@@ -1239,7 +1239,7 @@ body.is-coarse .ui .mode__x { width: 44px; }
 .body-row.is-down .body-row__sep { display: none; }
 .body-row.is-down .dot, .body-row.is-dim .dot { box-shadow: none; opacity: .75; }
 
-.compass { overflow: visible; }
+.compass { grid-area: 1 / 1; overflow: visible; }
 .compass__ring { fill: rgba(255, 255, 255, .025); stroke: rgba(255, 255, 255, .2); stroke-width: 1; }
 .compass__mid { fill: none; stroke: rgba(255, 255, 255, .07); stroke-width: 1; }
 .compass__n { stroke: var(--text-2); stroke-width: 1.6; stroke-linecap: round; }
@@ -1483,7 +1483,7 @@ body.is-coarse .ev__cal { width: 44px; height: 44px; }
 .modal-layer {
     position: fixed;
     inset: 0;
-    z-index: 40;
+    z-index: 40;   /* one opened over another: ui/dom.js trapFocus */
     display: flex;
     align-items: flex-start;
     justify-content: center;

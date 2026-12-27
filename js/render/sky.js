@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { AE } from '../astro/ae.js';
 import { totalityShare } from '../astro/photometry.js';
+import { ZL_S10, ZL_LAT_DEG, ZL_LON_DEG } from '../astro/skyglow.js';
 import { STAR_VERT, STAR_FRAG, MW_VERT, MW_FRAG, LINE_VERT, LINE_FRAG } from './shaders/sky.glsl.js';
 import { createSkyglowUniforms, applySkyglow } from './skyglow.js';
 import { STREAK_UNIFORMS, streakState } from './streaks.js';
@@ -276,11 +277,16 @@ export function createSky(rc, deps = {}) {
     let sgMilkyWay = 1;
     const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
     blank.needsUpdate = true;
+    // Leinert's table as ln S10, for MW_FRAG zodiacal().
+    const zl = new THREE.DataTexture(Uint16Array.from(ZL_S10, (v) => THREE.DataUtils.toHalfFloat(Math.log(v))), ZL_LAT_DEG.length, ZL_LON_DEG.length, THREE.RedFormat, THREE.HalfFloatType);
+    zl.minFilter = zl.magFilter = THREE.LinearFilter;
+    zl.unpackAlignment = 2;
+    zl.needsUpdate = true;
     const mwUniforms = {
         ...sg,
         uToEcl: { value: toEcl },
         uSunEcl: { value: sunEcl },
-        uZodi: { value: 0 },
+        uZodi: { value: 0 }, uZl: { value: zl },
         uMW: { value: blank },
         uMWSize: { value: new THREE.Vector2(1, 1) },
         uDetail: { value: 0 },
@@ -775,7 +781,7 @@ export function createSky(rc, deps = {}) {
         starGeometry.dispose(); starMaterial.dispose();
         mwGeometry.dispose(); mwMaterial.dispose();
         cons.dispose(); eqGrid.dispose(); ecliptic.dispose(); altAz.dispose();
-        blank.dispose();
+        blank.dispose(); zl.dispose();
     }
 
     return {

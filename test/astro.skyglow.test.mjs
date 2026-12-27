@@ -330,14 +330,11 @@ test('zodiacal light: Leinert Table 17, a cone along the ecliptic (not across it
         close(Z(dl, b - 1e-6), Z(dl, b + 1e-6), 1e-3, `β ${b}`);
     }
     for (let dl = 1; dl <= 135; dl++) assert.ok(Z(dl, 0) < Z(dl - 1, 0), `fades along the ecliptic at ${dl}°`);
-    // MW_FRAG embeds the table (ln S10) and the same interpolation.
+    // MW_FRAG reads the table (ln S10, a texture of render/sky.js) with the same interpolation. No constant array: Direct3D fills one anew for every pixel.
     const { MW_FRAG } = await import('../js/render/shaders/sky.glsl.js');
-    const m = MW_FRAG.match(/const float ZL_LN\[(\d+)\] = float\[\d+\]\(([^)]*)\);/);
-    assert.ok(m, 'ZL_LN array');
-    assert.equal(Number(m[1]), S.ZL_S10.length);
-    const ln = m[2].split(',').map(Number);
-    assert.equal(ln.length, S.ZL_S10.length);
-    ln.forEach((v, i) => close(v, Math.log(S.ZL_S10[i]), 1e-4, `ZL_LN[${i}]`));
+    const skyJs = fs.readFileSync(new URL('../js/render/sky.js', import.meta.url), 'utf8');
+    assert.match(skyJs, /Uint16Array\.from\(ZL_S10, \(v\) => THREE\.DataUtils\.toHalfFloat\(Math\.log\(v\)\)\), ZL_LAT_DEG\.length, ZL_LON_DEG\.length/);
+    assert.match(MW_FRAG, new RegExp(`textureLod\\(uZl, \\(vec2\\(y, x\\) \\+ 0\\.5\\) / vec2\\(${S.ZL_LAT_DEG.length}\\.0, ${S.ZL_LON_DEG.length}\\.0\\), 0\\.0\\)`));
     assert.match(MW_FRAG, /float x = dl < 45\.0 \? dl \/ 5\.0 : 9\.0 \+ \(dl - 45\.0\) \/ 15\.0;/);
     assert.match(MW_FRAG, /float y = b < 30\.0 \? b \/ 5\.0 : 6\.0 \+ \(b - 30\.0\) \/ 15\.0;/);
     assert.match(MW_FRAG, /return max\(exp\(l\) - 77\.0, 0\.0\) \/ 205\.0;/, 'above the ecliptic poles\' level');

@@ -81,6 +81,55 @@ const LATLON = { latDeg: 0, lonDeg: 0 };
 const LUNAR = { lit: 1, flux: 1 };
 const MOON_POLE = new Float64Array(3);
 
+// ---- what the ephemeris gives ------------------------------------------------------------------
+// Per body: its geocentric vector without and with aberration (GeoVector; the Moon's is GeoMoon), magnitude, phase angle, lit
+// fraction, ring tilt; then the Earth's heliocentric vector. AU, EQJ.
+const PER_BODY = 10, HELIO = N_BODIES * PER_BODY, N_EPH = HELIO + 3;
+const EPH = new Float64Array(N_EPH);
+
+/** Works these out for an instant: nearly all the time a snapshot takes, and all its garbage. */
+function ephemeris(time, out, o = 0) {
+    for (let i = 0; i < N_BODIES; i++, o += PER_BODY) {
+        const b = BODIES[i].ae;
+        const a = i === MOON ? AE.GeoMoon(time) : AE.GeoVector(b, time, false), g = i === MOON ? a : AE.GeoVector(b, time, true);
+        out[o] = a.x; out[o + 1] = a.y; out[o + 2] = a.z;
+        out[o + 3] = g.x; out[o + 4] = g.y; out[o + 5] = g.z;
+        const ill = AE.Illumination(b, time);
+        out[o + 6] = ill.mag;
+        out[o + 7] = ill.phase_angle;
+        out[o + 8] = ill.phase_fraction;
+        out[o + 9] = Number.isFinite(ill.ring_tilt) ? ill.ring_tilt : 0;
+    }
+    const he = AE.HelioVector('Earth', time);
+    out[o] = he.x; out[o + 1] = he.y; out[o + 2] = he.z;
+}
+
+// While time runs fast every frame is another instant, and all of this would be worked out for each: a hundred and more times a second
+// for what hardly bends. `glide` takes it from a cubic through four instants GLIDE_STEP_MS apart instead: under 0.01″ off for every
+// body (docs/ASTRONOMY.md §4). What turns with the Earth (its orientation, the observer's place, every altitude) and the bodies' own
+// rotation stay exact.
+export const GLIDE_STEP_MS = 2 * 3600e3;
+const KNOTS = new Float64Array(4 * N_EPH), KNOT_AT = new Float64Array(4).fill(NaN);
+let glidT = NaN;
+/** Fills EPH for `tMs` from the cubic; false when this instant is to be worked out itself (a leap in time, or the knots are not all there: one more is made each time). */
+function glided(tMs) {
+    const step = Math.abs(tMs - glidT), k = Math.floor(tMs / GLIDE_STEP_MS);
+    glidT = tMs;
+    if (!(step < GLIDE_STEP_MS / 3)) return false;
+    let lacks = 0, first = 0;
+    for (const j of [0, 1, -1, 2]) if (KNOT_AT[(k + j) & 3] !== k + j && !lacks++) first = k + j;
+    if (lacks) {
+        const slot = first & 3;
+        ephemeris(AE.MakeTime(new Date(first * GLIDE_STEP_MS)), KNOTS, slot * N_EPH);
+        KNOT_AT[slot] = first;
+        if (lacks > 1) return false;
+    }
+    const u = tMs / GLIDE_STEP_MS - k, a = ((k - 1) & 3) * N_EPH, b = (k & 3) * N_EPH, c = ((k + 1) & 3) * N_EPH, d = ((k + 2) & 3) * N_EPH;
+    const wa = -u * (u - 1) * (u - 2) / 6, wb = (u + 1) * (u - 1) * (u - 2) / 2, wc = -(u + 1) * u * (u - 2) / 2, wd = (u + 1) * u * (u - 1) / 6;
+    for (let i = 0; i < N_EPH; i++) EPH[i] = wa * KNOTS[a + i] + wb * KNOTS[b + i] + wc * KNOTS[c + i] + wd * KNOTS[d + i];
+    return true;
+}
+
 /**
  * @typedef {import('../core/types.js').Snapshot} Snapshot
  * @typedef {import('../core/types.js').BodyState} BodyState
@@ -256,11 +305,13 @@ function moonToAstrometric(d) {
 /**
  * Computes the sky for one instant and one observer into `out` (in place).
  *
- * Calls (SPEC §D.4): per body `Equator(body, t, obs, false, false)` for the
+ * Calls (SPEC §D.4): per body `GeoVector(body, t, false)` less the observer's own
+ * `ObserverVector`, which is exactly `Equator(body, t, obs, false, false)`, for the
  * rendered topocentric astrometric J2000 direction, `GeoVector(body, t, true)`
- * (GeoMoon for the Moon) for the geocentric direction, and `Illumination`;
+ * (GeoMoon for the Moon) for the geocentric direction, and `Illumination`
+ * (`ephemeris`, or a cubic through it with `glide`);
  * per frame `SiderealTime`, `Rotation_EQD_EQJ`, `RotationAxis('Moon')`, and
- * `Equator(Sun, t, obs, false, true)` for the annual aberration that makes the
+ * the Sun's own vector with aberration for the annual aberration that makes the
  * Moon's direction astrometric too (`moonToAstrometric`). Full detail adds
  * `Equator(…, true, true)` + `Horizon(…, 'normal')`, `Constellation` and
  * `MoonPhase`. `RotationAxis('Sun')` (→ `sunPoleS`, the corona's orientation)
@@ -280,7 +331,8 @@ function moonToAstrometric(d) {
  * @param {number} tMs UTC milliseconds.
  * @param {{latDeg:number, lonDeg:number, elevM?:number}} observer Geodetic WGS84 position.
  * @param {Snapshot} out A snapshot from {@link createSnapshot}.
- * @param {{detail?:'frame'|'full'}} [opts]
+ * @param {{detail?:'frame'|'full', glide?:boolean}} [opts] `glide`: time runs fast and this is one of many instants in a row
+ *   ('frame' detail only)
  * @returns {Snapshot} `out`
  */
 export function computeSnapshot(tMs, observer, out, opts) {
@@ -314,17 +366,18 @@ export function computeSnapshot(tMs, observer, out, opts) {
     m4MulDir(em, LOCAL.north, o.northS);
     m4MulDir(em, LOCAL.east, o.eastS);
 
+    if (!(opts != null && opts.glide === true && !full && glided(tMs))) ephemeris(time, EPH);
+    const at = AE.ObserverVector(time, obs, false);
     for (let i = 0; i < N_BODIES; i++) {
         const b = BODIES[i];
         const st = out.bodies[i];
+        const e = i * PER_BODY;
 
         // Rendered direction: topocentric (WGS84), astrometric, J2000, light-time corrected.
-        const eq = AE.Equator(b.ae, time, obs, false, false);
-        const v = eq.vec;
-        setSceneUnit(st.dirS, v.x, v.y, v.z);
+        const vx = EPH[e] - at.x, vy = EPH[e + 1] - at.y, vz = EPH[e + 2] - at.z, dist = Math.sqrt(vx * vx + vy * vy + vz * vz);
+        setSceneUnit(st.dirS, vx, vy, vz);
         if (i === SUN) {
-            const va = AE.Equator(b.ae, time, obs, false, true).vec;
-            setSceneUnit(ABER, va.x, va.y, va.z);
+            setSceneUnit(ABER, EPH[e + 3] - at.x, EPH[e + 4] - at.y, EPH[e + 5] - at.z);
             ABER[0] -= st.dirS[0];
             ABER[1] -= st.dirS[1];
             ABER[2] -= st.dirS[2];
@@ -332,16 +385,13 @@ export function computeSnapshot(tMs, observer, out, opts) {
             // The Sun (index 0) is always processed first, so ABER is ready.
             moonToAstrometric(st.dirS);
         }
-        st.distAU = eq.dist;
-        st.distER = eq.dist * AU_ER;
-        st.lightTimeS = eq.dist * LIGHT_S_PER_AU;
+        st.distAU = dist;
+        st.distER = dist * AU_ER;
+        st.lightTimeS = dist * LIGHT_S_PER_AU;
 
         // Geocentric direction (sub-points, footprint, lighting).
-        const g = i === MOON ? AE.GeoMoon(time) : AE.GeoVector(b.ae, time, true);
-        GEO[i * 3] = g.x;
-        GEO[i * 3 + 1] = g.y;
-        GEO[i * 3 + 2] = g.z;
-        setSceneUnit(st.geoDirS, g.x, g.y, g.z);
+        const gx = GEO[i * 3] = EPH[e + 3], gy = GEO[i * 3 + 1] = EPH[e + 4], gz = GEO[i * 3 + 2] = EPH[e + 5];
+        setSceneUnit(st.geoDirS, gx, gy, gz);
 
         dirToAltAz(st.dirS, o.upS, o.northS, o.eastS, ALTAZ);
         st.altGeomDeg = ALTAZ.altDeg;
@@ -351,11 +401,10 @@ export function computeSnapshot(tMs, observer, out, opts) {
         st.raJ2000H = RADEC.raDeg / 15;
         st.decJ2000Deg = RADEC.decDeg;
 
-        const ill = AE.Illumination(b.ae, time);
-        st.mag = ill.mag;
-        st.phaseAngleDeg = ill.phase_angle;
-        st.phaseFrac = ill.phase_fraction;
-        st.ringTiltDeg = Number.isFinite(ill.ring_tilt) ? ill.ring_tilt : 0;
+        st.mag = EPH[e + 6];
+        st.phaseAngleDeg = EPH[e + 7];
+        st.phaseFrac = EPH[e + 8];
+        st.ringTiltDeg = EPH[e + 9];
 
         // Toward the Sun from the body: the two topocentric astrometric vectors (the Sun, index 0,
         // comes first). The Sun itself faces the observer.
@@ -379,7 +428,7 @@ export function computeSnapshot(tMs, observer, out, opts) {
             st.spinDeg = wrap360(ax.spin);
         }
         // A sphere's true angular size, asin(R / d) (for the Sun exactly sunAngularRadius).
-        st.angDiamArcsec = 2 * Math.asin(Math.min(1, b.radiusKm / (eq.dist * AU_KM))) * RAD2ARCSEC;
+        st.angDiamArcsec = 2 * Math.asin(Math.min(1, b.radiusKm / (dist * AU_KM))) * RAD2ARCSEC;
 
         if (i === SUN) {
             st.elongDeg = 0;
@@ -438,15 +487,15 @@ export function computeSnapshot(tMs, observer, out, opts) {
     // geometric AE.HelioVector, and every other body at the Earth plus its geocentric vector, so
     // the orrery's Earth→body line is exactly the body's geocentric direction (the Sun stays at
     // the origin, 20″ of aberration from it). AU, scene axes.
-    const he = AE.HelioVector('Earth', time);
+    const hx = EPH[HELIO], hy = EPH[HELIO + 1], hz = EPH[HELIO + 2];
     const hl = out.helio;
-    hl.earthS[0] = he.x; hl.earthS[1] = he.z; hl.earthS[2] = -he.y;
+    hl.earthS[0] = hx; hl.earthS[1] = hz; hl.earthS[2] = -hy;
     const hp = hl.posS;
     hp[0] = hp[1] = hp[2] = 0;
     for (let i = 1; i < N_BODIES; i++) {
-        hp[i * 3] = he.x + GEO[i * 3];
-        hp[i * 3 + 1] = he.z + GEO[i * 3 + 2];
-        hp[i * 3 + 2] = -(he.y + GEO[i * 3 + 1]);
+        hp[i * 3] = hx + GEO[i * 3];
+        hp[i * 3 + 1] = hz + GEO[i * 3 + 2];
+        hp[i * 3 + 2] = -(hy + GEO[i * 3 + 1]);
     }
 
     // Jupiter's moons follow Jupiter's light time (moons.js); the libration only feeds the panels.

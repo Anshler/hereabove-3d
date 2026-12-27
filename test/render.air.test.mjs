@@ -45,15 +45,27 @@ test('ambient occlusion stays faint, soft, and off surfaces the Sun lights', () 
     assert.doesNotMatch(scenery, /contact line/i, 'no painted lines at the foot of walls');
 });
 
-test('the pass sits before the averaging and the bloom and settles the multisampled scene once', () => {
+test('nothing after the air draws into what it reads: no settling, no copies, and the depth resolved only for who asks', () => {
+    for (const f of ['js/render/accum.js', 'js/render/supersample.js']) { assert.match(read(f), /this\.composer\.readBuffer = \w/, f); assert.doesNotMatch(read(f), /setRenderTarget\(readBuffer\)/, f); }
+    assert.match(postfx, /for \(const p of \[ssPass, accumPass\]\) if \(p\) p\.composer = composer;/);
+    assert.match(postfx, /resolveDepthBuffer = !!airPass\?\.enabled \|\| !!rain\?\.pass\.enabled \|\| n > 0;\n\s+firstBuffers\(\);/);
+    // The bloom's light: UnrealBloomPass adds rgb times alpha, and so does the final pass; between two frames the rain has it in its picture already.
+    assert.match(postfx, /c \+= glow\.rgb \* \(glow\.a \* uGlow\);/);
+    assert.match(postfx, /uGlow\.value = fades \? 1 : 0;/);
+    const body = /function renderBloom\([\s\S]*?\n\}/.exec(postfx)[0];
+    assert.doesNotMatch(body, /clear\(|blendMaterial/);
+});
+
+test('the pass sits before the averaging and the bloom and settles the multisampled scene once; its code comes with the surroundings', () => {
+    assert.doesNotMatch(postfx, /import [^\n]*air\.js/);
+    assert.match(postfx, /Air = m\.Air;\s*makeAir\(tierName\);\s*rebuildPasses\(\);/);
+    assert.match(read('js/render/scenery.js'), /Air: AirPass,[\s\S]*?rc\.setMood\?\.\(mood\);[\s\S]*?warm\(\) \{/);
     assert.ok(postfx.indexOf('composer.addPass(airPass)') < postfx.indexOf('composer.addPass(accumPass)'));
-    assert.match(air, /const on = this\._on && !!readBuffer\.depthTexture/);
     assert.match(air, /gl_FragColor = vec4\(c, 1\.0\);/, 'the mirror strength in the alpha goes no further');
     // Into the composer's plain buffer, where the later passes stay: no second resolve.
     assert.match(air, /this\.needsSwap = true;/);
     assert.match(postfx, /composer\.renderTarget1 = new THREE\.WebGLRenderTarget\(target\.width, target\.height, \{ type: target\.texture\.type, depthBuffer: false, stencilBuffer: false \}\);/);
-    assert.match(postfx, /firstBuffers\(\);\n\s+composer\.render\(0\);/);
-    assert.match(postfx, /airPass\.settle = Math\.min\(msaa, maxSamples\) > 0/);
+    assert.match(postfx, /firstBuffers\(\);\n[^\n]*\n\s+composer\.render\(0\);/);
 });
 
 test('the film: middle grey stays put, darks open, lights keep their hue; three\'s ACES then shows exactly that', () => {
@@ -79,6 +91,18 @@ test('the film: middle grey stays put, darks open, lights keep their hue; three\
         for (let i = 0; i < 3; i++) assert.ok(Math.abs(want[i] - got[i]) < 0.004, `${c}: ${want} shown as ${got}`);
     }
     assert.ok(Math.abs(film([0.18, 0.18, 0.18])[0] - 0.2175) < 0.005);
+    // The final pass spares a colour that way there and back only where it changes nothing: within 1.2 of 255 on the screen.
+    const [, dark, a, b] = postfx.match(/there = uMood >= 1\.0 && min\(min\(film\.r, film\.g\), film\.b\) >= most \* max\(([\d.]+), ([\d.]+) \* most - ([\d.]+)\);/).map(Number);
+    const code = (v) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+    let spared = 0, all = 0;
+    for (let r = 0; r < 0.99; r += 0.047) for (let g = 0; g < 0.99; g += 0.047) for (let u = 0; u < 0.99; u += 0.047) {
+        const t = [r, g, u], most = Math.max(...t);
+        all++;
+        if (Math.min(...t) < most * Math.max(dark, a * most - b)) continue;
+        spared++;
+        aces(before(t)).forEach((v, i) => assert.ok(Math.abs(code(v) - code(t[i])) < 1.2, `${t}: ${v}`));
+    }
+    assert.ok(spared > 0.2 * all, `${spared} of ${all}`);
     const sky = film([0.4, 0.7, 1.3]), old = aces([0.4, 0.7, 1.3]);
     assert.ok(sky[2] / sky[0] > old[2] / old[0] * 1.2, 'a bright blue stays blue');
 });

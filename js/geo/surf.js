@@ -12,6 +12,7 @@
  */
 import { ringArea2 } from './mvt.js';
 import { value, cells } from './detail.js';
+import { NOWHERE, gridOf } from './anchor.js';
 import { FETCH_N, WINDS, fetchByte, fetchM, windSea, swellAt, depthAt } from './waves.js';
 
 const DEG = Math.PI / 180;
@@ -24,7 +25,7 @@ export const SHORE_N = 384, SHORE_M = 2400, SHORE_WARP = 40;
 const STRETCH = Math.log2(1 + SHORE_M / SHORE_WARP);
 const warp = (m) => Math.sign(m) * Math.log2(1 + Math.abs(m) / SHORE_WARP) / STRETCH, metres = (u) => Math.sign(u) * SHORE_WARP * (2 ** (Math.abs(u) * STRETCH) - 1);
 /** The coarse plan: what lies where. */
-const N = 800, CELL = 6, WATER = 1, SEA = 2, BUILT = 3;
+const N = 800, WATER = 1, SEA = 2, BUILT = 3;
 /** How high (m) the usual waves about the viewer, the swell and what a wind of 7 m/s raises, all its ways taken together, must be for a sea. (Venice, Bergen, Zurich, Hong Kong 0.04 to 0.20; Chicago 0.5, Bondi 1.3.) */
 export const WORTH = 0.35;
 /** The usual swell's way (toward, as the wind: where it comes from, degrees): with the westerlies, with the trades. */
@@ -33,14 +34,18 @@ const usualFrom = (lat) => (Math.abs(lat) > 28 ? (lat > 0 ? 280 : 215) : lat > 0
 /**
  * @param {{map:object, elev:(e:number, n:number) => number, colour:(e:number, n:number, out:number[]) => void, rect:number[], fill:Function,
  *   blur:(a:Float32Array, n:number, r:number) => void, lat:number, lon:number, first?:boolean, was?:boolean}} o `map`: geo/scenery.js readMap, with `water` areas by class (`cls`),
- *   `shore` lines and `sand` areas; `first`: only what shapes the ground is needed; `was`: what the first glimpse of the place found, which knew
- *   less of the land around (a shore that is neither one nor the other stays what it was)
+ *   `shore` lines and `sand` areas; `w`: the frame's anchor; `first`: only what shapes the ground is needed; `was`: what the first glimpse of the place found, which knew
+ *   less of the land around, or the site one steps from (a shore that is neither one nor the other stays what it was); `sure`: nobody asks how high the waves are
  * @returns {object|null} null where there is no such water, or no waves worth the name come to it
  */
-export function coastOf({ map, elev, colour, rect, fill, blur, lat, lon, first = false, was }) {
+export function coastOf({ map, elev, colour, rect, fill: fillAt, blur, lat, lon, first = false, was, sure = false, w: anchor = NOWHERE }) {
     const area = (w) => Math.abs(w.reduce((s, r) => s + ringArea2(r), 0)) / 2, waters = map.water.filter((w) => w.cls && !/pool|pond/.test(w.cls)), big = waters.filter((w) => w.cls === 'ocean' || (w.cls === 'lake' && area(w) > 2e5));
     if (!big.length) return null;
-    const plan = new Uint8Array(N * N), at = (x, y) => { const i = Math.floor(x / CELL + N / 2), j = Math.floor(y / CELL + N / 2); return i < 0 || j < 0 || i >= N || j >= N ? 0 : plan[j * N + i]; };
+    // (The plan's cells lie on the map: a step aside changes nothing of the shore.)
+    const { cell: CELL, u: U, v: V, I, J } = gridOf(anchor, N, 6), fill = (r, n, cell, visit) => (n === N ? fillAt(r, n, cell, visit, U, V) : fillAt(r, n, cell, visit)), midX = (i) => (i + 0.5 - U) * CELL, midY = (j) => (j + 0.5 - V) * CELL;
+    const plan = new Uint8Array(N * N), at = (x, y) => { const i = Math.floor(x / CELL + U), j = Math.floor(y / CELL + V); return i < 0 || j < 0 || i >= N || j >= N ? 0 : plan[j * N + i]; };
+    /** The sea's cells, one in k of them. */
+    const some = (k, visit) => { for (let j = 0; j < N; j++) for (let i = ((-I - 37 * (J + j)) % k + k) % k; i < N; i += k) if (plan[j * N + i] === SEA) visit(midX(i), midY(j)); };
     // One water: everything the open part runs into, but for what is paved in it: piers, and quays and squares built out over it.
     const paved = map.roads.filter((q) => !q.line && q.cls !== 'bridge' && !q.bridge);
     for (const w of waters) fill(w, N, CELL, (i) => { plan[i] = WATER; });
@@ -54,12 +59,12 @@ export function coastOf({ map, elev, colour, rect, fill, blur, lat, lon, first =
     let level = 0;
     if (!big.some((w) => w.cls === 'ocean')) {
         const h = [];
-        for (let i = 7; i < N * N; i += 101) if (plan[i] === SEA) h.push(elev((i % N + 0.5 - N / 2) * CELL, (Math.floor(i / N) + 0.5 - N / 2) * CELL));
+        some(101, (x, y) => h.push(elev(x, y)));
         level = h.sort((a, b) => a - b)[h.length >> 1] ?? 0;
     }
 
     // ---- the shoreline, piece by piece: sand, or rock and wall ---
-    const land = new Uint8Array(N * N), c = [0, 0, 0], ground = (x, y) => { const i = Math.floor(x / CELL + N / 2), j = Math.floor(y / CELL + N / 2); return i < 0 || j < 0 || i >= N || j >= N ? 0 : land[j * N + i]; };
+    const land = new Uint8Array(N * N), c = [0, 0, 0], ground = (x, y) => { const i = Math.floor(x / CELL + U), j = Math.floor(y / CELL + V); return i < 0 || j < 0 || i >= N || j >= N ? 0 : land[j * N + i]; };
     for (const b of map.buildings) fill(b.rings, N, CELL, (i) => { land[i] = 2; });
     for (const q of map.roads) if (q.half > 2) fill(q.rings, N, CELL, (i) => { land[i] = 2; });
     for (const s of map.rock) fill(s, N, CELL, (i) => { land[i] = 2; });
@@ -85,7 +90,8 @@ export function coastOf({ map, elev, colour, rect, fill, blur, lat, lon, first =
     const S = Float64Array.from(line);
 
     // ---- how far the wind comes over water ---
-    const F = FETCH_N, F2 = F * F, cell = 2 * SHORE_M / F, mid = (i) => (i + 0.5 - F / 2) * cell, sea = new Uint8Array(F2), near = [];
+    // (On cells that lie on the map, or a mole would be in one's way here and between two a step farther on. What goes out is about the viewer again: `moved`.)
+    const F = FETCH_N, F2 = F * F, { cell, u: FU, v: FV } = gridOf(anchor, F, 2 * SHORE_M / F), midE = (i) => (i + 0.5 - FU) * cell, midN = (j) => (j + 0.5 - FV) * cell, sea = new Uint8Array(F2), near = [];
     const open = (x, y) => {
         if (Math.max(Math.abs(x), Math.abs(y)) < SHORE_M - 1 && x > rect[0] && y > rect[1] && x < rect[2] && y < rect[3]) return at(x, y) === SEA;
         const h = elev(x, y) - level;
@@ -94,7 +100,7 @@ export function coastOf({ map, elev, colour, rect, fill, blur, lat, lon, first =
         // (Land below the sea is not blue; off many a coast the data has the water some metres up.)
         return h > 1.5 ? c[2] > 1.15 * c[0] && c[0] + c[1] + c[2] < 230 : c[2] >= 0.9 * c[0] || c[0] + c[1] + c[2] < 150;
     };
-    for (let j = 0; j < F; j++) for (let i = 0; i < F; i++) sea[j * F + i] = open(mid(i), mid(j)) ? 1 : 0;
+    for (let j = 0; j < F; j++) for (let i = 0; i < F; i++) sea[j * F + i] = open(midE(i), midN(j)) ? 1 : 0;
     const walled = (x, y, dx, dy) => { for (let t = 0.1; t < 1; t += 0.1) { const e = x + dx * t, n = y + dy * t; if (Math.max(Math.abs(e), Math.abs(n)) < SHORE_M - 1 && e > rect[0] && n > rect[1] && e < rect[2] && n < rect[3] && at(e, n) !== SEA) return true; } return false; };
     const far = Array.from({ length: WINDS }, (_, k) => {
         const u = Math.sin(k / WINDS * 2 * Math.PI), v = Math.cos(k / WINDS * 2 * Math.PI), m = Math.max(Math.abs(u), Math.abs(v)), sx = u / m, sy = v / m, l = cell * Math.hypot(sx, sy), f = new Float32Array(F2);
@@ -104,16 +110,16 @@ export function coastOf({ map, elev, colour, rect, fill, blur, lat, lon, first =
             const p = Math.floor(q / F), r = q % F, [i, j] = Math.abs(u) > Math.abs(v) ? [u > 0 ? F - 1 - p : p, r] : [r, v > 0 ? F - 1 - p : p], o = j * F + i;
             if (!sea[o]) continue;
             // (A mole is thinner than a cell, and behind it the wind begins anew.)
-            if (walled(mid(i), mid(j), sx * cell, sy * cell)) continue;
+            if (walled(midE(i), midN(j), sx * cell, sy * cell)) continue;
             const x = i + sx, y = j + sy, a = clamp(Math.floor(x + 1e-6), 0, F - 1), b = clamp(Math.floor(y + 1e-6), 0, F - 1), s = Math.max(x - a, 0), t = Math.max(y - b, 0), a1 = Math.min(a + 1, F - 1), b1 = Math.min(b + 1, F - 1);
-            f[o] = x < 0 || y < 0 || x > F - 1 || y > F - 1 ? beyond(mid(i), mid(j)) : Math.min(150000, l + (f[b * F + a] * (1 - s) + f[b * F + a1] * s) * (1 - t) + (f[b1 * F + a] * (1 - s) + f[b1 * F + a1] * s) * t);
+            f[o] = x < 0 || y < 0 || x > F - 1 || y > F - 1 ? beyond(midE(i), midN(j)) : Math.min(150000, l + (f[b * F + a] * (1 - s) + f[b * F + a1] * s) * (1 - t) + (f[b1 * F + a] * (1 - s) + f[b1 * F + a1] * s) * t);
         }
         return f;
     });
     // The swell comes from the open side, most from where it usually does, and round every corner, weaker.
     const lake = !big.some((w) => w.cls === 'ocean'), way = (k) => k / WINDS * 360, wide1 = (k, o) => (lake ? 0 : smooth(25000, 90000, far[(k + WINDS) % WINDS][o])), wide = (k, o) => wide1(k, o) * Math.max(wide1(k - 1, o), wide1(k + 1, o));      // (through one narrow gap, up a river's mouth, hardly any comes)
     let ex = 0, ey = 0;
-    for (let o = 0; o < F2; o++) if (sea[o] && Math.hypot(mid(o % F), mid(Math.floor(o / F))) < 1600) for (let k = 0; k < WINDS; k++) { const w = wide(k, o) * (1 + 0.6 * Math.cos((way(k) - usualFrom(lat)) * DEG)); ex += w * Math.sin(way(k) * DEG); ey += w * Math.cos(way(k) * DEG); }
+    for (let o = 0; o < F2; o++) if (sea[o] && Math.hypot(midE(o % F), midN(Math.floor(o / F))) < 1600) for (let k = 0; k < WINDS; k++) { const w = wide(k, o) * (1 + 0.6 * Math.cos((way(k) - usualFrom(lat)) * DEG)); ex += w * Math.sin(way(k) * DEG); ey += w * Math.cos(way(k) * DEG); }
     const from = (Math.atan2(ex, ey) / DEG + 360) % 360, fetch = new Uint8Array(WINDS * F2), swell = new Uint8Array(F2), a = new Float32Array(F2), share = Float32Array.from(sea), usual = new Float32Array(F2), H = swellAt(lat, lon, 0)[0];
     for (let k = 0; k < 2; k++) blur(share, F, 1);
     const keep = (put) => {                              // (the shore's own cells: as the water beside them)
@@ -129,24 +135,31 @@ export function coastOf({ map, elev, colour, rect, fill, blur, lat, lon, first =
     keep((o, v) => { swell[o] = 255 * v; });
     a.set(usual);
     keep((o, v) => { if (!sea[o]) usual[o] = v; });      // (but a basin keeps its own calm, however near the open sea)
-    // The cells off the nearest shores: they say how high the sea is, and its period.
+    // The cells off the nearest shores: they say how high the sea is, and its period. (A sea that is there does not go before one is well away from it.)
+    const M1 = 2 * SHORE_M / F;
     let reach = Infinity, own = 0;
     for (let s = 0; s < S.length; s += 7) reach = Math.min(reach, Math.hypot(S[s], S[s + 1]));
     for (let s = 0; s < S.length; s += 7) {
-        const o = Math.floor((S[s + 1] + 60 * S[s + 5]) / cell + F / 2) * F + Math.floor((S[s] + 60 * S[s + 4]) / cell + F / 2), r = Math.hypot(S[s], S[s + 1]);
+        const x = S[s] + 60 * S[s + 4], y = S[s + 1] + 60 * S[s + 5], o = Math.floor(y / cell + FV) * F + Math.floor(x / cell + FU), r = Math.hypot(S[s], S[s + 1]);
         if (!sea[o] || r > Math.max(1100, reach + 400)) continue;
-        if (!near.includes(o)) near.push(o);
-        if (r < Math.max(400, reach + 200)) own = Math.max(own, usual[o]);
+        const i = Math.floor(x / M1 + F / 2), j = Math.floor(y / M1 + F / 2), q = j * F + i;
+        if (i >= 0 && j >= 0 && i < F && j < F && !near.includes(q)) near.push(q);
+        if (r < (was ? Math.max(900, reach + 500) : Math.max(400, reach + 200))) own = Math.max(own, usual[o]);
     }
-    if (!S.length) { near.push(F * F / 2 + F / 2); own = usual[near[0]]; }
-    // Is it a sea to whoever stands here? The first glimpse and the whole place must say the same.
-    if (own < WORTH * (was === undefined ? 1 : was ? 0.8 : 1.25)) return null;
+    if (!S.length) { near.push(F * F / 2 + F / 2); own = usual[Math.floor(FV) * F + Math.floor(FU)]; }
+    // Is it a sea to whoever stands here? The first glimpse and the whole place must say the same, and so must a step.
+    if (!sure && own < WORTH * (was === undefined ? 1 : was ? 0.8 : 1.25)) return null;
     /** 1 well inside the shore map … 0 where it ends, or the map does. */
     const inside = (e, n) => smooth(2350, 1900, Math.max(Math.abs(e), Math.abs(n))) * smooth(20, 260, Math.min(e - rect[0], n - rect[1], rect[2] - e, rect[3] - n));
-    const waves = Uint8Array.from(usual, (h, o) => 255 * smooth(0.15, 0.27, h) * inside(mid(o % F), mid(Math.floor(o / F))));
+    const mid = (i) => (i + 0.5 - F / 2) * M1, moved = (a) => {
+        const out = new Uint8Array(F2), at = (i, k) => clamp(mid(i) / cell + k - 0.5, 0, F - 1.001);
+        for (let j = 0, o = 0; j < F; j++) { const v = at(j, FV), q = v | 0, t = v - q; for (let i = 0; i < F; i++, o++) { const u = at(i, FU), p = u | 0, s = u - p, k = q * F + p; out[o] = Math.round((a[k] * (1 - s) + a[k + 1] * s) * (1 - t) + (a[k + F] * (1 - s) + a[k + F + 1] * s) * t); } }
+        return out;
+    };
+    const waves = moved(usual.map((h) => 255 * smooth(0.15, 0.27, h))).map((v, o) => v * inside(mid(o % F), mid(Math.floor(o / F))));
     /** How much of the water there is this sea, 0 (a quiet basin, which the ground draws as ever) … 0.3 (the ground is down where the sea wants it: from here on its own water shows) … 1. */
     const open1 = (e, n) => {
-        const u = clamp(e / cell + F / 2 - 0.5, 0, F - 1.001), v = clamp(n / cell + F / 2 - 0.5, 0, F - 1.001), i = u | 0, j = v | 0, s = u - i, t = v - j, o = j * F + i;
+        const u = clamp(e / M1 + F / 2 - 0.5, 0, F - 1.001), v = clamp(n / M1 + F / 2 - 0.5, 0, F - 1.001), i = u | 0, j = v | 0, s = u - i, t = v - j, o = j * F + i;
         return ((waves[o] * (1 - s) + waves[o + 1] * s) * (1 - t) + (waves[o + F] * (1 - s) + waves[o + F + 1] * s) * t) / 255;
     };
 
@@ -201,15 +214,15 @@ export function coastOf({ map, elev, colour, rect, fill, blur, lat, lon, first =
     // Where the shore is near at all: most of a town never asks for it.
     const by = new Uint8Array(64 * 64);
     for (let o = 0; o < M2; o++) if (d[o] > -90) by[(((X[Math.floor(o / M)] + SHORE_M) / 75.01) | 0) * 64 + ((X[o % M] + SHORE_M) / 75.01 | 0)] = 1;
-    const about = (e, n) => Math.max(Math.abs(e), Math.abs(n)) < 2350 && by[((n + SHORE_M) / 75.01 | 0) * 64 + ((e + SHORE_M) / 75.01 | 0)];
+    const there = (e, n) => Math.max(Math.abs(e), Math.abs(n)) < 2350 && by[((n + SHORE_M) / 75.01 | 0) * 64 + ((e + SHORE_M) / 75.01 | 0)];
     const coast = {
         level, d, sand, at: (e, n) => read(d, e, n), sandAt: (e, n) => read(sand, e, n), open: open1,
         /** How near the spray of a beach is, 0 … 1: nothing green grows there but what the map says. (Behind a wall the lawn goes on.) */
-        spray: (e, n) => (about(e, n) ? smooth(-22, -10, read(d, e, n)) * smooth(0.2, 0.6, read(sand, e, n)) * smooth(0, 0.3, open1(e, n)) : 0),
+        spray: (e, n) => (there(e, n) ? smooth(-22, -10, read(d, e, n)) * smooth(0.2, 0.6, read(sand, e, n)) * smooth(0, 0.3, open1(e, n)) : 0),
         /** The ground, down a beach or a bank and on under water: what the elevation data says of it only a little way inland. */
         shape(e, n) {
             const h = elev(e, n);
-            if (!about(e, n)) return h;
+            if (!there(e, n)) return h;
             const x = read(d, e, n);
             if (x < -70) return h;
             const k = smooth(0, 0.3, open1(e, n)), s = read(sand, e, n);
@@ -224,12 +237,15 @@ export function coastOf({ map, elev, colour, rect, fill, blur, lat, lon, first =
     };
     if (first) return coast;
 
+    const blown = new Uint8Array(WINDS * F2);
+    for (let k = 0; k < WINDS; k++) blown.set(moved(fetch.subarray(k * F2, (k + 1) * F2)), k * F2);
+
     // ---- what colour the water has out there ---
     const seen = [[], [], []];
-    for (let i = 3; i < N * N; i += 53) if (plan[i] === SEA) { const x = (i % N + 0.5 - N / 2) * CELL, y = (Math.floor(i / N) + 0.5 - N / 2) * CELL, q = read(d, x, y); if (q > 90 && q < 700) { colour(x, y, c); c.forEach((v, k) => seen[k].push(v)); } }
+    some(53, (x, y) => { const q = read(d, x, y); if (q > 90 && q < 700) { colour(x, y, c); c.forEach((v, k) => seen[k].push(v)); } });
     // (Where no house stands out in the water, what is far enough from the shore lies in nobody's shadow: shaders/sea.glsl.js.)
     const free = !map.buildings.some((b) => at(b.rings[0][0], b.rings[0][1]) >= SEA);
-    return Object.assign(coast, { fetch, swell, waves, free, from, near, gx, gy, water: seen.map((l) => l.sort((p, q) => p - q)[l.length >> 1] ?? 40) });
+    return Object.assign(coast, { fetch: blown, swell: moved(swell), waves, free, from, near, gx, gy, water: seen.map((l) => l.sort((p, q) => p - q)[l.length >> 1] ?? 40) });
 }
 
 /** The shore map's texels as half floats: metres from the shore (out to sea above 0), the way out (xy), how sandy the shore there is. */
@@ -253,7 +269,7 @@ export function laceTile() {
 /** Rays and rings of the water's mesh per tier: azimuths, growth from ring to ring in the surf. */
 const MESH = { medium: [480, 0.019], high: [720, 0.0125], max: [960, 0.0095] };
 /**
- * The water as a polar mesh about the viewer, who never walks: fine enough close by for a crest to stand up. `pos`: east, north and the height of the
+ * The water as a polar mesh about the viewer, in the middle of his site: fine enough close by for a crest to stand up. `pos`: east, north and the height of the
  * ground there (m), as the terrain's own mesh has it; `groups`: the water by azimuth sector, near to far; then, laid over
  * the ground and so far to near, the sand the waves run up, and the rest of the shoreline.
  */

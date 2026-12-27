@@ -17,7 +17,7 @@
  */
 
 import { BODIES, BODY_INDEX, AU_KM, hostBodies } from '../astro/bodies.js';
-import { h, on, setText, setAttr, menu, switchRow } from './dom.js';
+import { h, on, setText, setAttr, menu, switchRow, setHidden } from './dom.js';
 import { icon } from './icons.js';
 import { moonPhaseName, isUp, lunarEclipseState, solarEclipseState, shownMag } from './sky-now.js';
 import { createEyepiece } from './eyepiece.js';
@@ -27,7 +27,7 @@ import { seeNow, sunIsRisk } from '../astro/visibility.js';
 import { isExtraId } from '../core/selection.js';
 import { extraSky } from '../astro/extras.js';
 import { createPassBox } from './sat-passes.js';
-import { LAYER_GROUPS } from './layers.js';
+import { LAYER_GROUPS } from './layer-list.js';
 import { t, N_, dec } from '../core/i18n.js';
 
 const SYNODIC_DAYS = 29.530589;
@@ -250,21 +250,21 @@ export function mountBodyCard(root, ctx) {
         nameEl.replaceChildren(h('span', { class: 'dot dot--lg', 'aria-hidden': 'true' }), m?.name ? t(m.name) : id);
         drawExtraGlyph(disc, m?.color ?? '#cfe0ff', m?.kind ?? '');
         disc.setAttribute('aria-label', t(m?.kindLabel ?? ''));
-        xBox.hidden = false;
-        xLines.hidden = false;
-        for (const k of ['phase', 'elong', 'size', 'date', 'sub']) facts[k].el.hidden = true;
-        verdict.hidden = true;
-        moonLine.hidden = true;
-        eyepiece.el.hidden = true;
-        scopeGroup.hidden = true;
+        setHidden(xBox, false);
+        setHidden(xLines, false);
+        for (const k of ['phase', 'elong', 'size', 'date', 'sub']) setHidden(facts[k].el, true);
+        setHidden(verdict, true);
+        setHidden(moonLine, true);
+        setHidden(eyepiece.el, true);
+        setHidden(scopeGroup, true);
         discKey = '';
     }
 
     function showFor(id) {
         const extra = isExtraId(id);
         const has = !!id && (id in BODY_INDEX || extra);
-        empty.hidden = has;
-        card.hidden = !has;
+        setHidden(empty, has);
+        setHidden(card, !has);
         card.classList.toggle('card--extra', extra);
         if (!has) { shownId = null; return; }
         if (extra) { showExtra(id); return; }
@@ -273,13 +273,13 @@ export function mountBodyCard(root, ctx) {
         const key = mars ? `${id}@mars` : id;
         if (key !== shownId) {
             shownId = key;
-            xBox.hidden = true;
-            xLines.hidden = true;
+            setHidden(xBox, true);
+            setHidden(xLines, true);
             passBox.update(null, null);
-            eyepiece.el.hidden = false;
-            for (const k of ['phase', 'elong', 'size', 'date', 'sub']) facts[k].el.hidden = false;
+            setHidden(eyepiece.el, false);
+            for (const k of ['phase', 'elong', 'size', 'date', 'sub']) setHidden(facts[k].el, false);
             // No sub-points from Mars (they are places on the Earth).
-            facts.sub.el.hidden = mars;
+            setHidden(facts.sub.el, mars);
             const b = hostBodies(mars ? 'mars' : 'earth')[BODY_INDEX[id]];
             card.style.setProperty('--c', `var(--body-${id})`);
             nameEl.replaceChildren(h('span', { class: 'dot dot--lg', 'aria-hidden': 'true' }), t(b.name));
@@ -297,18 +297,18 @@ export function mountBodyCard(root, ctx) {
         const extra = isExtraId(id);
         // On Mars the globe-side tools have no globe: footprint, compare, Earthrise, paths.
         const mars = !!ui.onMars?.();
-        actLook.hidden = actScope.hidden = actMore.hidden = text;
-        actTrack.hidden = m !== 'sky';
-        actCompare.hidden = !text || extra || mars;
+        for (const el of [actLook, actScope]) setHidden(el, text);
+        setHidden(actTrack, m !== 'sky');
+        setHidden(actCompare, !text || extra || mars);
         // More holds nothing for an extra object in Sky view: no button then.
-        if (!text) actMore.hidden = !moreItems.some((it) => !it.hidden());
+        setHidden(actMore, text || !moreItems.some((it) => !it.hidden()));
         setAttr(actScope, 'aria-pressed', String(!!id && st.ui?.scope?.id === id));
         setAttr(actTrack, 'aria-pressed', String(m === 'sky' && st.view?.track === 'body'));
         const kind = id in BODY_INDEX ? BODIES[BODY_INDEX[id]].kind : '';
-        swPath.el.hidden = text || mars || (kind !== 'planet' && id !== 'moon');
-        swFoot.el.hidden = mars || extra || m !== 'globe';
-        swSun.el.hidden = text || id !== 'sun';
-        showGroup.hidden = swPath.el.hidden && swFoot.el.hidden && swSun.el.hidden;
+        setHidden(swPath.el, text || mars || (kind !== 'planet' && id !== 'moon'));
+        setHidden(swFoot.el, mars || extra || m !== 'globe');
+        setHidden(swSun.el, text || id !== 'sun');
+        setHidden(showGroup, swPath.el.hidden && swFoot.el.hidden && swSun.el.hidden);
         swPath.set(!!ly.trails);
         swFoot.set(!!ly.footprint);
         swSun.set(!!ly.sunPath);
@@ -332,9 +332,9 @@ export function mountBodyCard(root, ctx) {
             noLook.firstChild.replaceWith(icon(mark, { size: 14 }));
         }
         setText(noLookText, why);
-        noLook.hidden = !why;
+        setHidden(noLook, !why);
         if (found) setText(findText, see === 'day' || riskySun(ui.snap) ? `${lowerFirst(found.text)} ${t('By day, stand where a building hides the Sun.')}` : lowerFirst(found.text));
-        findLine.hidden = !found;
+        setHidden(findLine, !found);
     }
 
     /** An extra object's card (4 Hz): position, find it, the provider's ExtraCard. */
@@ -354,18 +354,18 @@ export function mountBodyCard(root, ctx) {
                     : m.kind === 'moon' && !mars ? t('{name} is seen from Mars: Stand on Mars to see it.', { name })
                         : t('{name} is not in the sky at this date.', { name }));
             showFind(null, null, snap.tMs);
-            light.hidden = true;
-            morePos.hidden = true;
+            setHidden(light, true);
+            setHidden(morePos, true);
             xLines.replaceChildren();
             xFacts.replaceChildren();
             setText(xCaveat, '');
             setText(xSources, '');
-            grid.hidden = true;
+            setHidden(grid, true);
             syncLayerButtons();
             return;
         }
-        grid.hidden = false;
-        morePos.hidden = false;
+        setHidden(grid, false);
+        setHidden(morePos, false);
         const sky = extraSky(st);
         const con = sky.constellation?.name || '';
         setText(kindEl, info?.kindLabel || t(m?.kindLabel || ''));
@@ -381,30 +381,30 @@ export function mountBodyCard(root, ctx) {
         const see = st.above && Number.isFinite(alt) && Number.isFinite(st.mag) ? seeNow(st, snap) : null;
         showFind(st.mag < 6 || see === 'glare' ? see : null,
             () => findIt({ azDeg: az, altDeg: alt, mag: st.mag }, guideRefs(snap, null).filter(notSelf), riskySun(snap)), snap.tMs);
-        light.hidden = true;
+        setHidden(light, true);
         xLines.replaceChildren(...(info?.lines ?? []).map((line) => h('p', { class: 'card__xline' }, line)));
         xFacts.replaceChildren(...(info?.facts ?? []).map(([k, v]) => h('div', { class: 'fact fact--wide' },
             h('dt', { class: 'fact__label' }, k), h('dd', { class: 'fact__value' }, v))));
         setText(xCaveat, info?.caveat ?? '');
-        xCaveat.hidden = !info?.caveat;
+        setHidden(xCaveat, !info?.caveat);
         setText(xSources, info?.sources?.length ? t('Sources: {list}.', { list: info.sources.join('; ') }) : '');
-        xSources.hidden = !info?.sources?.length;
+        setHidden(xSources, !info?.sources?.length);
         setText(facts.alt.dd, Number.isFinite(alt) ? ui.fmt('fmtAlt', alt) : '—');
         setText(facts.az.dd, Number.isFinite(az) ? ui.fmt('fmtAz', az) : '—');
         const rts = info?.rts ?? null;
-        facts.rts.el.hidden = !rts;
+        setHidden(facts.rts.el, !rts);
         if (rts) {
-            rtsMsg.hidden = true;
-            facts.rts.dd.firstChild.hidden = false;
+            setHidden(rtsMsg, true);
+            setHidden(facts.rts.dd.firstChild, false);
             setText(rtsRise.time, rts.riseMs != null ? ui.fmtClock(rts.riseMs) : '—');
             setText(rtsSet.time, rts.setMs != null ? ui.fmtClock(rts.setMs) : '—');
             setText(rtsTransit.time, rts.transitMs != null ? ui.fmtClock(rts.transitMs) : '—');
             setText(rtsTransit.extra, rts.transitAltDeg != null && rts.transitMs != null ? t('{deg}° high', { deg: Math.round(rts.transitAltDeg) }) : '');
         }
         // The provider's own 'Distance' (with km) replaces the generic one.
-        facts.dist.el.hidden = !Number.isFinite(st.distAU) || !!info?.facts?.some(([k]) => k === 'Distance' || k === t('Distance'));
+        setHidden(facts.dist.el, !Number.isFinite(st.distAU) || !!info?.facts?.some(([k]) => k === 'Distance' || k === t('Distance')));
         if (Number.isFinite(st.distAU)) setText(facts.dist.dd, ui.fmt('fmtDistAU', st.distAU));
-        facts.mag.el.hidden = !Number.isFinite(st.mag);
+        setHidden(facts.mag.el, !Number.isFinite(st.mag));
         if (Number.isFinite(st.mag)) setText(facts.mag.dd, st.approx ? t('{mag} (approx.)', { mag: ui.fmt('fmtMag', st.mag) }) : ui.fmt('fmtMag', st.mag));
         setText(facts.j2000.dd, `${ui.fmt('fmtRA', sky.raH)} / ${ui.fmt('fmtDec', sky.decDeg)}`);
         syncLayerButtons();
@@ -415,11 +415,11 @@ export function mountBodyCard(root, ctx) {
         showFor(id);
         if (id && isExtraId(id) && snap) { updateExtra(snap, id); return; }
         if (!id || !snap?.bodies) return;
-        grid.hidden = false;
-        morePos.hidden = false;
-        facts.rts.el.hidden = false;
-        facts.dist.el.hidden = false;
-        facts.mag.el.hidden = false;
+        setHidden(grid, false);
+        setHidden(morePos, false);
+        setHidden(facts.rts.el, false);
+        setHidden(facts.dist.el, false);
+        setHidden(facts.mag.el, false);
         const b = ui.bodyOf(snap, id);
         if (!b) return;
         const info = hostBodies(snap.host)[BODY_INDEX[id]];
@@ -445,8 +445,8 @@ export function mountBodyCard(root, ctx) {
         if (Number.isFinite(b.lightTimeS)) {
             setText(lightText, t('The light you see from {body} left {time} ago.', { body: ui.bodySubject(id, false), time: ui.fmt('fmtLightTime', b.lightTimeS) }));
             setText(lightAgo, b.lightTimeS >= 60 ? t('It set out at {time}.', { time: ui.fmtClock(now - b.lightTimeS * 1000, { seconds: true }) }) : '');
-            light.hidden = false;
-        } else light.hidden = true;
+            setHidden(light, false);
+        } else setHidden(light, true);
 
         // Moon extras (the Earth's: from Mars its phase name and age would contradict the lit fraction).
         if (id === 'moon' && snap.host !== 'mars' && Number.isFinite(snap.moonPhaseDeg)) {
@@ -456,18 +456,18 @@ export function mountBodyCard(root, ctx) {
             const eclTxt = ecl ? ` · ${ecl.text}` : !sol ? '' : ` · ${sol.kind === 'total' ? t('in front of the Sun (total solar eclipse)')
                 : sol.kind === 'annular' ? t('in front of the Sun (annular solar eclipse)') : t('in front of the Sun (partial solar eclipse)')}`;
             setText(moonLine, t('{phase} · {age} days old', { phase: moonPhaseName(snap.moonPhaseDeg), age: dec(age, 1) }) + eclTxt);
-            moonLine.hidden = false;
+            setHidden(moonLine, false);
         } else if (id === 'sun' && solarEclipseState(snap)) {
             const sol = solarEclipseState(snap);
             setText(moonLine, sol.kind === 'total' ? t('Total solar eclipse: the Moon hides the whole Sun.')
                 : sol.kind === 'annular' ? t('{eclipse}: a ring of Sun around the Moon.', { eclipse: sol.text }) : `${sol.text}.`);
-            moonLine.hidden = false;
-        } else moonLine.hidden = true;
+            setHidden(moonLine, false);
+        } else setHidden(moonLine, true);
 
         if (rep && VERDICT[rep.verdict]) {
             const [label, tone] = VERDICT[rep.verdict];
             setText(verdictBadge, t(label));
-            verdictBadge.className = `badge badge--${tone}`;
+            setAttr(verdictBadge, 'class', `badge badge--${tone}`);
             const bits = [];
             if (Number.isFinite(rep.bestMs) && rep.verdict !== 'not-visible' && rep.verdict !== 'daytime') {
                 const v = { time: Math.abs(rep.bestMs - now) < 864e5 ? ui.fmtClock(rep.bestMs) : ui.fmtWhen(rep.bestMs, now), deg: Math.round(rep.bestAltDeg), dir: ui.compassWords(rep.bestAzDeg) };
@@ -479,8 +479,8 @@ export function mountBodyCard(root, ctx) {
             }
             if (rep.equipment && EQUIPMENT[rep.equipment] && rep.verdict !== 'not-visible') bits.push(t(EQUIPMENT[rep.equipment]));
             setText(verdictText, bits.join(' · '));
-            verdict.hidden = false;
-        } else verdict.hidden = true;
+            setHidden(verdict, false);
+        } else setHidden(verdict, true);
 
         // Facts.
         setText(facts.alt.dd, Number.isFinite(alt) ? ui.fmt('fmtAlt', alt) : '—');
@@ -493,8 +493,8 @@ export function mountBodyCard(root, ctx) {
         }
         setText(facts.mag.dd, shownMag(b) !== null ? ui.fmt('fmtMag', b.mag) : '—');
         const isSun = id === 'sun';
-        facts.phase.el.hidden = isSun;
-        facts.elong.el.hidden = isSun;
+        setHidden(facts.phase.el, isSun);
+        setHidden(facts.elong.el, isSun);
         if (!isSun) {
             const ecl = id === 'moon' ? lunarEclipseState(snap) : null;
             const pv = { pct: Math.round(b.phaseFrac * 100), sunlit: Math.round((ecl?.sunlit ?? 1) * 100) };
@@ -533,10 +533,10 @@ export function mountBodyCard(root, ctx) {
         // From Mars: no eyepiece portrait of the Earth (slot 4 draws Mars's maps) or of the Moon (its
         // libration is the Earth's view), and no year planner (the astro worker plans for the Earth observer).
         const marsSky = snap.host === 'mars';
-        eyepiece.el.hidden = marsSky && (id === 'mars' || id === 'moon');
+        setHidden(eyepiece.el, marsSky && (id === 'mars' || id === 'moon'));
         if (!eyepiece.el.hidden) eyepiece.update(snap, id);
-        scopeGroup.hidden = eyepiece.el.hidden;
-        if (marsSky) planner.el.hidden = true;
+        setHidden(scopeGroup, eyepiece.el.hidden);
+        if (marsSky) setHidden(planner.el, true);
         else planner.update(snap, id);
         syncLayerButtons();
     }
@@ -548,9 +548,9 @@ export function mountBodyCard(root, ctx) {
         if (!rs.known) msg = ui.onMars?.() ? t('Rise and set times are not computed on Mars yet') : t('Computing…');
         else if (rs.status === 'circumpolar' && rs.riseMs == null && rs.setMs == null) msg = t('Up all day — it never sets here today');
         else if (rs.status === 'never' && rs.riseMs == null) msg = t('Stays below the horizon all day');
-        rtsMsg.hidden = !msg;
+        setHidden(rtsMsg, !msg);
         setText(rtsMsg, msg);
-        rtsBox.hidden = !!msg && msg !== '' && rs.transitMs == null;
+        setHidden(rtsBox, !!msg && msg !== '' && rs.transitMs == null);
         setText(rtsRise.time, rs.riseMs != null ? ui.fmtClock(rs.riseMs) : '—');
         setText(rtsSet.time, rs.setMs != null ? ui.fmtClock(rs.setMs) : '—');
         setText(rtsTransit.time, rs.transitMs != null ? ui.fmtClock(rs.transitMs) : '—');

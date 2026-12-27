@@ -22,11 +22,11 @@ import { auroraText } from '../astro/geomag.js';
 import { compareSight } from '../astro/parallax.js';
 import { seeNow } from '../astro/visibility.js';
 import { load as loadPref, save as savePref } from '../core/prefs.js';
-import { h, s, on, setText, setAttr, segmented, tpl, uid } from './dom.js';
+import { h, s, on, setText, setAttr, setHidden, segmented, tpl, uid } from './dom.js';
 import { icon } from './icons.js';
 import { mountTonight, drawSparkline } from './tonight.js';
 import { mountSkyDome } from './sky-dome.js';
-import { BORTLE_NAMES } from './layers.js';
+import { BORTLE_NAMES } from './layer-list.js';
 import { skyDarkState, toggleDarkSky } from './sky-tools.js';
 import { cloudNote } from './weather.js';
 import { t, N_, dec } from '../core/i18n.js';
@@ -72,22 +72,22 @@ export function chartsPref(dome, tonightOpen) {
 }
 
 /**
- * Builds the 32-px mini sky compass used in rows.
- * @returns {{el: SVGElement, needle: SVGGElement, dot: SVGCircleElement}}
+ * Builds the 32-px mini sky compass used in rows: the rose, and over it the needle in a picture of its own. At fast time the needle is
+ * always turning; as a whole element the graphics process turns it, while a part of a picture is laid out and painted anew each frame.
+ * @returns {{el: SVGElement[], needle: SVGElement, dot: SVGCircleElement}}
  */
 function makeCompass() {
-    const needle = s('g', { class: 'compass__needle' },
-        s('path', { class: 'compass__arm', d: 'M16 16V4.6' }),
-        s('path', { class: 'compass__head', d: 'M16 2.6l2.3 3.6h-4.6z' }));
+    const pic = (cls, ...kids) => s('svg', { class: cls, viewBox: '0 0 32 32', width: 32, height: 32, 'aria-hidden': 'true' }, ...kids);
     const dot = s('circle', { class: 'compass__body', cx: 16, cy: 16, r: 2.6 });
-    needle.appendChild(dot);
-    const el = s('svg', { class: 'compass', viewBox: '0 0 32 32', width: 32, height: 32, 'aria-hidden': 'true' },
+    const needle = pic('compass compass__needle',
+        s('path', { class: 'compass__arm', d: 'M16 16V4.6' }),
+        s('path', { class: 'compass__head', d: 'M16 2.6l2.3 3.6h-4.6z' }), dot,
+        s('circle', { class: 'compass__zenith', cx: 16, cy: 16, r: 1 }));
+    const rose = pic('compass',
         s('circle', { class: 'compass__ring', cx: 16, cy: 16, r: 13 }),
         s('circle', { class: 'compass__mid', cx: 16, cy: 16, r: 6.5 }),
-        s('path', { class: 'compass__n', d: 'M16 1.2v2.6' }),
-        needle,
-        s('circle', { class: 'compass__zenith', cx: 16, cy: 16, r: 1 }));
-    return { el, needle, dot };
+        s('path', { class: 'compass__n', d: 'M16 1.2v2.6' }));
+    return { el: [rose, needle], needle, dot };
 }
 
 /**
@@ -275,12 +275,12 @@ export function mountSkyNow(root, ctx) {
         const spark = h('canvas', { class: 'body-row__spark', 'aria-hidden': 'true', hidden: true });
         const button = h('button', {
             class: 'body-row', type: 'button', 'data-id': b.id, style: { '--c': `var(--body-${b.id})` },
-        }, h('span', { class: 'body-row__compass' }, comp.el),
+        }, h('span', { class: 'body-row__compass' }, ...comp.el),
         h('span', { class: 'body-row__main' }, name, sub),
         h('span', { class: 'body-row__pos' },
             h('span', { class: 'body-row__now' }, alt, h('span', { class: 'body-row__sep', 'aria-hidden': 'true' }, '·'), dir), spark));
         const li = h('li', { class: 'body-list__item' }, button);
-        rows[b.id] = { li, button, comp, sub, alt, dir, nameText, spark, sparkKey: '', up: null, order: -1 };
+        rows[b.id] = { li, button, comp, sub, alt, dir, nameText, spark, sparkKey: '', up: null, order: -1, az: NaN };
     }
     offs.push(on(list, 'click', (e) => {
         const btn = /** @type {HTMLElement} */ (e.target).closest('.body-row');
@@ -293,7 +293,7 @@ export function mountSkyNow(root, ctx) {
     let lastOrder = '';
     function update(snap) {
         if (!snap?.bodies?.length) return;
-        empty.hidden = true;
+        setHidden(empty, true);
         const now = snap.tMs;
         const sel = store.get().selection;
         const items = [];
@@ -314,7 +314,7 @@ export function mountSkyNow(root, ctx) {
             items.push({ id: b.id, up, easy, alt, rise: rs.nextRiseMs ?? (rs.status === 'never' ? Infinity : 9e15) });
             // Compass: needle to azimuth; the dot sits at the polar-projected altitude when up.
             // Whole degrees (a quarter pixel), written only when they change: each write starts a transition.
-            if (Number.isFinite(az)) setAttr(r.comp.needle, 'transform', `rotate(${Math.round(az)} 16 16)`);
+            if (Number.isFinite(az) && r.az !== Math.round(az)) r.comp.needle.style.transform = `rotate(${r.az = Math.round(az)}deg)`;
             const rad = up ? 12.2 * (1 - Math.min(90, Math.max(0, alt)) / 90) : 13;
             setAttr(r.comp.dot, 'cy', (16 - rad).toFixed(1));
             r.button.classList.toggle('is-down', !up);
@@ -382,13 +382,13 @@ export function mountSkyNow(root, ctx) {
         const s2 = snap.second ?? null;
         const st = store.get();
         const o2 = st.observer2;
-        compare.hidden = !s2 || !o2;
+        setHidden(compare, !s2 || !o2);
         if (compare.hidden) return;
         const id = st.selection && st.selection in BODY_INDEX ? st.selection : 'moon';
         const i = BODY_INDEX[id];
         const name = ui.bodyName(id);
         setText(cmpTitle, t('{body} from two places', { body: name }));
-        cmpShow.hidden = st.status?.webgl === false;
+        setHidden(cmpShow, st.status?.webgl === false);
         const fill = (col, b, placeName) => {
             const { alt, az } = ui.altAz(b);
             const up = isUp(b, alt);
@@ -423,7 +423,7 @@ export function mountSkyNow(root, ctx) {
         const sunAlt = snap.observer?.sunAltDeg;
         const sol = solarEclipseState(snap);
         setText(badge, sol ? (sol.kind === 'total' ? t('Total solar eclipse') : t('Solar eclipse')) : t(TW_BADGE[tw] || 'Sky'));
-        badge.className = `badge${sol || tw === 'day' ? ' badge--warn' : TW_BADGE[tw] === 'Twilight' ? ' badge--accent' : ''}`;
+        setAttr(badge, 'class', `badge${sol || tw === 'day' ? ' badge--warn' : TW_BADGE[tw] === 'Twilight' ? ' badge--accent' : ''}`);
         const why = [];
         if (Number.isFinite(sunAlt)) {
             const a = ui.fmt('fmtAlt', Math.abs(sunAlt));
@@ -472,12 +472,12 @@ export function mountSkyNow(root, ctx) {
         }
         setText(dark, l1);
         setText(sun, l2);
-        sun.hidden = !l2;
+        setHidden(sun, !l2);
         setText(skyEl, l3);
         const clouds = mars ? '' : cloudNote(ui.weather, sunAlt);
         setText(cloudEl, clouds);
-        cloudEl.hidden = !clouds;
-        change.hidden = !!mars || !snap.skyglow;
+        setHidden(cloudEl, !clouds);
+        setHidden(change, !!mars || !snap.skyglow);
         const dk = skyDarkState(store.get(), snap);
         setText(change, dk === 'city' ? t('See a dark sky') : dk ? t('Back to my sky') : t('Change'));
         setAttr(change, 'aria-label', dk ? null : t('Change the light pollution'));

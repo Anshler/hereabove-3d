@@ -11,7 +11,7 @@ import { h, on, setText } from './dom.js';
 import { icon } from './icons.js';
 import { drawPhaseDisc } from './body-card.js';
 import { solarDiscGeometry, solarEclipseState, lunarEclipseState } from './sky-now.js';
-import { localSolarEclipseAt } from '../astro/events.js';
+import { localSolarEclipseAt } from '../astro/local-eclipse.js';
 import { t, tn, N_ } from '../core/i18n.js';
 
 export const HUD_LEAD_MS = 3 * 3600e3;

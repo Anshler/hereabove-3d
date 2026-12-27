@@ -38,6 +38,8 @@ export const VIDEO_SIZES = Object.freeze([
     Object.freeze({ id: 'landscape', label: 'Landscape', w: 1920, h: 1080, lowW: 1280, lowH: 720 }),
     Object.freeze({ id: 'vertical', label: 'Vertical', w: 1080, h: 1920, lowW: 720, lowH: 1280 }),
 ]);
+/** What a preset is about, drawn by render modules that come after the first picture (main.js createLaterModules). */
+export const VIDEO_PARTS = Object.freeze({ day: [], night: ['longExposure', 'meteors'], eclipse: ['eclipsePath', 'totality'] });
 export const VIDEO_FPS = 30;
 /** The 2027 total eclipse's greatest eclipse (the path request finds the event near it). */
 export const ECLIPSE_2027_MS = Date.UTC(2027, 7, 2, 10, 7);
@@ -174,14 +176,14 @@ function recorderMime(env) {
 /**
  * Records a time-lapse.
  * @param {{store:any, clock:any, render:any, eclipsePath:(t:number)=>Promise<any>, env?:any}} deps
- *   render: main's holder (rig, capture, eclipsePath ribbon, video: {getLoop, getRc, setNow})
+ *   render: main's holder (rig, capture, eclipsePath ribbon, bring: fetches modules still on their way, video: {getLoop, getRc, setNow})
  * @param {{preset:'day'|'night'|'eclipse', size?:'landscape'|'vertical', fps?:number, seconds?:number, labels?:boolean,
  *          signal?:AbortSignal, onProgress?:(p:{done:number, total:number, preview?:HTMLCanvasElement})=>void,
  *          paint?:(ctx:CanvasRenderingContext2D, w:number, h:number, tMs:number)=>void, stampBand?:number,
  *          name?:string}} opts stampBand: the bottom band `paint` covers, a share of the frame's shorter side
  *          (labels keep out of it and the view centres above it, as a postcard's caption)
  * @returns {Promise<{blob:Blob, name:string, mime:string, frames:number, width:number, height:number, fps:number,
- *   method:string}|{error:string}>} error: 'unsupported' | 'busy' | 'no-3d' | 'no-night' | 'no-path' | 'cancelled' | 'changed' | 'failed'
+ *   method:string}|{error:string}>} error: 'unsupported' | 'busy' | 'no-3d' | 'no-parts' | 'no-night' | 'no-path' | 'cancelled' | 'changed' | 'failed'
  */
 export async function recordVideo(deps, opts) {
     const { store, clock, render } = deps;
@@ -199,6 +201,15 @@ export async function recordVideo(deps, opts) {
     const W = low ? size.lowW : size.w, H = low ? size.lowH : size.h;
     const preset = opts.preset;
     const signal = opts.signal ?? null;
+
+    // A film of star trails needs the exposure that draws them, however early it is asked for.
+    const parts = VIDEO_PARTS[preset] ?? [];
+    if (parts.length && render.bring) {
+        const given = new Promise((resolve) => { signal?.addEventListener('abort', () => resolve(null), { once: true }); });
+        const all = await Promise.race([render.bring(...parts), given]);
+        if (signal?.aborted) return { error: 'cancelled' };
+        if (!all) return { error: 'no-parts' };
+    }
 
     // ---- the plan ---------------------------------------------------------------------------
     const st0 = store.get();

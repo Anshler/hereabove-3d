@@ -3,9 +3,11 @@
  * from open map data (geo/scenery.js), drawn over the plain ground. Loaded by render/ground.js the
  * first time the sky view needs it; it owns the scenery worker.
  *
- * The viewer only moves up and down, so the meshes are static and pre-sorted near to far: a frame
+ * The viewer stands in the middle and turns and rises, so the meshes are static and pre-sorted near to far: a frame
  * draws the azimuth sectors in view (at most six draw calls) and sets a few uniforms. The skyline for
- * labels, picking and the flare comes from the worker and follows the eye height.
+ * labels, picking and the flare comes from the worker and follows the eye height. When he takes a step (render/steps.js) the
+ * eye leaves the middle for a second or two while the place about the new spot is built, uploaded, shaded and lit beside the
+ * drawing (`ask`); then one takes the other's place in one frame (`cross`).
  *
  * States: 'off' (layer off, globe, Mars), 'loading', 'ready', 'none' (no data or no network).
  */
@@ -14,10 +16,14 @@ import { SUN_INTENSITY } from './bodies.js';
 import { SECTORS, DETAIL, HILLS, GROUND_N, WALLS_N, SOAK_N, STREET_EYE, MAX_LAT } from '../geo/scenery.js';
 import { createSunShadow, SUN_TAPS } from './sunshadow.js';
 import { createIrradiance } from './irradiance.js';
+import { AirPass } from './air.js';
 import { DETAIL_N } from '../geo/detail.js';
-import { createTown } from './town.js';
+import { latLonToOffset, offsetToLatLon } from '../geo/stepping.js';
+import { createTown, seenFrom } from './town.js';
 import { createFlora } from './flora.js';
 import { STREAKS, TERRAIN_VERT, TERRAIN_FRAG, BUILDING_VERT, BUILDING_FRAG, DEPTH_FRAG, GLOW_VERT, GLOW_FRAG, LAMP_VERT, LAMP_FRAG } from './shaders/scenery.glsl.js';
+import { SEND_VERT, SEND_FRAG } from './shaders/step.glsl.js';
+import { createLean } from './lean.js';
 import { weigh, lookAt, createLook, frostOf, goldAt, createGold } from './moods.js';
 
 const DEG = Math.PI / 180;
@@ -38,6 +44,13 @@ const HOLD = 0.62;
 /** A geometry round the viewer. (three would walk all its corners, once per mesh, for a middle it only sorts by.) */
 const geometry = (g = new THREE.BufferGeometry()) => Object.assign(g, { boundingSphere: new THREE.Sphere(new THREE.Vector3(), 1e6) });
 const SECTOR = 360 / SECTORS;
+/**
+ * The first draw of a program that comes late holds a slow chip up for a moment: it waits for the camera to rest, but no longer than this (ms); and while nobody
+ * rests, so long from one of a set of lean programs to the next (render/lean.js). In time, not in frames: they are missed most where frames are few.
+ */
+const REST_MS = 2400, NEXT_MS = 500;
+/** The share of the ground's rings, nearest first, whose depth is drawn before everything else. */
+const NEAR_RINGS = 0.5;
 
 /**
  * The colour of each hour, by the Sun's altitude (degrees), blended between rows: sky light · the low mist's
@@ -59,6 +72,16 @@ function hourAt(alt, out) {
     const a = HOURS[i], b = HOURS[i + 1], t = Math.min(1, Math.max(0, (alt - a[0]) / (b[0] - a[0]))), u = t * t * (3 - 2 * t);
     for (let k = 1; k < a.length; k++) out[k - 1] = a[k] + (b[k] - a[k]) * u;
     return out;
+}
+
+/** The highest any hill stands (degrees) in each direction of the hill map (geo/scenery.js hillMap). */
+export function hillTops(map) {
+    const n = map.length / HILLS.dir;
+    return Array.from({ length: HILLS.dir }, (_, d) => {
+        let top = 0;
+        for (let i = d * n; i < (d + 1) * n; i++) if (map[i] > top) top = map[i];
+        return (top / 255) ** 2 * HILLS.mostDeg;
+    });
 }
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -84,6 +107,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         uKeyHigh: { value: new THREE.Vector3() },
         uAmbient: { value: new THREE.Vector3() },
         uBounce: { value: new THREE.Vector3() },
+        uSettle: { value: 1 },                               // the eye has yet to settle in the shade it has come to (adjust)
         uGlow: { value: new THREE.Vector4(1, 0, 0, 0) },
         uGlowCol: { value: new THREE.Vector3() },
         uNightK: { value: 0 },
@@ -94,6 +118,8 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         uStreak: { value: Array.from({ length: STREAKS }, () => new THREE.Vector4()) }, uStreaks: { value: 0 },      // (the lamps a wet street mirrors: setStreaks)
         uRain: { value: new THREE.Vector2() },
         uSnow: { value: 0 },
+        uEye: { value: new THREE.Vector4(0, 0, EYE_M, 0) },      // where the eye is in the place's own metres, and the ground under it: in its middle but for the moments of a step
+        uMapO: { value: new THREE.Vector3(0, 0, 1) }, uWalk: { value: new THREE.Vector2() }, uLay: { value: new THREE.Vector2() },      // where its patterns lie on the map (shaders/winter.glsl.js)
         uFrost: { value: new THREE.Vector4() }, uHoar: { value: new THREE.Vector4(0, 1e5, 0, 0) }, uBlow: { value: new THREE.Vector4(1, 0, 0, 0) },      // (shaders/winter.glsl.js)
         uOpaque: { value: 0 },
         uEnter: { value: 0 },
@@ -114,11 +140,11 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         uOver: { value: 0 },                                 // an overcast day, 0…1
         uFlashL: { value: new THREE.Vector3(0, 0, 1) },      // where lightning is (strike)
         uStraw: { value: 0 }, uLeafy: { value: 1 },          // how dry the grass is, how much of their leaves the trees have (render/flora.js)
-        uKeyAzAlt: { value: new THREE.Vector2(0, 90) },
+        uKeyAzAlt: { value: new THREE.Vector2(0, 90) }, uHilly: { value: 1 },
     };
     /** ground.js's uniforms this module fills: the air, which the plain ground and the sky's veil share. */
     const { uEyeM, uMist, uMistCol, uMistKey, uKeyW, uFogL } = shared;
-    const uniforms = { ...shared, ...own };
+    const uniforms = { ...shared, ...own }, eye = own.uEye.value;
     const shadows = createSunShadow(rc, uniforms), light = createIrradiance(rc, uniforms);
     let tier = 'medium';
     const material = (name, vertexShader, fragmentShader, more = {}) => new THREE.ShaderMaterial({
@@ -147,14 +173,19 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     // tier switch): linking them at the first draw froze the page for over a second on Direct3D.
     const standIns = new THREE.Group();
     standIns.visible = false;
+    /** What sends buffers ahead of a step (send). */
+    const sendMat = new THREE.ShaderMaterial({ name: 'step.send', vertexShader: SEND_VERT, fragmentShader: SEND_FRAG, depthTest: false, depthWrite: false });
+    sendMat.userData.offscreen = true;
+    standIns.add(new THREE.Mesh(new THREE.BufferGeometry(), sendMat));
     standIns.add(new THREE.Mesh(new THREE.BufferGeometry(), terrainMat), new THREE.Mesh(new THREE.BufferGeometry(), buildingMat),
         new THREE.Points(new THREE.BufferGeometry(), lampMat));
     group.add(standIns);
     let warmP = Promise.resolve(), warming = false;
 
     /**
-     * Further parts of the surroundings (plants, …), each its own module: `{object3d, standIns?, install(site),
-     * clear(), setQuality(tier), casters?, throwers? (stand-ins for casters that come later), update?(fi, eyeM), dispose}`. Made with this kit: `material` gives a
+     * Further parts of the surroundings (plants, …), each its own module: `{object3d, standIns?, prepare(site), install(site),
+     * clear(), setQuality(tier), casters?, throwers? (stand-ins for casters that come later), update?(fi, eyeM), dispose}`. `prepare` makes what a
+     * site needs, `{geometries, textures?, casters?, take(), drop()}`, and shows nothing of it: `take()` puts it in the last one's stead (install: both at once). Made with this kit: `material` gives a
      * ShaderMaterial with every uniform of FRAG_HEAD and the scenery's blending; `own` may add uniforms.
      */
     const extra = [];
@@ -166,7 +197,6 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     };
     const parts = [createTown(kit), createFlora(kit)];
     for (const p of parts) { group.add(p.object3d); if (p.standIns) standIns.add(p.standIns); }
-    const kept = new Set([standIns, glowDome, ...parts.map((p) => p.object3d)]);
     /** The sea (render/sea.js) comes with the first shore that waves reach; until it stands ready the ground draws the water, as everywhere else. */
     let sea = null, seaP = null;
     /** The shore shown now ({lat, lon, coast}), and what is left to do for the first sea: its two programs drawn once, one a frame, then the sea itself. */
@@ -183,16 +213,34 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             s.setWeather(weather);
             standIns.add(...s.standIns);
             await rc.compile?.({ paced: true, quiet: true });
-            tide = [...s.standIns.map((o) => () => { stage.clear(); stage.add(speck(o)); }), () => {
+            tide.push(...s.standIns.map((o) => () => { stage.clear(); stage.add(speck(o)); }), () => {
                 stage.clear();
                 group.add((sea = s).object3d);
-                kept.add(s.object3d);
                 if (shore) s.install(shore);
-            }];
-            waited = 0;
+                undress();                                   // (it has programs of its own)
+            });
+            waited = Math.min(waited, 1);
             rc.invalidate();
         }).catch(() => { seaP = null; });
     }
+    /** Programs without the weathers and hours that are not now (render/lean.js), once the place stands. */
+    const lean = createLean(rc, uniforms, {
+        materials: () => [terrainMat, buildingMat, ...extra], standIns,
+        later(o, wanted, done) {
+            tide.push(() => { stage.clear(); if (wanted()) stage.add(speck(o)); }, () => { stage.clear(); done(); });
+            waited = Math.min(waited, REST_MS - NEXT_MS);     // (nobody rests: the first has waited for all of them)
+            rc.invalidate();
+        },
+    });
+    /** Draws the place with these programs (null: the full ones). */
+    let twins = null;
+    const dressOne = (o) => { const m = o.userData.full ?? o.material, t = twins?.get(m); if (t) { o.userData.full = m; o.material = t; } else if (o.userData.full) { o.material = m; delete o.userData.full; } };
+    function dress(set) {
+        twins = set;
+        for (const o of group.children) if (o !== standIns) o.traverse(dressOne);
+    }
+    /** The full programs again, before the lean ones are let go of (and before another tier's are linked, which goes by what hangs in the scene). */
+    function undress() { dress(null); lean.clear(); }
     // The passes beside the picture need their programs as early: depth first, the shadow atlas, the light probes (none on low).
     const buildingStandIn = new THREE.Mesh(new THREE.BufferGeometry(), buildingMat);
     const casts = [shadows.materialFor({ mesh: buildingStandIn }), ...parts.flatMap((p) => p.throwers ?? p.casters ?? []).map((c) => shadows.materialFor(c))];
@@ -211,22 +259,27 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     /** The grade and the air of the moment, read by rc.setMood every frame (render/postfx.js). */
     const mood = {
         k: 0, opaque: false, shadow: new THREE.Vector3(1, 1, 1), light: new THREE.Vector3(1, 1, 1), lift: new THREE.Vector3(), sat: 1, glow: 0, noon: 0, expo: 1, bite: 1, rim: 0,
-        seed: own.uSeed, beam: new THREE.Vector3(), cast: uniforms, mist: new THREE.Vector3(), up: null, east: null, north: null, eyeM: EYE_M,
-        rain: null, sway: 0, ground: own.uCoverN, map: own.uMapM, night: own.uNightK, wet: own.uWet, miss: own.uAmbient, display: shared.uDisplay, lamps: null,      // (for the falling rain and the mirrors, render/air.js)
+        seed: own.uSeed, beam: new THREE.Vector3(), cast: uniforms, mist: new THREE.Vector3(), up: null, east: null, north: null, eyeM: EYE_M, eye: own.uEye.value, walk: own.uWalk.value,
+        rain: null, sway: 0, ground: own.uCoverN, groundFar: own.uCoverF, lampK: 0, map: own.uMapM, night: own.uNightK, wet: own.uWet, miss: own.uAmbient, display: shared.uDisplay, lamps: null,      // (for the falling rain and the mirrors, render/air.js)
         // The fog's banks (there too): how thick, how strong the lamps in them, their light, how far the wind has carried them.
-        strike, calm, expect,
+        strike, calm, expect, Air: AirPass,
         fog: { thick: 0, even: 0, lamps: 0, light: new THREE.Vector4(), gone: new THREE.Vector3(), map: null, bare: own.uGroundN },
     };
+    rc.setMood?.(mood);                                      // (at once: the air pass's programs are linked with all the others, warm)
 
-    /** Everything built for the current place; disposed together. */
+    /** Everything built for the current place (housed); disposed together. */
     let place = null;
-    let state = 'off', key = '', posted = '', spot = '', wanted = null, id = 0;
+    /** The place about the spot somebody is stepping to, while it is asked for, built, uploaded and lit (ask): {id, at, home, p, jobs, all, ok, off}. */
+    let coming = null;
+    /** What is left of places nobody stands in any more: let go of a piece at a time. */
+    const gone = [];
+    let state = 'off', key = '', posted = '', spot = '', wanted = null, id = 0, asks = 0, moment = null, exactly = false;
     let worker = null, building = false, asked = -1e9;
     /** The ground's grain (geo/detail.js) comes with the first site alone: kept until one is shown, for another may overtake that. */
     let tile = null;
     let maxEyeM = 90, askedEye = EYE_M, eyeM = EYE_M, lastEye = EYE_M, lineEye = EYE_M, linePending = false;
-    let revealing = false, serial = 0, hills = null, line = null, retryT = 0, tries = 0, hushed = false;
-    /** What is wrong, for the notice on screen: null | 'offline' | 'none' | 'map' | 'terrain' | 'feet' | 'colour' | 'tall'. */
+    let shown = false, revealing = false, serial = 0, hills = null, line = null, retryT = 0, tries = 0, hushed = false;
+    /** What is wrong, for the notice on screen: null | 'offline' | 'none' | 'map' | 'terrain' | 'stretch' | 'feet' | 'colour' | 'tall'. */
     let problem = null;
 
     function setState(s) {
@@ -247,13 +300,17 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         worker.addEventListener('message', ({ data }) => {
             building = !!data.building;
             tile = data.site?.detail ?? tile;
-            if (data.shore && data.id === id) floods();
+            if (data.shore && (data.id === id || data.id === coming?.id)) floods();
+            if (coming && data.id === coming.id) { met(coming, data); return; }
             if (building || data.id !== id) return;                      // another place was asked for since
             if (data.error) { failed(); return; }
+            if (data.site) data.site.exact = exactly;
+            if (data.site && place && moved() && poor(data.missing)) { failed(); return; }      // (he has walked out of the last place's middle, and that one is whole)
             if (data.site) warmP.then(() => { if (data.id === id) install(data.site, data.skyline, data.hills, data.missing, !!data.partial, posted); });
             else if (data.skyline) {                             // (or only word that nothing is being built any more)
                 linePending = false;
                 lineEye = data.eyeM;
+                if (place) place.line = data.skyline;        // (bind)
                 onSkyline(line = data.skyline);
                 adapt();
             }
@@ -264,13 +321,15 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             worker = null;
             building = false;
             linePending = false;
-            if (state === 'loading' || place?.partial || key !== (place ? place.key : '')) failed();
+            if (coming) missed(coming);
+            if (due || state === 'loading' || place?.partial || key !== (place ? place.key : '')) failed();
         });
         return worker;
     }
 
     /** Nothing came: the plain ground, a word on screen, and another try later (or at once when the network is back). */
     function failed() {
+        due = false;
         const why = globalThis.navigator?.onLine === false ? 'offline' : 'none', now = place ? 'ready' : 'none';
         const news = why !== problem || now !== state || !!place?.partial;
         key = '';
@@ -286,6 +345,12 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         later();
     }
 
+    /** What a place that has come is missing (geo/scenery-worker.js), and whether it is asked for again. */
+    function judged(missing) {
+        problem = missing.length ? missing.includes('map') ? 'map' : missing.includes('terrain') ? 'terrain' : missing[0] : null;
+        // (Offline a place that has all that is near is not built again and again: the network coming back is heard of.)
+        if (poor(missing) || (problem === 'stretch' && globalThis.navigator?.onLine !== false)) later(); else tries = 0;
+    }
     /** Asks again for a place that is missing something, ever less often. */
     function later() {
         clearTimeout(retryT);
@@ -293,31 +358,39 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         retryT = setTimeout(() => { if (wanted && problem) { hushed = true; retry(); } }, 8000 * 2.5 ** tries++);
     }
 
-    /** Asks again now (the notice's button, the network coming back). */
+    /** Asks again now for what is missing (the notice's button, the network coming back, somebody who finds no way on). Not while it is on its way, and not in a step: then it is asked for after that. */
     function retry() {
         if (!wanted) return;
+        if (coming) { owed = true; return; }
+        if (place && (due || (key && !problem && !moved()))) return;
         key = '';
         want(wanted);
     }
+    /** The place want() has asked for is on its way; it was put off for a step; somebody is on such a step. */
+    let due = false, owed = false, afoot = false;
     // A lost context takes the atlas and the probes with it. They are let go while it is lost (every GL call is a no-op
     // then) and made anew at once afterwards, also when the light stands still.
     const offLost = rc.onContextLost?.(() => {
         shadows.release();
         light.release();
-        for (const t of Object.values(waiting?.maps ?? {})) t.dispose();
-        for (const m of waiting?.made ?? []) m.geometry.dispose();
+        undress();
+        if (waiting) loosen(waiting);
+        // (What throws the plants' shadows hangs in no scene: context.js, which lets go of those, does not find it.)
+        if (place) { place.caster?.geometry.dispose(); for (const q of place.parts) q?.loosen(); }
+        while (gone.length) gone.shift()();
+        if (coming?.p) { loosen(coming.p); coming.ok = false; }
+        sent = null;
     });
-    const offRestored = rc.onContextRestored?.(() => { light.reset(); rc.invalidate(); });
-    const onOnline = () => { if (problem) { tries = 0; retry(); } };
+    const offRestored = rc.onContextRestored?.(() => { light.reset(); if (coming?.p) ready(coming); rc.invalidate(); });
+    const onOnline = () => { if (problem) { tries = 0; due = false; retry(); } };
     globalThis.addEventListener?.('online', onOnline);
 
     // ---- a place's GPU data ---------------------------------------------------------------------
 
     const attribute = (array, n, normalized) => new THREE.BufferAttribute(array, n, normalized);
 
-    /** A geometry round the viewer. (three would walk all its corners, once per mesh, for a middle it only sorts by.) */
     /** Two meshes over one indexed geometry: the sectors in view are one or two runs of its index. Each with its depth-only twin. */
-    function runs(name, attrs, index, mat, order, depth) {
+    function runs(into, name, attrs, index, mat, order, depth) {
         const idx = attribute(index, 1);
         return [0, 1].map((i) => {
             const g = geometry();
@@ -328,13 +401,14 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             m.frustumCulled = false;
             m.matrixAutoUpdate = false;
             m.renderOrder = order;
-            group.add(m);
+            into.push(m);
+            if (!depth) return m;
             const d = m.userData.depth = new THREE.Mesh(g, depth);
             d.name = `${name}.${i}.depth`;
             d.frustumCulled = false;
             d.matrixAutoUpdate = false;
             d.renderOrder = -200;
-            group.add(d);
+            into.push(d);
             return m;
         });
     }
@@ -344,8 +418,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         const g = geometry();
         for (const [k, a] of Object.entries(run.geometry.attributes)) g.setAttribute(k, a);
         g.setIndex(run.geometry.index);
-        const m = new THREE.Mesh(g, run.material);
-        return m;
+        return new THREE.Mesh(g, run.material);
     }
 
     function coverTexture({ cover, n }) {
@@ -370,23 +443,168 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
 
     /** Stand-ins still to be drawn once (warm()). */
     const dry = [], SPECK = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
-    /** One triangle without any area in the stand-in's stead. */
+    /**
+     * One triangle without any area in the stand-in's stead. (It has none of the attributes: whole numbers must therefore all be `normalized`. For plain ones Direct3D
+     * compiles the vertex shader once more, in the first frame that has them.)
+     */
     const speck = (o) => Object.assign(o.isPoints ? new THREE.Points(SPECK, o.material) : new THREE.Mesh(SPECK, o.material), { frustumCulled: false });
     let rehearsed = false;
     /** What a new site still has to do, one piece a frame: uploads into the stage, the change-over, the parts. */
     let jobs = [];
 
-    /** Sends one of a mesh's buffers ahead by itself: a city's are tens of megabytes, too much for one frame. */
+    /** Sends some of a geometry's buffers ahead by themselves: a city's are tens of megabytes, too much for one frame. */
     let parcel = null;
-    function sending(m, name, attr) {
-        if (parcel) {                                        // (let go of without its buffer: that is the mesh's)
+    function sending(attrs, index, mat) {
+        if (parcel) {                                        // (let go of without its buffers: those are the mesh's)
             for (const k of Object.keys(parcel.attributes)) parcel.deleteAttribute(k);
+            parcel.setIndex(null);
             parcel.dispose();
         }
         parcel = geometry();
-        parcel.setAttribute(name, attr);
+        for (const [k, a] of attrs) parcel.setAttribute(k, a);
+        if (index) parcel.setIndex(index);
         parcel.setDrawRange(0, 0);
-        return Object.assign(new THREE.Mesh(parcel, m.material), { frustumCulled: false });
+        return Object.assign(new THREE.Mesh(parcel, mat), { frustumCulled: false });
+    }
+    /** So much of small things goes in one piece (bytes). */
+    const PIECE = 1.5e6;
+    /** All buffers of some geometries, each once, in pieces: [attributes, index][]. */
+    function pieces(geometries) {
+        const seen = new Set(), out = [];
+        let some = [], bytes = 0;
+        const close = () => { if (some.length) out.push([some, null]); some = []; bytes = 0; };
+        for (const g of geometries) {
+            for (const [k, a] of Object.entries(g.attributes)) {
+                if (seen.has(a)) continue;
+                seen.add(a);
+                if (some.length && bytes + a.array.byteLength > PIECE) close();
+                some.push([some.length ? `a${some.length}` : k, a]);
+                bytes += a.array.byteLength;
+            }
+            if (g.index && !seen.has(g.index)) { seen.add(g.index); if (bytes + g.index.array.byteLength > PIECE) close(); out.push([some, g.index]); some = []; bytes = 0; }
+        }
+        close();
+        return out;
+    }
+
+    /** The ground's maps: what the shaders know a place by. */
+    const MAPS = ['uCoverN', 'uCoverF', 'uReliefN', 'uReliefF', 'uHills', 'uGroundN', 'uWalls', 'uSoak'];
+    function mapsOf(site) {
+        const plain = (data, n, format, type) => Object.assign(new THREE.DataTexture(data, n, n, format, type), { needsUpdate: true }), soft = (t) => { t.minFilter = t.magFilter = THREE.LinearFilter; return t; };
+        const hillMap = new THREE.Data3DTexture(site.terrain.hills, HILLS.az, HILLS.r, HILLS.dir);
+        hillMap.format = THREE.RedFormat;
+        hillMap.minFilter = hillMap.magFilter = THREE.LinearFilter;
+        hillMap.wrapS = hillMap.wrapR = THREE.RepeatWrapping;
+        hillMap.unpackAlignment = 1;
+        hillMap.needsUpdate = true;
+        return {
+            uCoverN: coverTexture(site.near), uCoverF: coverTexture(site.far), uReliefN: reliefTexture(site.near), uReliefF: reliefTexture(site.far), uHills: hillMap,
+            uGroundN: soft(plain(site.near.ground, GROUND_N, THREE.RGFormat, THREE.HalfFloatType)), uSoak: soft(plain(site.soak, SOAK_N, THREE.RGFormat, THREE.UnsignedByteType)),
+            ...(site.walls && { uWalls: plain(site.walls, WALLS_N, THREE.RGBAFormat, THREE.UnsignedByteType) }),
+        };
+    }
+    function grainOf(data) {
+        const t = new THREE.DataTexture(data, DETAIL_N, DETAIL_N, THREE.RGBAFormat, THREE.UnsignedByteType);
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.minFilter = THREE.LinearMipmapLinearFilter;
+        t.magFilter = THREE.LinearFilter;
+        t.generateMipmaps = true;
+        t.anisotropy = tier === 'low' ? 2 : 8;
+        t.needsUpdate = true;
+        return t;
+    }
+    /** A stone's size (m), so that a whole number of `m` of them fit into the 500 m after which the map's patterns begin again. */
+    const fitted = (size, m) => 500 / (m * Math.max(1, Math.round(500 / m / size)));
+
+    /**
+     * What a place is drawn from: its meshes and maps, its town and plants (`parts`, in their order), its shadows and probes, and what the uniforms must hold while it is looked
+     * at (bind). Nothing of it is on the graphics card yet, and nothing is shown.
+     */
+    function housed(site, skyline, terrainLine, partial, of) {
+        const tr = site.terrain, b = site.buildings, made = [], over = site.over;
+        const terrain = runs(made, 'scenery.terrain', {
+            position: attribute(tr.pos, 3), aNormal: attribute(tr.normal, 4, true), aTone: attribute(tr.tone, 4, true),
+        }, tr.index, terrainMat, -48);
+        // Of the ground only the nearer rings go ahead (cull): they hide nearly all that lies under the picture's lower half, and the rest has as many corners.
+        const near = tr.groups.slice(0, SECTORS).map(() => {
+            const g = geometry(), m = new THREE.Mesh(g, terrainDepth);
+            g.setAttribute('position', terrain[0].geometry.getAttribute('position'));
+            g.setIndex(terrain[0].geometry.index);
+            m.name = 'scenery.terrain.near';
+            m.frustumCulled = m.matrixAutoUpdate = false;
+            m.renderOrder = -200;
+            made.push(m);
+            return m;
+        });
+        const attrs = b && { position: attribute(b.pos, 3), aWall: attribute(b.wall, 4, true), aTone: attribute(b.tone, 4, true), aFace: attribute(b.face, 4, true) };
+        // Buildings first: they hide much of the terrain, whose shading is dearer.
+        const buildings = b ? runs(made, 'scenery.buildings', attrs, b.index, buildingMat, -49, buildingDepth) : [];
+        // Those no street-level eye can see join once it rises.
+        const upper = b ? runs(made, 'scenery.upper', attrs, b.index, buildingMat, -49, buildingDepth) : [];
+        const close = b ? runs(made, 'scenery.close', attrs, b.index, buildingMat, -49.5, buildingDepth).slice(0, 1) : [];
+        if (b) made.length -= 2;                             // one run is enough here
+        for (const m of made) m.geometry.setDrawRange(0, 0);
+        if (close[0]) close[0].geometry.setDrawRange(...b.groups[SECTORS]);
+        if (site.lamps.length) {
+            const g = geometry();
+            g.setAttribute('position', attribute(new Float32Array(site.lamps.length / 4 * 3), 3));
+            g.setAttribute('aLamp', attribute(site.lamps, 4));
+            const lamps = new THREE.Points(g, lampMat);
+            lamps.name = 'scenery.lamps';
+            lamps.frustumCulled = false;
+            lamps.renderOrder = -47;
+            made.push(lamps);
+        }
+        return {
+            key: of, partial, site, at: site.at, home: site.home, open: site.open, tier: site.tier, made, maps: mapsOf(site), caster: b ? whole(buildings[0]) : null, parts: parts.map((q) => q.prepare(site)),
+            terrain, near, buildings, upper, close, tGroups: tr.groups, bGroups: b?.groups ?? null, bRest: b?.rest ?? null, bReach: b?.reach ?? null,
+            counts: site.counts, groundM: site.groundM, peak: tr.peak, hillTop: hillTops(tr.hills), sight: site.near.sight, waterM: site.waterM, shut: site.near.shut, shore: site.shore, coast: site.coast, maxEyeM: site.maxEyeM, lamps: site.lamps,
+            look: Number.isFinite(site.stand[2]) ? { lat: site.lat, lon: site.lon, azDeg: site.stand[2], side: site.stand[3] } : null, hills: terrainLine, line: skyline,
+            is: {
+                uMapM: new THREE.Vector4(site.near.n * site.near.cell, site.near.cell, site.far.n * site.far.cell, site.far.cell), uRect: new THREE.Vector4(...site.rect),
+                uPave: new THREE.Vector4(fitted(site.pave[0], 1), fitted(site.pave[1], 2), site.pave[2], site.pave[3]), uMapO: new THREE.Vector3((over[0] % 500 + 500) % 500, (over[1] % 500 + 500) % 500, over[2]),
+                uEye: new THREE.Vector4(0, 0, eyeM, 0), uWalk: new THREE.Vector2(), uLay: new THREE.Vector2(),
+            },
+            topM: Math.max(site.tallest + 40, 60), farLod: Math.log2(1200 / site.far.cell), shadow: shadows.side(), probes: light.side(),
+        };
+    }
+    /** All that reaches the graphics card of a place goes from it; what it is made of stays. */
+    function loosen(p) {
+        for (const m of p.made) m.geometry.dispose();
+        for (const t of Object.values(p.maps)) t.dispose();
+        for (const q of p.parts) q?.loosen();
+        p.caster?.geometry.dispose();                        // (three holds on to the arrays of a geometry nobody disposes)
+        shadows.letGo(p.shadow);
+        light.letGo(p.probes);
+    }
+
+    const NOWHERE = { maps: {}, is: {}, hills: null, line: null, shadow: shadows.side(), probes: light.side() };
+    /** Atlas and probes are large, and one of each will do but for a step: the next place goes on with the last one's. */
+    function inherit(from, to) { [to.shadow, from.shadow] = [from.shadow, to.shadow]; [to.probes, from.probes] = [from.probes, to.probes]; }
+    /** From now on the uniforms hold this place's maps and measures, and its shadows and probes are those that are drawn and read. */
+    function bind(p) {
+        if (place) for (const k of ['uEye', 'uWalk', 'uLay']) place.is[k].copy(own[k].value);
+        place = p;
+        const q = p ?? NOWHERE;
+        for (const k of MAPS) own[k].value = q.maps[k] ?? null;
+        for (const k in q.is) own[k].value.copy(q.is[k]);
+        if (p) { own.uOpenSea.value.y = p.farLod; own.uTopM.value = p.topM; maxEyeM = p.maxEyeM; }
+        hills = q.hills;
+        line = q.line;
+        shadows.use(q.shadow);
+        light.use(q.probes);
+        hilly();
+    }
+    /** Something is drawn for a place that is not shown yet (its shadows, its light): as if one stood there, in the light of the moment. */
+    function inside(p, draw) {
+        const was = place, sees = maxEyeM;
+        bind(p);
+        if (moment) setLight(moment);
+        try { draw(); } finally {
+            bind(was);
+            maxEyeM = sees;
+            if (moment) setLight(moment);
+        }
     }
 
     /**
@@ -397,133 +615,243 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
      * @param {string} of the request it answers (want()'s key)
      */
     function install(site, skyline, terrainLine, missing, partial, of) {
-        const tr = site.terrain, b = site.buildings, made = [], from = group.children.length;
-        const terrain = runs('scenery.terrain', {
-            position: attribute(tr.pos, 3), aNormal: attribute(tr.normal, 4, true), aTone: attribute(tr.tone, 4, true),
-        }, tr.index, terrainMat, -48, terrainDepth);
-        const attrs = b && { position: attribute(b.pos, 3), aWall: attribute(b.wall, 4), aTone: attribute(b.tone, 4, true), aFace: attribute(b.face, 4) };
-        // Buildings first: they hide much of the terrain, whose shading is dearer.
-        const buildings = b ? runs('scenery.buildings', attrs, b.index, buildingMat, -49, buildingDepth) : [];
-        // Those no street-level eye can see join once it rises.
-        const upper = b ? runs('scenery.upper', attrs, b.index, buildingMat, -49, buildingDepth) : [];
-        const close = b ? runs('scenery.close', attrs, b.index, buildingMat, -49.5, buildingDepth).slice(0, 1) : [];
-        if (b) group.remove(...group.children.slice(-2));    // one run is enough here
-        let lamps = null;
-        if (site.lamps.length) {
-            const g = geometry();
-            g.setAttribute('position', attribute(new Float32Array(site.lamps.length / 4 * 3), 3));
-            g.setAttribute('aLamp', attribute(site.lamps, 4));
-            lamps = new THREE.Points(g, lampMat);
-            lamps.name = 'scenery.lamps';
-            lamps.frustumCulled = false;
-            lamps.renderOrder = -47;
-            group.add(lamps);
-        }
-        const caster = b ? whole(buildings[0]) : null;
-        made.push(...group.children.slice(from));
-        for (const m of made) { group.remove(m); if (!m.isPoints) m.geometry.setDrawRange(0, 0); }
-        const hillMap = new THREE.Data3DTexture(tr.hills, HILLS.az, HILLS.r, HILLS.dir);
-        hillMap.format = THREE.RedFormat;
-        hillMap.minFilter = hillMap.magFilter = THREE.LinearFilter;
-        hillMap.wrapS = hillMap.wrapR = THREE.RepeatWrapping;
-        hillMap.unpackAlignment = 1;
-        hillMap.needsUpdate = true;
-        const bare = new THREE.DataTexture(site.near.ground, GROUND_N, GROUND_N, THREE.RGFormat, THREE.HalfFloatType);
-        bare.minFilter = bare.magFilter = THREE.LinearFilter;
-        bare.needsUpdate = true;
-        const maps = { uCoverN: coverTexture(site.near), uCoverF: coverTexture(site.far), uReliefN: reliefTexture(site.near), uReliefF: reliefTexture(site.far), uHills: hillMap, uGroundN: bare };
-        const soak = maps.uSoak = new THREE.DataTexture(site.soak, SOAK_N, SOAK_N, THREE.RGFormat, THREE.UnsignedByteType);
-        soak.minFilter = soak.magFilter = THREE.LinearFilter;
-        soak.needsUpdate = true;
-        if (site.walls) (maps.uWalls = new THREE.DataTexture(site.walls, WALLS_N, WALLS_N, THREE.RGBAFormat, THREE.UnsignedByteType)).needsUpdate = true;
-        if (tile) {
-            const t = maps.uDetail = new THREE.DataTexture(tile, DETAIL_N, DETAIL_N, THREE.RGBAFormat, THREE.UnsignedByteType);
-            t.wrapS = t.wrapT = THREE.RepeatWrapping;
-            t.minFilter = THREE.LinearMipmapLinearFilter;
-            t.magFilter = THREE.LinearFilter;
-            t.generateMipmaps = true;
-            t.anisotropy = tier === 'low' ? 2 : 8;
-            t.needsUpdate = true;
-        }
-        const up = (t) => () => rc.renderer.initTexture(t);
         drop();                                              // an older site still waiting to be shown
-        waiting = { made, maps, caster };
-        // One mesh of each geometry is enough to send its buffers: an empty draw range draws nothing.
-        const geometries = new Set(), sent = made.filter((m) => { const a = m.geometry.getAttribute('position'); return !m.isPoints && !geometries.has(a) && geometries.add(a); });
+        if (!partial) due = false;
+        const p = waiting = housed(site, skyline, terrainLine, partial, of), grain = tile ? grainOf(tile) : null;
+        const up = (t) => () => rc.renderer.initTexture(t), send = (gs, mat) => pieces(gs).map(([attrs, index]) => () => { stage.clear(); stage.add(sending(attrs, index, mat)); });
         jobs = [
-            ...Object.values(maps).map(up), ...sent.flatMap((m) => [...Object.entries(m.geometry.attributes).slice(0, -1).map(([k, a]) => () => { stage.clear(); stage.add(sending(m, k, a)); }), () => { stage.clear(); stage.add(m); }]),
+            ...Object.values(p.maps).map(up), ...(grain ? [up(grain)] : []), ...send(p.made.map((m) => m.geometry), terrainMat),
             () => {
                 stage.clear();
                 waiting = null;
-                const again = !!place, seen = own.uReveal.value;     // the same place in another quality, or made whole: no new mist
-                clear(again, true);
-                for (const m of made) group.add(m);
-                for (const [k, t] of Object.entries(maps)) { if (k === 'uDetail') { own.uDetail.value?.dispose(); tile = null; } own[k].value = t; }
-                if (close[0]) close[0].geometry.setDrawRange(...b.groups[SECTORS]);
-                own.uMapM.value.set(site.near.n * site.near.cell, site.near.cell, site.far.n * site.far.cell, site.far.cell);
-                own.uOpenSea.value.y = Math.log2(1200 / site.far.cell);
-                own.uTopM.value = Math.max(site.tallest + 40, 60);
-                place = { key: of, partial, terrain, buildings, upper, close, lamps, tGroups: tr.groups, bGroups: b?.groups ?? null, bRest: b?.rest ?? null, bReach: b?.reach ?? null, counts: site.counts, groundM: site.groundM, peak: tr.peak, sight: site.near.sight, waterM: site.waterM, shut: site.near.shut, shore: site.shore, coast: site.coast, look: Number.isFinite(site.stand[2]) ? { lat: site.lat, lon: site.lon, azDeg: site.stand[2], side: site.stand[3] } : null };
-                shore = site.coast ? { lat: site.lat, lon: site.lon, coast: site.coast } : null;
+                const old = place, again = !!old, seen = own.uReveal.value;     // the same place in another quality, or made whole: no new mist
+                inherit(old ?? NOWHERE, p);                  // (its shadows and its light stay till the new ones come, and one stands where one stood)
+                if (again) {
+                    carry(old, p);
+                    leave(old);
+                }
+                for (const m of p.made) group.add(m);
+                if (grain) { own.uDetail.value?.dispose(); own.uDetail.value = grain; tile = null; }
+                bind(p);
                 if (again) light.nudge(); else light.reset();
+                shore = site.coast ? { lat: site.lat, lon: site.lon, coast: site.coast } : null;
                 serial++;
                 mood.lamps = site.lamps;                     // (rain is seen about them: render/rainfall.js)
-                hills = terrainLine;
-                own.uRect.value.fromArray(site.rect);
-                own.uPave.value.fromArray(site.pave);
-                maxEyeM = site.maxEyeM;
                 lineEye = EYE_M;
                 linePending = false;
                 setEye(askedEye);
                 own.uReveal.value = again ? seen : 0;
                 revealing = own.uReveal.value < 1;
-                problem = missing.length ? missing.includes('map') ? 'map' : missing.includes('terrain') ? 'terrain' : missing[0] : null;
-                if (problem === 'map' || problem === 'terrain') later(); else tries = 0;
-                onSkyline(line = skyline);
+                judged(missing);
+                onSkyline(line);
                 state = '';
                 setState('ready');
             },
-            ...parts.map((p) => () => p.install(site)),
+            ...p.parts.flatMap((q, i) => (q ? [...(q.textures ?? []).map(up), ...send(q.geometries, terrainMat), () => q.take()] : [() => parts[i].clear()])),
             ...(site.coast && !sea ? [() => floods()] : []),
-            () => {
-                shadows.setCasters([...(caster ? [{ mesh: caster }] : []), ...parts.flatMap((p) => p.casters ?? [])].filter((c) => c.mesh.geometry.getAttribute('position')));
-                shell?.dispose();                            // (three holds on to the arrays of a geometry nobody disposes)
-                shell = caster?.geometry ?? null;
-                light.nudge();
-            },
+            () => { stage.clear(); shadows.setCasters(castersOf(p)); light.nudge(); },
         ];
         rc.invalidate();
     }
+    const castersOf = (p) => [...(p.caster ? [{ mesh: p.caster }] : []), ...p.parts.flatMap((q) => q?.casters ?? [])];
+    /** The eye goes over from one place's metres to another's, as high above the ground as it is; and so do the patterns that lie on the walk (shaders/winter.glsl.js). */
+    const move = new Float64Array(2);
+    function carry(from, to) {
+        latLonToOffset(from.at, to.at.lat, to.at.lon, move);
+        const [e, n] = move, wind = own.uBlow.value, up = to.groundM - from.groundM, { uEye, uWalk, uLay } = to.is, live = from === place ? own : null, at = (k) => (live ? live[k].value : from.is[k]);
+        uWalk.set(at('uWalk').x + e, at('uWalk').y + n);
+        uLay.set(at('uLay').x + e * wind.x + n * wind.y, at('uLay').y - e * wind.y + n * wind.x);
+        uEye.set(at('uEye').x - e, at('uEye').y - n, at('uEye').z - up, at('uEye').w - up);
+        if (Math.hypot(uEye.x, uEye.y) < 0.02) uEye.set(0, 0, eyeM, 0);
+    }
 
-    /** The geometry of all buildings that throws the shadows shown now. */
-    let shell = null;
-    /** The site in the stage was overtaken before it was shown. */
+    /** The site in the stage, until it is shown. */
     let waiting = null;
+    /** … was overtaken before it was. */
     function drop() {
         jobs = [];
         stage.clear();
-        if (!waiting) return;
-        for (const m of waiting.made) m.geometry.dispose();
-        for (const t of Object.values(waiting.maps)) t.dispose();
-        waiting.caster?.geometry.dispose();
+        for (const q of place?.parts ?? []) q?.drop();       // (its town or its plants had yet to come)
+        if (waiting) { for (const q of waiting.parts) q?.drop(); loosen(waiting); }
         waiting = null;
+    }
+    /** A place goes out of the picture and from the card. Its parts stay until the next one's come. */
+    function leave(p) {
+        for (const m of p.made) group.remove(m);
+        for (const m of p.made) m.geometry.dispose();
+        for (const t of Object.values(p.maps)) t.dispose();
+        p.caster?.geometry.dispose();
+        shadows.letGo(p.shadow);
+        light.letGo(p.probes);
+    }
+
+    /** Nothing is shown any more: another place was asked for. */
+    function clear() {
+        drop();
+        if (!place) return;
+        const p = place;
+        shadows.setCasters([]);
+        inherit(p, NOWHERE);
+        bind(null);
+        leave(p);
+        for (const q of parts) q.clear();
+        mood.lamps = shore = null;
+        revealing = false;
+        onSkyline(null);
+    }
+
+    // ---- a step ---------------------------------------------------------------------------------
+
+    /** Draws what is sent ahead of a step: beside the picture, so that a view at rest stays at rest. */
+    let aside = null;
+    function send(...meshes) {
+        const r = rc.renderer, prev = r.getRenderTarget(), auto = r.autoClear;
+        aside ??= { scene: new THREE.Scene(), eye: new THREE.PerspectiveCamera(), to: new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false }) };
+        aside.scene.clear();
+        aside.scene.add(...meshes);
+        r.autoClear = false;
+        r.setRenderTarget(aside.to);
+        r.render(aside.scene, aside.eye);
+        r.setRenderTarget(prev);
+        r.autoClear = auto;
+        aside.scene.clear();
+    }
+    /**
+     * No large piece is sent before the last one has gone through: a card that is behind makes whoever sends it more wait for a tenth of a second. (A fence only changes between two tasks, and asking costs nothing.)
+     * @returns {boolean} is the way free
+     */
+    let sent = null, sentAt = 0;
+    const BEHIND_MS = 45;                                    // (but a card that is busy with something else altogether is not waited for)
+    function free() {
+        if (!sent) return true;
+        const gl = rc.renderer.getContext();
+        if (gl.getSyncParameter(sent, gl.SYNC_STATUS) !== gl.SIGNALED && performance.now() - sentAt < BEHIND_MS) return false;
+        gl.deleteSync(sent);
+        sent = null;
+        return true;
+    }
+    function fence() {
+        const gl = rc.renderer.getContext();
+        if (sent) gl.deleteSync(sent);
+        sent = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        sentAt = performance.now();
+        gl.flush();
+    }
+    /** One triangle of each mesh of a place, in its own programs: Direct3D makes its own copy of a buffer when it is first drawn from, and that need not be in the frame everything changes over. (Not where the picture goes straight to the canvas: into a target they would be other programs.) */
+    function touched(p) {
+        const all = [...p.made, ...p.parts.flatMap((q) => q?.meshes ?? [])], out = [], seen = new Set();
+        for (const m of all) {
+            if (seen.has(m.geometry)) continue;              // (the depth's twin)
+            seen.add(m.geometry);
+            out.push(() => inside(p, () => {
+                const { start, count } = m.geometry.drawRange, on = m.visible;
+                m.geometry.setDrawRange(0, 3);
+                m.visible = true;
+                send(m);
+                m.visible = on;
+                m.geometry.setDrawRange(start, count);
+            }));
+        }
+        return out;
     }
 
     /**
-     * @param {boolean} [swap] the next site takes its place in this very step: its parts stay until theirs come
-     * @param {boolean} [mid] called by the next site's own jobs, which go on (dropped, its town and plants never came)
+     * Asks for the place about a spot some way off in this one (render/steps.js), to stand there exactly. It is built in the worker and made ready beside the drawing, a job
+     * at a time (`work`); nothing is shown of it before cross().
+     * @param {{lat:number, lon:number}} at
+     * @returns {object} {ok: it can be shown, off: it could not be had, done: 0…1}
      */
-    function clear(swap = false, mid = false) {
-        if (!mid) drop();
-        if (!place) return;
-        for (const m of group.children.filter((c) => !kept.has(c))) { m.geometry.dispose(); group.remove(m); }
-        if (!swap) { shadows.setCasters([]); shell?.dispose(); shell = null; }
-        for (const u of [own.uCoverN, own.uCoverF, own.uReliefN, own.uReliefF, own.uHills, own.uGroundN, own.uWalls, own.uSoak]) { u.value?.dispose(); u.value = null; }
-        if (!swap) for (const p of parts) p.clear();
-        place = mood.lamps = shore = null;
-        hills = line = null;
-        revealing = false;
-        if (!swap) onSkyline(null);
+    function ask(at) {
+        forget();
+        // (A place still on its way to him would take this one from under his feet, and the metres he goes by with it: it comes no more.)
+        if (due) { owed = true; due = false; id = ++asks; key = place.key; }
+        const c = coming = { id: ++asks, at, tier, p: null, jobs: [], all: 0, ok: false, off: false, missing: [], get done() { return this.ok ? 1 : this.p ? 0.55 + 0.30 * (1 - this.jobs.length / this.all) + 0.15 * this.lit : building ? 0.35 : 0.12; }, lit: 0, passes: 0 };
+        const w = ensureWorker();
+        if (w) w.postMessage({ op: 'site', id: c.id, lat: at.lat, lon: at.lon, tier, whole: true, exact: true, home: place.home, offline: globalThis.navigator?.onLine === false });
+        else c.off = true;
+        return c;
+    }
+    /** Word from the worker about it. */
+    function met(c, data) {
+        if (data.error) { missed(c); return; }
+        if (!data.site) return;
+        if (poor(data.missing)) { missed(c); return; }       // (what one has is better than half of a new place)
+        c.missing = data.missing;
+        data.site.exact = true;
+        c.p = housed(data.site, data.skyline, data.hills, false, `${spotOf(c.at, true)},${c.tier}`);
+        ready(c);
+        c.heard?.();
+    }
+    function missed(c) { c.off = true; c.heard?.(); }
+    /** Is the ground itself, or what stands on it, not there? */
+    const poor = (missing) => missing.includes('map') || missing.includes('terrain');
+    /** What is to be done until it can be shown: textures and buffers, the shadows about the new spot, the light in its streets. */
+    function ready(c) {
+        const { p } = c, all = [...p.made.map((m) => m.geometry), ...p.parts.flatMap((q) => q?.geometries ?? [])];
+        carry(place, p);
+        p.is.uEye.set(0, 0, eyeM, 0);
+        inside(p, () => { shadows.setCasters(castersOf(p)); light.reset(); });
+        c.jobs = [
+            ...[...Object.values(p.maps), ...p.parts.flatMap((q) => q?.textures ?? [])].map((t) => () => { rc.renderer.initTexture(t); if (t.image.data.byteLength > 5e5) fence(); }),
+            // (The shadows before the first draw of its meshes: a program that reads shadows draws an error without their atlas, and nothing would have been made ready.)
+            ...pieces(all).map(([attrs, index]) => () => { send(sending(attrs, index, sendMat)); fence(); }), ...[0, 1, 2, 3].map((i) => () => { inside(p, () => shadows.part(i, own.uKeyDir.value)); fence(); }), ...(rc.direct ? [] : touched(p)), () => fence(),
+        ];
+        c.all = c.jobs.length;
+        c.ok = false;
+        c.lit = 0;
+    }
+    /** One piece of that work. @returns {boolean} whether it was done: there is some, and the way is free */
+    function work() {
+        const c = coming;
+        if (rc.lost) return false;
+        if (gone.length) { gone.shift()(); if (!c?.p) return true; }
+        if (!c?.p || c.ok || !free()) return false;
+        // (The light comes last, a pass at a time: it asks for maps and shadows.)
+        if (c.jobs.length) c.jobs.shift()();
+        else { inside(c.p, () => { light.update(false); c.lit = light.done; c.ok = c.lit >= 1; }); if (++c.passes % 3 === 0) fence(); }
+        return true;
+    }
+    /** Nobody goes there after all. */
+    function forget() {
+        const c = coming;
+        coming = null;
+        if (!c) return;
+        if (!c.p && !building) worker?.postMessage({ op: 'cancel' });
+        if (c.p) { for (const q of c.p.parts) q?.drop(); gone.push(() => loosen(c.p)); }
+    }
+    /**
+     * The place that was asked for takes the old one's place, all of it in this frame; that one is let go of in the next ones.
+     * @param {() => void} told called when it stands and before anybody hears of it
+     */
+    function cross(told) {
+        const { p, missing } = coming, old = place;
+        id = coming.id;                                      // (the worker knows its skyline by that)
+        coming = null;
+        carry(old, p);
+        for (const m of old.made) group.remove(m);
+        for (const m of p.made) group.add(m);
+        for (const [i, q] of p.parts.entries()) if (q) q.take(true, gone); else parts[i].clear(gone);
+        if (sea && parts.indexOf(sea) >= p.parts.length) { if (p.coast) sea.install(p.site); else sea.clear(gone); }      // (the sea's code came meanwhile)
+        bind(p);
+        gone.push(() => { for (const t of Object.values(old.maps)) t.dispose(); shadows.letGo(old.shadow); light.letGo(old.probes); }, () => { for (const m of old.made) m.geometry.dispose(); old.caster?.geometry.dispose(); });
+        shore = p.coast ? { lat: p.site.lat, lon: p.site.lon, coast: p.coast } : null;
+        if (p.coast && !sea) floods();
+        serial++;
+        mood.lamps = p.lamps;
+        lineEye = EYE_M;
+        linePending = owed = false;
+        spot = spotOf(p.at, true);
+        key = posted = p.key;
+        wanted = { ...p.at };
+        judged(missing);
+        const wide = opened;
+        setEye(askedEye);
+        if (moment) setLight(moment);
+        adjust(own.uSettle.value * wide / opened);
+        told();
+        onSkyline(line);
+        state = '';
+        setState('ready');
     }
 
     // ---- what to show ---------------------------------------------------------------------------
@@ -531,7 +859,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     /**
      * The place to show, or null for none (layer off, globe view, Mars). The current one stays loaded
      * while hidden, so going back to the sky view is instant.
-     * @param {{lat:number, lon:number, skipDem?:string[]}|null} at
+     * @param {{lat:number, lon:number, exact?:boolean, home?:object|null}|null} at `exact`: he stands at these very coordinates; `home`: where the walk began that led him there, if an address says so
      */
     function want(at) {
         const hush = hushed;                                 // a try nobody asked for: nothing changes on screen until it succeeds
@@ -539,22 +867,29 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         wanted = at;
         if (!at) {
             clearTimeout(retryT);
-            if (state === 'loading' || key !== (place ? place.key : '')) { id++; worker?.postMessage({ op: 'cancel' }); key = place ? place.key : ''; }
+            forget();
+            if (state === 'loading' || key !== (place ? place.key : '')) { id = ++asks; worker?.postMessage({ op: 'cancel' }); key = place ? place.key : ''; }
             setState('off');
             return;
         }
-        const here = `${at.lat.toFixed(4)},${at.lon.toFixed(4)}`, k = `${here},${tier}`;
-        if (k === key) { if (state === 'off') setState(place ? 'ready' : 'loading'); return; }
+        // (Whoever has taken a step stands there already, whatever the digits of it say.)
+        const here = standing(at) ? spot : spotOf(at, at.exact), k = `${here},${tier}`;
+        // (Back in the street, and still beside the middle of the last place: the one about him is asked for now.)
+        const lacks = state === 'off' && !!place && moved() && !coming && !due;
+        if (k === key && !lacks) { if (state === 'off') setState(place ? 'ready' : 'loading'); return; }
         // Another quality of the same place replaces it when it is built; another place starts from nothing.
-        const same = place && here === spot;
+        const same = place && here === spot, exact = same ? !!place.site.exact || moved() : !!at.exact;
         if (here !== spot) { tries = 0; problem = null; }
         spot = here;
         key = k;
-        id++;
+        id = ++asks;
+        due = owed = false;
+        forget();
         if (!same) clear();
         if (Math.abs(at.lat) > MAX_LAT) { setState('none'); return; }
         if (!same) { if (!hush || state === 'off') setState('loading'); } else if (state === 'off') setState('ready');
-        const mine = id;
+        due = true;
+        const mine = id, to = same && exact ? offsetToLatLon(place.at, eye.x, eye.y) : at, home = same && exact ? place.home : exact ? at.home ?? null : null;
         clearTimeout(retryT);
         setTimeout(() => {
             if (mine !== id || !wanted) return;
@@ -563,9 +898,18 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             const w = ensureWorker();
             if (!w) { failed(); return; }
             posted = k;
-            w.postMessage({ op: 'site', id, lat: at.lat, lon: at.lon, tier, whole: !!same, offline: globalThis.navigator?.onLine === false });
+            exactly = exact;
+            w.postMessage({ op: 'site', id, lat: to.lat, lon: to.lon, tier, whole: !!same, exact, home, offline: globalThis.navigator?.onLine === false });
         }, performance.now() - asked < 1500 ? SETTLE_MS : 0);
         asked = performance.now();
+    }
+    /** A place's name: to some 10 m, or to the hand's breadth where somebody stands exactly there. */
+    const spotOf = (at, exact) => { const d = exact ? 6 : 4; return `${at.lat.toFixed(d)},${at.lon.toFixed(d)}`; }, moved = () => Math.hypot(eye.x, eye.y) > 0.5;
+    /** Does one stand there now? */
+    function standing(at) {
+        if (!place || (!place.site.exact && !moved())) return false;
+        latLonToOffset(place.at, at.lat, at.lon, move);
+        return Math.hypot(move[0] - eye.x, move[1] - eye.y) < 2;
     }
 
     /**
@@ -577,6 +921,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
      *   the Moon's extinction and how bright its disc is, 1 full
      */
     function setLight(L) {
+        moment = L;
         const s = L.sunAltDeg, w = weather, cloud = w ? Math.min(1, w.low + 0.75 * w.mid * (1 - w.low) + 0.25 * w.high) : 0;
         hourAt(s, hour);
         lookAt(weigh(w, weights), s, look);
@@ -603,6 +948,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         const key = Math.max(smooth(-0.8, 2.5, s + low), high * smooth(-2.4, 0.4, s)) * L.dayGain > 0.01 ? L.sun : L.moon;
         const kd = own.uKeyDir.value.set(key.dot(L.east), key.dot(L.north), key.dot(L.up)).normalize();
         own.uKeyAzAlt.value.set(Math.atan2(kd.x, kd.y) / (2 * Math.PI), Math.asin(clamp(kd.z, -1, 1)) / DEG);
+        hilly();
         // What of it reaches the viewer (glitter, the beam in the mist); every other spot asks the hill map itself.
         let here = 1, hid = 0;
         if (key === L.sun) {
@@ -679,7 +1025,8 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         own.uPool.value = w ? w.pool ?? 0 : 0;
         own.uSnow.value = w ? smooth(0.004, 0.05, w.snowDepthM) : 0;
         frostOf(w, frost);
-        own.uHoar.value.set(frost.hoar, w?.snowLineM ?? 1e5, w ? smooth(-1.5, -4, w.tempC) : 0, w ? w.snowDepthM : 0);
+        own.uHoar.value.set(frost.hoar, (w?.snowLineM ?? 1e5) + (place?.home && Number.isFinite(place.home.z) ? place.home.z - place.groundM : 0),      // (it is metres above where the walk began)
+             w ? smooth(-1.5, -4, w.tempC) : 0, w ? w.snowDepthM : 0);
         shared.uMistTint.value.set(1 - 0.24 * weights.winter, 1 - 0.04 * weights.winter, 1 + 0.08 * weights.winter);
         own.uFrost.value.set(frost.deep, frost.fresh, frost.sea, -(place?.groundM ?? 99));
         own.uBlow.value.w = frost.blow;
@@ -705,6 +1052,12 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         mood.mist.copy(uMist.value);
     }
 
+    /** Can a hill anywhere here stand before the light? Most of the day none does, and no surface has to ask (scenery.glsl.js hillShade: read between two of its directions). */
+    function hilly() {
+        const top = place?.hillTop, n = HILLS.dir, at = own.uKeyAzAlt.value, d = Math.floor(at.x * n - 0.5);
+        own.uHilly.value = top && at.y > Math.max(top[(d + 2 * n) % n], top[(d + 1 + 2 * n) % n]) + 0.36 ? 0 : 1;
+    }
+
     /** What lightning takes the place of, for one frame. */
     const was = { dir: new THREE.Vector3(), col: new THREE.Vector3(), high: new THREE.Vector3(), glint: new THREE.Vector3(), disc: new THREE.Vector3(), at: new THREE.Vector2(), shade: 0, on: false };
     /**
@@ -722,6 +1075,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         d.shade = shared.uShadeK.value.y; d.on = true;
         o.uKeyDir.value.copy(dir);
         o.uKeyAzAlt.value.set(Math.atan2(dir.x, dir.y) / (2 * Math.PI), Math.asin(clamp(dir.z, -1, 1)) / DEG);
+        hilly();
         o.uKeyHigh.value.copy(o.uKeyCol.value.set(0.86 * key, 0.90 * key, 1.10 * key));
         o.uKeyDisc.value.copy(o.uKeyGlint.value.copy(o.uKeyCol.value).multiplyScalar(tier === 'low' ? 0.2 : 0.7));      // (a wet street shines with it, and does not burn)
         shared.uShadeK.value.y = 0;                          // (it strikes below the clouds)
@@ -735,6 +1089,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         const o = own, d = was;
         o.uKeyDir.value.copy(d.dir); o.uKeyCol.value.copy(d.col); o.uKeyHigh.value.copy(d.high); o.uKeyGlint.value.copy(d.glint); o.uKeyDisc.value.copy(d.disc); o.uKeyAzAlt.value.copy(d.at);
         shared.uShadeK.value.y = d.shade; d.on = false;
+        hilly();
     }
 
     /** The air's full thickness at the ground (uMist.x leaves out what the banks of fog hold), and the fog's own light: slate, from nowhere. */
@@ -768,10 +1123,26 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         const shut = place ? 1 - 1 / (1 + 0.075 * place.shut) : 0, sun = own.uKeyAzAlt.value, n = line?.length;
         const roof = n ? line[Math.round((sun.x + 1) * n) % n] : 0, shade = smooth(1.5, -1.5, sun.y - roof) * smooth(2, 10, sun.y);
         const k = 1 + (0.65 * shade + (0.45 + 0.35 * shade) * smooth(0.12, 0.75, shut)) * (1 - smooth(4, 26, eyeM));
-        own.uAmbient.value.copy(open).multiplyScalar(k);
-        own.uBounce.value.copy(bounce).multiplyScalar(k);
         // (More yet in a deep street under a low Sun, whose light passes high over it, and under a deck.)
-        own.uAmbient.value.multiplyScalar(1 + (0.55 * gold.k + 0.45 * weights.overcast) * smooth(0.15, 0.7, shut) * (1 - smooth(4, 26, eyeM)));
+        opened = k * (1 + (0.55 * gold.k + 0.45 * weights.overcast) * smooth(0.15, 0.7, shut) * (1 - smooth(4, 26, eyeM)));
+        own.uAmbient.value.copy(open).multiplyScalar(opened);
+        own.uBounce.value.copy(bounce).multiplyScalar(k);
+    }
+    /**
+     * Out of a lane onto a square the shade counts for half as much, in one frame: whoever takes that step first sees with the eye he comes with (`gain`: how much farther open than it is to be),
+     * and it settles in a little over a second.
+     */
+    let opened = 1, gained = 0, settling = 0;
+    const SETTLE_S = 1.3;
+    function adjust(gain) {
+        gained = Math.log(clamp(gain, 0.25, 4));
+        settling = Math.abs(gained) > 0.05 ? 1 : 0;
+        own.uSettle.value = settling ? Math.exp(gained) : 1;
+    }
+    function settle(dt) {
+        settling = Math.max(0, settling - dt / SETTLE_S);
+        own.uSettle.value = Math.exp(gained * settling * settling * (3 - 2 * settling));
+        rc.invalidate();
     }
 
     /** The real weather (geo/weather.js sample) or null; the light follows at the next setLight. */
@@ -781,18 +1152,21 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         askedEye = Number.isFinite(m) ? m : EYE_M;           // kept: the ceiling is known only once the place is here
         eyeM = clamp(askedEye, EYE_M, Math.max(maxEyeM, EYE_M));
         uEyeM.value = eyeM;
+        eye.z = eye.w + eyeM;
         adapt();
     }
+    /** Puts the eye over this spot of the place (local metres), as high above its ground as it was. */
+    function standAt(e, n, z) { eye.set(e, n, z + eyeM, z); }
 
-    const fwd = new THREE.Vector3(), stood = new Float64Array(16);
+    const fwd = new THREE.Vector3(), stood = new Float64Array(19), wedge = [0, 0];
     /** Sets the index runs to the sectors the camera sees. */
     function cull(cam, east, north, up) {
         cam.getWorldDirection(fwd);
-        const alt = Math.asin(clamp(fwd.dot(up), -1, 1)) / DEG, az = Math.atan2(fwd.dot(east), fwd.dot(north)) / DEG;
+        const alt = Math.asin(clamp(fwd.dot(up), -1, 1)) / DEG, look = Math.atan2(fwd.dot(east), fwd.dot(north)) / DEG;
         const t = Math.tan(cam.fov * DEG / 2), diag = Math.atan(t * Math.hypot(1, cam.aspect)) / DEG;
         let first = 0, count = SECTORS;
         if (Math.abs(alt) + diag < 82) {
-            const half = Math.asin(Math.min(1, Math.sin(diag * DEG) / Math.cos(alt * DEG))) / DEG + 3;
+            const [az, half] = seenFrom(eye, look, Math.asin(Math.min(1, Math.sin(diag * DEG) / Math.cos(alt * DEG))) / DEG + 3, wedge);
             // From the sector looked into, outward while one (with what leans out of it) is in view.
             const c = ((Math.floor(az / SECTOR) % SECTORS) + SECTORS) % SECTORS, off = az - (Math.floor(az / SECTOR) + 0.5) * SECTOR;
             let l = 0, r = 0;
@@ -810,10 +1184,16 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         const head = Math.min(count, SECTORS - first);
         setRun(place.terrain[0], place.tGroups, first, head);
         setRun(place.terrain[1], place.tGroups, 0, count - head);
+        for (let s = 0; s < SECTORS; s++) {
+            const m = place.near[s], [a, len] = place.tGroups[s];
+            m.visible = rc.covered && (s - first + SECTORS) % SECTORS < count;
+            m.geometry.setDrawRange(a, Math.floor(len * NEAR_RINGS / 3) * 3);
+        }
         if (!place.bGroups) return;
         setRun(place.buildings[0], place.bGroups, first, head);
         setRun(place.buildings[1], place.bGroups, 0, count - head);
-        const risen = eyeM > STREET_EYE - 0.3;
+        // (What no eye in the middle of the street can see is hidden by nothing from beside it.)
+        const risen = eyeM > STREET_EYE - 0.3 || moved();
         setRun(place.upper[0], place.bRest, first, risen ? head : 0);
         setRun(place.upper[1], place.bRest, 0, risen ? count - head : 0);
     }
@@ -826,8 +1206,8 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             const x = fwd.dot(east), y = fwd.dot(north), flat = Math.hypot(x, y), t = Math.tan(cam.fov * DEG / 2);
             const near = Math.abs(fwd.dot(up)) > 0.75 ? -1 : Math.cos(Math.min(Math.atan(t * Math.hypot(1, cam.aspect)) / Math.max(flat, 0.3) + 0.1, Math.PI));
             for (let i = 0; i < s.length && n < most; i += 4) {
-                const l = Math.hypot(s[i], s[i + 1]);
-                if (s[i] * x + s[i + 1] * y >= near * l * flat) list[n++].set(s[i], s[i + 1], s[i + 2], s[i + 3]);
+                const X = s[i] - eye.x, Y = s[i + 1] - eye.y, l = Math.hypot(X, Y);
+                if (X * x + Y * y >= near * l * flat) list[n++].set(s[i], s[i + 1], s[i + 2], s[i + 3]);
             }
         }
         own.uStreaks.value = n;
@@ -836,7 +1216,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         const a = n > 0 ? groups[first][0] : 0, last = n > 0 ? groups[first + n - 1] : null;
         const len = last ? last[0] + last[1] - a : 0;
         mesh.visible = len > 0;
-        mesh.userData.depth.visible = len > 0 && rc.covered;
+        if (mesh.userData.depth) mesh.userData.depth.visible = len > 0 && rc.covered;
         mesh.geometry.setDrawRange(a, len);
     }
 
@@ -846,20 +1226,24 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
      * @param {{up:THREE.Vector3, north:THREE.Vector3, east:THREE.Vector3}} axes
      */
     function update(fi, blend, axes) {
-        if (jobs.length || dry.length || tide.length) shadows.ready();      // (no atlas bound: a program that reads it draws an error)
-        if (jobs.length) { jobs.shift()(); rc.invalidate(); } else if (dry.length || rehearsed) {
+        // How long one has been turning, on the way or rising (ms); 0: the picture rests.
+        const e = (fi.camera || rc.camera).matrixWorld.elements;
+        let still = true;
+        for (let i = 0; i < 19; i++) { const v = i < 16 ? e[i] : eye.getComponent(i - 16); if (Math.abs(v - stood[i]) >= 1e-4) still = false; stood[i] = v; }
+        waited = still ? 0 : waited + Math.min(fi.dtMs || 16, 100);
+        if (jobs.length) { jobs.shift()(); if (jobs.length) shadows.ready(); rc.invalidate(); } else if (dry.length || rehearsed) {
             stage.clear();
+            shadows.ready();                                 // (no atlas bound: a program that reads it draws an error)
             if (!rehearsed) light.rehearse();
             rehearsed = dry.length > 0;
             for (const o of dry.splice(0, 3)) stage.add(speck(o));
             rc.invalidate();
         } else if (tide.length) {
-            const e = (fi.camera || rc.camera).matrixWorld.elements, still = e.every((v, i) => Math.abs(v - stood[i]) < 1e-4);
-            stood.set(e);
-            if (still || ++waited > 240) tide.shift()();
+            shadows.ready();
+            if (!waited || waited >= REST_MS) tide.shift()();
             rc.invalidate();
         }
-        const on = !!place && !!wanted && blend > 0.5;
+        const on = shown = !!place && !!wanted && blend > 0.5;
         own.uEnter.value = smooth(0.5, 0.68, blend);
         group.visible = on;
         if (!on) {
@@ -867,6 +1251,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             rc.covered = false;
             return;
         }
+        if (settling) settle(Math.min(fi.dtMs || 16, 60) / 1000);
         if (revealing) {
             // The neighbourhood alone comes out of the mist only so far: its far edge stays hidden until the rest stands.
             const was = own.uReveal.value, most = place.partial ? HOLD : 1;
@@ -904,6 +1289,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         mood.sway = Math.min(0.08, Math.sqrt(own.uNightK.value > 0 && place.coast ? 0.003 + 0.005 * ws : 0.0007 + 0.001 * Math.max(ws - 1.4, 0)));      // (SEA_CHUNK seaSlope)
         own.uRain.value.set(mood.rain?.k ?? 0, reducedMotion ? 0 : mood.rain?.time ?? 0);
         drift(fi.timeS || 0, opaque && tier !== 'low', ws, wd);
+        mood.lampK = opaque && tier !== 'low' ? 5 * Math.min(uMist.value.x, 0.006) * own.uNightK.value * (1 - uFogL.value.w) * shared.uDisplay.value : 0;
         mood.up = axes.up;
         mood.east = axes.east;
         mood.north = axes.north;
@@ -911,14 +1297,16 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         mood.eyeM = eyeM;
         rc.setMood?.(mood);
         own.uPxPerRad.value = rc.renderer.domElement.height / (2 * Math.tan(cam.fov * DEG / 2));
-        glowMat.visible = own.uNightK.value > 0 && AIR[tier] > 0;
+        // (Only when all of it is there and stays: jobs still to do bring other meshes and other uniforms.)
+        dress(lean.pick(opaque && !jobs.length && !dry.length && own.uReveal.value === 1 && own.uEnter.value === 1 && shared.uCover.value === 1 && shared.uProbe.value === 1, place.peak + 1100, rc.rain?.flash?.on === true, fi.timeS || 0));
+        glowMat.visible = own.uNightK.value > 0 && AIR[tier] > 0 && !opaque;
         lampMat.visible = own.uNightK.value > 0;             // (hiding the points would upload them at the first dusk)
         // The skyline follows the eye: refreshed once it moved by 4 %, and when it stops.
         const rest = eyeM === lastEye;
         lastEye = eyeM;
         if (!linePending && worker && eyeM !== lineEye && (rest || Math.abs(eyeM - lineEye) > 0.04 * lineEye)) {
             linePending = true;
-            worker.postMessage({ op: 'skyline', id, eyeM });
+            worker.postMessage({ op: 'skyline', id, eyeM, at: moved() ? { e: eye.x, n: eye.y, z: eye.w } : null });
         }
     }
 
@@ -940,24 +1328,31 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             if (tier === 'low') delete m.defines.GI; else m.defines.GI = 1;
             m.needsUpdate = true;
         }
-        if (wanted) want(wanted);
+        undress();
+        // (Somebody is on his way: the place he goes to comes in the new quality.)
+        if (coming) { const { at, heard } = coming; ask(at).heard = heard; } else if (wanted && !afoot) want(wanted);
     }
 
     function dispose() {
-        id++;
+        id = ++asks;
         clearTimeout(retryT);
         globalThis.removeEventListener?.('online', onOnline);
         offLost?.();
         offRestored?.();
+        forget();
         clear();
+        while (gone.length) gone.shift()();
         worker?.terminate();
         worker = null;
+        aside?.to.dispose();
+        parcel?.dispose();
         glowDome.geometry.dispose();
         shadows.dispose();
         light.dispose();
+        lean.dispose();
         own.uDetail.value?.dispose();
         for (const p of parts) p.dispose();
-        for (const m of [...materials, ...extra, terrainDepth, buildingDepth]) m.dispose();
+        for (const m of [...materials, ...extra, terrainDepth, buildingDepth, sendMat]) m.dispose();
     }
 
     return {
@@ -977,8 +1372,24 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         },
         /** The materials that draw into the shadow map (sky-cube.js link: into a target, not to the canvas). */
         casts,
-        /** Its programs are still being linked or drawn for the first time. */
-        get warming() { return warming || dry.length > 0 || rehearsed; },
+        /** For whoever walks here (render/steps.js). */
+        walk: {
+            /** Can one take a step: does a whole place stand, to be seen? */
+            get can() { return shown && !!place?.open && !place.partial && !jobs.length && own.uReveal.value >= 1 && own.uOpaque.value > 0.5; },
+            group, get place() { return place; }, get coming() { return coming; }, eye, get eyeM() { return eyeM; }, axes: uniforms,
+            ask, work, cross, standAt,
+            /** Somebody is on his way: until he is there nothing else is asked for (a quality chosen meanwhile, stay). */
+            get afoot() { return afoot; }, set afoot(on) { afoot = on; },
+            forget,
+            /** A step is over and one stays here: in the quality of the moment, and what was put off for it, or is still missing about the spot one stands on, is asked for now. */
+            stay() {
+                if (!place || !wanted || !(owed || moved() || place.tier !== tier)) return;
+                key = '';
+                want(moved() ? { ...offsetToLatLon(place.at, eye.x, eye.y), exact: true } : wanted);
+            },
+            /** One stays here for a while, away from the middle: the finest shadows and the skyline come along. */
+            settle() { shadows.about(eye.x, eye.y, eye.w); lineEye = -1; rc.invalidate(); },
+        },
         object3d: root, want, setLight, setWeather, setEye, update, setQuality, dispose,
         get state() { return state; },
         get maxEyeM() { return maxEyeM; },
@@ -987,13 +1398,17 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         /** Leaves in the wind, ripples on water close by. */
         get alive() { return group.visible && !reducedMotion && (parts.some((p) => p.animating) || mood.fog.thick > 0 || frost.blow > 0.03 || (frost.dust > 0.1 && own.uKeyAzAlt.value.y > 1) || (!!place && place.waterM < 220 && (place.groundM > 12 ? frost.fresh : frost.sea) < 1 && (weather ? weather.windMs : 2) > 0.4)); },
         /** Metres above sea level under the viewer's feet, or null. */
-        get groundM() { return place ? place.groundM : null; },
+        get groundM() { return place ? place.groundM + eye.w : null; },
         get problem() { return problem; },
         /** Changes with every place or quality that appears. */
         get serial() { return serial; },
         retry,
         /** True while the place still appears out of the mist (keeps frames coming). */
         get revealing() { return revealing && group.visible; },
+        /** Its programs are still being linked, or drawn for the first time (scripts/lib/perf-gates.mjs waits for that). */
+        get warming() { return warming || dry.length > 0 || rehearsed || tide.length > 0; },
+        /** Which weathers and hours the programs in use leave out (render/lean.js). */
+        get lean() { return lean.out; },
         get counts() { const c = place?.counts ?? null; if (c) c.surf = sea?.heard ?? null; return c; },
         /** The street to look down here (geo/scenery.js openSpot), or null. */
         get look() { return place?.look ?? null; },

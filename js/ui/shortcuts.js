@@ -4,18 +4,18 @@
  * select (except Esc), and while Ctrl/Cmd is held (except Ctrl/Cmd+K), so
  * browser shortcuts keep working. Space on a focused button keeps its native
  * meaning. P plays and pauses everywhere, and Space does except where the eye can rise (store
- * canLift): there, held, Space and Page Up rise, Shift alone and Page Down sink. Arrow keys and +/− belong to the camera rig and are not handled here;
+ * canLift): there, held, Space and Page Up rise, Shift alone and Page Down sink, and W goes a step ahead. Arrow keys and +/− belong to the camera rig and are not handled here;
  * Backquote calls `actions.toggleDebug()` when the app provides it.
  *
  * Every change also flashes a short visual confirmation ("Beams off"). Esc, after the menus,
- * dialogs and tours that take it first: Search, Help, a text field, the hidden interface, the
+ * dialogs and tours that take it first: Search, Help, a dialog still on its way, a text field, a step about to begin, the hidden interface, the
  * newest mode chip (ui/modes.js exitTop), then the selection.
  *
  * @module ui/shortcuts
  */
 
 import { BODIES } from '../astro/bodies.js';
-import { LAYER_GROUPS } from './layers.js';
+import { LAYER_GROUPS } from './layer-list.js';
 import { canLift } from '../core/store.js';
 import { LIGHTS } from '../astro/light.js';
 import { t, N_ } from '../core/i18n.js';
@@ -64,7 +64,9 @@ export function bindShortcuts(ctx) {
         const st = store.get();
         if (st.ui?.palette) { ui?.closePalette?.(); e.preventDefault(); return; }
         if (st.ui?.help) { ui?.toggleHelp?.(false); e.preventDefault(); return; }
+        if (ui?.forget?.()) { e.preventDefault(); return; }       // a dialog on its way
         if (isTyping(e.target)) { /** @type {HTMLElement} */ (e.target).blur(); return; }
+        if (act('stayHere') === true) { e.preventDefault(); return; }
         if (st.ui?.cinema) { act('toggleCinema'); e.preventDefault(); return; }
         if (ui?.closeTip?.()) { e.preventDefault(); return; }
         if (ui?.modes?.exitTop()) { e.preventDefault(); return; }
@@ -196,6 +198,9 @@ export function bindShortcuts(ctx) {
         } else if (code === 'KeyD') {
             const id = st.view?.mode === 'sky' && st.host?.id === 'earth' ? act('goToLight') : null;
             if (id) { flash(t(LIGHTS.find((l) => l.id === id).name)); ui?.emit?.('light'); }
+        } else if (code === 'KeyW' && !e.shiftKey && !e.altKey) {
+            // (Held, it goes once: one step at a time. Not behind an open menu: that is about the spot one stands on, and Esc would close it and not call the step off.)
+            if (!e.repeat && !globalThis.document?.querySelector?.('.popover:not([hidden])') && act('walkAhead') === 'no') flash(t('No open ground that way.'));
         } else if (code === 'KeyS') ui?.share ? ui.share() : act('share');
         else if (code === 'KeyF') act('toggleFullscreen');
         else if (code === 'KeyH') act('toggleCinema');

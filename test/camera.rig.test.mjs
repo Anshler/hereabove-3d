@@ -11,7 +11,8 @@ import { BODY_INDEX } from '../js/astro/bodies.js';
 import { seeNow } from '../js/astro/visibility.js';
 import { createStore } from '../js/core/store.js';
 import { createActions, selectionLook, viewModeLook, openingLook, eventFraming } from '../js/app/actions.js';
-import { localSolarEclipseAt, upcomingEvents } from '../js/astro/events.js';
+import { upcomingEvents } from '../js/astro/events.js';
+import { localSolarEclipseAt } from '../js/astro/local-eclipse.js';
 
 register('./helpers/three-hooks.mjs', import.meta.url);
 const THREE = await import('three');

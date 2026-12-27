@@ -47,7 +47,7 @@ test('the hill map\'s shape is the same in the shader', () => {
 });
 
 test('shadows are drawn when the light has moved, not every frame, and from the same vertex shader', () => {
-    assert.match(shadow, /if \(!stale && Math\.acos\(Math\.min\(1, S\.dot\(dir\)\)\) \* 57\.2958 < /);
+    assert.match(shadow, /if \(!now\.stale && Math\.acos\(Math\.min\(1, now\.S\.dot\(dir\)\)\) \* 57\.2958 < /);
     assert.match(shadow, /vertexShader: from\.vertexShader/);
     assert.match(shadow, /defines: \{ \.\.\.from\.defines, CAST: '' \}/);
     assert.match(glsl, /#ifdef CAST[\s\S]*return uCast \* vec4\(p, 1\.0\);/);
@@ -58,8 +58,8 @@ test('shadows are drawn when the light has moved, not every frame, and from the 
 test('the light probes: one grid on both sides, a few passes after a change, then rest', () => {
     const n = Number(glsl.match(/export const GI_N = (\d+), GI_LAYERS = (\d+), GI_BOX = (\d+)/)[1]);
     assert.ok(glsl.includes(`const int GI_N = ${n}, GI_LAYERS = 6;`) && glsl.includes('const float GI_BOX = 240.0;'));
-    assert.match(probes, /active = pass < PASSES\[tier\];/);
-    assert.match(probes, /if \(!active\) return false;/);
+    assert.match(probes, /s\.active = s\.pass < PASSES\[tier\];/);
+    assert.match(probes, /if \(!s\.active\) return false;/);
     assert.match(scenery, /if \(light\.update\(\)\) rc\.invalidate\(\);/);
     // The layers' heights: 3·2^i − 2 m above the ground, and the look-up is its inverse.
     assert.ok(probes.includes('3.0 * exp2(float(layer)) - 2.0') && glsl.includes('+ 2.0) / 3.0, 1.0))'));
@@ -103,14 +103,14 @@ test('a place on its way out, a lost context and a place without houses leave no
     assert.match(scenery, /\(!!place && place\.waterM < 220/);
     // What was asked for and what stands are two things: leaving while it loads must not count as loaded.
     assert.match(scenery, /key = place \? place\.key : '';/);
-    assert.match(scenery, /place = \{ key: of, partial/);
+    assert.match(scenery, /return \{\s*key: of, partial/);
     // A lost context takes atlas and probes along; both come back without waiting for the light to move.
     assert.match(scenery, /onContextLost\?\.\(\(\) => \{\s*shadows\.release\(\);\s*light\.release\(\);/);
-    assert.match(shadow, /release\(\) \{[^}]*stale = bare = true; \}/);
+    assert.match(shadow, /s\.target = null;\s*s\.stale = s\.bare = true;[\s\S]*release\(\) \{ letGo\(now\);/);
     // Without casters a stale atlas is still wiped once: no towers' shadows over a desert.
-    assert.match(shadow, /\|\| \(!casters\.length && !stale\)/);
+    assert.match(shadow, /\|\| \(!now\.casters\.length && !now\.stale\)/);
     // The casters' shared geometry is disposed, or three keeps every city's arrays.
-    assert.match(scenery, /shell\?\.dispose\(\);/);
+    assert.match(scenery, /p\.caster\?\.geometry\.dispose\(\);/);
 });
 
 test('the day\'s own colours stay out of the golden hour, and its distance under the sky behind it', () => {
@@ -135,4 +135,39 @@ test('colours extrapolated past a triangle\'s corners cannot overflow, and probe
     const terrain = glsl.slice(glsl.indexOf('export const TERRAIN_FRAG'), glsl.indexOf('export const BUILDING_FRAG'));
     assert.equal(terrain.match(/vTone/g).length, 2, 'the raw one is read nowhere else');
     assert.match(glsl, /mean \* 0\.32\)/);
+});
+
+test('light worked out at the corners is never carried on past them: centroid on both sides', async () => {
+    const shaders = {};
+    for (const f of fs.readdirSync(new URL('../js/render/shaders', import.meta.url))) Object.assign(shaders, await import(`../js/render/shaders/${f}`));
+    const bare = (s) => s.replace(/\/\/[^\n]*/g, ''), main = (s) => s.slice(s.indexOf('void main()')), names = Object.keys(shaders).filter((n) => /_VERT$/.test(n) && typeof shaders[n] === 'string');
+    let lit = 0;
+    for (const name of names) {
+        const vert = bare(shaders[name]), frag = shaders[name.replace(/_VERT$/, '_FRAG')];
+        for (const [, v] of main(vert).matchAll(/\b(v[A-Z]\w*)(?:\.\w+)? \+?= [^;]*\b(?:indirect|sunOver|sunAt|gildOpen|gilded|shade)\(/g)) {
+            lit++;
+            for (const src of [vert, bare(frag)]) {
+                const said = [...src.matchAll(new RegExp(`^[ \\t]*(centroid )?varying \\w+ [^;]*\\b${v}\\b[^;]*;`, 'gm'))];
+                assert.ok(said.length === 1 && said[0][1], `${name}: ${v}`);
+            }
+        }
+    }
+    assert.ok(lit >= 3, `${lit}: leaves' light and how open their sky is, wood's light`);
+});
+
+test('leaves and wood take the low Sun\'s gold pixel by pixel, and nothing takes it twice', async () => {
+    const { CARD_VERT, CARD_FRAG, WOOD_VERT, WOOD_FRAG } = await import('../js/render/shaders/flora.glsl.js');
+    assert.match(glsl, /thrown\(p, n\);\s*#ifndef GILD_LATER\s*c \+= gilded\(p, n\);\s*#endif/);
+    for (const s of [CARD_VERT, WOOD_VERT]) {
+        assert.ok(s.indexOf('#define GILD_LATER') >= 0 && s.indexOf('#define GILD_LATER') < s.indexOf('vec3 indirect('));
+        assert.match(s, /if \(uGold\.x > 0\.0\) vOpen = gildOpen\(vP, /);
+    }
+    for (const s of [CARD_FRAG, WOOD_FRAG]) {
+        assert.doesNotMatch(s, /#define GILD_LATER/);
+        assert.match(s, /if \(uGold\.x > 0\.0\) round \+= gild\(n0?, vOpen\)/);
+    }
+});
+
+test('a shop front has its house\'s own metal, whatever kind of house stands on it', () => {
+    assert.match(glsl, /vec3 metal = kind == 5 && !front \? /);
 });

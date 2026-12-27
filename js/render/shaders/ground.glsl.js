@@ -315,7 +315,7 @@ uniform vec3 uMist;       // the mist's density at the ground (1/m) and depth (m
 uniform vec3 uMistCol;    // a little light of the mist's own (town glow, the hour)
 uniform vec3 uMistTint;   // the winter's mist is blue
 uniform vec3 uMistKey;    // the Sun's or the Moon's beam in it
-uniform float uBeams;     // 1 while render/air.js adds that beam, past the shadows
+uniform float uBeams;     // 1 while render/air.js adds that beam, past the shadows, and the lamps' light in the mist
 uniform vec3 uKeyW;       // … and where that comes from
 uniform float uEyeM;
 uniform vec4 uFlash;      // lightning, in the frames it lights (render/storm.js): the light in the cloud; how closely it keeps to its place

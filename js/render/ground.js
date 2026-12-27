@@ -305,6 +305,41 @@ export function createGround(rc, deps = {}) {
         sunVeil: 0, moonVeil: 0, sunThin: 0, moonThin: 0, aurora: new THREE.Vector3(),
     };
     const status = { state: 'off', maxEyeM: 90, problem: null };
+    /** Taking steps (render/steps.js fills it in once the surroundings' code is there; until then nobody can). */
+    const nothing = () => null, steps = {
+        /** Can one step now: does the whole place stand, in sight? */
+        can: false,
+        /** 'idle' | 'charge' | 'glide' | 'settle'. */
+        busy: 'idle',
+        /** 0…1: how much of the place one goes to is there; 1: it can be shown. */
+        ready: 0,
+        /** The rings at one's feet and under the mouse (the light one waits for and a tap's are drawn anyway). */
+        shown: true,
+        /** (spot {lat, lon}) => void, in the frame in which the new place takes the old one's: the observer stands there from now on. */
+        onSwap: null,
+        /** Set before the observer changes: he stands at the very coordinates (observer.spot), not at the finest spot near by. */
+        exact: false,
+        /** … and with it: where the walk began that led him there (observer.home), if an address or a saved place says so. */
+        home: null,
+        /** (ndcX, ndcY, out) where that look meets the ground: out {e, n, z, nx, ny, nz (local m), dist, open, wall}, or null. */
+        look: nothing,
+        /** (metres, out) the nearest open spot about so far the way one looks. */
+        ahead: nothing,
+        /** (hit | null) the ring under the mouse. */
+        hover: nothing,
+        /** (hit, ok) a tap: a short light, or a small dull "no". */
+        flash: nothing,
+        /** (hit) asks for the place there and lights the ring. @returns {{lat, lon}|null} the spot, to six decimals */
+        begin: nothing,
+        /** (k) how far round the light has run, 0…1. */
+        charge: nothing,
+        cancel: nothing,
+        /** (ms) the way there; resolves when one stands there (and in the new place, if that is ready). */
+        go: () => Promise.resolve(),
+        /** Resolves {ok, late?} when the new place stands and the old one's picture has gone out; ok false: one stands in the old one, on the new spot, and may step on. */
+        arrive: () => Promise.resolve({ ok: false }),
+    };
+    let stepper = null;
     function sceneryChanged() {
         status.state = scenery ? scenery.state : sceneryP ? 'loading' : 'off';
         status.maxEyeM = scenery ? scenery.maxEyeM : 90;
@@ -358,7 +393,7 @@ export function createGround(rc, deps = {}) {
 
     /** Fetches and starts the module that draws the surroundings, once. */
     function loadScenery() {
-        sceneryP ??= Promise.all([import('./scenery.js'), import('./sky-cube.js'), skyCode?.()]).then(([m, c]) => {
+        sceneryP ??= Promise.all([import('./scenery.js'), import('./sky-cube.js'), import('./steps.js'), skyCode?.()]).then(([m, c, walks]) => {
             scenery = m.createScenery(rc, {
                 shared: { ...gUniforms, ...(clouds?.()?.shade.uniforms ?? NO_SHADE) }, reducedMotion, onChange: sceneryChanged,
                 onSkyline(alt) {
@@ -369,6 +404,7 @@ export function createGround(rc, deps = {}) {
             });
             scenery.setQuality(cfg);              // before warm(): the tier picks the shader variants
             group.add(scenery.object3d);
+            stepper = walks.createSteps(rc, { walk: scenery.walk, reducedMotion, steps, group: scenery.walk.group });
             clouds?.()?.standIn();
             if (!cube && c.canCube(rc.renderer)) group.add((cube = c.createSkyCube(rc, { sky, ground })).standIns);
             scenery.warm();
@@ -405,7 +441,7 @@ export function createGround(rc, deps = {}) {
         }
         if (!scenery || (place.lat === lastLat && place.lon === lastLon && scenery.state !== 'off')) return;
         place.lat = lastLat; place.lon = lastLon;
-        scenery.want({ ...place });
+        scenery.want({ ...place, exact: steps.exact, home: steps.home });
     }
 
     /**
@@ -553,6 +589,7 @@ export function createGround(rc, deps = {}) {
         if (scenery && blend > 0.5) followClouds(fi.dtMs);
         const shine = aurora?.()?.light;
         if (shine && !shine.equals(light.aurora)) { light.aurora.copy(shine); scenery?.setLight(light); }
+        if (blend > 0.5) stepper?.update(fi);                // (where the eye is, before anything is drawn from there)
         scenery?.update(fi, blend, light);
         gUniforms.uVeil.value = scenery ? scenery.veil : 0;
         su.uThin.value = scenery && !marsHost ? (1 - Math.exp(-Math.max(scenery.groundM ?? 0, 0) / 8000)) * scenery.veil : 0;
@@ -612,6 +649,7 @@ export function createGround(rc, deps = {}) {
     }
 
     function dispose() {
+        stepper?.dispose();
         scenery?.dispose();
         offLost?.();
         probe?.renderTarget.dispose();
@@ -624,7 +662,7 @@ export function createGround(rc, deps = {}) {
     }
 
     return {
-        object3d: group, apply, update, setViewMode, setLayers, setQuality, setHost, dispose, horizon,
+        object3d: group, apply, update, setViewMode, setLayers, setQuality, setHost, dispose, horizon, steps,
         /** The eye's height above the ground (m) in the real surroundings (app/lift.js). */
         setEye(m) { eyeM = m; scenery?.setEye(m); },
         /** The real weather of the place and moment (geo/weather.js sample), or null. */
@@ -652,7 +690,7 @@ export function createGround(rc, deps = {}) {
         retryScenery() { scenery?.retry(); if (!scenery) syncScenery(); },
         /**
          * The real surroundings: {state: 'off'|'loading'|'ready'|'none', problem: null or what could not be had
-         * ('offline', 'saver', 'none', 'map', 'terrain', 'colour'), maxEyeM, counts, look, shown, revealing, warming, serial}.
+         * ('offline', 'saver', 'none', 'map', 'terrain', 'colour'), maxEyeM, counts, look, shown, revealing, warming, lean, serial}.
          */
         get scenery() {
             status.counts = scenery?.counts ?? null;
@@ -661,6 +699,7 @@ export function createGround(rc, deps = {}) {
             status.groundM = scenery ? scenery.groundM : null;
             status.revealing = !!scenery && scenery.revealing;
             status.warming = !!scenery && scenery.warming;
+            status.lean = scenery?.lean ?? null;
             status.serial = scenery ? scenery.serial : 0;
             return status;
         },

@@ -9,7 +9,12 @@ uniform vec4 uHoar;       // white frost, 0…1; how far up snow lies (local m);
 uniform vec4 uBlow;        // downwind (xy); how far the wind has run (m); how much snow it drives along the ground
 uniform sampler2D uDetail; // geo/detail.js; g: soft noise, 8 to 64 cells a tile
 uniform sampler2D uGrain;  // smooth noise, 128 cells a tile (render/town.js); its mips fade it to the mean
-vec2 downwind(vec2 p) { return vec2(dot(p, uBlow.xy), dot(p, vec2(-uBlow.y, uBlow.x))); }
+// One steps from place to place, and each has metres of its own: what is only drawn lies on the map, or it would leap with every step.
+uniform vec3 uMapO;        // p.xy * uMapO.z + uMapO.xy: metres on the map, which begin again every 500 m; what lies there repeats a whole number of times in them
+uniform vec2 uWalk;        // p.xy + uWalk: metres from where the walk began, for what does not repeat
+uniform vec2 uLay;         // the same along and across the wind
+vec2 turned(vec2 p) { return vec2(dot(p, uBlow.xy), dot(p, vec2(-uBlow.y, uBlow.x))); }
+vec2 downwind(vec2 p) { return turned(p) + uLay; }
 // Snow as the wind leaves it (m): broad drifts, sharp-lipped ridges along the wind (sastrugi), fine ripples across it.
 float drifted(vec2 w) {
     float a = texture(uDetail, w / vec2(31.0, 17.0)).g, b = texture(uDetail, w / vec2(13.0, 5.7) + a * 0.12, 0.3).g, c = texture(uDetail, w / vec2(1.9, 3.7) + 0.71).g;
@@ -29,6 +34,7 @@ vec3 packed(float h) { return mix(vec3(0.47, 0.67, 0.82), vec3(0.86, 0.93, 0.97)
 // deeper down more cracks, and strings of bubbles.
 float cracks(vec2 p, float wide, float px, float soft) { return 1.0 - textureLod(uDetail, p / wide, max(log2(max(px * 512.0 / wide, 1e-3)), soft)).b; }
 vec3 iceBody(vec2 p, vec3 e, float px) {
+    p += uWalk;
     vec2 deep = p + e.xy / max(-e.z, 0.12) * 0.16, g = deep / 0.23, id = floor(g);
     float thick = texture(uDetail, p / 71.0).g, k = fract(sin(dot(id, vec2(12.99, 78.23))) * 437.5), q = length(fract(g) - 0.5 - 0.3 * sin(id.yx * 7.1 + id * 3.7)) / (0.05 + 0.17 * k * k);
     vec3 c = mix(mix(vec3(0.012, 0.040, 0.060), vec3(0.045, 0.205, 0.250), smoothstep(0.42, 0.62, thick)), vec3(0.16, 0.38, 0.44), 0.6 * cracks(deep, 21.0, px, 1.8));

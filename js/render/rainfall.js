@@ -119,7 +119,7 @@ class RainPass extends Pass {
 export function createRainfall(rc, { quad, seeds, flakes }) {
     const V3 = () => ({ value: new THREE.Vector3() });
     const uniforms = {
-        uFall: V3(), uFallB: V3(), uFallC: V3(), uRainK: { value: new THREE.Vector4() }, uRainL: { value: new THREE.Vector4() },
+        uFall: V3(), uFallB: V3(), uFallC: V3(), uRainK: { value: new THREE.Vector4() }, uRainL: { value: new THREE.Vector4() }, uEye: { value: new THREE.Vector4(0, 0, 1.7, 0) },
         uNear: { value: Array.from({ length: NEAR }, () => new THREE.Vector4()) }, uRes: { value: new THREE.Vector2(1, 1) }, uRainCol: V3(),
     };
     const material = (name, defines, more, blendSrcAlpha) => new THREE.ShaderMaterial({
@@ -145,7 +145,7 @@ export function createRainfall(rc, { quad, seeds, flakes }) {
     snow.geometry = flakes.geometry;
     Object.assign(snow.material, { name: 'snow.over', defines: { OVER: '' }, uniforms: { ...f, uRes: uniforms.uRes, tDepth } });
     const pass = new RainPass(over, snow);
-    let tier = 'medium', lamps, about = 0, all = 0, lastS = NaN, speed = 8, held = 0;
+    let tier = 'medium', lamps, about = 0, all = 0, lastS = NaN, speed = 8, held = 0, wasX = 0, wasY = 0;
 
     /** Deals the drops out: first those about the viewer, then every lamp's. */
     function deal() {
@@ -185,7 +185,13 @@ export function createRainfall(rc, { quad, seeds, flakes }) {
             uniforms.uRainCol.value.copy(rain.col);
             if (s) uniforms.uRainCol.value.add(s.drops);
             f.uTime.value = rain.time;
-            const gone = f.uSnowO.value.addScaledVector(f.uSnowV.value, dt);
+            const gone = f.uSnowO.value.addScaledVector(f.uSnowV.value, dt), m = rc.mood;
+            // (Whoever goes through it leaves it behind: the flakes are counted from the eye.)
+            if (m?.eye) {
+                const x = m.eye.x + m.walk.x, y = m.eye.y + m.walk.y;
+                if (Math.abs(x - wasX) + Math.abs(y - wasY) < 8) { gone.x -= x - wasX; gone.y -= y - wasY; }
+                wasX = x; wasY = y;
+            }
             if (gone.lengthSq() > 4e6) gone.set(0, 0, 0);
         },
         /** How far the drops hang still, 0…1. */
@@ -211,7 +217,8 @@ export function createRainfall(rc, { quad, seeds, flakes }) {
             if (lamps !== (mood?.lamps ?? null)) { lamps = mood?.lamps ?? null; deal(); }
             const night = there ? mood.night.value : 0;
             u.uRainK.value.z = shareOf(rate); u.uRainK.value.w = shown;
-            u.uRainL.value.set(night > 0 ? night * mood.display.value * mood.k : 0, night, mood?.eyeM ?? 1.7, there ? mood.mist.x * 0.6 : 0);
+            u.uRainL.value.set(night > 0 ? night * mood.display.value * mood.k : 0, night, 0, there ? mood.mist.x * 0.6 : 0);
+            if (mood?.eye) u.uEye.value.copy(mood.eye);
             geometry.instanceCount = night > 0 ? all : about;
             if (!pass.enabled) rc.renderer.getDrawingBufferSize(u.uRes.value);
         },

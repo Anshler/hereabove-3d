@@ -47,8 +47,10 @@ test('everything of the sky view that draws straight to the canvas shares the gr
 
 test('a new place keeps its own jobs when it takes over, so its town and its plants come too', () => {
     const s = read('render/scenery.js');
-    assert.match(s, /clear\(again, true\);\n\s+for \(const m of made\) group\.add\(m\);/);
-    assert.match(s, /if \(!mid\) drop\(\);/);
+    const change = s.slice(s.indexOf('function install('), s.indexOf('const castersOf'));
+    assert.match(change, /leave\(old\);\n\s+\}\n\s+for \(const m of p\.made\) group\.add\(m\);/);
+    assert.equal(change.split('drop()').length, 2, 'only what was overtaken is dropped, before its own jobs are written down');
+    assert.match(change, /p\.parts\.flatMap\(\(q, i\) => \(q \? \[[^\n]*q\.take\(\)\] : \[\(\) => parts\[i\]\.clear\(\)\]\)\)/);
 });
 
 test('shadows are drawn again when the leaves have their picture and when the season changes', () => {

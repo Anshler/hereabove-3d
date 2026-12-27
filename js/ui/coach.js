@@ -1,7 +1,7 @@
 /**
  * Tips without a veil: one small card at a time in the corner, at the moment it helps, and nothing dimmed or blocked.
  * Each is gone for good once its thing was done or the card dismissed (prefs `tipsDone`), and the next one waits a
- * while. On the street: is this your place, look around, rise, see another light, listen, and that the interface
+ * while. On the street: is this your place, look around, go somewhere, rise, see another light, listen, and that the interface
  * steps back. On the globe: meet a world, go down to the street. `ui.showTips()` starts them over; Esc closes one.
  *
  * Whoever knew the old tabs (introSeen, `uiVersion` < 2) gets one 'what moved' message when ready.
@@ -15,7 +15,7 @@ import { load as loadPref, save as savePref } from '../core/prefs.js';
 import { t, N_ } from '../core/i18n.js';
 import { seeNow } from '../astro/visibility.js';
 import { lightNow } from '../astro/light.js';
-import { isGuessedPlace, canLift } from '../core/store.js';
+import { isGuessedPlace, canLift, canWalk } from '../core/store.js';
 
 /** Between two tips, and from the moment one could help until it shows (ms). */
 const GAP_MS = 9000, SETTLE_MS = 1400;
@@ -33,6 +33,8 @@ const DOWN = N_('Go down through the air and see this sky from the ground.');
 export const TIPS = Object.freeze([
     ['place', (s) => isGuessedPlace(s.observer) && (sky(s) || globe(s)), N_('Is this your place?'), GUESS, GUESS],
     ['look', sky, N_('Look around'), N_('Drag the picture to turn. Scroll to come closer.'), N_('Drag the picture to turn. Pinch to come closer.')],
+    ['walk', (s) => sky(s) && canWalk(s), N_('Go for a walk'), N_('Click the ground to go there, up to 100 m at a time.'),
+        N_('Tap the ground to go there, up to 100 m at a time.')],
     ['rise', (s) => sky(s) && canLift(s) && s.status.scenery === 'ready', N_('Rise above the rooftops'),
         N_('Hold Space to rise, Shift to come back down.'), N_('Hold ↑ to rise, ↓ to come back down.')],
     ['light', sky, N_('See it in another light'), N_('One press, and the day runs on to that hour while you watch.'), N_('One tap, and the day runs on to that hour while you watch.')],
@@ -46,7 +48,9 @@ export const TIPS = Object.freeze([
 
 /** The next tip that helps now and is not done, or null. Pure. */
 export function nextTip(state, done, seen = {}) {
-    return TIPS.find(([id, when]) => !done.includes(id) && when(state, seen)) ?? null;
+    // (While the street is on its way, only what helps without it: with it comes the ground to go to, which nobody would guess.)
+    const early = sky(state) && state.status.scenery === 'loading';
+    return TIPS.find(([id, when]) => !done.includes(id) && (!early || id === 'place' || id === 'look') && when(state, seen)) ?? null;
 }
 
 /**
@@ -158,6 +162,7 @@ export function mountCoach(root, ctx) {
         store.subscribe((s) => !!s.display.sound, (v) => { if (v) finish('sound'); }),
         store.subscribe((s) => s.ui.still, (v, was) => { if (was && !v) { seen.woke = true; check(); } }),
         bus.on('eye', (e) => { if (e.moving) finish('rise'); }),
+        bus.on('walk', () => finish('walk')),
         ui.on('light', () => finish('light')),
         on(window, 'pointermove', (e) => {
             if (!e.buttons) { seen.drag = null; return; }

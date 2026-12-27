@@ -19,7 +19,7 @@ Right: the Sun, the Moon and every planet, and when each rises or sets. Their la
 ## Any place, at any moment
 
 Type a city or an address, click the globe, or use your location. In a few seconds you are standing there: the real streets,
-buildings, water and hills, rebuilt in 3D from open map and satellite data. Look around, or rise above the rooftops.
+buildings, water and hills, rebuilt in 3D from open map and satellite data. Look around, click the ground to walk there, or rise above the rooftops.
 
 Then move the sky. Watch the Sun set, the planets wander or an eclipse arrive. Play, pause, rewind, or let a year pass every second,
 anywhere from the year 1000 to 3000. One key takes you to the next dawn, sunset or night. With the sky go the light, the seasons
@@ -77,6 +77,7 @@ More in [docs/ASTRONOMY.md](docs/ASTRONOMY.md).
 | <kbd>V</kbd> | Globe ↔ Sky view |
 | <kbd>P</kbd> or <kbd>Space</kbd> | Play / pause (on the ground, <kbd>P</kbd> only) |
 | <kbd>[</kbd> · <kbd>]</kbd> · <kbd>N</kbd> | Slower · faster · back to now |
+| Click the ground · <kbd>W</kbd> | Sky view: go there · go 15 m the way you look |
 | <kbd>Space</kbd> · <kbd>Shift</kbd> | Sky view: hold to rise · hold to sink back down |
 | <kbd>D</kbd> | Sky view: the next light of the day |
 | <kbd>?</kbd> | All other keys |

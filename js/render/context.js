@@ -43,6 +43,57 @@ import * as THREE from 'three';
 import { createPostFx } from './postfx.js';
 import { installFilm, setFilm } from './film.js';
 
+/** How many programs may link at once beside a moving picture: each is a compiler run or two, and the main thread needs a core too. */
+const LINKS_BESIDE = Math.max(2, Math.round((globalThis.navigator?.hardwareConcurrency ?? 8) / 3));
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Is it still at its link? (One that went meanwhile, with a tier's materials, is not.) */
+const linksStill = (p) => p.usedTimes > 0 && p.isReady?.() === false;
+
+/**
+ * three's first use of a program (WebGLProgram.getUniforms: the link status, the info logs, the uniform and attribute tables), done
+ * now instead of in the first frame that draws it, where each of those synchronous queries would wait for that frame's own draws.
+ * One still being linked is left alone: asked any earlier, the query holds the main thread until the link is done, for seconds
+ * where the street's are in the works.
+ * @param {{usedTimes:number, isReady?:()=>boolean, getUniforms?:()=>any}} p
+ */
+export function firstUse(p) {
+    if (p.usedTimes > 0 && !linksStill(p)) p.getUniforms?.();
+}
+
+/**
+ * … of programs that link beside the main thread (KHR_parallel_shader_compile): waits until they have, then a few in each task.
+ * @param {Parameters<typeof firstUse>[0][]} own
+ * @param {() => boolean} [stop] nobody needs them any more
+ */
+export async function useLinked(own, stop = () => false) {
+    for (const p of own) while (!stop() && linksStill(p)) await pause(10);
+    for (let i = 0, t0 = performance.now(); i < own.length && !stop(); i++) {
+        firstUse(own[i]);
+        if (performance.now() - t0 > 8) {
+            await pause(0);
+            t0 = performance.now();
+        }
+    }
+}
+
+/**
+ * Lets only so many programs link at once.
+ * @param {number} most
+ * @returns {{add(programs:Parameters<typeof firstUse>[0][]):void, room(stop?:()=>boolean):Promise<void>}} `room` waits until another may
+ */
+export function linkQuota(most) {
+    let at = [];
+    return {
+        add(programs) { at.push(...programs); },
+        async room(stop = () => false) {
+            while (at.length >= most && !stop()) {
+                at = at.filter(linksStill);
+                if (at.length >= most) await pause(10);
+            }
+        },
+    };
+}
+
 /**
  * Fallback tier table (SPEC §E.6). Used when the caller passes a tier name or a
  * partial config; js/core/quality.js `TIERS` is the source of truth.
@@ -204,6 +255,7 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
                 if (accumWanted) postfx.setAccumulation(true);
                 postfx.setMood(mood);
                 if (rain) postfx.setRain(rain);
+                postfx.setOver(over);
                 postfx.setSupersample(ssWanted(chain));
                 postfx.setOverlay?.(overlay);
             } catch (err) {
@@ -350,6 +402,22 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         setFilm(postfx ? null : m);
     }
 
+    /**
+     * What lies over the finished picture while somebody walks (render/steps.js `over`): rings on the ground, the streaks of a fast way, the last place going out. The post chain asks it for
+     * the first two, `after()` draws the last. Not in pictures and videos, nor in a long exposure.
+     */
+    let over = null, picturing = false;
+    function setOver(o) { over = o; postfx?.setOver(o); }
+    const overs = () => over !== null && !session && !picturing && !postfx?.accum;
+
+    /** The picture as it stands once more, with the rings where they are now. @returns {boolean} false: there is none (no post chain, another size): the scene has to be drawn */
+    function renderOver() {
+        if (!overs() || !postfx || lost || restoring || disposed || deadGl()) return false;
+        try { if (!postfx.renderOver()) return false; } catch { return false; }
+        over.after(renderer, camera);
+        return true;
+    }
+
     /** The falling rain (render/rainfall.js); kept for a rebuilt chain. */
     let rain = null;
     function setRain(r) {
@@ -365,7 +433,7 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
     function renderRain(timeS) {
         if (!rain?.falls || !postfx || lost || restoring || disposed || session || deadGl()) return false;
         rain.step(timeS);
-        try { return postfx.renderRain(); } catch { return false; }      // (the next whole frame says what is wrong)
+        try { if (!postfx.renderRain(overs())) return false; if (overs()) over.after(renderer, camera); return true; } catch { return false; }      // (the next whole frame says what is wrong)
     }
 
     /**
@@ -417,6 +485,10 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
      */
     function capture(w, h, scale, draw, read, opts) {
         if (lost || restoring || disposed || session || deadGl()) return false;
+        picturing = true;
+        try { return captured(w, h, scale, draw, read, opts); } finally { picturing = false; if (over) invalidate(); }
+    }
+    function captured(w, h, scale, draw, read, opts) {
         const gl = renderer.getContext();
         const W = Math.max(16, Math.min(maxBuffer, Math.round(w)));
         const H = Math.max(16, Math.min(maxBuffer, Math.round(h)));
@@ -558,18 +630,22 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
     function render(ss) {
         if (lost || restoring || disposed || deadGl()) return;
         renderer.info.reset();
+        const shows = overs();
         let jitter = ss && postfx?.supersample && !postfx.accum ? ss : null;
+        // (On one's way through a place no picture is like the last.)
+        if (over?.moves) { jitter = null; if (postfx?.supersample) postfx.supersample.samples = 0; }
         // Lightning is drawn beside a mean of the same view (render/storm.js). One that has yet to begin waits for its end, and it is in the
         // scene itself meanwhile, as while the camera moves: beside the last view's mean, that view would come back as it fades.
         const flash = rain?.flash ?? null, waits = !!jitter && !!flash?.burns && (jitter.weight >= 1 || !postfx.supersample.samples);
         if (waits) { postfx.supersample.samples = 0; jitter = null; }
         const e = camera.projectionMatrix.elements;
         const e8 = e[8], e9 = e[9];
+        if (postfx) postfx.shows = shows ? [e8, e9] : null;      // (the rings do not tremble with the jitter)
         const oe = jitter && overlay && overlay.scene.visible ? overlay.camera.projectionMatrix.elements : null;
         const o8 = oe ? oe[8] : 0, o9 = oe ? oe[9] : 0;
         try {
             // (A flash that has been drawn often enough only fades: no more than the rain's frame.)
-            if (flash?.begin(!!jitter, waits) === 0 && postfx.renderRain()) return;
+            if (flash?.begin(!!jitter, waits) === 0 && postfx.renderRain(shows)) { if (shows) over.after(renderer, camera); return; }
             if (jitter) {
                 // ndc.x = … − e8 (clip.w = −z): shifting by x px takes e8 − 2x/W.
                 const gl = renderer.getContext();
@@ -587,6 +663,7 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
                 renderer.render(scene, camera);
                 renderOverlay();
             }
+            if (shows) over.after(renderer, camera);
         } catch (err) {
             // Lost in the middle of the frame: nothing is broken, and the restore draws again.
             if (deadGl()) return;
@@ -635,17 +712,26 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
      * (postfx passMaterials) on the stand-in quad, which is the root and the scene in one. What only ever draws into a target of
      * its own (material.userData.offscreen: shadow maps, cubes, the clouds' passes) is compiled for one, also where the scene goes to the canvas.
      * @param {boolean} perObject one entry per object with a material instead of one per scene
+     * @param {{root:THREE.Object3D, camera?:THREE.Camera, scene?:THREE.Scene}|null} [only] this branch alone, in the scene yet or not
+     * @param {THREE.Object3D[]|null} [but] all but these branches
      */
-    function compileUnits(perObject) {
-        const units = [];
-        const toCanvas = !postfx?.inputTarget;
-        const scenes = overlay ? [[scene, camera], [overlay.scene, overlay.camera]] : [[scene, camera]];
-        for (const [sc, cam] of scenes) {
-            if (!perObject) units.push(sc, cam, sc, toCanvas);
-            else sc.traverse((o) => { if (o.material) units.push(o, cam, sc, toCanvas && !o.material.userData?.offscreen); });
+    function compileUnits(perObject, only = null, but = null) {
+        const units = [], toCanvas = !postfx?.inputTarget;
+        const walk = (o, f) => { if (but?.includes(o)) return; f(o); for (const k of o.children) walk(k, f); };
+        const add = (root, cam, sc) => {
+            if (perObject) walk(root, (o) => { if (o.material) units.push(o, cam, sc, toCanvas && !o.material.userData?.offscreen); });
+            // (Without some of its branches: a root that walks only the rest; the lights are the scene's own.)
+            else units.push(but ? { traverse: (f) => walk(root, f), traverseVisible() {} } : root, cam, sc, toCanvas);
+        };
+        if (only) {
+            add(only.root, only.camera ?? camera, only.scene ?? scene);
+            return units;
         }
+        add(scene, camera, scene);
+        if (overlay) add(overlay.scene, overlay.camera, overlay.scene);
         const pass = postfx?.passMaterials?.() ?? [];
         for (let i = 0; i < pass.length; i += 2) units.push(pass[i], null, null, pass[i + 1]);
+        for (const m of over?.materials ?? []) units.push(m, null, null, true);
         return units;
     }
 
@@ -679,53 +765,44 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
      * here, one new program per task: each is issued alone, a fence lets the GPU process catch up
      * with what was queued before it (polled between tasks, which never blocks), and only then is
      * it linked, so the main thread waits for one link at a time instead of a whole batch at once.
-     * `paced` also does three's first use of the new programs (firstUse) before resolving.
+     * `paced` also does three's first use of the new programs (firstUse) before resolving: of its own ones only, once they are linked.
+     * `paced` and `quiet` with `rc.linkGently` set (the app stands, somebody looks at it): only some link at a time (compileBeside).
      * Resolves early when the context is lost.
-     * @param {{paced?:boolean, quiet?:boolean}} [opts] `quiet`: nothing on screen is waiting for this, so
-     *   no frame is requested at the end
+     * @param {{paced?:boolean, quiet?:boolean, only?:{root:THREE.Object3D, camera?:THREE.Camera, scene?:THREE.Scene}, but?:THREE.Object3D[]}} [opts]
+     *   `quiet`: nothing on screen is waiting for this, so no frame is requested at the end; `only`: one branch, which need not be in
+     *   the scene yet; `but`: branches the first picture does not show, left for later
      * @returns {Promise<void>} never rejects
      */
-    async function compile({ paced = false, quiet = false } = {}) {
+    async function compile({ paced = false, quiet = false, only = null, but = null } = {}) {
         if (lost || restoring || disposed || deadGl()) return;
         const parallel = !!renderer.extensions?.has?.('KHR_parallel_shader_compile');
-        const n0 = renderer.info.programs?.length ?? 0;
         let offLost = null;
         const lostP = new Promise((resolve) => { offLost = onContextLost(() => resolve()); });
         try {
-            await Promise.race([lostP, paced && !parallel ? compilePaced() : compileAll(parallel)]);
-            if (paced && parallel && !lost) firstUse(n0);
+            await Promise.race([lostP, paced && !parallel ? compilePaced(only) : paced && quiet && rc.linkGently ? compileBeside(only) : compileAll(parallel, paced, only, but)]);
         } catch { /* compile errors surface at first render */ }
         offLost();
         if (!quiet) invalidate();
     }
 
-    /**
-     * three's first use of the programs from index `from` on (WebGLProgram.getUniforms: the link
-     * status, the info logs, the uniform and attribute tables), done now instead of in the first
-     * frame that draws them, where each of those synchronous queries would wait for that frame's
-     * own draws. Waits for a link still running.
-     */
-    function firstUse(from) {
-        const programs = renderer.info.programs ?? [];
-        for (let k = from; k < programs.length; k++) programs[k].getUniforms?.();
-    }
-
-    function compileAll(parallel) {
+    function compileAll(parallel, paced, only, but) {
         const hidden = [];
-        const scenes = overlay ? [scene, overlay.scene] : [scene];
+        const scenes = only ? [] : overlay ? [scene, overlay.scene] : [scene];
         for (const sc of scenes) sc.traverse((o) => { if (o.visible === false) { hidden.push(o); o.visible = true; } });
         const run = (root, cam, sc) => {
             const materials = renderer.compile(root, cam, sc);
             return parallel && materials ? linked(materials) : null;
         };
-        const pending = [];
+        const pending = [], programs = renderer.info.programs ?? [], n0 = programs.length;
         try {
-            const units = compileUnits(!postfx?.inputTarget);
+            const units = compileUnits(!postfx?.inputTarget, only, but);
             for (let i = 0; i < units.length; i += 4) pending.push(compileUnit(units, i, run));
         } finally {
             for (const o of hidden) o.visible = false;
         }
-        return Promise.all(pending);
+        // (Those that came with this compile: others may be at theirs meanwhile, and are not to be waited for.)
+        const own = programs.slice(n0);
+        return Promise.all(pending).then(() => (paced && parallel ? useLinked(own, () => lost || disposed) : undefined));
     }
 
     /**
@@ -747,28 +824,60 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         });
     }
 
-    async function compilePaced() {
+    /** What links beside a moving picture, of all compiles at once. */
+    const beside = linkQuota(LINKS_BESIDE);
+    /**
+     * compileAll while the picture moves (`rc.linkGently`). Thirty programs at once keep every core busy with the driver's compiler,
+     * and the main thread comes to a halt for a second; so they are issued a few in each task, and only some link at a time.
+     */
+    async function compileBeside(only) {
+        const programs = renderer.info.programs, own = [], pending = [], over = () => lost || disposed;
+        const run = (root, cam, sc) => linked(renderer.compile(root, cam, sc));
+        let gen = compileGen, units = compileUnits(true, only), t0 = performance.now();
+        for (let i = 0; i < units.length && !over(); i += 4) {
+            // (Another tier meanwhile, with other materials: once more from the start; what is linked costs nothing.)
+            if (gen !== compileGen) {
+                gen = compileGen;
+                units = compileUnits(true, only);
+                i = 0;
+            }
+            const n0 = programs.length;
+            pending.push(compileUnit(units, i, run));
+            const fresh = programs.slice(n0);
+            own.push(...fresh);
+            beside.add(fresh);
+            await beside.room(over);
+            if (performance.now() - t0 > 8) {
+                await pause(0);
+                t0 = performance.now();
+            }
+        }
+        await Promise.all(pending);
+        await useLinked(own, over);
+    }
+
+    async function compilePaced(only) {
         const gl = renderer.getContext();
         const programs = renderer.info.programs;
         const run = (root, cam, sc) => renderer.compile(root, cam, sc);
-        const gen = ++compileGen;
+        const gen = only ? compileGen : ++compileGen;      // (one branch stops nobody)
         const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
         // Not in the task that asked for the tier (a click, a governor step): it has staged it.
         await nextTask();
-        const units = compileUnits(true);
+        const units = compileUnits(true, only);
         let t0 = performance.now();
         for (let i = 0; i < units.length; i += 4) {
             // Lost, or a newer tier staged meanwhile (its chain may have disposed these materials).
             if (lost || disposed || gen !== compileGen) return;
             const n0 = programs ? programs.length : 0;
             compileUnit(units, i, run);
-            const fresh = programs ? programs.length > n0 : false;
+            const own = programs ? programs.slice(n0) : [], fresh = own.length > 0;
             // Let the GPU process catch up first (a fence polled across tasks never blocks), then
             // wait for this link alone (firstUse) and let the main thread breathe.
             if (fresh) {
                 await gpuIdle(gl);
                 if (gen !== compileGen || lost) return;
-                firstUse(n0);
+                own.forEach(firstUse);
             }
             if (fresh || performance.now() - t0 > 8) {
                 await nextTask();
@@ -942,6 +1051,8 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         camera,
         size,
         dirty: true,
+        /** Somebody looks at a moving picture: what compiles in the background leaves the main thread its core (compile). */
+        linkGently: false,
         /** Current TierCfg. */
         get tier() { return cfg; },
         /** Current pixel ratio. */
@@ -974,6 +1085,10 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         setMood,
         setRain,
         renderRain,
+        setOver,
+        renderOver,
+        /** True while a picture or a video is taken: nothing of the interface is in it. */
+        get picturing() { return picturing || session !== null; },
         /** True where the scene is drawn straight to the canvas (no post chain: the low tier). */
         get direct() { return !postfx?.inputTarget; },
         /** True when the post chain draws the rain, over the finished picture. */

@@ -16,7 +16,7 @@
 // renderer leaves the panels.
 
 import { APP_NAME, VERSION } from './version.js';
-import { DEFAULT_STATE, SKY_DARK_SETTINGS, AURORA_SETTINGS, EYE_M, createStore, imaginedWeather } from './core/store.js';
+import { DEFAULT_STATE, SKY_DARK_SETTINGS, AURORA_SETTINGS, EYE_M, createStore, imaginedWeather, canWalk, basePlace } from './core/store.js';
 import { imagine } from './core/weather-taste.js';
 import { createBus } from './core/bus.js';
 import { createClock, scrubSpanMs } from './core/clock.js';
@@ -44,13 +44,12 @@ import { liftByRefraction } from './astro/photometry.js';
 import { guideRefs, separationDeg } from './astro/sky-guide.js';
 import { seeNow } from './astro/visibility.js';
 import { decodeSky, emptyCatalog, mergeDeepStars } from './data/catalog.js';
-import { createActions, normalizeObserver, viewModeLook, eclipseFocusExpired } from './app/actions.js';
+import { createActions, normalizeObserver, viewModeLook, eclipseFocusExpired, USER_SOURCES } from './app/actions.js';
 import { ribbonPlan } from './app/eclipse-chase.js';
-import { createLoop } from './app/loop.js';
+import { createLoop, FEATURE_NAMES } from './app/loop.js';
 import { bindLift } from './app/lift.js';
 import { createTierSwitch } from './app/tier-switch.js';
 import { createLabelsFeed } from './app/labels-feed.js';
-import { createCapture, MAP_CREDIT } from './app/capture.js';
 import { photoLayers } from './app/expose.js';
 import { playIntro, playDescent, placeAnswers, createPace, INTRO_TIMING, DESCENT } from './app/intro.js';
 import { bindSound } from './app/sound.js';
@@ -59,6 +58,7 @@ import { recordLoss, retryRecord, lossRecord, capTier } from './core/context-los
 import { buildDiagnostics } from './core/diagnostics.js';
 import { sessionLoad, sessionSave } from './app/session.js';
 import { createWakeLock } from './app/wake-lock.js';
+import { createLater } from './app/later.js';
 
 // ---------------------------------------------------------------------------------------------
 // Constants
@@ -73,6 +73,8 @@ const PREVIEW_WAIT_MS = 300;
 /** Never wait longer than this for shader compilation behind the loader. */
 const COMPILE_MAX_WAIT_MS = 10000;
 const DATA_TIMEOUT_MS = 20000;
+/** How long the interface lets the 3D view's code go first (ms); it is here by then, or far from it. */
+const STACK_WAIT_MS = 60;
 /** How long the UI waits for its language's table (data/i18n/<code>.json) before it mounts in English. */
 const LANG_WAIT_MS = 3000;
 const QUALITY_SETTINGS = ['auto', 'low', 'medium', 'high', 'max'];
@@ -122,6 +124,8 @@ const R = {
     /** @type {any} */ horizon: null,
     /** The sky view's eye height (app/lift.js). */
     /** @type {any} */ lift: null,
+    /** Steps to where one clicks (app/step.js), once there has been a street to walk in. */
+    /** @type {any} */ walk: null,
     /** The rig's time base (app/intro.js createPace): real time, slower on the opening's way down. */
     pace: createPace(),
     /** The look the next change to the sky view takes (a trip's own, app/trips.js), once. */
@@ -190,6 +194,8 @@ const app = {
             programs: rs.programs ?? 0,
             /** True while a tier switch compiles behind paused drawing. */
             switching: !!R.tierSwitch?.pending,
+            /** Render modules and programs that have still to come behind the first picture (app/later.js). */
+            later: R.later?.left.length ?? 0,
             beamsVisible: countBeamsVisible(),
             labelsVisible: countLabelsVisible(),
             phase: R.store?.get().status.phase ?? 'boot',
@@ -232,8 +238,12 @@ function countLabelsVisible() {
 // Inline loader bridge (index.html installs window.__pcLoader)
 // ---------------------------------------------------------------------------------------------
 
+let loaderAt = 0;
 const loader = {
+    /** (The interface and the 3D view are built side by side: the bar and its words only go forward.) */
     progress(f, label) {
+        if (f < loaderAt) return;
+        loaderAt = f;
         try {
             window.__pcLoader?.progress?.(f, label);
         } catch { /* cosmetic */ }
@@ -341,6 +351,20 @@ function withTimeout(promise, ms) {
 }
 
 /**
+ * The canvas the 3D view draws on. index.html's probe has opened its context already; only the low tier's needs the canvas's own
+ * anti-aliasing (render/context.js), which is fixed as it is opened: a canvas like it takes its place, before anybody holds it.
+ * @param {string} tier
+ */
+function takeCanvas(tier) {
+    const gl = window.__pcEnv?.gl, canvas = document.getElementById('scene');
+    if (!gl || !canvas) return;
+    window.__pcEnv.gl = null;
+    if (tier !== 'low' && !gl.isContextLost()) return;
+    canvas.replaceWith(canvas.cloneNode());
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+}
+
+/**
  * The city index the UI and actions see. It answers (empty) before cities.json has loaded and
  * delegates to the real index afterwards, so nothing has to wait for the file.
  */
@@ -425,7 +449,7 @@ function bindSkySite(store, loop, cities, cityIndexP, bus) {
     const refresh = () => {
         const st = store.get(), land = R.mods.ground?.scenery;
         try {
-            siteFor(st.observer, cities.list, st.display?.skyDark ?? 'auto', site, win, land?.state === 'ready' ? land.groundM : st.observer.elevM);
+            siteFor(basePlace(st.observer), cities.list, st.display?.skyDark ?? 'auto', site, win, land?.state === 'ready' ? land.groundM : st.observer.elevM);
         } catch (err) {
             console.error('[main] light-pollution estimate failed', err);
             manualSite('pristine', site);
@@ -433,17 +457,17 @@ function bindSkySite(store, loop, cities, cityIndexP, bus) {
         loop.setSkySite(site);
     };
     const look = async () => {
-        const o = store.get().observer, w = await read(o.latDeg, o.lonDeg);
-        if (w && store.get().observer === o) { win = w; refresh(); }
+        const o = basePlace(store.get().observer), w = await read(o.latDeg, o.lonDeg);
+        if (w && basePlace(store.get().observer) === o) { win = w; refresh(); }
     };
-    const moved = () => {
-        win = null;
-        refresh();
+    const moved = (_o, _prev, _st, source) => {
+        // (A walk's next kilometre: the last one's glow stays until its own is read.)
+        if (source !== 'step') { win = null; refresh(); }
         clearTimeout(timer);
         if (read) timer = setTimeout(look, 250);
     };
     R.readLights = (r) => { read = r; look(); };
-    store.subscribe((s) => s.observer, moved);
+    store.subscribe((s) => basePlace(s.observer), moved);
     store.subscribe((s) => s.display?.skyDark, refresh);
     bus.on('scenery', (s) => { if (win && s.state === 'ready') refresh(); });
     cityIndexP.then(refresh);
@@ -470,8 +494,9 @@ function requestSunFigures(snap) {
 }
 
 /**
- * Imports the render stack in parallel. Each entry is the module namespace or null (its failure
- * is logged and the feature is skipped). Literal specifiers keep the import graph crawlable.
+ * Imports what the first picture is made of, in parallel. Each entry is the module namespace or null (its failure
+ * is logged and the feature is skipped). Literal specifiers keep the import graph crawlable. What shows nothing on a
+ * globe just opened comes after it (bootRender's `later`).
  */
 async function importRenderStack() {
     const specs = {
@@ -483,26 +508,14 @@ async function importRenderStack() {
         aurora: import('./render/aurora.js'),
         sky: import('./render/sky.js'),
         bodies: import('./render/bodies.js'),
-        totality: import('./render/totality.js'),
         ground: import('./render/ground.js'),
         trails: import('./render/trails.js'),
-        meteors: import('./render/meteors.js'),
-        sunPath: import('./render/sunpath.js'),
-        eclipsePath: import('./render/eclipse-path.js'),
         beams: import('./render/beams.js'),
         planets: import('./render/planets.js'),
         pin: import('./render/pin.js'),
         flare: import('./render/flare.js'),
         extras: import('./render/extras.js'),
         dso: import('./render/dso.js'),
-        precession: import('./render/precession.js'),
-        comets: import('./render/comets.js'),
-        craft: import('./render/craft.js'),
-        satellites: import('./render/satellites.js'),
-        orrery: import('./render/orrery.js'),
-        longExposure: import('./render/long-exposure.js'),
-        ruler: import('./render/ruler.js'),
-        edgeChips: import('./render/edge-chips.js'),
         labels: import('./render/labels.js'),
         rig: import('./camera/rig.js'),
         picking: import('./camera/picking.js'),
@@ -596,6 +609,7 @@ async function boot() {
     // are already on their way: index.html preloads them, and these fetches reuse that).
     let texPrefetch = null;
     if (env.can3d) {
+        takeCanvas(governor.config().name);
         try {
             setMaxTextureSize(env.maxTextureSize);
             const k = keysForTier(governor.config());
@@ -734,6 +748,7 @@ async function boot() {
         arriving: (on) => { R.landing = on; },
         descend: (start) => playDescent({ rig: R.rig, pace: R.pace, start, ms: DESCENT.tripMs, ready: placeSettled }),
         sound: (on) => sound.ask(on),
+        walk: { ahead: (m) => R.walk?.ahead(m) ?? null, off: () => R.walk?.off() ?? false, after: (fn) => R.walk?.after(fn) ?? false },
         diagnostics: () => diagnostics(),
         tours: {
             start: (id) => startTour(id),
@@ -777,7 +792,14 @@ async function boot() {
     const st1 = store.get();
     const firstRun = env.can3d && !prefs.load('introSeen', false) && !hash.cam && !hash.tour && hash.intro !== false
         && st1.view.mode === 'orbit' && st1.view.vantage === 'none' && st1.host.id === 'earth';
+    // The 3D view goes first, the interface is mounted while the graphics process links its programs beside this thread: that is
+    // the longest wait of a first visit, and behind the loader nobody misses the interface. A stack still on its way is not waited for.
     const table = await langP;
+    let interfaceUp = noop;
+    const uiP = new Promise((resolve) => { interfaceUp = resolve; });
+    const viewP = env.can3d ? bootRender({ env, hash, store, bus, clock, actions, render, loop, snap, governor, renderModsP, astro, cities, texPrefetch, uiP }) : null;
+    settle(viewP);
+    if (viewP) await Promise.race([renderModsP.then(() => delay(0)), delay(STACK_WAIT_MS)]);
     if (table && typeof table === 'object') setLocale(lang, table);
     document.documentElement.lang = locale();
     try {
@@ -803,6 +825,7 @@ async function boot() {
     reportHashProblems(hash, bus);
     if (locale() !== lang) bus.emit('toast', { message: `${LOCALES[lang]} could not be loaded, so the interface is in English.`, kind: 'warn' });
     bindLaunchQueue(bootHref);
+    interfaceUp();
     // A Mars link without the 3D view opens on the Earth: say why (as actions.standOnMars does).
     if (hash.host?.id === 'mars' && !env.can3d) bus.emit('toast', { message: t('Standing on Mars needs the 3D view.'), kind: 'info' });
 
@@ -833,7 +856,7 @@ async function boot() {
         enterTextMode(unstable ? 'context-unstable' : env.webgl2 ? 'no-importmap' : 'no-webgl2');
     } else {
         try {
-            await bootRender({ env, hash, store, bus, clock, actions, render, loop, snap, governor, renderModsP, astro, cities, texPrefetch });
+            await viewP;
         } catch (err) {
             enterTextMode('context-failed', err);
         }
@@ -843,6 +866,7 @@ async function boot() {
     if (hash.tour) settle(startTour(hash.tour));
 
     // ---- 10. Idle work ----------------------------------------------------------------------
+    if (textMode) settle(warmInterface());
     idle(() => pushAlmanac({ store, bus, clock, astro }), 3000);
     idle(registerServiceWorker, 6000);
     console.info(`${APP_NAME} ${VERSION} · ${store.get().status.webgl ? `${store.get().quality.active} tier` : 'text mode'} · ready in ${Math.round(performance.now() - startedAt)} ms`);
@@ -877,7 +901,7 @@ function bindHost({ store, bus, loop, extras }) {
     });
     // The globe and the map are the Earth's (phase 1); so is any Earth place chosen while on Mars.
     store.subscribe((s) => s.view.mode, (mode) => { if (mode !== 'sky') toEarth(); });
-    store.subscribe((s) => s.observer, (_o, _prev, _st, source) => { if (source !== 'boot') toEarth(); });
+    store.subscribe((s) => s.observer, (_o, _prev, _st, source) => { if (source !== 'boot' && source !== 'step') toEarth(); });
 }
 
 /** Largest city in the device's timezone, else the default (Royal Observatory Greenwich). */
@@ -1142,6 +1166,96 @@ function syncEclipseRibbon(store, loop, s) {
     });
 }
 
+/**
+ * The render modules the first picture does without (app/later.js): fetched, made, compiled and put in once the app stands, or at
+ * once where something asks for them (a link into the sky view or the solar system, a tool, a layer). Each comes compiled, so
+ * the frame that first draws it waits for nothing.
+ * @param {{rc:any, rig:any, loop:any, store:any, clock:any, bus:any, snap:any, render:any, sky:any, far:boolean, attached:()=>boolean, modules:any[],
+ *   names:Map<any, string>, film:boolean, at:{sceneRoot:any, space:any, earthScene:any, earthSpace:any, earthFurnSpace:any}, hidden:any[]}} d
+ *   `far`: the link's camera is out among the planets; `film`: the opening comes next, and ends in the sky view; `modules`, `names`: the boot's lists, until the loop has them (`attached`);
+ *   `at`: the groups they go into; `hidden`: branches of the scene whose programs were left out of the boot's compile
+ */
+function createLaterModules(d) {
+    const { rc, rig, loop, store, clock, bus, snap, render, at } = d;
+    const later = createLater({
+        idle: (fn) => idle(fn, 500),
+        // (The chips at the edge and the meteors come with the sky: nobody asked for them.)
+        onWait: (name) => { if (name !== 'edgeChips' && name !== 'meteors') bus.emit('toast', { message: t('Loading…'), kind: 'info' }); },
+        onFail: (name, err, wanted) => {
+            console.error(`[main] ${name} could not be loaded; going on without it`, err);
+            if (wanted) {
+                bus.emit('toast', {
+                    message: t("{feature} couldn't load.", { feature: t(FEATURE_NAMES[name] ?? N_('A visual feature')) }), kind: 'warn',
+                    actionLabel: t('Retry'), onAction: () => later.again(),
+                });
+            }
+        },
+    });
+    const st = () => store.get(), rm = () => !!st().status.reducedMotion, picked = (kind) => String(st().selection ?? '').startsWith(`${kind}:`);
+    const inSky = () => d.film || st().view.mode === 'sky', eclipsed = () => !!st().ui.eclipse || !!snap.eclipse?.solar;
+    /** @param {(mod:any)=>void} [then] once it is in */
+    const add = (name, load, make, parent, need, then) => later.add(name, async (m) => {
+        const mod = make(m);
+        loop.callModule(mod, 'setQuality', currentCfg);
+        const cfg = currentCfg;
+        if (d.attached()) await rc.compile({ paced: true, quiet: true, only: mod.scene ? { root: mod.scene, camera: mod.camera, scene: mod.scene } : { root: mod.object3d } });
+        parent.add(mod.object3d);
+        R.mods[name] = mod;
+        if (d.attached()) loop.replaceModule(null, mod, name);
+        else { d.modules.push(mod); d.names.set(mod, name); }
+        const s = st();
+        if (cfg !== currentCfg) loop.callModule(mod, 'setQuality', currentCfg);
+        loop.callModule(mod, 'setLayers', drawnLayers(s));
+        loop.callModule(mod, 'setSelection', s.ui.expose ? null : s.selection);
+        loop.callModule(mod, 'setHost', s.host.id);
+        then?.(mod);
+        loop.invalidate();
+    }, need, load);
+
+    // The Earth's whole surface program first: the way down, the map and its layers need it.
+    if (R.mods.earth?.complete) later.add('earth', () => R.mods.earth.complete((only) => rc.compile({ paced: true, quiet: true, only })), () => st().view.mode !== 'orbit' || !!st().layers.footprint);
+    later.add('capture', async () => {}, undefined, () => render.loadCapture());
+    // The sky view's ground, the telescope's discs, a second place's beams: made with the rest, their programs not linked yet.
+    for (const o of d.hidden) later.add('programs', () => rc.compile({ paced: true, quiet: true, only: { root: o } }), inSky);
+    // The angle ruler (sky view): its reading goes to ui.ruler and, as a label, to the feed.
+    add('ruler', () => import('./render/ruler.js'), (m) => m.createRuler(rc, { onChange: (r) => onRulerChange(r) }), at.sceneRoot, () => !!st().ui.ruler);
+    // Long exposure (Expose in sky view): stacks rendered frames while ui.expose is set.
+    add('longExposure', () => import('./render/long-exposure.js'), (m) => m.createLongExposure(rc, {
+        rig, store, clock, rising: () => R.lift?.moving === true || R.mods.ground?.scenery?.revealing === true, placeSerial: () => R.mods.ground?.scenery?.serial ?? 0,
+    }), at.sceneRoot, () => !!st().ui.expose, (mod) => { render.longExposure = mod; });
+    // The solar-system zoom's orrery: its own scene and camera, drawn over the main scene.
+    add('orrery', () => import('./render/orrery.js'), (m) => m.createOrrery(rc, {
+        requestOrbits: (centerMs) => (R.astro ? R.astro.call('orbits', { centerMs }) : Promise.reject(new Error('no astro client'))),
+        requestMoonOrbit: (centerMs) => (R.astro ? R.astro.call('moonOrbit', { centerMs }) : Promise.reject(new Error('no astro client'))),
+    }), at.sceneRoot, () => d.far || rig.system === true || rig.systemBlend > 0, (mod) => rc.setOverlay?.(mod.scene, mod.camera));
+    // Off-screen pointers (sky view): chips at the edge for bodies outside the field; a tap turns there.
+    add('edgeChips', () => import('./render/edge-chips.js'), (m) => m.createEdgeChips(rc, {
+        root: document.getElementById('labels-root'),
+        onActivate: (id) => { if (isBodyId(id)) R.actions.select(id, { fly: true }); },
+    }), at.sceneRoot, inSky);
+    // Meteor showers (sky view): radiants near their peak and illustrative meteors; the radiant labels go to the feed.
+    add('meteors', () => import('./render/meteors.js'), (m) => m.createMeteors(rc, {
+        clock, store, reducedMotion: rm(), onAnchors: () => R.labelsFeed?.markDirty(),
+        onPicture: () => { if (!(R.mods.weather?.veil > 0.8)) R.notice?.('meteors', 'meteors'); },
+    }), at.earthScene, inSky, () => R.labelsFeed?.markDirty());
+    // Satellites (astro/satellites.js): dots, ground track and beams on the globe, star-like points in sky view.
+    add('satellites', () => import('./render/satellites.js'), (m) => m.createSatellites(rc, { extras: R.extras, sky: d.sky }), at.earthSpace, () => picked('sat'));
+    // The globe's eclipse ribbon, and Baily's beads near second and third contact.
+    add('eclipsePath', () => import('./render/eclipse-path.js'), (m) => m.createEclipsePath(rc), at.earthFurnSpace, eclipsed, (mod) => {
+        render.eclipsePath = mod;
+        syncEclipseRibbon(store, loop, snap);
+    });
+    add('totality', () => import('./render/totality.js'), (m) => m.createTotality(rc), at.space, eclipsed);
+    // Sun paths and the analemma (sky view) and the subsolar figure-8 (globe), from the astro worker.
+    add('sunPath', () => import('./render/sunpath.js'), (m) => m.createSunPath(rc, { store, request: requestSunFigures }), at.earthFurnSpace, () => !!st().layers.sunPath);
+    // The precession circle, the pole of date and the equinox points.
+    add('precession', () => import('./render/precession.js'), (m) => m.createPrecession(rc), at.sceneRoot, () => !!st().layers.precession, () => R.labelsFeed?.markDirty());
+    // Halley's tails, and the spacecraft's radio beams from the pin.
+    add('comets', () => import('./render/comets.js'), (m) => m.createComets(rc, { extras: R.extras }), at.earthSpace, () => picked('comet'));
+    add('craft', () => import('./render/craft.js'), (m) => m.createCraftBeams(rc, { extras: R.extras, reducedMotion: rm() }), at.earthFurnSpace, () => !!st().layers.spacecraft || picked('craft'));
+    return later;
+}
+
 /** Readout-driven housekeeping that needs the render stack (trails refresh). */
 let trailsState = { id: '', centerMs: NaN, ac: null };
 let introAbort = null;
@@ -1151,7 +1265,7 @@ let currentCfg = null;
 let readyFlag = false;
 
 async function bootRender(ctx) {
-    const { env, hash, store, bus, clock, render, loop, snap, governor, renderModsP, astro, cities, texPrefetch } = ctx;
+    const { env, hash, store, bus, clock, render, loop, snap, governor, renderModsP, astro, cities, texPrefetch, uiP } = ctx;
     const m = await renderModsP;
     if (!m?.context?.createRenderContext) throw new Error('The 3D engine could not be loaded.');
     loader.progress(0.35, 'Turning the Earth to your side');
@@ -1266,16 +1380,16 @@ async function bootRender(ctx) {
     const aurora = () => (R.mods.auroraSky && !R.loop?.isDisabled?.(R.mods.auroraSky) ? R.mods.auroraSky : null);
     // Fast-time streaks: shared uniforms for the stars and planet glyphs, set by its update().
     create('streaks', m.streaks && (() => m.streaks.createStreaks(rc, { store, reducedMotion: rm })));
-    const earth = create('earth', m.earth && (() => m.earth.createEarth(rc, { textures, reducedMotion: rm })), earthScene);
+    // A plain globe opens with the surface program that shows just that; the whole one follows (createLaterModules).
+    const begins = store.get(), introWanted = wantIntro(env, hash, store), opensOnGlobe = !introWanted && !(rm && firstVisit(hash, store)) && begins.view.mode !== 'sky';
+    const firstLook = opensOnGlobe && begins.view.mode === 'orbit' && begins.view.vantage === 'none' && !hash.cam && !hash.tour && !begins.layers.footprint;
+    const earth = create('earth', m.earth && (() => m.earth.createEarth(rc, { textures, reducedMotion: rm, firstLook })), earthScene);
     create('aurora', m.aurora && (() => m.aurora.createAurora(rc, { reducedMotion: rm })), earthScene);
     create('atmosphere', m.atmosphere && (() => m.atmosphere.createAtmosphere(rc)), earthScene);
     const sky = create('sky', m.sky && (() => m.sky.createSky(rc, { catalog: catalog ?? emptyCatalog(), textures, reducedMotion: rm, clouds })));
-    // Deep-sky objects (astro/dso.js, data/dso.json) as faint true-size sprites; the precession
-    // circle, the pole of date and the equinox points (the 'precession' layer).
+    // Deep-sky objects (astro/dso.js, data/dso.json) as faint true-size sprites.
     create('dso', m.dso && (() => m.dso.createDsoLayer(rc, { provider: R.dsoProvider ?? null })));
-    create('precession', m.precession && (() => m.precession.createPrecession(rc)));
     create('bodies', m.bodies && (() => m.bodies.createBodies(rc, { textures, horizon })), space);
-    create('totality', m.totality && (() => m.totality.createTotality(rc)), space);
     const ground = create('ground', m.ground && (() => m.ground.createGround(rc, {
         textures, horizon, reducedMotion: rm, online: !env.saveData, clouds, aurora, sky: () => { landWarms = true; return loadWeather(); }, onScenery: (s) => bus.emit('scenery', s),
     })));
@@ -1283,16 +1397,10 @@ async function bootRender(ctx) {
         // The opening and trips tell the ground early that they are going down, so the place is on its way while the globe still turns.
         const update = ground.update, early = {};
         ground.update = (fi) => update(R.landing && fi?.viewMode !== 'sky' ? Object.assign(early, fi, { viewMode: 'sky' }) : fi);
+        // Who has stepped somewhere, or opens a link to such a spot, stands exactly there (before the ground hears of the place).
+        if (ground.steps) store.subscribe((s) => s.observer, (o) => { ground.steps.exact = o.spot === true; ground.steps.home = o.home ?? null; }, { immediate: true });
     }
     const trails = create('trails', m.trails && (() => m.trails.createTrails(rc)), earthFurnSpace);
-    // Meteor showers (sky view): radiants near their peak and illustrative meteors; the radiant labels go to the feed.
-    create('meteors', m.meteors && (() => m.meteors.createMeteors(rc, {
-        clock, store, reducedMotion: rm, onAnchors: () => R.labelsFeed?.markDirty(),
-        onPicture: () => { if (!(R.mods.weather?.veil > 0.8)) R.notice?.('meteors', 'meteors'); },
-    })), earthScene);
-    // Sun paths and the analemma (sky view) and the subsolar figure-8 (globe), from the astro worker.
-    create('sunPath', m.sunPath && (() => m.sunPath.createSunPath(rc, { store, request: requestSunFigures })), earthFurnSpace);
-    const eclipseRibbon = create('eclipsePath', m.eclipsePath && (() => m.eclipsePath.createEclipsePath(rc)), earthFurnSpace);
     const beams = create('beams', m.beams && (() => m.beams.createBeams(rc, { reducedMotion: rm })), earthFurnSpace);
     // The second place's beams (two-observers: dashed, amber), from snap.second.
     create('beams2', m.beams && (() => m.beams.createBeams(rc, { reducedMotion: rm, second: true })), earthFurnSpace);
@@ -1301,21 +1409,8 @@ async function bootRender(ctx) {
     const pin = create('pin', m.pin && (() => m.pin.createPin(rc)), earthFurniture);
     create('pin2', m.pin && (() => m.pin.createPin(rc, { second: true, reducedMotion: rm })), earthFurniture);
     create('flare', m.flare && (() => m.flare.createFlare(rc, { horizon, clouds })), furnitureSpace);
-    // Extra objects (astro/extras.js): their glyphs and reticle at infinity, Halley's tails, the
-    // spacecraft's radio beams from the pin.
+    // Extra objects (astro/extras.js): their glyphs and reticle at infinity.
     create('extras', m.extras && (() => m.extras.createExtrasLayer(rc, { extras: R.extras, sky })), space);
-    create('comets', m.comets && (() => m.comets.createComets(rc, { extras: R.extras })), earthSpace);
-    create('craft', m.craft && (() => m.craft.createCraftBeams(rc, { extras: R.extras, reducedMotion: rm })), earthFurnSpace);
-    // Satellites (astro/satellites.js): dots, ground track and beams on the globe, star-like points in sky view.
-    create('satellites', m.satellites && (() => m.satellites.createSatellites(rc, { extras: R.extras, sky })), earthSpace);
-    // The angle ruler (sky view): its reading goes to ui.ruler and, as a label, to the feed.
-    create('ruler', m.ruler && (() => m.ruler.createRuler(rc, { onChange: (r) => onRulerChange(r) })));
-    // The solar-system zoom's orrery: its own scene and camera, drawn over the main scene.
-    const orrery = create('orrery', m.orrery && (() => m.orrery.createOrrery(rc, {
-        requestOrbits: (centerMs) => (R.astro ? R.astro.call('orbits', { centerMs }) : Promise.reject(new Error('no astro client'))),
-        requestMoonOrbit: (centerMs) => (R.astro ? R.astro.call('moonOrbit', { centerMs }) : Promise.reject(new Error('no astro client'))),
-    })));
-    if (orrery) rc.setOverlay?.(orrery.scene, orrery.camera);
 
     // Labels and camera rig.
     let labels = null;
@@ -1330,23 +1425,22 @@ async function bootRender(ctx) {
     if (!rig) throw new Error('The camera rig could not be created.');
     R.rig = rig;
     R.labels = labels;
-    // Long exposure (Expose in sky view): stacks rendered frames while ui.expose is set.
-    render.longExposure = create('longExposure', m.longExposure && (() => m.longExposure.createLongExposure(rc, { rig, store, clock, rising: () => R.lift?.moving === true || R.mods.ground?.scenery?.revealing === true, placeSerial: () => R.mods.ground?.scenery?.serial ?? 0 })));
-    // Off-screen pointers (sky view): chips at the edge for bodies outside the field; a tap turns there.
-    create('edgeChips', m.edgeChips && (() => m.edgeChips.createEdgeChips(rc, {
-        root: document.getElementById('labels-root'),
-        onActivate: (id) => { if (isBodyId(id)) R.actions.select(id, { fly: true }); },
-    })));
-    render.capture = createCapture({
-        getRc: () => R.rc, getLoop: () => R.loop, getFeed: () => R.labelsFeed, credit: () => [R.mods.ground?.scenery?.shown ? `${MAP_CREDIT}${R.mods.ground.scenery.found ? ' · Google · Microsoft' : ''}` : '', R.mods.weather?.veil > 0 || R.mods.weather?.animating ? imaginedWeather(store.get()) === 'real' ? 'Weather: Open-Meteo' : 'Weather: imagined' : ''].filter(Boolean).join(' · '),
-    });
+    // Pictures of the view (app/capture.js) come with the first one asked for, or once the app stands.
+    let captureP = null;
+    render.loadCapture = () => (captureP ??= import('./app/capture.js').then((x) => {
+        const credit = () => {
+            const land = R.mods.ground?.scenery, weather = R.mods.weather;
+            return [land?.shown ? `${x.MAP_CREDIT}${land.found ? ' · Google · Microsoft' : ''}` : '',
+                weather?.veil > 0 || weather?.animating ? imaginedWeather(store.get()) === 'real' ? 'Weather: Open-Meteo' : 'Weather: imagined' : ''].filter(Boolean).join(' · ');
+        };
+        render.capture = x.createCapture({ getRc: () => R.rc, getLoop: () => R.loop, getFeed: () => R.labelsFeed, credit });
+    }, (err) => { captureP = null; throw err; }));
     // The time-lapse recorder (app/recorder.js, loaded by actions.recordVideo).
     render.video = { getRc: () => R.rc, getLoop: () => R.loop, setNow: (ms) => { R.virtualNow = Number.isFinite(ms) ? ms : null; } };
     render.rig = rig;
     render.beams = beams;
     render.pin = pin;
     render.earth = earth;
-    render.eclipsePath = eclipseRibbon;
 
     const labelsFeed = labels ? createLabelsFeed({
         labels, store, snap,
@@ -1366,8 +1460,20 @@ async function bootRender(ctx) {
     R.labelsFeed = labelsFeed;
     loader.progress(0.45, 'Lighting the cities');
 
+    // What the first picture does without comes later (createLaterModules), but for what this address opens on.
+    let st0 = store.get(), attached = false;
+    // (The curtains' shell draws on the high tiers alone; a tier switch compiles all there is.)
+    const hidden = opensOnGlobe ? [ground?.object3d, R.mods.planets?.scope, st0.observer2 ? null : R.mods.beams2?.object3d, currentCfg.atmoSteps ? null : R.mods.aurora?.object3d].filter(Boolean) : [];
+    const later = createLaterModules({
+        rc, rig, loop, store, clock, bus, snap, render, sky, far: hash.cam?.mode === 'orbit' && hash.cam.distance > SYSTEM_FROM_R, attached: () => attached, modules, names, film: introWanted,
+        at: { sceneRoot: rc.scene, space, earthScene, earthSpace, earthFurnSpace }, hidden,
+    });
+    R.later = later;
+    render.bring = (...names) => later.bring(...names);
+    await later.needed();
+
     // Initial module state.
-    let st0 = store.get();
+    st0 = store.get();
     for (const mod of modules) {
         loop.callModule(mod, 'setQuality', currentCfg);
         loop.callModule(mod, 'setLayers', drawnLayers(st0));
@@ -1418,7 +1524,6 @@ async function bootRender(ctx) {
     // Does the opening end on the street? (Under reduced motion a first visit simply opens there.) Then the street's
     // programs too: linked with the others and drawn once behind the loader, they cannot stop the film halfway (one
     // takes the graphics driver half a second).
-    const introWanted = wantIntro(env, hash, store);
     const arriveP = introWanted || (env.reducedMotion && firstVisit(hash, store)) ? canArrive(store.get()) : null;
     const warmed = arriveP !== null && await withTimeout(arriveP, SCENERY_CODE_WAIT_MS) !== false;
     if (warmed) {
@@ -1429,9 +1534,10 @@ async function bootRender(ctx) {
     // 6. Compile. No eager upload meanwhile: it would wait on the main thread for the GPU process
     // to finish linking (textures.js holdUploads).
     updateLoaderProgress();
-    const compileP = withTimeout(rc.compile(), COMPILE_MAX_WAIT_MS);
+    const compileP = withTimeout(rc.compile({ but: hidden }), COMPILE_MAX_WAIT_MS);
     textures?.holdUploads?.(compileP);
-    await compileP;
+    // (What follows measures the interface, and speaks through it.)
+    await Promise.all([compileP, uiP]);
     compiled = true;
     updateLoaderProgress();
 
@@ -1475,10 +1581,12 @@ async function bootRender(ctx) {
         liveMotion: (blend) => !!R.mods.satellites && !loop.isDisabled(R.mods.satellites) && R.mods.satellites.moving(blend),
         lift: R.lift,
     });
+    attached = true;
     R.lift.sync();
     bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, labels, labelsFeed, textures });
     bindWeather({ store, bus, clock, loop, online: !env.saveData });
     bindAurora({ store, bus, loop, snap });
+    bindSteps({ store, bus, rc, rig, loop, snap, pick: m.picking, cities });
 
     // 8. Ready: the previews (or, if they failed, the maps), or 5 s, or "continue with low detail".
     const slowP = loader.slow.then(() => 'slow');
@@ -1495,6 +1603,7 @@ async function bootRender(ctx) {
     // A visit that opens on the street waits a little for it: better the loader than an empty plain.
     for (let ms = 0; ms < STREET_WAIT_MS && st0.view.mode === 'sky' && st0.host.id === 'earth' && R.mods.ground?.scenery?.state === 'loading'; ms += 100) await delay(100);
     readyFlag = true;
+    rc.linkGently = true;
     setPhase('ready', 1);
 
     // 9. Intro (first visit) or a quick launch.
@@ -1518,14 +1627,21 @@ async function bootRender(ctx) {
         const { deferred } = keysForTier(currentCfg);
         for (const [url, d] of prefetchTextures(deferred, (...a) => fetch(...a))) if (!texPrefetch.has(url)) texPrefetch.set(url, d);
     }, 300);
+    // What the first picture and the interface did without; what somebody asks for meanwhile comes first.
+    for (const of of [(s) => s.view.mode, (s) => s.layers, (s) => s.selection, (s) => s.ui]) store.subscribe(of, later.look);
+    bus.on('readout', later.look);
+    window.addEventListener('online', later.again);
     // Somebody looking at the globe may well step down into the sky view next: its code and shaders by then.
-    idle(() => { if (!env.webdriver) R.mods.ground?.prepare?.(); }, 6000);
+    settle(Promise.resolve(filmP).then(() => Promise.all([later.open(), warmInterface()])).then(() => idle(() => { if (!env.webdriver) R.mods.ground?.prepare?.(); }, 6000)));
     if (hash.debug) settle(setDebug(true));
     // A host=mars link entered Mars before the renderer existed: tell the render stack now.
     if (store.get().host.id === 'mars') R.marsHostP?.then((h) => { if (store.get().host.id === 'mars') h.enter(); });
 }
 
 let compiled = false;
+
+/** The interface's own later parts (ui/lazy.js), one per idle moment. */
+const warmInterface = () => R.ui?.warm?.(() => new Promise((resolve) => idle(resolve, 1000)));
 
 /** What to say when an online source of the sky view fails. The view goes on with what it has. */
 const NOTICES = {
@@ -1534,6 +1650,7 @@ const NOTICES = {
     none: ['warn', N_('The map services are not answering: the ground stays plain for now.')],
     map: ['warn', N_('Buildings and streets could not be loaded: this is the bare terrain.')],
     terrain: ['warn', N_('Terrain heights could not be loaded: some ground is flatter than it should be.')],
+    stretch: ['warn', N_('The next stretch could not be loaded. You can still walk about in this one.')],
     colour: ['info', N_('The colours of the land could not be loaded: plain ones stand in.')],
     feet: ['info', N_('Buildings missing from the map could not be looked up: this place may be emptier than it is.')],
     tall: ['info', N_('Building heights could not be looked up: they are estimated.')],
@@ -1545,7 +1662,7 @@ const NOTICES = {
 function createNotices({ store, bus }) {
     const said = {};
     return (source, problem, retry) => {
-        const o = store.get().observer, key = problem ? `${problem} ${o.latDeg},${o.lonDeg}` : '';
+        const o = basePlace(store.get().observer), key = problem ? `${problem} ${o.latDeg},${o.lonDeg}` : '';
         if (said[source] === key || (problem && store.get().view.mode !== 'sky')) return;
         said[source] = key;
         const n = NOTICES[problem];
@@ -1571,7 +1688,7 @@ const WEATHER_MAX_RATE = 3600;
  * made from it (core/weather-taste.js).
  */
 function bindWeather({ store, bus, clock, loop, online }) {
-    let geo = null, geoP = null, geoOff = false, wx = null, lat = NaN, lon = NaN, shown = false;
+    let geo = null, geoP = null, geoOff = false, wx = null, lat = NaN, lon = NaN, shown = false, walked = false;
     const next = {}, now = {}, made = {};
     const show = (w) => {
         if (w ? shown && !(geo ? geo.weatherMoved(w, now) : w.code === now.code) : !shown) return;
@@ -1582,7 +1699,7 @@ function bindWeather({ store, bus, clock, loop, online }) {
         loop.invalidate();
     };
     const sync = () => {
-        const st = store.get(), o = st.observer, on = st.layers.weather && st.host.id === 'earth';
+        const st = store.get(), o = basePlace(st.observer), on = st.layers.weather && st.host.id === 'earth';
         if (on && st.view.mode === 'sky') {
             if (!weatherOff) loadWeather();
             if (!geoOff) {
@@ -1606,8 +1723,11 @@ function bindWeather({ store, bus, clock, loop, online }) {
             R.notice?.('weather', geoOff || wx.failed ? 'weather' : null, () => { geoOff = false; wx?.retry(); sync(); });
             R.notice?.('winter', wx?.unsure ? 'winter' : null);
         }
+        // (A kilometre on, the service may have another answer: the last one stays until it is here.)
+        if (!real && walked && taste === 'real' && on && wx?.state === 'loading') return;
         show(taste === 'real' ? real : imagine(taste, real, o, clock.tMs, made));
     };
+    store.subscribe((s) => s.observer, (_o, _prev, _st, source) => { walked = source === 'step'; });
     // Code that could not be had is asked for again when the sky view is entered or the network is back.
     store.subscribe((s) => s.view.mode, () => { weatherOff = geoOff = false; });
     window.addEventListener('online', () => { weatherOff = geoOff = false; });
@@ -1672,6 +1792,32 @@ function bindAurora({ store, bus, loop, snap }) {
     window.addEventListener('online', () => { off = false; sync(); });
     bus.on('readout', sync);
     for (const k of ['view', 'layers', 'observer']) store.subscribe((s) => s[k], sync);
+}
+
+/** Steps to where one clicks in the sky view (app/step.js): the code comes with the first whole street, and is a part of that. */
+function bindSteps({ store, bus, rc, rig, loop, snap, pick, cities }) {
+    const steps = R.mods.ground?.steps;
+    let p = null;
+    /** The place about where he stands now, which the step could not have. (Once the ground has heard of the move: it asks for what it knows.) */
+    const askAgain = (o = store.get().observer) => {
+        if (store.get().observer !== o) return;
+        if (snap.observer.latDeg !== o.latDeg || snap.observer.lonDeg !== o.lonDeg) setTimeout(askAgain, 100, o);
+        else R.mods.ground?.retryScenery?.();
+    };
+    if (steps) store.subscribe(canWalk, (can) => {
+        if (!can || p) return;
+        p = import('./app/step.js').then((m) => {
+            const camera = () => rig.camera ?? rc.camera;
+            R.walk = m.bindWalk({
+                store, bus, steps, rig, cities, tz, canvas: document.getElementById('scene'), root: document.getElementById('ui-root'),
+                taken: (ndc) => !!pickDrawn({ rc, rig, snap, pick, ndc, camera: camera() }),
+                may: () => !R.actions.recording && R.virtualNow === null,
+                persist: (o) => { if (o.source === 'saved' || USER_SOURCES.includes(o.source)) prefs.save('observer', { ...o, from: undefined }); },
+                keepLook: () => R.keepLook?.(), retry: askAgain, radPerPx: () => camera().fov * Math.PI / 180 / (rc.size?.h || 800), onContextLost: (fn) => rc.onContextLost?.(fn),
+            });
+            loop.replaceModule(null, R.walk, 'walk');
+        }).catch((err) => { p = null; console.error('[main] steps could not start', err); });
+    }, { immediate: true });
 }
 
 /** The longest the loader waits before the opening for the map's answer, for the street's code, and for frames to come evenly (ms). */
@@ -1855,6 +2001,8 @@ function drawnLayers(st) {
     return st.ui.expose ? photoLayers(l) : l;
 }
 
+/** From this distance on (Earth radii; camera/rig.js systemBlend) the solar system comes in. */
+const SYSTEM_FROM_R = 80;
 /** How long the view takes to turn down the street of a place that has just appeared. */
 const STREET_TURN_MS = 2600;
 /** From this eye height on (m) one looks over the street, not down it. */
@@ -1974,11 +2122,14 @@ function bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, lab
     const notice = createNotices({ store, bus });
     R.notice = notice;
     bus.on('scenery', (s) => {
-        if (s.state === 'none' || s.state === 'ready') notice('scenery', s.problem ?? null, () => R.mods.ground?.retryScenery?.());
+        // (Somebody has stepped to where the next place could not be had: he still has the old one.)
+        const why = s.state === 'ready' && store.get().observer.spot && ['none', 'offline'].includes(s.problem) ? 'stretch' : s.problem ?? null;
+        if (s.state === 'none' || s.state === 'ready') notice('scenery', why, () => R.mods.ground?.retryScenery?.());
     });
     let facedKey = '', leftLook = null;
     // The look the last place was left with: only that one may be turned (a link's or an event's own aim is not).
-    store.subscribe((s) => s.observer, () => { const v = rig.getView?.(); leftLook = v?.mode === 'sky' ? v : null; streetLook(); });
+    // (A step is no new place: nobody turns the view, and Home looks where it did.)
+    store.subscribe((s) => s.observer, (_o, _prev, _st, source) => { if (source === 'step') return; const v = rig.getView?.(); leftLook = v?.mode === 'sky' ? v : null; streetLook(); });
     for (const of of [(s) => s.host, (s) => s.layers.landscape]) store.subscribe(of, streetLook);
     R.keepLook = () => { facedKey = placeKey(); };
     bus.on('scenery', ({ state }) => {
@@ -2073,16 +2224,17 @@ function bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, lab
     let lastClick = { t: 0, x: 0, y: 0 };
     const ndc = { x: 0, y: 0, ndcX: 0, ndcY: 0 };
     rig.onClick?.((ev) => {
-        // (A tap that only woke the interface is no click on the Earth: ui/still.js.)
-        if (!ev || store.get().status.introPlaying || performance.now() - (R.ui?.wokeAt ?? -1e9) < 600) return;
         const now = performance.now();
+        if (!ev || store.get().status.introPlaying) return;
+        // (A tap that only woke the interface is no click on the Earth: ui/still.js.)
+        if (now - (R.ui?.wokeAt ?? -1e9) < 600) { R.walk?.woke({ x: ev.ndcX, y: ev.ndcY }, { double: !!ev.double, touch: ev.pointerType !== 'mouse' }); return; }
         // The rig reports double clicks itself; fall back to timing them here.
         const dbl = typeof ev.double === 'boolean' ? ev.double
             : now - lastClick.t < DOUBLE_CLICK_MS && Math.hypot(ev.clientX - lastClick.x, ev.clientY - lastClick.y) < DOUBLE_CLICK_PX;
         lastClick = { t: dbl ? 0 : now, x: ev.clientX, y: ev.clientY };
         ndc.x = ndc.ndcX = ev.ndcX;
         ndc.y = ndc.ndcY = ev.ndcY;
-        handleSceneClick({ store, rc, rig, snap, pick, ndc, dbl });
+        handleSceneClick({ store, rc, rig, snap, pick, ndc, dbl, touch: ev.pointerType !== 'mouse' });
     });
     labels?.onActivate?.((id) => {
         const s = store.get();
@@ -2324,38 +2476,9 @@ function showPicked(store) {
     store.set({ ui: { ...ui, panel: 'details', ...(raise ? { sheet: 'half' } : {}) } }, 'click');
 }
 
-/**
- * A click (not a drag) on the canvas: a body glyph selects it (double-click flies to it);
- * the globe in orbit view moves the observer (double-click flies closer); in sky view a
- * double-click on empty sky centres it.
- */
-function handleSceneClick({ store, rc, rig, snap, pick, ndc, dbl }) {
-    // A vantage point is a camera, not a map: nothing to pick from 1.5 million km.
-    if (store.get().view.vantage !== 'none' || (rig.vantage ?? 'none') !== 'none') return;
-    const camera = rig.camera ?? rc.camera;
-    if (store.get().ui.ruler && store.get().view.mode === 'sky' && R.mods.ruler) {
-        rulerTap({ rc, camera, snap, pick, ndc });
-        return;
-    }
-    if (store.get().view.mode === 'map' || (rig.mapK ?? 0) > 0) {
-        handleMapClick({ store, rc, rig, snap, pick, ndc, dbl, camera });
-        return;
-    }
+/** The world, satellite or other drawn thing of the sky under a point of the screen, or null. */
+function pickDrawn({ rc, rig, snap, pick, ndc, camera }) {
     let id = null;
-    if ((rig.systemBlend ?? 0) >= 0.5) {
-        // The solar-system zoom: the orrery's sprites and edge arrows; the Earth flies back home.
-        try {
-            id = R.mods.orrery?.pick?.(ndc.x, ndc.y) ?? null;
-        } catch (err) {
-            console.error('[main] orrery picking failed', err);
-        }
-        if (id === 'earth') settle(R.actions.setSystem?.(false));
-        else if (id && isBodyId(id)) {
-            R.actions.select(id);
-            showPicked(store);
-        }
-        return;
-    }
     try {
         const cands = R.mods.bodies?.pickCandidates?.() ?? snap.bodies.map((b) => ({ id: b.id, dirS: b.dirS }));
         id = pick?.pickDir?.(ndc, camera, cands, rc.size, 18) ?? null;
@@ -2383,16 +2506,54 @@ function handleSceneClick({ store, rc, rig, snap, pick, ndc, dbl }) {
             console.error('[main] extra-object picking failed', err);
         }
     }
-    // Deep-sky objects and catalogue stars, on the sphere.
-    if (!id) id = pickSkyObject({ store, rc, rig, snap, pick, ndc, camera });
+    return id;
+}
+
+/**
+ * A click (not a drag) on the canvas: a body glyph selects it (double-click flies to it);
+ * the globe in orbit view moves the observer (double-click flies closer); in sky view one goes to
+ * the ground one clicks (app/step.js), and a double-click on empty sky centres it.
+ */
+function handleSceneClick({ store, rc, rig, snap, pick, ndc, dbl, touch }) {
+    // A vantage point is a camera, not a map: nothing to pick from 1.5 million km.
+    if (store.get().view.vantage !== 'none' || (rig.vantage ?? 'none') !== 'none') return;
+    const camera = rig.camera ?? rc.camera;
+    if (store.get().ui.ruler && store.get().view.mode === 'sky' && R.mods.ruler) {
+        rulerTap({ rc, camera, snap, pick, ndc });
+        return;
+    }
+    if (store.get().view.mode === 'map' || (rig.mapK ?? 0) > 0) {
+        handleMapClick({ store, rc, rig, snap, pick, ndc, dbl, camera });
+        return;
+    }
+    if ((rig.systemBlend ?? 0) >= 0.5) {
+        let id = null;
+        // The solar-system zoom: the orrery's sprites and edge arrows; the Earth flies back home.
+        try {
+            id = R.mods.orrery?.pick?.(ndc.x, ndc.y) ?? null;
+        } catch (err) {
+            console.error('[main] orrery picking failed', err);
+        }
+        if (id === 'earth') settle(R.actions.setSystem?.(false));
+        else if (id && isBodyId(id)) {
+            R.actions.select(id);
+            showPicked(store);
+        }
+        return;
+    }
+    let id = pickDrawn({ rc, rig, snap, pick, ndc, camera });
+    // Deep-sky objects and catalogue stars, on the sphere (but not through the ground or a house).
+    const ground = id ? null : R.walk?.look(ndc) ?? null;
+    if (!id && !ground) id = pickSkyObject({ store, rc, rig, snap, pick, ndc, camera });
     if (id && isSelectionId(id)) {
         R.actions.select(id, { fly: dbl });
         showPicked(store);
         return;
     }
     if (store.get().view.mode === 'sky') {
-        // Empty sky: a double-click glides there and zooms in a little (the rig ignores it mid-transition).
-        if (dbl) settle(rig.centerAt?.(ndc.x, ndc.y));
+        if (ground && !ground.wall) R.walk.tap(ground, { double: dbl, touch, shut: performance.now() - (R.ui?.shutAt ?? -1e9) < 600 });
+        // Empty sky, or a house: a double-click glides there and zooms in a little (the rig ignores it mid-transition).
+        else if (dbl) settle(rig.centerAt?.(ndc.x, ndc.y));
         return;
     }
     if ((rig.skyBlend ?? 0) > 0.5) return;

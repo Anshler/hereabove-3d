@@ -1,8 +1,8 @@
 /**
  * Shadows of the sky view's real surroundings from the Sun or the Moon (render/scenery.js).
  *
- * The viewer only turns and rises, so the shadows stay valid until the light has moved: they are drawn into
- * one depth atlas of four nested squares about the viewer (a hand's breadth fine underfoot, metres fine far
+ * The shadows stay valid until the light has moved or the viewer has gone some way off: they are drawn into
+ * one depth atlas of four nested squares about him (a hand's breadth fine underfoot, metres fine far
  * out) and redrawn only then. A frame just reads them. Beside the depth the atlas keeps how high the caster
  * stands toward the light, so a shadow is sharp at the wall's foot and softens with the caster's distance.
  * Mountains are not in it: the hill map (geo/scenery.js hillMap) knows them.
@@ -42,16 +42,31 @@ void main() {
  * @param {Record<string, {value:any}>} uniforms the scenery's own; the atlas and its frame are added to them
  */
 export function createSunShadow(rc, uniforms) {
-    const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), S = new THREE.Vector3(0, 0, 1);
-    const cast = new THREE.Matrix4(), scene = new THREE.Scene(), camera = new THREE.Camera(), was = new THREE.Color();
-    scene.matrixAutoUpdate = scene.matrixWorldAutoUpdate = false;
+    /**
+     * One place's shadows: the light's axes when they were drawn, about whom (local metres) and that along X and Y, what throws them, the atlas. For the moments of a step
+     * there are two of them (`side`, `use`).
+     */
+    const side = () => {
+        const scene = new THREE.Scene();
+        scene.matrixAutoUpdate = scene.matrixWorldAutoUpdate = false;
+        return { X: new THREE.Vector3(1, 0, 0), Y: new THREE.Vector3(0, 1, 0), S: new THREE.Vector3(0, 0, 1), O: new THREE.Vector2(), at: new THREE.Vector3(), scene, casters: [], target: null, stale: true, bare: true };
+    };
+    let now = side(), tier = 'medium';
+    const cast = new THREE.Matrix4(), camera = new THREE.Camera(), was = new THREE.Color();
     Object.assign(uniforms, {
         uCastMap: { value: null }, uCastH: { value: null }, uCast: { value: cast },
-        uCastX: { value: X }, uCastY: { value: Y }, uCastS: { value: S },
+        uCastX: { value: null }, uCastY: { value: null }, uCastS: { value: null }, uCastO: { value: null },
         uCastE: { value: new THREE.Vector4(...REACH) }, uCastPx: { value: 512 }, uSunSoft: { value: 0.008 },
     });
-    let tier = 'medium', target = null, casters = [], stale = true, bare = true;
     const materials = new Map();
+    function bind() {
+        const { X, Y, S, O, target } = now, u = uniforms;
+        u.uCastX.value = X; u.uCastY.value = Y; u.uCastS.value = S; u.uCastO.value = O;
+        u.uCastMap.value = target?.depthTexture ?? null;
+        u.uCastH.value = target?.texture ?? null;
+        if (target) u.uCastPx.value = target.width / 2;
+    }
+    bind();
 
     /** The cast material of a caster: its own vertex shader seen from the light. */
     function materialFor({ mesh, frag }) {
@@ -70,11 +85,10 @@ export function createSunShadow(rc, uniforms) {
 
     function ensureTarget() {
         const n = SIZE[tier];
-        if (target && target.width === n) return;
-        target?.depthTexture.dispose();
-        target?.dispose();
+        if (now.target && now.target.width === n) return;
+        letGo(now);
         // Without float targets the casters' height is not kept, and every edge is equally sharp.
-        target = new THREE.WebGLRenderTarget(n, n, {
+        const target = now.target = new THREE.WebGLRenderTarget(n, n, {
             format: THREE.RedFormat, type: floatTargets(rc) ? THREE.HalfFloatType : THREE.UnsignedByteType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
             depthTexture: new THREE.DepthTexture(n, n, THREE.UnsignedIntType),
         });
@@ -82,46 +96,66 @@ export function createSunShadow(rc, uniforms) {
         target.depthTexture.compareFunction = THREE.LessEqualCompare;
         target.depthTexture.minFilter = target.depthTexture.magFilter = THREE.LinearFilter;
         target.scissorTest = true;
-        uniforms.uCastMap.value = target.depthTexture;
-        uniforms.uCastH.value = target.texture;
-        uniforms.uCastPx.value = n / 2;
-        stale = bare = true;
+        bind();
+    }
+    function letGo(s) {
+        s.target?.depthTexture.dispose();
+        s.target?.dispose();
+        s.target = null;
+        s.stale = s.bare = true;
     }
 
     /** Light-space axes for a light in this direction (local axes). */
     function face(dir) {
+        const { X, Y, S, O, at } = now;
         S.copy(dir).normalize();
         X.set(-S.y, S.x, 0);
         if (X.lengthSq() < 1e-6) X.set(1, 0, 0);
         X.normalize();
         Y.crossVectors(S, X);
+        O.set(at.dot(X), at.dot(Y));
     }
 
-    function draw(i) {
-        const r = rc.renderer, n = SIZE[tier] / 2, e = REACH[i], x = (i & 1) * n, y = (i >> 1) * n;
-        cast.set(X.x / e, X.y / e, X.z / e, 0, Y.x / e, Y.y / e, Y.z / e, 0, -S.x / CAST_RANGE, -S.y / CAST_RANGE, -S.z / CAST_RANGE, 0, 0, 0, 0, 1);
-        target.viewport.set(x, y, n, n);
-        target.scissor.set(x, y, n, n);
-        r.setRenderTarget(target);
-        r.render(scene, camera);
+    /** The squares from `i` up to `end`. */
+    function draw(i, end) {
+        const r = rc.renderer, prev = r.getRenderTarget(), auto = r.autoClear, a = r.getClearAlpha(), { X, Y, S, O, target } = now;
+        r.getClearColor(was);
+        r.setClearColor(0x000000, 0);
+        r.autoClear = true;
+        for (; i < end; i++) {
+            const n = SIZE[tier] / 2, e = REACH[i], x = (i & 1) * n, y = (i >> 1) * n;
+            cast.set(X.x / e, X.y / e, X.z / e, -O.x / e, Y.x / e, Y.y / e, Y.z / e, -O.y / e, -S.x / CAST_RANGE, -S.y / CAST_RANGE, -S.z / CAST_RANGE, 0, 0, 0, 0, 1);
+            target.viewport.set(x, y, n, n);
+            target.scissor.set(x, y, n, n);
+            r.setRenderTarget(target);
+            r.render(now.scene, camera);
+        }
+        r.setRenderTarget(prev);
+        r.setClearColor(was, a);
+        r.autoClear = auto;
     }
 
     return {
+        side, letGo,
+        /** Whose shadows all the rest is about, and the shaders read. */
+        use(s) { now = s; bind(); },
         /** What throws shadows now: [{mesh, frag?}]. The meshes stay where they are; stand-ins share their geometry. */
         setCasters(list) {
-            scene.clear();
-            casters = list;
+            now.scene.clear();
+            now.casters = list;
             for (const c of list) {
                 const m = c.mesh.isInstancedMesh ? c.mesh.clone() : new THREE.Mesh(c.mesh.geometry, null);
                 m.material = materialFor(c);
                 m.frustumCulled = false;
                 m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false;
-                scene.add(m);
+                now.scene.add(m);
             }
             this.redo();
         },
         /** Everything has to be drawn again (another place, another season's leaves). */
-        redo() { stale = true; },
+        redo() { now.stale = true; },
+        /** Whom the squares lie about from now on (local metres). */
+        about(e, n, z) { const { at } = now; if (at.x === e && at.y === n && at.z === z) return; at.set(e, n, z); now.stale = true; },
         /**
          * Draws the four squares again when the light has moved.
          * @param {THREE.Vector3} dir toward the light, local axes
@@ -133,37 +167,36 @@ export function createSunShadow(rc, uniforms) {
         update(dir, fast, on) {
             ensureTarget();
             // (Nothing throws shadows here: the last place's are wiped once, then there is nothing to do.)
-            if (!bare && (!on || dir.z < -0.06 || (!casters.length && !stale))) return false;
-            if (!stale && Math.acos(Math.min(1, S.dot(dir))) * 57.2958 < (fast ? MOVED_FAST[tier] : MOVED)) return false;
-            const r = rc.renderer, prev = r.getRenderTarget(), auto = r.autoClear, a = r.getClearAlpha();
-            r.getClearColor(was);
-            r.setClearColor(0x000000, 0);
-            r.autoClear = true;
+            if (!now.bare && (!on || dir.z < -0.06 || (!now.casters.length && !now.stale))) return false;
+            if (!now.stale && Math.acos(Math.min(1, now.S.dot(dir))) * 57.2958 < (fast ? MOVED_FAST[tier] : MOVED)) return false;
             face(dir);
-            for (let i = 0; i < 4; i++) draw(i);
-            stale = bare = false;
-            r.setRenderTarget(prev);
-            r.setClearColor(was, a);
-            r.autoClear = auto;
+            draw(0, 4);
+            now.stale = now.bare = false;
             return true;
         },
+        /** One square (0 to 3) of a place that is not shown yet, one a frame: after the last it needs no other for a while. */
+        part(i, dir) {
+            ensureTarget();
+            if (!i) face(dir);
+            draw(i, i + 1);
+            if (i === 3) now.stale = now.bare = false;
+        },
         /** Makes sure an atlas is bound that can be read (all light). */
-        ready() { if (bare) this.update(UP, false, false); },
+        ready() { if (now.bare) this.update(UP, false, false); },
         /** The cast material of a caster, for the stand-ins that have it compiled in time. */
         materialFor,
         setQuality(name) {
             tier = SIZE[name] ? name : 'medium';
             for (const [from, m] of materials) { m.defines = { ...from.defines, CAST: '' }; m.needsUpdate = true; }
-            stale = true;
+            now.stale = true;
         },
         dispose() {
-            target?.depthTexture.dispose();
-            target?.dispose();
+            letGo(now);
             for (const m of materials.values()) m.dispose();
             materials.clear();
-            scene.clear();
+            now.scene.clear();
         },
         /** Lets go of the atlas (the context is lost); the next update makes another. */
-        release() { target?.depthTexture.dispose(); target?.dispose(); target = null; stale = bare = true; },
+        release() { letGo(now); bind(); },
     };
 }

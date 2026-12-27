@@ -94,13 +94,13 @@ test('the sea: as steep as Cox and Munk measured, all of its ripples before the 
 });
 
 test('snow, frost and ice on the land: the snow line, white frost where no Sun was, puddles with a lid', () => {
-    assert.match(TERRAIN_FRAG, /if \(up > -260\.0\) lies = max\(lies,/);
+    assert.match(TERRAIN_FRAG, /if \(uHoar\.y < 9e4 && up > -260\.0\) lies = max\(lies,/);
     assert.match(TERRAIN_FRAG, /uHoar\.x \* hoarLeft\(shadow\)/);
     assert.match(TERRAIN_FRAG, /if \(uHoar\.z > 0\.0\)[\s\S]*?stand \*= 1\.0 - uHoar\.z;/);
     assert.match(BUILDING_FRAG, /max\(uSnow, 0\.5 \* uHoar\.x \* hoarLeft\(key\)\)/);
     // The grain of the ground comes with the first site only, which the next may overtake before it is shown.
     const js = readFileSync(new URL('../js/render/scenery.js', import.meta.url), 'utf8');
-    assert.ok(js.indexOf('tile = data.site?.detail ?? tile;') < js.indexOf('if (building || data.id !== id) return;') && /new THREE\.DataTexture\(tile, DETAIL_N/.test(js));
+    assert.ok(js.indexOf('tile = data.site?.detail ?? tile;') < js.indexOf('if (building || data.id !== id) return;') && /tile \? grainOf\(tile\) : null/.test(js));
     assert.match(js, /const dt = clamp\(\(fi\.timeS \|\| 0\) - lastS, 0, 0\.1\), wd =/, 'ripples by the clock, not by the screen');
 });
 

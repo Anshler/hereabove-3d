@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { escapeText, foldLine, icsDate, eventSpan, slug, icsFileName, veventLines, buildCalendar, eclipseBundle, placeKeyOf } from '../js/ui/ics.js';
-import { upcomingEvents, localSolarEclipseAt } from '../js/astro/events.js';
+import { upcomingEvents } from '../js/astro/events.js';
+import { localSolarEclipseAt } from '../js/astro/local-eclipse.js';
 
 const LUXOR = { latDeg: 25.6872, lonDeg: 32.6396, elevM: 76 };
 const NOW = Date.parse('2026-11-04T12:00:00Z');

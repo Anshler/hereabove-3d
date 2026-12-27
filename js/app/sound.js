@@ -7,6 +7,7 @@
  *
  * @module app/sound
  */
+import { basePlace } from '../core/store.js';
 
 /** At least this long between two changes of the scene (ms). */
 const STEP_MS = 700;
@@ -77,7 +78,9 @@ export function bindSound({ store, bus, getSnap, getScenery, win = window, load 
     bus.on('weather', (w) => { weather = w; feed(true); });
     // (Lightning: render/storm.js. The thunder takes its time.)
     bus.on('flash', (f) => { if (scape?.on) scape.thunder(f); });
-    store.subscribe((s) => `${s.observer.latDeg}|${s.observer.lonDeg}|${s.view.wx}`, () => scape?.hushThunder?.());
+    store.subscribe((s) => { const o = basePlace(s.observer); return `${o.latDeg}|${o.lonDeg}|${s.view.wx}`; }, () => scape?.hushThunder?.());
+    // (A step: app/step.js. Whoever left on his way arrives nowhere.)
+    bus.on('walk', (e) => scape?.step?.(e.left ? 'off' : e.phase));
     bus.on('eye', (e) => { eyeM = e.eyeM; feed(true); });
     bus.on('readout', () => { if (performance.now() - last > 2500) feed(); });
     doc?.addEventListener?.('visibilitychange', () => scape?.hush(doc.hidden));

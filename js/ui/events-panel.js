@@ -17,6 +17,7 @@ import { icon } from './icons.js';
 import { eventGlyph } from './event-glyphs.js';
 import { buildCalendar, eclipseBundle, icsFileName, placeKeyOf, saveIcs } from './ics.js';
 import { passEvent, isBrightPass } from './sat-passes.js';
+import { basePlace } from '../core/store.js';
 import { t, tn, N_ } from '../core/i18n.js';
 
 const DAY = 86400e3;
@@ -277,7 +278,7 @@ export function mountEventsPanel(root, ctx) {
     offs.push(ui.on('events', () => render(true)));
     offs.push(ui.on('passes', () => render(true)));
     offs.push(ui.on('display', () => render(true)));
-    offs.push(ctx.store.subscribe((s) => s.observer, () => { lastKey = ''; }));
+    offs.push(ctx.store.subscribe((s) => basePlace(s.observer), () => { lastKey = ''; }));
     render(true);
 
     return {

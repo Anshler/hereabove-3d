@@ -4,7 +4,8 @@
  * the two never run together: while Expose stacks, this pass is out of the chain.
  *
  *   history ← history·(1 − w) + scene·w     (hardware blend, one target: no ping-pong)
- *   scene   ← history                       (bloom and the final pass see the mean)
+ *
+ * The passes after it (`composer`, postfx.js) go on reading the history itself: none of them draws into what it reads.
  *
  * `enabled` is false on every frame that does not accumulate (motion, captures): the composer then
  * skips the pass and costs nothing. The policy (which frames, which weight, which jitter) is
@@ -31,7 +32,7 @@ void main() {
 }
 `;
 
-// Both fragments write a render target, where three compiles the tone-mapping and colour-space
+// It writes a render target, where three compiles the tone-mapping and colour-space
 // chunks as no-ops; they are included for the project's shader rule.
 const BLEND_FRAG = /* glsl */ `
 ${FINITE_CHUNK}
@@ -46,16 +47,6 @@ void main() {
 }
 `;
 
-const COPY_FRAG = /* glsl */ `
-uniform sampler2D tHistory;
-varying vec2 vUv;
-void main() {
-    gl_FragColor = vec4(texture2D(tHistory, vUv).rgb, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-}
-`;
-
 export class SupersamplePass extends Pass {
     /** @param {number} type THREE.HalfFloatType or THREE.UnsignedByteType */
     constructor(type) {
@@ -63,6 +54,8 @@ export class SupersamplePass extends Pass {
         this.needsSwap = false;
         this.enabled = false;
         this.type = type;
+        /** @type {{readBuffer:THREE.WebGLRenderTarget}|null} */
+        this.composer = null;
         /** This frame's blend into the history (1 = replace it). */
         this.weight = 1;
         /** Accumulated frames since the history was last replaced. */
@@ -85,19 +78,14 @@ export class SupersamplePass extends Pass {
             blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
             blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
         });
-        this._copyMat = new THREE.ShaderMaterial({
-            name: 'supersample.copy', uniforms: { tHistory: { value: null } },
-            vertexShader: VERT, fragmentShader: COPY_FRAG, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
-        });
         this._blendQuad = new FullScreenQuad(this._blendMat);
-        this._copyQuad = new FullScreenQuad(this._copyMat);
     }
 
     /** The picture a flash lights, or null. */
     get lit() { return this._lit?.texture ?? null; }
 
-    /** Its materials, both drawn into targets (render/context.js compile). */
-    get materials() { return [this._blendMat, this._copyMat]; }
+    /** Its material, drawn into a target (render/context.js compile). */
+    get materials() { return [this._blendMat]; }
 
     /** The history target's size changed: drop it (it is allocated again by the next accumulated frame). */
     setSize(width, height) {
@@ -126,15 +114,12 @@ export class SupersamplePass extends Pass {
         this._blendQuad.render(renderer);
         renderer.autoClear = autoClear;
         if (!lit) this.samples = w >= 1 ? 1 : this.samples + 1;
-        this._copyMat.uniforms.tHistory.value = this._target.texture;
-        renderer.setRenderTarget(readBuffer);
-        this._copyQuad.render(renderer);
+        this.composer.readBuffer = this._target;
     }
 
     _make(name) {
         const t = new THREE.WebGLRenderTarget(this._w, this._h, {
             type: this.type, depthBuffer: false, stencilBuffer: false,
-            minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
         });
         t.texture.name = name;
         return t;
@@ -157,7 +142,6 @@ export class SupersamplePass extends Pass {
     dispose() {
         this._disposeTarget();
         this._blendMat.dispose();
-        this._copyMat.dispose();
-        // Not the quads: their geometry is three's shared full-screen triangle (see render/accum.js).
+        // Not the quad: its geometry is three's shared full-screen triangle (see render/accum.js).
     }
 }

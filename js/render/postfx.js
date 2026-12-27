@@ -11,7 +11,7 @@
  * (the solar-system zoom's orrery) drawn into the same target over a cleared depth buffer, so the
  * stack and the supersampling mean both take it in (render/context.js jitters its camera too).
  *
- * In the sky view's real surroundings (`setMood`, render/scenery.js) an AirPass (render/air.js) adds contact
+ * In the sky view's real surroundings (`setMood`, render/scenery.js, which brings its code) an AirPass (render/air.js) adds contact
  * occlusion, screen-space reflections and light shafts right after the scene, the bloom softens and the
  * final pass grades the picture by the hour. Falling rain (`setRain`, render/rainfall.js) comes after both history passes, over
  * a picture that stays as it is: `renderRain()` draws the drops and the final pass alone over it once more.
@@ -19,9 +19,9 @@
  * The bloom input and the final pass scrub NaN/Inf (`pcFinite`), so one bad scene pixel stays
  * one pixel instead of being blurred into a screen-sized black block.
  *
- * The scene is drawn into one multisampled target; the AirPass then lays it into the composer's second
- * buffer, a plain one without depth or samples, and every later pass works there in place (`needsSwap`
- * false). Drawn back into the multisampled target instead, each of them would cost another resolve of
+ * The scene is drawn into one multisampled target; where there is air, the AirPass lays it into the composer's second
+ * buffer, a plain one without depth or samples. The passes after it only read: the bloom hands its light to the final pass
+ * (`uGlow`), the mean, the stack and the rain stand in targets of their own. Drawn back into the multisampled target, each of them would cost another resolve of
  * colour and depth, a quarter of the frame on an integrated GPU. Without MSAA there is nothing to
  * resolve: the second buffer is then allocated only once the surroundings' air needs it.
  *
@@ -37,7 +37,6 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { FINITE_CHUNK } from './shaders/common.glsl.js';
 import { AccumPass } from './accum.js';
 import { SupersamplePass } from './supersample.js';
-import { AirPass } from './air.js';
 import { FILM_CHUNK, CREAM_CHUNK } from './film.js';
 
 /** Accumulated samples after which the final pass's FXAA steps aside (the mean is already smooth). */
@@ -139,6 +138,8 @@ vec3 pcFxaa(vec3 hdrM, vec2 uv, vec2 px) {
 const FINAL_FRAG = /* glsl */ `
 ${FINITE_CHUNK}
 uniform sampler2D tDiffuse;
+uniform sampler2D tGlow;    // the bloom, as bright as uGlow says
+uniform float uGlow;
 uniform vec2 uResolution;
 uniform float uVignette;
 uniform float uDither;
@@ -152,6 +153,7 @@ uniform vec3 uTone;         // the weather's: how light, how hard, how dark towa
 uniform float uNoon;
 varying vec2 vUv;
 ${FXAA_CHUNK}
+// STEP_CHUNK
 float ign(vec2 p) {
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
@@ -171,6 +173,14 @@ void main() {
     #ifdef PC_FXAA
     if (uFxaa > 0.5) c = pcFxaa(c, vUv, 1.0 / max(uResolution, vec2(1.0)));
     #endif
+    #ifdef STEP
+    c = streaked(c, vUv);
+    #endif
+    vec4 glow = texture2D(tGlow, vUv);
+    c += glow.rgb * (glow.a * uGlow);
+    #ifdef STEP
+    c = ringed(c, vUv);
+    #endif
     if (uScotopic > 0.0) {
         float s = uScotopic * (1.0 - smoothstep(0.03, 0.4, dot(c, vec3(0.2126, 0.7152, 0.0722))));
         c = mix(c, dot(c, vec3(0.06, 0.56, 0.38)) * vec3(0.86, 1.0, 1.40), s);
@@ -188,11 +198,22 @@ void main() {
         c = mix(c, g, uMood);
     }
     c *= 1.0 - min(uVignette + (0.22 + uTone.z) * uMood, 0.92) * smoothstep(0.30 - 0.30 * uTone.z, 1.0, r);
+    // Backwards through ACES and forwards again is the film itself, but for bright and deep colours, which it softens to what a screen can show:
+    // most of a picture (test/render.air.test.mjs) is spared the way.
+    bool there = false;
+    vec3 film = vec3(0.0);
     #ifdef TONE_MAPPING
-    if (uMood > 0.0) c = mix(c, beforeAces(filmOf(c * toneMappingExposure)) / max(toneMappingExposure, 1e-3), uMood);
+    if (uMood > 0.0) {
+        film = filmOf(c * toneMappingExposure);
+        float most = max(max(film.r, film.g), film.b);
+        there = uMood >= 1.0 && min(min(film.r, film.g), film.b) >= most * max(0.065, 1.7 * most - 0.7);
+        if (!there) c = mix(c, beforeAces(film) / max(toneMappingExposure, 1e-3), uMood);
+    }
     #endif
-    gl_FragColor = vec4(max(c, vec3(0.0)), 1.0);
-    #include <tonemapping_fragment>
+    gl_FragColor = vec4(there ? film : max(c, vec3(0.0)), 1.0);
+    if (!there) {
+        #include <tonemapping_fragment>
+    }
     #include <colorspace_fragment>
     gl_FragColor.rgb += (ign(gl_FragCoord.xy) - 0.5) * uDither * (1.0 + 5.0 * uMood);   // a little film grain
 }
@@ -205,22 +226,22 @@ void main() {
  * @param {boolean} on
  */
 function setFxaa(pass, on) {
-    const m = pass?.material;
-    if (!m || m.name !== 'FinalPass') return;
-    if (('PC_FXAA' in m.defines) === on) return;
-    if (on) m.defines.PC_FXAA = '';
-    else delete m.defines.PC_FXAA;
-    m.needsUpdate = true;
+    for (const m of pass?.plain ? [pass.plain, pass.step] : []) {
+        if (!m) continue;
+        if (('PC_FXAA' in m.defines) === on) continue;
+        if (on) m.defines.PC_FXAA = '';
+        else delete m.defines.PC_FXAA;
+        m.needsUpdate = true;
+    }
 }
 
 /** @param {boolean} fxaa */
 function createFinalPass(fxaa) {
-    const material = new THREE.ShaderMaterial({
-        name: 'FinalPass',
-        defines: fxaa ? { PC_FXAA: '' } : {},
-        uniforms: {
+    const make = (name, uniforms, defines, fragmentShader = FINAL_FRAG) => new THREE.ShaderMaterial({ name, defines, uniforms, vertexShader: FINAL_VERT, fragmentShader, depthTest: false, depthWrite: false });
+    const material = make('FinalPass', {
             tDiffuse: { value: null },
             tDepth: { value: null },
+            tGlow: { value: null }, uGlow: { value: 0 },
             uFxaa: { value: 1 },
             uResolution: { value: new THREE.Vector2(1, 1) },
             uVignette: { value: 0.12 },
@@ -233,14 +254,19 @@ function createFinalPass(fxaa) {
             uSat: { value: 1 },
             uTone: { value: new THREE.Vector3(1, 1, 0) },
             uNoon: { value: 0 },
-        },
-        vertexShader: FINAL_VERT,
-        fragmentShader: FINAL_FRAG,
-        depthTest: false,
-        depthWrite: false,
-    });
+    }, fxaa ? { PC_FXAA: '' } : {});
     const pass = new ShaderPass(material);
     pass.needsSwap = false;
+    pass.plain = material;
+    /** The same with what a step lays over the picture (render/steps.js `over`: shaders/step.glsl.js); drawn only then, and only where that is. */
+    pass.step = null;
+    pass.walks = (over) => {
+        if (pass.step || !over) return;
+        const V4 = () => new THREE.Vector4(), some = () => ({ value: Array.from({ length: over.rings }, V4) });
+        Object.assign(material.uniforms, { uStepP: { value: V4() }, uStreak: { value: V4() }, uRingC: some(), uRingN: some(), uRingY: some(), uRingK: some() });
+        pass.step = make('FinalPass.step', material.uniforms, { ...material.defines, STEP: '' }, FINAL_FRAG.replace('// STEP_CHUNK', () => over.glsl));
+    };
+    pass.dispose = () => { pass.plain.dispose(); pass.step?.dispose(); };
     return pass;
 }
 
@@ -293,6 +319,39 @@ function sanitizeBloomInput(pass) {
     m.fragmentShader = FINITE_CHUNK + m.fragmentShader.replace(from,
         `vec4 texel = min( pcFinite( texture2D( tDiffuse, vUv ) ), vec4( ${BLOOM_INPUT_MAX.toFixed(1)} ) );`);
     m.needsUpdate = true;
+}
+
+function draw(renderer, pass, material, target) {
+    pass.fsQuad.material = material;
+    renderer.setRenderTarget(target);
+    pass.fsQuad.render(renderer);
+}
+/**
+ * UnrealBloomPass's render without what this chain has no use for: nothing is cleared that is then drawn over whole, and the light stays in
+ * renderTargetsHorizontal[0], for the final pass to add (tGlow) instead of a pass over the whole picture.
+ */
+function renderBloom(renderer, _writeBuffer, readBuffer) {
+    const auto = renderer.autoClear, u = this.highPassUniforms, c = this.compositeMaterial.uniforms;
+    renderer.autoClear = false;
+    u.tDiffuse.value = readBuffer.texture;
+    u.luminosityThreshold.value = this.threshold;
+    draw(renderer, this, this.materialHighPassFilter, this.renderTargetBright);
+    let from = this.renderTargetBright;
+    for (let i = 0; i < this.nMips; i++) {
+        const m = this.separableBlurMaterials[i], h = this.renderTargetsHorizontal[i], v = this.renderTargetsVertical[i];
+        m.uniforms.colorTexture.value = from.texture;
+        m.uniforms.direction.value = UnrealBloomPass.BlurDirectionX;
+        draw(renderer, this, m, h);
+        m.uniforms.colorTexture.value = h.texture;
+        m.uniforms.direction.value = UnrealBloomPass.BlurDirectionY;
+        draw(renderer, this, m, v);
+        from = v;
+    }
+    c.bloomStrength.value = this.strength;
+    c.bloomRadius.value = this.radius;
+    c.bloomTintColors.value = this.bloomTintColors;
+    draw(renderer, this, this.compositeMaterial, this.renderTargetsHorizontal[0]);
+    renderer.autoClear = auto;
 }
 
 /** The bloom mips' resolution relative to the drawing buffer (TierCfg bloom.scale, 0.1…1). */
@@ -365,11 +424,13 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
     let accumPass = null;
     /** @type {SupersamplePass|null} */
     let ssPass = null;
-    /** @type {AirPass|null} */
-    let airPass = null;
+    /** The air's pass (render/air.js) and its class, which comes with the first surroundings (`mood.Air`): opening the page takes neither. */
+    let airPass = null, Air = null;
     let tierName = '';
     /** The surroundings' air and grade (setMood), read each frame; null: none. */
     let mood = null;
+    /** What lies over the finished picture while somebody walks (setOver), or null; `shows`: the projection's own offset where it is to be seen now. */
+    let over = null, shows = null, stands = false;
     /** The falling rain (setRain; its pass is `rain.pass`), or null. */
     let rain = null;
     const overlayPass = new OverlayPass();
@@ -399,8 +460,12 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
         if (pass.highPassUniforms?.smoothWidth) pass.highPassUniforms.smoothWidth.value = 0.5;
         sanitizeBloomInput(pass);
         roundBloomKernels(pass);
-        // (Its own buffers are always half floats, which a few devices cannot draw into.)
-        if (!hdr) for (const t of [pass.renderTargetBright, ...pass.renderTargetsHorizontal, ...pass.renderTargetsVertical]) t.texture.type = THREE.UnsignedByteType;
+        for (const t of [pass.renderTargetBright, ...pass.renderTargetsHorizontal, ...pass.renderTargetsVertical]) {
+            t.depthBuffer = false;
+            // (Its own buffers are always half floats, which a few devices cannot draw into.)
+            if (!hdr) t.texture.type = THREE.UnsignedByteType;
+        }
+        for (const m of [pass.materialHighPassFilter, ...pass.separableBlurMaterials, pass.compositeMaterial]) m.depthTest = m.depthWrite = false;
         // The composer hands passes full drawing-buffer sizes; run the bloom mips at `pcScale`.
         const baseSetSize = pass.setSize.bind(pass);
         pass.setSize = (pw, ph) => baseSetSize(Math.max(2, Math.round(pw * pass.pcScale)), Math.max(2, Math.round(ph * pass.pcScale)));
@@ -414,7 +479,7 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
     }
 
     function makeFinal(final) {
-        if (final) return createFinalPass(wantFxaa());
+        if (final) { const p = createFinalPass(wantFxaa()); p.walks(over); return p; }
         const p = new OutputPass();
         p.needsSwap = false;
         return p;
@@ -426,6 +491,8 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
     /** Rebuilds the pass list from the current settings (only on tier changes). */
     function rebuildPasses() {
         composer.passes.length = 0;
+        for (const p of [ssPass, accumPass]) if (p) p.composer = composer;
+        if (bloomPass) bloomPass.render = useFinal ? renderBloom : UnrealBloomPass.prototype.render;
         composer.addPass(renderPass);
         // The orrery over the scene, before either history pass (and the bloom) takes the frame in.
         if (overlayPass.overlay) composer.addPass(overlayPass);
@@ -448,7 +515,24 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
         applySize();
     }
 
+    /** How many parts of the picture have rings in them, once the final pass knows where. */
+    const aimed = () => (shows && over && finalPass?.step && composer.renderTarget2.depthTexture ? over.aim(camera, w, h, finalPass.uniforms, shows[0], shows[1]) : 0);
+    /** The final pass once more, only in those parts. */
+    function drawRings(n) {
+        const auto = renderer.autoClear;
+        renderer.autoClear = false;
+        renderer.setRenderTarget(null);
+        renderer.setScissorTest(true);
+        finalPass.material = finalPass.step;
+        for (let i = 0; i < n; i++) { const r = over.rects[i]; renderer.setScissor(r[0], r[1], r[2], r[3]); finalPass.fsQuad.material = finalPass.step; finalPass.fsQuad.render(renderer); }
+        finalPass.material = finalPass.plain;
+        renderer.setScissorTest(false);
+        renderer.setScissor(0, 0, w, h);
+        renderer.autoClear = auto;
+    }
+
     function applySize() {
+        stands = false;
         composer.setPixelRatio(dpr);
         composer.setSize(w, h);
         if (finalPass?.uniforms?.uResolution) finalPass.uniforms.uResolution.value.set(w * dpr, h * dpr);
@@ -457,8 +541,7 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
     /** The air pass of a tier: its sample counts are defines, so another tier gets another pass. */
     function makeAir(name) {
         airPass?.dispose();
-        airPass = name !== 'low' ? new AirPass(hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, name) : null;
-        if (airPass) airPass.settle = Math.min(msaa, maxSamples) > 0;
+        airPass = Air && name !== 'low' ? new Air(hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, name) : null;
     }
 
     /** The composer's buffers: the scene's own (read first) and the plain one the passes work in. */
@@ -534,14 +617,24 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             }
             if (fxaa) fxaa.value = ssPass?.enabled && ssPass.samples + 1 >= SS_NO_FXAA_SAMPLES ? 0 : 1;
             if (rain?.pass.target && !rain.pass.enabled) rain.pass.release();
+            if (useFinal) {
+                finalPass.uniforms.tGlow.value = bloomPass?.renderTargetsHorizontal[0].texture ?? null;
+                finalPass.uniforms.uGlow.value = bloomPass ? 1 : 0;
+            }
+            // Only the air and the rain ask how far things are: the depth's samples are not settled for nobody.
+            const n = aimed(), fast = n >= 0 && !!shows && over?.streaks > 0 && !!finalPass?.step;
+            composer.renderTarget2.resolveDepthBuffer = !!airPass?.enabled || !!rain?.pass.enabled || n > 0;
             firstBuffers();
+            if (fast) finalPass.material = finalPass.step;
             composer.render(0);
+            if (fast) finalPass.material = finalPass.plain; else if (n > 0) drawRings(n);
+            stands = true;
         },
         /**
          * Between two frames of the scene: the rain as it has fallen since, over the picture that stands.
          * @returns {boolean} false: it does not rain, or that picture is gone
          */
-        renderRain() {
+        renderRain(withOver = false) {
             const p = rain?.pass;
             if (!p?.enabled || !p.from || p.composer !== composer) return false;
             // (Lightning takes its bloom along as it fades: that one is made anew.)
@@ -550,10 +643,25 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             p.render(renderer, null, p.from);
             p.glow = null;
             if (fades) bloomPass.render(renderer, null, p.target, 0, false);
+            if (useFinal) finalPass.uniforms.uGlow.value = fades ? 1 : 0;       // (else it is in the picture already)
             finalPass.render(renderer, null, p.target, 0, false);
+            const n = withOver ? aimed() : 0;
+            if (n > 0) drawRings(n);
             renderer.setRenderTarget(null);
             return true;
         },
+        /** The picture as it stands, with the rings where they are now. @returns {boolean} false: it is gone */
+        renderOver() {
+            if (!stands || !useFinal || !shows) return false;
+            finalPass.render(renderer, null, composer.readBuffer, 0, false);
+            const n = aimed();
+            if (n > 0) drawRings(n);
+            renderer.setRenderTarget(null);
+            return true;
+        },
+        setOver(o) { over = o; if (useFinal) finalPass.walks(o); },
+        /** Where it is to be seen: the camera's own offset (without a jitter), or null. */
+        set shows(v) { shows = v; },
         /** The falling rain (render/rainfall.js), or null. */
         setRain(r) {
             rain?.pass.release();
@@ -579,7 +687,13 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
          * @param {number} s 0…1
          */
         /** The real surroundings' air and grade (render/scenery.js `mood`; the object is kept and read each frame). */
-        setMood(m) { mood = m; },
+        setMood(m) {
+            mood = m;
+            if (!m?.Air || m.Air === Air) return;
+            Air = m.Air;
+            makeAir(tierName);
+            rebuildPasses();
+        },
         setVision(s) {
             vision = Number.isFinite(s) ? Math.min(1, Math.max(0, s)) : 0;
             if (finalPass?.uniforms?.uScotopic) finalPass.uniforms.uScotopic.value = vision;
@@ -657,7 +771,6 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             if (nextMsaa !== msaa) {
                 msaa = nextMsaa;
                 setBuffers(makeTarget(msaa));
-                if (airPass) airPass.settle = Math.min(msaa, maxSamples) > 0;
             }
             if (!bloomEquals(bloomCfg, nextBloom)) {
                 if (bloomPass && nextBloom) {
@@ -711,9 +824,11 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             if (rains()) for (const m of rain.pass.materials) out.push(m, false);
             if (bloomPass) {
                 for (const m of [bloomPass.materialHighPassFilter, ...bloomPass.separableBlurMaterials,
-                    bloomPass.compositeMaterial, bloomPass.blendMaterial]) if (m) out.push(m, false);
+                    bloomPass.compositeMaterial, useFinal ? null : bloomPass.blendMaterial]) if (m) out.push(m, false);
             }
-            if (useFinal && finalPass?.material) out.push(finalPass.material, true);
+            if (useFinal && finalPass?.material) out.push(finalPass.plain, true);
+            // (Only where somebody can walk: the page opens without it.)
+            if (finalPass?.step) out.push(finalPass.step, true);
             return out;
         },
         /** The HDR target the scene is rendered into (used to compile matching shader variants). */

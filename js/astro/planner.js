@@ -19,9 +19,8 @@
  * Pure: no DOM, no three.js; astronomy-engine only through ./ae.js.
  * @module astro/planner
  */
-import { AE } from './ae.js';
+import { AE, aeObserverOf } from './ae.js';
 import { bodyById } from './bodies.js';
-import { aeObserverOf } from './almanac.js';
 
 const DAY_MS = 86400000;
 const DEG = Math.PI / 180;

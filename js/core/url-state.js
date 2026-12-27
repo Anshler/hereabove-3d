@@ -25,6 +25,10 @@
 // keeps it. `up` is the sky view's eye height in metres (1.7–400), written in sky view above 2.2 m.
 // `wx` is imagined weather (core/weather-taste.js TASTES): in the address bar while it is on screen, so that a reload keeps it;
 // the Share menu's plain link leaves it out, 'Share link with this weather' has it.
+// `spot=1`: somebody has stepped to this very spot (geo/stepping.js), and `loc` has six decimals (0.1 m): the sky view opens exactly
+// there (observer.spot), not at the finest spot near by, as it does without it. In its stead stands where his walk began (observer.home:
+// `lat,lon`, or `lat,lon,az,side` where that was a street): the tree, the lamp and the open view that were made for him there are found
+// where he left them, and none is made for whoever opens the link.
 //
 // parseHash never throws: values are validated, clamped (time, elevation, camera) or dropped, and
 // every key that was present but not usable as written is listed in `invalid` (for the
@@ -51,7 +55,7 @@ export const LAYER_CODES = Object.freeze([
 ].map((pair) => Object.freeze(pair)));
 const LAYER_BY_CODE = new Map(LAYER_CODES);
 const KNOWN_KEYS = new Set(['loc', 'n', 'cc', 'tz', 'el', 't', 'r', 'p', 'view', 'lock', 'sel', 'ly', 'q', 'sky', 'au', 'cam', 'trk', 'vt', 'intro', 'debug', 'tour', 'tab',
-    'loc2', 'n2', 'tz2', 'host', 'hloc', 'lang', 'up', 'wx']);
+    'spot', 'loc2', 'n2', 'tz2', 'host', 'hloc', 'lang', 'up', 'wx']);
 const MAX_HASH_LEN = 4096;
 const NAME_MAX = 80;
 const ELEV_MIN = -500, ELEV_MAX = 9000;
@@ -279,7 +283,21 @@ function readParams(hash, invalid) {
     return params;
 }
 
-/** loc + n/cc/tz/el → Observer-shaped object (source 'url'), or undefined. */
+/** So far (degrees) from where it began a walk is still one. */
+const WALK_DEG = 0.3;
+/**
+ * Where a walk began (geo/scenery.js site.home) as an observer and an address keep it: the spot, and where it was in a street the way that runs (degrees) and on which side of it one stood.
+ * @param {any} home @param {number} latDeg @param {number} lonDeg where he is now
+ * @returns {{lat:number, lon:number, az:number|null, side:number|null}|null} null: nowhere near
+ */
+export function homeNear(home, latDeg, lonDeg) {
+    const lat = Number(home?.lat ?? NaN), lon = Number(home?.lon ?? NaN), round = (v, d) => Math.round(v * d) / d;
+    if (!(Math.abs(lat - latDeg) < WALK_DEG && Math.abs(wrapLon(lon - lonDeg)) < WALK_DEG)) return null;
+    const street = Number.isFinite(home.az) && Math.abs(home.side) === 1;
+    return { lat: round(lat, 1e6), lon: round(wrapLon(lon), 1e6), az: street ? round(home.az, 100) : null, side: street ? home.side : null };
+}
+
+/** loc + n/cc/tz/el/spot → Observer-shaped object (source 'url'), or undefined. */
 function parseObserver(params, invalid) {
     if (!params.has('loc')) return undefined;
     const parts = params.get('loc').split(',');
@@ -312,9 +330,12 @@ function parseObserver(params, invalid) {
             invalid.push('el');
         }
     }
+    const spot = params.get('spot'), began = spot?.includes(',') ? spot.split(',').map((v) => strictNum(v)) : [], exact = spot === '1' || ((began.length === 2 || began.length === 4) && began.every(Number.isFinite));
+    const home = exact ? homeNear({ lat: began[0], lon: began[1], az: began[2], side: began[3] }, lat, lon) : null;
+    if (params.has('spot') && !exact && spot !== '0') invalid.push('spot');
     return {
         latDeg: lat, lonDeg: wrapLon(lon), elevM, name, country: '', cc, tz,
-        tzApprox: tz ? /^Etc\//i.test(tz) : false, source: 'url',
+        tzApprox: tz ? /^Etc\//i.test(tz) : false, source: 'url', ...(exact && { spot: true }), ...(home && { home }),
     };
 }
 
@@ -534,7 +555,11 @@ export function serializeHash({ state, clock, cam, extra } = {}) {
         const s = state ?? {};
         const o = s.observer;
         if (o && Number.isFinite(o.latDeg) && Number.isFinite(o.lonDeg) && Math.abs(o.latDeg) <= 90) {
-            parts.push(`loc=${fmtNum(o.latDeg, 4)},${fmtNum(wrapLon(o.lonDeg), 4)}`);
+            const spot = /** @type {any} */ (o).spot === true, digits = spot ? 6 : 4;
+            parts.push(`loc=${fmtNum(o.latDeg, digits)},${fmtNum(wrapLon(o.lonDeg), digits)}`);
+            const home = spot ? homeNear(/** @type {any} */ (o).home, o.latDeg, o.lonDeg) : null;
+            if (home) parts.push(`spot=${fmtNum(home.lat, 6)},${fmtNum(home.lon, 6)}${home.az === null ? '' : `,${fmtNum(home.az, 2)},${home.side}`}`);
+            else if (spot) parts.push('spot=1');
             const name = typeof o.name === 'string' ? cleanName(o.name) : '';
             if (name) parts.push(`n=${enc(name)}`);
             const cc = /** @type {any} */ (o).cc;
@@ -610,6 +635,9 @@ function readLocationHash(loc) {
  * from the original link is preserved. When the user edits the hash by hand (hashchange),
  * `onExternalChange(parseHash(hash))` is called so the integrator can apply it.
  *
+ * On a walk (the observer's source 'step', app/step.js) the browser's Back leads to where it began, with the time and look
+ * it was left with there: one entry for all its steps (for each kilometre of them), however many.
+ *
  * While `suspended()` is true (a guided tour plays) nothing is written; the first write after it
  * compares against the address bar itself, so a `tour=` link is replaced by the restored state.
  *
@@ -635,8 +663,7 @@ export function bindUrl({ win, store, clock, getCam, onExternalChange, minInterv
             return null;
         }
     };
-    const build = () => {
-        const state = store?.get?.();
+    const build = (state = store?.get?.()) => {
         extra.wx = state ? imaginedWeather(state) : undefined;
         return serializeHash({ state, clock, cam: readCam(), extra });
     };
@@ -692,8 +719,24 @@ export function bindUrl({ win, store, clock, getCam, onExternalChange, minInterv
         timer = setTimeout(write, wait);
     }
 
+    /** A walk has begun: what is written so far stays behind as the place `prev`, and its steps are written over a new entry. */
+    function setOut(prev) {
+        if (disposed || isSuspended() || typeof hist.pushState !== 'function') return;
+        const from = build({ ...store.get(), observer: prev }), to = build();
+        try {
+            hist.replaceState(hist.state ?? null, '', from);
+            last = from;
+            hist.pushState(null, '', to);
+            last = to;
+            lastWriteAt = Date.now();
+        } catch {
+            // Rate-limited: this walk goes without; its place is written as any other.
+        }
+    }
+
     const offs = [];
     if (store?.subscribe) {
+        offs.push(store.subscribe((s) => s.observer, (o, prev, _st, source) => { if (source === 'step' && o.from === prev) setOut(prev); }));
         for (const sel of [(s) => s.observer, (s) => s.observer2, (s) => s.host, (s) => s.selection, (s) => s.view, (s) => s.layers, (s) => s.quality?.setting,
             (s) => s.display?.skyDark, (s) => s.display?.aurora]) {
             offs.push(store.subscribe(sel, schedule));

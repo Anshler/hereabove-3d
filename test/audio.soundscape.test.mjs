@@ -1,7 +1,7 @@
 // The place's sound (js/audio/soundscape.js): which voices belong to which moment, and music that keeps still.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSoundscape, mixFor, nextNote, thunderOf } from '../js/audio/soundscape.js';
+import { createSoundscape, mixFor, nextNote, thunderOf, STEP_AIR } from '../js/audio/soundscape.js';
 
 const near = (a, b, e, m) => assert.ok(Math.abs(a - b) <= e, `${m}: ${a} against ${b}`);
 
@@ -103,5 +103,25 @@ test('switched off while it was still starting, it stays silent', async () => {
     assert.equal(s.on, false);
     assert.equal(await s.start(), true);
     assert.equal(s.on, true);
+    s.dispose();
+});
+
+test('a step: the air leans in, passes and lets go, a single note where one arrives, and nothing at all when the sound is off', async () => {
+    let ctx;
+    const s = createSoundscape({ Ctx: class extends Ctx { constructor() { super(); ctx = this; } } });
+    sources = [];
+    s.step('charge');
+    assert.equal(sources.length, 0, 'not asked for');
+    s.setMusic(false);
+    await s.start();
+    const of = (...phases) => { sources = []; for (const p of phases) s.step(p); return sources.length; };
+    assert.equal(of('go', 'there'), 0, 'only what has begun');
+    assert.equal(of('charge', 'go', 'there'), 1, 'one breath of air');
+    assert.ok(sources.every((n) => heard(n, ctx.destination)));
+    assert.equal(of('charge', 'off'), 1);
+    s.setMusic(true);
+    assert.equal(of('charge', 'off'), 1, 'called off: no note');
+    assert.equal(of('charge', 'go', 'there'), 1 + 5, 'the five partials of one note');
+    assert.ok(STEP_AIR.go[0] <= 0.3 && STEP_AIR.charge[0] < STEP_AIR.go[0] && !STEP_AIR.there[0] && !STEP_AIR.off[0]);
     s.dispose();
 });

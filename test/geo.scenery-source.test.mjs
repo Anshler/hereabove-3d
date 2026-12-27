@@ -4,7 +4,7 @@ import { test, mock, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { tiff } from './fixtures/tiff.mjs';
 import { s2Token, utm } from '../js/geo/cog.js';
-import { createLoader, HEIGHT_STEP, HEIGHTS_YEAR, NoTile } from '../js/geo/scenery-source.js';
+import { createLoader, HEIGHT_STEP, HEIGHTS_YEAR, NoTile, forgetHeights } from '../js/geo/scenery-source.js';
 
 const calls = [];
 let answer = null;
@@ -176,14 +176,17 @@ test('heights: outside the dataset nobody answers for long, and it is remembered
 
 test('heights: the one file out of a region that covers the place is found, though others are gone; if it is the one gone, that is an error', async () => {
     const files = [{ name: name('far'), x: E + 5000, y: N, value: () => 9 }, { name: name('gone'), x: E - 9000, y: N, value: () => 9 }, { name: name('here'), x: E - 600, y: N + 600, value: (e, n) => (e > E && n > N ? 30 : 8) }];
+    forgetHeights();
     answer = shelf(files, { dead: [name('gone')] });
     const g = await createLoader().heights(...LAGOS);
     assert.deepEqual([g.zone, g.south, g.m], [31, false, 4]);
     assert.deepEqual([seenAt(g, 100, 100), seenAt(g, -100, 100), seenAt(g, 100, -100)], [30, 8, 8].map((v) => Math.round(v / HEIGHT_STEP)));
+    forgetHeights();
     answer = shelf(files, { dead: [name('here')] });
     const l = createLoader();
     await assert.rejects(l.heights(...LAGOS), /HTTP 404/);
     assert.equal(l.used.tall.none, 0, 'a file that is not there is no answer that nothing stands there');
+    forgetHeights();
     answer = shelf(files.slice(0, 1));
     assert.equal(await createLoader().heights(...LAGOS), null);
 });
@@ -191,11 +194,26 @@ test('heights: the one file out of a region that covers the place is found, thou
 test('heights: a listed city needs no search, its files are joined at their edges, and one filed in the next zone is found', async () => {
     const west = { name: name('west'), x: E - 1024 + 200, y: N + 600, value: (e) => (e > E + 180 ? 0 : 12) }, east = { name: name('east', '103bd'), x: E + 200, y: N + 600, value: () => 24 };
     const index = [[region, 31, 0, [['west', west.x, west.y]]], ['103bd', 31, 0, [['east', east.x, east.y], ['off', E + 5000, N]]], ['103bf', 32, 0, [['other', 1, 1]]]];
+    forgetHeights();
     answer = shelf([west, east], { index });
     const g = await createLoader().heights(...LAGOS);
     assert.ok(!calls.some(([u]) => String(u).includes('prefix=')), 'no search');
     assert.deepEqual([seenAt(g, 0, 0), seenAt(g, 300, 0), seenAt(g, 500, 300)], [12, 24, 24].map((v) => Math.round(v / HEIGHT_STEP)));
+    forgetHeights();
     answer = shelf([west, east], { index, dead: [east.name] });
     const half = await createLoader().heights(...LAGOS);
     assert.deepEqual([seenAt(half, 0, 0), seenAt(half, 300, 0)], [Math.round(12 / HEIGHT_STEP), 255], 'what lies beyond the edge is unknown then');
+});
+
+test('heights: a place a few steps away reads the same parts of the files, and none of them again', async () => {
+    forgetHeights();
+    const w = { name: name('west'), x: E - 512, y: N + 512, value: (e, n) => (e > E && n > N ? 30 : 8) };
+    answer = shelf([w]);
+    await createLoader().heights(...LAGOS);
+    calls.length = 0;
+    const near = await createLoader().heights(LAGOS[0] + 0.001, LAGOS[1]);
+    assert.equal(calls.filter(([u]) => String(u).includes('googleapis')).length, 0, 'nothing is asked for');
+    forgetHeights();
+    const anew = await createLoader().heights(LAGOS[0] + 0.0010001, LAGOS[1]);
+    assert.deepEqual(near.data, anew.data, 'and it is what a first visit gets');
 });

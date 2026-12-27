@@ -5,6 +5,10 @@ import { readFileSync } from 'node:fs';
 import { windSea, swellAt, depthAt, breaksAt, arrival, runUp, seaState, trainOf, fetchByte, fetchM, FETCH_N, WINDS, SWELLS, TRAINS_MOST } from '../js/geo/waves.js';
 import { coastOf, waterMesh, shoreTexels, laceTile, SHORE_N, SHORE_M, SHORE_WARP, WORTH } from '../js/geo/surf.js';
 import { fillRings, boxBlur, toHalf, openWater, buildSite, tilePlan, firstTiles, SECTORS } from '../js/geo/scenery.js';
+import { anchorOf } from '../js/geo/anchor.js';
+import * as surf from '../js/geo/surf.js';
+import { offsetToLatLon } from '../js/geo/stepping.js';
+import { madePlace } from './helpers/made-place.mjs';
 import { soundScene } from '../js/app/sound.js';
 import { mixFor } from '../js/audio/soundscape.js';
 
@@ -57,9 +61,9 @@ test('the trains out at sea: 1.56 T² long, 1.56 T fast, with the wind, and toge
 });
 
 /** A shore along y = 0, the sea to the south, 5 km of map; past it the sea goes on south, `land` says where it is dry. */
-function site({ water = [Object.assign([box(-3000, -3000, 3000, 0)], { cls: 'ocean' })], shore = [[-3000, 0, 3000, 0]], sand = [[box(-900, 0, 900, 60)]], roads = [], buildings = [], dry = (e, n) => n > 0, high = 8, lat = 40, lon = -30, was, first } = {}) {
+function site({ water = [Object.assign([box(-3000, -3000, 3000, 0)], { cls: 'ocean' })], shore = [[-3000, 0, 3000, 0]], sand = [[box(-900, 0, 900, 60)]], roads = [], buildings = [], dry = (e, n) => n > 0, high = 8, lat = 40, lon = -30, was, first, w } = {}) {
     return coastOf({
-        map: { water, shore, sand, rock: [], roads, buildings }, was, first, elev: (e, n) => (dry(e, n) ? high : 0), colour: (e, n, c) => { const d = dry(e, n); c[0] = d ? 90 : 20; c[1] = d ? 110 : 50; c[2] = d ? 60 : 90; },
+        map: { water, shore, sand, rock: [], roads, buildings }, was, first, w, elev: (e, n) => (dry(e, n) ? high : 0), colour: (e, n, c) => { const d = dry(e, n); c[0] = d ? 90 : 20; c[1] = d ? 110 : 50; c[2] = d ? 60 : 90; },
         rect: [-3000, -3000, 3000, 3000], fill: fillRings, blur: boxBlur, lat, lon,
     });
 }
@@ -123,6 +127,27 @@ test('waves worth the name: a basin beside an open shore keeps its ground, its q
     assert.equal(site(lake(600)), null, 'a narrow lake');
     const w = [4000, 6000, 9000, 14000, 2e4, 3e4, 5e4, 8e4].find((x) => site({ ...lake(x), water: [Object.assign([box(-3000, -3000, 3000, 0)], { cls: 'lake' })] }));
     assert.ok(w > 4000 && w <= 5e4, `a great one: ${w} m`);
+});
+
+test('a sea does not come and go with a step: its cells lie on the map, and whether waves come is asked where one arrives and a good way off', async () => {
+    const MPP = Math.cos(40 * Math.PI / 180) * 2 * Math.PI * 6378137, move = (r, x, y) => r.map((v, i) => v - (i % 2 ? y : x)), mole = MOLE();
+    const from = (x, y) => site({ sand: [], w: anchorOf({ cx: (1e6 + x) / MPP, cy: (4e6 - y) / MPP, mpp: MPP }, 40, -x, -y), water: mole.water.map((q) => Object.assign([move(q[0], x, y)], { cls: 'ocean' })), shore: mole.shore.map((r) => move(r, x, y)), dry: (e, n) => mole.dry(e + x, n + y) });
+    const sea = (c) => seaState(c, { windMs: 8, windDeg: 200 }, swellAt(40, -30, 0), new Uint8Array(4 * FETCH_N * FETCH_N)), a = from(200, 10), A = sea(a);
+    for (const [x, y] of [[222, 31], [263, -9]]) {
+        const b = from(x, y), B = sea(b);
+        near(B.hs, A.hs, 0.02 * A.hs, `${x}, ${y}: height`);
+        near(b.from, a.from, 4, 'the swell\'s way');
+        for (let e = -1200; e <= 1400; e += 50) for (let n = -1400; n <= 100; n += 50) near(b.open(e - x, n - y), a.open(e - 200, n - 10), 0.27, `${x}, ${y}: the sea's share at ${e}, ${n}`);
+    }
+    // Behind the mole, 464 m from the open shore on either side: none. A step brings that nearer than 400 m.
+    const lat = 40, lon = -30, tiles = madePlace(lat, lon, { sea: mole.water.map((q) => q[0]), up: (e, n) => (mole.dry(e, n) ? 8 : 0), seen: (e, n) => (mole.dry(e, n) ? [90, 110, 60] : [20, 50, 90]), streets: [{ cls: 'minor', pts: [-1500, 12, 1500, 12] }] });
+    const at = (x, y, home) => { const q = offsetToLatLon({ lat, lon }, x, y); return buildSite({ ...q, tier: 'low', ...tiles('low', q), surf, exact: true, home }); };
+    const home = at(-450, 12, null);
+    assert.equal(home.shore, false);
+    assert.equal(at(-350, 12, null).shore, true, 'he who arrives there has them');
+    const near1 = at(-350, 12, home.home), off = at(-180, 12, near1.home), back = at(-300, 12, off.home), again = at(-440, 12, back.home);
+    assert.deepEqual([near1.shore, off.shore, back.shore, again.shore], [false, true, true, true]);
+    assert.deepEqual([near1.home.judged, back.home.judged], [home.home.judged, off.home.judged], 'asked again only some 250 m on');
 });
 
 test('a bank or a quay goes down evenly to the line and into the water: no mesh, however coarse, makes steps of it', () => {
@@ -203,7 +228,7 @@ test('the shader and the numbers here are the same', async () => {
     assert.match(SEA_FRAG, /float a = smoothstep\(-0\.4, 0\.4, mix\(d, 1\.0, sand\)\) \* here\.z;/);
     assert.match(SEA_FRAG, /if \(white >= 0\.94\) white = 1\.0;/);
     // Rain draws rings and crowns on it, snow does not lie where the waves have been.
-    assert.match(SEA_FRAG, /vec3 g = rings\(p, uRain\.x, uRain\.y\)[\s\S]*?slope \+= g\.xy \* 0\.\d+;\s*drop = g\.z;/);
+    assert.match(SEA_FRAG, /vec3 g = rings\(p \+ uWalk, uRain\.x, uRain\.y\)[\s\S]*?slope \+= g\.xy \* 0\.\d+;\s*drop = g\.z;/);
     assert.match(SEA_FRAG, /if \(uSnow \* wet > 0\.01\)/);
     const lace = laceTile();
     assert.equal(lace.length, 2 * 256 * 256);
@@ -217,11 +242,11 @@ test('its code comes with the first shore, and it moves in real time only', () =
     assert.match(src('geo/scenery-worker.js'), /openWater\(plan\.vec\) \? import\('\.\/surf\.js'\)/);
     // It is sent for when the worker finds the shore; its programs are drawn once before the sea itself is, while the camera rests.
     assert.match(src('geo/scenery-worker.js'), /if \(c && tier !== 'low'\) postMessage\(\{ id, building: true, shore: true \}\)/);
-    assert.match(src('render/scenery.js'), /tide = \[\.\.\.s\.standIns\.map\([^\n]*speck\(o\)[^\n]*\(\) => \{\s*stage\.clear\(\);\s*group\.add\(\(sea = s\)\.object3d\);/);
+    assert.match(src('render/scenery.js'), /tide\.push\(\.\.\.s\.standIns\.map\([^\n]*speck\(o\)[^\n]*\(\) => \{\s*stage\.clear\(\);\s*group\.add\(\(sea = s\)\.object3d\);/);
     // Meanwhile it hears of the weather and of another quality like every other part.
     assert.match(src('render/scenery.js'), /const s = m\.createSea\(kit\);[^;]*parts\.push\(s\);\s*s\.setWeather\(weather\);[\s\S]*?await rc\.compile/);
     assert.match(src('render/scenery.js'), /look: Number\.isFinite\(site\.stand\[2\]\) \?/);
-    assert.match(src('render/scenery.js'), /if \(still \|\| \+\+waited > \d+\) tide\.shift\(\)\(\);/);
+    assert.match(src('render/scenery.js'), /if \(!waited \|\| waited >= REST_MS\) tide\.shift\(\)\(\);/);
     const sea = src('render/sea.js');
     assert.match(sea, /if \(!kit\.reducedMotion\) \{\s*u\.z = /);
     assert.doesNotMatch(sea, /simRate|Date\.now/);
@@ -231,7 +256,7 @@ test('its code comes with the first shore, and it moves in real time only', () =
 test('where the ground draws the sea it is one too: by the shore\'s own word, and by the same metres on every tier', () => {
     const src = (f) => readFileSync(new URL(`../js/${f}`, import.meta.url), 'utf8'), glsl = src('render/shaders/scenery.glsl.js'), js = src('render/scenery.js');
     assert.match(js, /uOpenSea\.value\.x = place\.shore && !\(sea && place\.coast\) \? 1 : 0;/);
-    assert.match(js, /uOpenSea\.value\.y = Math\.log2\(1200 \/ site\.far\.cell\);/);
+    assert.match(js, /farLod: Math\.log2\(1200 \/ site\.far\.cell\)[\s\S]*uOpenSea\.value\.y = p\.farLod;/);
     assert.match(glsl, /sea <= 0\.0 \|\| uOpenSea\.x > 0\.0 \? uOpenSea\.x : sea \* /);
     assert.doesNotMatch(glsl, /uCoverF, vP\.xy \/ uMapM\.z \+ 0\.5, \d/, 'no level of the far map by number: its texels are another size on every tier');
 });

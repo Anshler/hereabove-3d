@@ -424,6 +424,39 @@ test('bindUrl: running time and camera moves are picked up by the poll', (t) => 
     off();
 });
 
+test('bindUrl: a walk is one entry of the browser\'s history: Back leads to where it began, however many steps it had', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 7_000_000 });
+    const win = fakeWin(''), pushed = [];
+    win.history.pushState = (state, title, url) => { pushed.push(url); win.location.hash = url; };
+    const began = { latDeg: 21.0285, lonDeg: 105.8542, name: 'Hanoi', cc: 'VN', tz: 'Asia/Ho_Chi_Minh', source: 'city' };
+    const store = createStore({ observer: began, view: { mode: 'sky' } });
+    let held = false;
+    const off = bindUrl({ win, store, clock: null, suspended: () => held });
+    const step = (lat, from) => store.set({ observer: { latDeg: lat, spot: true, from } }, 'step');
+    const home = store.get().observer;
+    step(21.028635, home);
+    assert.equal(win.calls.length, 1, 'the clean address of a fresh visit now says where he stood');
+    assert.match(win.calls[0], /^#loc=21\.0285,105\.8542&n=Hanoi/);
+    assert.equal(pushed.length, 1);
+    assert.match(pushed[0], /^#loc=21\.028635,105\.8542&spot=1&n=Hanoi/);
+    for (let i = 2; i < 9; i++) { step(21.0285 + i * 1e-4, home); t.mock.timers.tick(600); }
+    assert.equal(pushed.length, 1, 'no flood');
+    assert.match(win.calls.at(-1), /^#loc=21\.0293,/);
+    // Another place, and a walk from there.
+    store.set({ observer: { ...began, latDeg: 48.8584, lonDeg: 2.2945, spot: false, from: null } }, 'actions');
+    t.mock.timers.tick(600);
+    assert.equal(pushed.length, 1, 'choosing a place writes over it, as before');
+    held = true;
+    step(48.8585, store.get().observer);
+    assert.equal(pushed.length, 1);
+    held = false;
+    step(48.8584, null);
+    step(48.8586, store.get().observer);
+    assert.equal(pushed.length, 2);
+    assert.match(win.calls.at(-1), /^#loc=48\.8584,2\.2945&spot=1/, 'back to the very spot');
+    off();
+});
+
 test('bindUrl: hashchange reports the parsed link; debug=1 is preserved; history errors are survivable', (t) => {
     t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 9_000_000 });
     const win = fakeWin('#debug=1');
@@ -702,4 +735,39 @@ test('bindUrl: the weather one chose stays in the address bar, and goes with it'
     t.mock.timers.tick(600);
     assert.doesNotMatch(win.location.hash, /wx=/, 'the globe shows no weather of its own');
     off();
+});
+
+test('spot=1: a link to the very spot somebody stepped to, to a tenth of a metre; older links are as they were', () => {
+    const at = { latDeg: 35.6594871, lonDeg: 139.7003964, elevM: 0, name: 'Shibuya', cc: 'JP', tz: 'Asia/Tokyo', source: 'click' }, state = (observer) => ({ ...DEFAULT_STATE, observer });
+    const hash = serializeHash({ state: state({ ...at, spot: true }) }), back = parseHash(hash);
+    assert.match(hash, /^#loc=35\.659487,139\.700396&spot=1&/);
+    assert.equal(back.observer.spot, true);
+    assert.ok(Math.abs(back.observer.latDeg - at.latDeg) < 6e-7 && Math.abs(back.observer.lonDeg - at.lonDeg) < 6e-7);
+    assert.equal(back.invalid, undefined);
+    assert.equal(serializeHash({ state: state(back.observer) }), hash, 'and round again');
+    const old = serializeHash({ state: state(at) });
+    assert.match(old, /^#loc=35\.6595,139\.7004&n=/);
+    for (const h of [old, '#loc=35.6595,139.7004', '#loc=35.6595,139.7004&spot=0']) { const o = parseHash(h); assert.ok(!('spot' in o.observer) && !o.invalid, h); }
+    assert.deepEqual(parseHash('#loc=35.6595,139.7004&spot=here').invalid, ['spot']);
+    assert.equal(parseHash('#spot=1').observer, undefined, 'a spot without a place is none');
+});
+
+test('spot=lat,lon,az,side: the link knows where the walk began, so that whoever opens it finds the walker\'s world and none of his own', () => {
+    const at = { latDeg: 48.860491, lonDeg: 2.337399, elevM: 0, name: 'Paris', tz: 'Europe/Paris', source: 'url', spot: true }, state = (observer) => ({ ...DEFAULT_STATE, observer }), round = (home) => { const hash = serializeHash({ state: state({ ...at, home }) }); return [hash, parseHash(hash)]; };
+    const [hash, back] = round({ lat: 48.8606123456, lon: 2.3376, az: 200.128, side: -1, z: 34 });
+    assert.match(hash, /^#loc=48\.860491,2\.337399&spot=48\.860612,2\.3376,200\.13,-1&n=/);
+    assert.deepEqual([back.observer.spot, back.observer.home, back.invalid], [true, { lat: 48.860612, lon: 2.3376, az: 200.13, side: -1 }, undefined]);
+    assert.equal(serializeHash({ state: state(back.observer) }), hash);
+    // It began in no street.
+    const [park, there] = round({ lat: 48.86, lon: 2.33, az: null, side: null });
+    assert.match(park, /&spot=48\.86,2\.33&/);
+    assert.deepEqual(there.observer.home, { lat: 48.86, lon: 2.33, az: null, side: null });
+    // Far away it is no walk (and another latitude would give the whole place another scale), but he stands where he stands.
+    assert.match(round({ lat: 0, lon: 2.33, az: 1, side: 1 })[0], /&spot=1&/);
+    const far = parseHash('#loc=48.860491,2.337399&spot=12,2.3376');
+    assert.deepEqual([far.observer.spot, 'home' in far.observer], [true, false]);
+    for (const bad of ['1,2,3', '48.86,here', '48.86,2.33,200', '48.86,']) { const o = parseHash(`#loc=48.860491,2.337399&spot=${bad}`); assert.deepEqual([o.invalid, 'spot' in o.observer], [['spot'], false], bad); }
+    // Over the date line.
+    const [east] = [serializeHash({ state: state({ ...at, latDeg: -16.79, lonDeg: -179.9999, home: { lat: -16.79, lon: 179.9998, az: null, side: null } }) })];
+    assert.match(east, /&spot=-16\.79,179\.9998&/);
 });

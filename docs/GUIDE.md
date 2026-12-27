@@ -32,7 +32,7 @@ The short version is the [README](../README.md). This is the long one.
   open map data (this needs internet; the lit windows and street lamps are decoration). Where volunteers
   have not drawn the houses yet, as in most of Ho Chi Minh City, those found in satellite pictures stand
   in, with heights seen from orbit; shops, cafés and bus stops are where the map has them. Hold <kbd>Space</kbd> to rise above the rooftops and <kbd>Shift</kbd> to sink
-  back to the ground. The **weather** is real too: clouds, rain, snow and wet streets from the
+  back to the ground. Click the ground and you **walk** there, up to 100 m at a time (a click on the light, or <kbd>Esc</kbd>, and you stay); the browser's Back takes you to where the walk began. The **weather** is real too: clouds, rain, snow and wet streets from the
   forecast (15 days ahead) or the record (back to 1940) for that place and moment. Clouds are drawn
   thinner than they are, so that the planets stay findable, and their shapes are not data.
 - **A place with a mood.** Light bounces from the sunlit street into the shade and takes the walls'
@@ -166,6 +166,7 @@ The short version is the [README](../README.md). This is the long one.
 |---|---|
 | <kbd>P</kbd> or <kbd>Space</kbd> | Play / pause (<kbd>Space</kbd> rises instead in Sky view, over the real surroundings) |
 | <kbd>Space</kbd> · <kbd>Shift</kbd> (or <kbd>PgUp</kbd> · <kbd>PgDn</kbd>) | Sky view: hold to rise above the rooftops · hold to sink back to the ground |
+| <kbd>W</kbd> | Sky view: go 15 m the way you look |
 | <kbd>[</kbd> / <kbd>]</kbd> | Slower / faster |
 | <kbd>R</kbd> | Reverse time (also Time → Time runs) |
 | <kbd>,</kbd> / <kbd>.</kbd> | Step −/+ 1 hour |

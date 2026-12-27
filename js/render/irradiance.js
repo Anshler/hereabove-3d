@@ -109,16 +109,17 @@ export function createIrradiance(rc, uniforms) {
     Object.assign(uniforms, { uGiR: { value: null }, uGiG: { value: null }, uGiB: { value: null }, uGiOn: { value: 0 } });
     uniforms.uLit ??= { value: new THREE.Vector3(0.3, 0.3, 1) };
     const own = { uKeep: { value: 0 }, uTurn: { value: new THREE.Vector3() } };
-    let tier = 'medium', read = null, write = null, quad = null, material = null, pass = 0, from = 0, active = false;
-    const last = new THREE.Vector3(), lastCol = new THREE.Vector3(), lastAmb = new THREE.Vector3();
-    let lastNight = 0, lastLit = 0;
+    /** One place's probes: its two sets of textures, how many passes are in them; the light they were made in. For the moments of a step there are two of them (`side`, `use`). */
+    const side = () => ({ read: null, write: null, pass: 0, from: 0, active: false, on: 0, key: new THREE.Vector3(), col: new THREE.Vector3(), amb: new THREE.Vector3(), night: 0, lit: 0 });
+    let now = side(), tier = 'medium', quad = null, material = null;
     /** Rays per probe, 0 where there are no probes: on low, and without half-float targets (the shader then keeps its formula). */
     const rays = () => (floatTargets(rc) ? RAYS[tier] ?? 0 : 0);
     const make = () => {
         const t = new THREE.WebGLRenderTarget(GI_N * GI_LAYERS, GI_N, { count: 3, type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: false });
         return t;
     };
-    const bind = (t) => { uniforms.uGiR.value = t.textures[0]; uniforms.uGiG.value = t.textures[1]; uniforms.uGiB.value = t.textures[2]; };
+    const bind = (t) => { ['uGiR', 'uGiG', 'uGiB'].forEach((k, i) => { uniforms[k].value = t?.textures[i] ?? null; }); };
+    const on = (k) => { uniforms.uGiOn.value = now.on = k; };
 
     function ensureMaterial() {
         if (!material) {
@@ -132,58 +133,67 @@ export function createIrradiance(rc, uniforms) {
         return material;
     }
     function ensure() {
-        if (!read) { read = make(); write = make(); }
+        if (!now.read) { now.read = make(); now.write = make(); }
         ensureMaterial();
     }
 
+    function letGo(s) { s.read?.dispose(); s.write?.dispose(); s.read = s.write = null; s.on = 0; }
+
     return {
+        side, letGo,
+        /** Whose probes all the rest is about, and the shaders read. */
+        use(s) { now = s; bind(s.read); uniforms.uGiOn.value = s.on; },
         /** Its material, for the stand-in that has it compiled in time; the tier only changes its defines. */
         get material() { return ensureMaterial(); },
         /** Draws once into its three targets before there is a place: Direct3D compiles a pass with several outputs only then. */
         rehearse() {
             if (!rays() || uniforms.uReliefN.value) return;
             ensure();
-            bind(read);
+            bind(now.read);
             const r = rc.renderer, prev = r.getRenderTarget();
-            r.setRenderTarget(write);
+            r.setRenderTarget(now.write);
             quad.render(r);
             r.setRenderTarget(prev);
         },
         /** Another place: from nothing, sky first. */
-        reset() { from = pass = 0; active = !!rays(); uniforms.uGiOn.value = 0; },
+        reset() { now.from = now.pass = 0; now.active = !!rays(); on(0); },
         /** The light has changed: refresh gently from what is there. */
-        nudge() { if (!rays()) return; active = true; from = pass = uniforms.uGiOn.value > 0 ? 3 : 0; },
+        nudge() { if (!rays()) return; now.active = true; now.from = now.pass = now.on > 0 ? 3 : 0; },
+        /** How much of the light is in, 0…1. */
+        get done() { return !rays() || !now.active ? 1 : now.pass / PASSES[tier]; },
         /**
          * One pass if any is due. Watches the light itself.
+         * @param {boolean} [anew] a changed light starts the passes over. (Not where nobody stands yet: while time runs fast they would never be done. What the light has become by then the
+         *   first pass after that sees.)
          * @returns {boolean} true while passes are still to come
          */
-        update() {
+        update(anew = true) {
             if (!rays() || !uniforms.uReliefN.value) return false;
-            const key = uniforms.uKeyDir.value, col = uniforms.uKeyCol.value, amb = uniforms.uAmbient.value;
+            const s = now, key = uniforms.uKeyDir.value, col = uniforms.uKeyCol.value, amb = uniforms.uAmbient.value;
             const size = amb.length() + 0.15 * col.length() + 1e-3;
-            if (key.dot(last) < 0.99997 * key.length() || col.distanceTo(lastCol) * 0.15 > 0.03 * size || amb.distanceTo(lastAmb) > 0.03 * size || Math.abs(uniforms.uNightK.value - lastNight) > 0.03 || Math.abs(uniforms.uLit.value.x + uniforms.uLit.value.z - lastLit) * uniforms.uNightK.value > 0.12) {
-                last.copy(key); lastCol.copy(col); lastAmb.copy(amb);
-                lastNight = uniforms.uNightK.value;
-                lastLit = uniforms.uLit.value.x + uniforms.uLit.value.z;
+            if ((anew || !s.pass) && (key.dot(s.key) < 0.99997 * key.length() || col.distanceTo(s.col) * 0.15 > 0.03 * size || amb.distanceTo(s.amb) > 0.03 * size || Math.abs(uniforms.uNightK.value - s.night) > 0.03 || Math.abs(uniforms.uLit.value.x + uniforms.uLit.value.z - s.lit) * uniforms.uNightK.value > 0.12)) {
+                s.key.copy(key); s.col.copy(col); s.amb.copy(amb);
+                s.night = uniforms.uNightK.value;
+                s.lit = uniforms.uLit.value.x + uniforms.uLit.value.z;
                 this.nudge();
             }
-            if (!active) return false;
+            if (!s.active) return false;
             ensure();
-            bind(read);
-            own.uKeep.value = pass / (pass + 1);
-            own.uTurn.value.set((pass * 0.61803399 + from * 0.37) % 1, (pass * 0.75487767) % 1, 0);
+            bind(s.read);
+            own.uKeep.value = s.pass / (s.pass + 1);
+            own.uTurn.value.set((s.pass * 0.61803399 + s.from * 0.37) % 1, (s.pass * 0.75487767) % 1, 0);
             const r = rc.renderer, prev = r.getRenderTarget(), auto = r.autoClear;
             r.autoClear = false;
-            r.setRenderTarget(write);
+            r.setRenderTarget(s.write);
             quad.render(r);
             r.setRenderTarget(prev);
             r.autoClear = auto;
-            [read, write] = [write, read];
-            bind(read);
-            pass++;
-            if (pass >= from + 2) uniforms.uGiOn.value = 1;
-            active = pass < PASSES[tier];
-            return active;
+            [s.read, s.write] = [s.write, s.read];
+            bind(s.read);
+            s.pass++;
+            if (s.pass >= s.from + 2) on(1);
+            s.active = s.pass < PASSES[tier];
+            return s.active;
         },
         setQuality(name) {
             tier = name;
@@ -191,7 +201,7 @@ export function createIrradiance(rc, uniforms) {
             this.reset();
         },
         /** Lets go of the grid (the context is lost). */
-        release() { read?.dispose(); write?.dispose(); read = write = null; uniforms.uGiOn.value = 0; },
-        dispose() { read?.dispose(); write?.dispose(); material?.dispose(); quad?.dispose(); read = write = material = null; },
+        release() { letGo(now); uniforms.uGiOn.value = 0; },
+        dispose() { letGo(now); material?.dispose(); quad?.dispose(); material = null; },
     };
 }

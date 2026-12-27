@@ -92,7 +92,7 @@ export function growBolt(out, f, baseM) {
 export function createStorm(rc, { group, quad, seeds, clouds, rain, heaps, onFlash = null, lively = null }) {
     const V3 = () => ({ value: new THREE.Vector3() }), V4 = () => ({ value: new THREE.Vector4() });
     const u = { uRes: rain.res, uEyeM: { value: 1.7 }, uBolt: V4(), uAir: { value: new THREE.Vector2() } };
-    const h = { uRes: rain.res, uTime: { value: 0 }, uHail: V4(), uMap: { value: null }, uBare: { value: null }, uMapM: V3(), uHailCol: V3(), tDepth: rain.depth };
+    const h = { uRes: rain.res, uTime: { value: 0 }, uHail: V4(), uMap: { value: null }, uBare: { value: null }, uMapM: V3(), uEye: V4(), uHailCol: V3(), tDepth: rain.depth };
     /** Quads in the picture's plane, `count` of them. */
     const part = (name, count, attributes, more) => {
         const g = new THREE.InstancedBufferGeometry(), m = new THREE.Mesh(g, new THREE.ShaderMaterial({ name, side: THREE.DoubleSide, transparent: true, depthWrite: false, depthTest: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, ...more }));
@@ -209,7 +209,8 @@ export function createStorm(rc, { group, quad, seeds, clouds, rain, heaps, onFla
             h.uHail.value.set(much, -Math.sin(a) * w.windMs, -Math.cos(a) * w.windMs, u.uEyeM.value < 13 ? 1 : 0);
             h.uMap.value = there ? m.ground.value : null;
             h.uBare.value = there ? m.fog.bare.value : null;
-            h.uMapM.value.set(there ? m.map.value.x : 0, u.uEyeM.value, there ? m.night.value : 0);
+            if (m?.eye) h.uEye.value.copy(m.eye);
+            h.uMapM.value.set(there ? m.map.value.x : 0, there ? m.eye.z : u.uEyeM.value, there ? m.night.value : 0);
             // Before the land: what stands nearer hides it by its depth, the hills behind it do not.
             bolt.material.depthTest = !!rc.covered;
             bolt.renderOrder = rc.covered ? -46.7 : -51;

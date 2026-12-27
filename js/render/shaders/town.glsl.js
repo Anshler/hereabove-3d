@@ -20,7 +20,7 @@ float signalOn(int code) {
 export const TOWN_VERT = /* glsl */`
 attribute vec4 aN;        // normal, parameter
 attribute vec4 aTone;     // colour, material
-attribute vec2 aUv;       // centimetres on the surface
+attribute vec2 aUv;       // centimetres on the surface (of 32767)
 varying vec3 vP;
 varying vec3 vN;
 varying vec3 vTone;
@@ -32,7 +32,7 @@ void main() {
     vP = position;
     vN = aN.xyz;
     vTone = aTone.rgb;
-    vUv = aUv * 0.01;
+    vUv = aUv * 327.67;
     vMat = ivec2(aTone.a * 255.0 + 0.5, aN.w * 127.0 + 0.5);
     if (vMat.x == 16) {                                // a drift against a wall (geo/town.js), highest in its lee
         float high = uFrost.x * vUv.y * (0.34 + 0.66 * smoothstep(-0.3, 0.8, dot(aN.xy, uBlow.xy)));
@@ -60,6 +60,9 @@ ${VIEW_CHUNK}
     int mat = vMat.x;
     if (n.z < 0.0 && mat < 4) n = -n;                  // (a slope's normal may point either way)
     if (dot(n, e) > 0.0) { n = -n; if (mat > 0 && mat < 4) mat = 15; }   // under the eaves: boards
+    // (Light first, as on the ground: TERRAIN_FRAG.)
+    vec3 sky = indirect(vP, n);
+    float key = sunAt(vP, n);
     float par = float(vMat.y), px = max(max(length(dFdx(vUv)), length(dFdy(vUv))), 1e-4), ao = 1.0, mir = 0.0;
     vec3 base = tinge(plaster(vTone) * 0.62, 0.35), glowing = vec3(0.0), T = abs(n.z) > 0.995 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-n.y, n.x, 0.0)), B = cross(n, T);
     vec2 tilt = vec2(0.0);
@@ -150,7 +153,7 @@ ${VIEW_CHUNK}
         mir = max(mir, 0.02 + 0.05 * n.z) * hit + mir * (1.0 - hit);
     }
     base = mix(base, mix(vec3(0.56, 0.60, 0.66), vec3(0.66, 0.78, 0.86), uFrost.x), mat > 15 ? 0.0 : max(uSnow, 0.5 * uHoar.x) * smoothstep(0.35, 0.75, n.z));
-    vec3 sky = indirect(vP, n), c = base * (uKeyCol * max(dot(nb, uKeyDir), 0.0) * sunAt(vP, n) + sky * ao * (1.0 + 0.5 * dot(nb - n, vec3(0.0, 0.0, 1.0)))) + glowing;
+    vec3 c = base * (uKeyCol * max(dot(nb, uKeyDir), 0.0) * key + sky * ao * (1.0 + 0.5 * dot(nb - n, vec3(0.0, 0.0, 1.0)))) + glowing;
 #if SHADOW_STEPS <= 16
     if (mat < 5) mir = 0.0;                            // (a roof's dull sheen costs a look at the sky)
 #endif
@@ -183,13 +186,13 @@ flat varying ivec2 vMat;
 ${PROJECT_CHUNK}
 void main() {
     int kind = int(aTone.a * 255.0 + 0.5);
-    vec3 p = position, eye = vec3(0.0, 0.0, uEyeM), v = p - eye;
+    vec3 p = position, eye = uEye.xyz, v = p - eye;
     float r = length(v), px = r / uPxPerRad;
     vTone = aTone.rgb;
     vMat = ivec2(kind, abs(aN.w) * 127.0 + 0.5);
-    vUv = vec3(aUv * 0.01, 1.0);
+    vUv = vec3(aUv * 327.67, 1.0);
     if (kind == 0) {
-        float w = aUv.x * 0.001, W = max(w, px), h = 0.5 * W + 0.6 * px;
+        float w = aUv.x * 32.767, W = max(w, px), h = 0.5 * W + 0.6 * px;
         vec3 s = cross(aN.xyz, v);
         p += s / max(length(s), 1e-5) * h * sign(aN.w);
         vUv = vec3(sign(aN.w) * h / px, 0.5 * W / px, w / W);
@@ -220,15 +223,16 @@ ${SIGNAL_CHUNK}
 // Paint, worn and cracked, or a cast-iron lid: how much brighter or darker than the asphalt under it.
 vec3 onGround(float px) {
     vec3 k = plaster(vTone) * 2.8 - 1.0;
+    vec2 at = vP.xy + uWalk;
     if (vMat.x == 1) k = (k + 1.0) * mix(vec3(1.0), vec3(1.48, 1.36, 1.20), uNoon * step(0.0, k.b)) - 1.0;       // (white paint keeps its white on the day's blue road)
-    if (vMat.x == 1) k *= 0.35 + 0.65 * smoothstep(0.20, 0.44, rough(vP.xy * 2.3) * 0.35 + rough(vP.xy * 11.0) * 0.35 + rough(vP.xy * 41.0) * 0.30);
+    if (vMat.x == 1) k *= 0.35 + 0.65 * smoothstep(0.20, 0.44, rough(at * 2.3) * 0.35 + rough(at * 11.0) * 0.35 + rough(at * 41.0) * 0.30);
     else {
         float d = length(vUv.xy - 0.33), near = 1.0 - smoothstep(0.01, 0.05, px);
         k = vec3(-0.50 + 0.30 * near * step(0.5, fract(d * 14.0)) * step(0.4, fract(atan(vUv.y - 0.33, vUv.x - 0.32999) * 3.82)) - 0.25 * (1.0 - smoothstep(0.0, 0.02 + px, abs(d - 0.29))));
         k *= 1.0 - smoothstep(0.32 - px, 0.32 + px, d);
     }
     k = mix(k, vec3(dot(k, vec3(0.2126, 0.7152, 0.0722))), 0.6 * uFogL.a);
-    return k * (1.0 - uSnow * mix(0.9, 1.0, uFrost.x)) * exp(-(uMist.x + uMist.z) * length(vec3(vP.xy, uEyeM)));
+    return k * (1.0 - uSnow * mix(0.9, 1.0, uFrost.x)) * exp(-(uMist.x + uMist.z) * length(vec3(vP.xy - uEye.xy, uEyeM)));
 }
 void main() {
     int kind = vMat.x;

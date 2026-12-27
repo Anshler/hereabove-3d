@@ -14,6 +14,9 @@
  * location chip in the Tab order. Tabs follow the WAI-ARIA tabs pattern (rovingKeys). `ui.openPanel(id,
  * {focus, sheet, reveal})` shows a tab; `reveal` opens, scrolls to, focuses and flashes a section.
  *
+ * Only Up now is there from the start. The other tabs' insides, the Eclipse Companion, the help and the toolbar's dialogs come
+ * with their first use, or ahead of it once the app stands (`warm`): opening the page waits for none of them (ui/lazy.js).
+ *
  * @module ui/shell
  */
 
@@ -25,25 +28,25 @@ import { mountViewSwitch } from './view-switch.js';
 import { mountLift } from './lift.js';
 import { mountLightRow } from './light-row.js';
 import { mountSkyNow } from './sky-now.js';
-import { mountBodyCard } from './body-card.js';
-import { mountEventsPanel } from './events-panel.js';
-import { mountExplore } from './explore.js';
-import { mountDisplay } from './layers.js';
 import { mountLocation } from './location.js';
-import { mountHelp } from './help.js';
-import { mountEclipseHud } from './eclipse-hud.js';
+import { lazyPart, forget, restAfter, SAY_AFTER_MS } from './lazy.js';
 import { mountTourBar } from './tour-bar.js';
 import { mountModes } from './modes.js';
 import { t, N_ } from '../core/i18n.js';
 
-/** Panel tabs, in display order (store PANELS); labels and titles are English, t() where shown. */
+/** Panel tabs, in display order (store PANELS); labels and titles are English, t() where shown. `load`: its inside comes when it is opened. */
 export const TABS = [
     { id: 'sky', label: N_('Up now'), icon: 'star', title: N_('What is in the sky now'), mount: mountSkyNow },
-    { id: 'details', label: N_('Details'), icon: 'target', title: N_('The selected object'), mount: mountBodyCard },
-    { id: 'events', label: N_('Events'), icon: 'calendar', title: N_('Upcoming events'), mount: mountEventsPanel },
-    { id: 'explore', label: N_('Explore'), icon: 'history', title: N_('Tours, history and other places'), mount: mountExplore },
-    { id: 'display', label: N_('Display'), icon: 'layers', title: N_('Layers and settings'), mount: mountDisplay },
+    { id: 'details', label: N_('Details'), icon: 'target', title: N_('The selected object'), load: () => import('./body-card.js').then((m) => m.mountBodyCard) },
+    { id: 'events', label: N_('Events'), icon: 'calendar', title: N_('Upcoming events'), load: () => import('./events-panel.js').then((m) => m.mountEventsPanel) },
+    { id: 'explore', label: N_('Explore'), icon: 'history', title: N_('Tours, history and other places'), load: () => import('./explore.js').then((m) => m.mountExplore) },
+    { id: 'display', label: N_('Display'), icon: 'layers', title: N_('Layers and settings'), load: () => import('./layers.js').then((m) => m.mountDisplay) },
 ];
+
+/** The Eclipse Companion is fetched when an eclipse seen from here is this near (ms); it shows from three hours before one (eclipse-hud.js HUD_LEAD_MS). */
+const HUD_NEAR_MS = 12 * 3600e3, HUD_SHOWS_MS = 3 * 3600e3;
+/** Looks again after this much simulated time (ms). */
+const HUD_LOOK_MS = 10 * 60e3;
 
 const SNAPS = ['peek', 'half', 'full'];
 const FLING_PX_PER_MS = 0.5;
@@ -53,7 +56,7 @@ const MOBILE_QUERY = '(max-width: 899.98px), (pointer: coarse) and (max-width: 1
  * Mounts the shell and every region module.
  * @param {HTMLElement} root `#ui-root`
  * @param {any} ctx UiCtx with `ctx.ui`
- * @returns {{update(snap:any): void, destroy(): void, overlay: HTMLElement}}
+ * @returns {{update(snap:any): void, warm(rest:()=>Promise<any>): Promise<void>, destroy(): void, overlay: HTMLElement}}
  */
 export function mountShell(root, ctx) {
     const { store, ui } = ctx;
@@ -70,7 +73,7 @@ export function mountShell(root, ctx) {
     const liftEl = h('div', { class: 'lift' });
     const lightEl = h('div', { class: 'light' });
     const timebarEl = h('section', { class: 'timebar glass', 'aria-label': t('Time controls') });
-    const hudEl = h('section', { class: 'ecl glass' });
+    const hudEl = h('section', { class: 'ecl glass', hidden: true });
     const overlay = h('div', { class: 'ui-overlay' });
 
     // ------------------------------------------------------------------ panel + tabs
@@ -87,7 +90,7 @@ export function mountShell(root, ctx) {
     const nav = h('nav', { class: 'navbar', 'aria-label': t('Panels') });
     tablist.appendChild(ink);
 
-    /** @type {Record<string, {tab: HTMLElement, pane: HTMLElement, mod: any}>} */
+    /** @type {Record<string, {tab: HTMLElement, pane: HTMLElement, mod: any, coming: Promise<any>|null, note: HTMLElement|null}>} */
     const tabs = {};
     for (const tb of TABS) {
         const tab = h('button', {
@@ -100,7 +103,7 @@ export function mountShell(root, ctx) {
         }, h('h2', { class: 'sr-only' }, t(tb.label)));
         tablist.appendChild(tab);
         body.appendChild(pane);
-        tabs[tb.id] = { tab, pane, mod: null };
+        tabs[tb.id] = { tab, pane, mod: null, coming: null, note: null };
     }
 
     // ------------------------------------------------------------------ sheet (mobile)
@@ -123,15 +126,88 @@ export function mountShell(root, ctx) {
     const timebar = mountTimebar(timebarEl, ctx);
     children.push(timebar);
     children.push(mountViewSwitch(viewbarEl, ctx), mountLift(liftEl, ctx), mountLightRow(lightEl, ctx));
-    const hud = mountEclipseHud(hudEl, ctx);
-    children.push(hud);
+    let gone = false;
+    const hud = lazyPart(() => import('./eclipse-hud.js').then((m) => m.mountEclipseHud(hudEl, ctx)), { name: 'the Eclipse Companion' });
+    const help = lazyPart(() => import('./help.js').then((m) => m.mountHelp(overlay, ctx)), { bus: ctx.bus, name: 'the help' });
+    children.push(hud, help);
     for (const tb of TABS) {
+        if (!tb.mount) continue;
         tabs[tb.id].mod = tb.mount(tabs[tb.id].pane, ctx);
         children.push(tabs[tb.id].mod);
     }
     children.push(mountLocation(overlay, ctx));
-    children.push(mountHelp(overlay, ctx));
     children.push(mountTourBar(overlay, ctx));
+    // (`ui.help` keeps the shortcuts still and the help shows itself by it: it is set once there is a help to show.)
+    const setHelp = ui.toggleHelp;
+    ui.toggleHelp = (force) => {
+        if (help.now || !(typeof force === 'boolean' ? force : !store.get().ui?.help)) setHelp(force);
+        else help.use(() => setHelp(true));
+    };
+    ui.forget = forget;
+
+    /** Does an eclipse need its companion: one in focus, or one seen from here not far off? */
+    let hudAt = NaN, hudSaid = false;
+    const hudRest = restAfter();
+    function lookForEclipse() {
+        if (hud.now || hudRest.resting) return;
+        const now = hudAt = ui.snap?.tMs;
+        const within = (ms) => !!store.get().ui?.eclipse || !!ui.events?.list?.some((e) => /^(local-solar|lunar)-eclipse$/.test(e.kind) && Math.abs(e.tMs - now) < ms);
+        if (!within(HUD_NEAR_MS)) return;
+        hud.get().then((x) => x.update?.(), (err) => {
+            if (gone || hudRest.resting) return;          // (asked for more than once, told of once)
+            hudRest.failed();
+            hudAt = NaN;
+            console.error('[ui] the Eclipse Companion could not be loaded', err);
+            if (hudSaid || !within(HUD_SHOWS_MS)) return;
+            hudSaid = true;
+            ctx.bus.emit('toast', { message: t("{feature} couldn't load.", { feature: t('The eclipse companion') }), kind: 'warn', actionLabel: t('Retry'), onAction: lookAnew });
+        });
+    }
+    /** … at once, however often it failed: another eclipse is chosen, the network is back, a Retry. */
+    function lookAnew() {
+        hudRest.over();
+        hudSaid = false;
+        lookForEclipse();
+    }
+    offs.push(store.subscribe((s) => s.ui?.eclipse, lookAnew, { immediate: true }), ui.on('events', lookForEclipse), on(window, 'online', lookAnew));
+
+    // ------------------------------------------------------------------ the insides of the tabs
+    /** @param {string} id @param {(string|HTMLElement)[]} words what the pane says meanwhile; none: nothing */
+    function say(id, ...words) {
+        const T = tabs[id];
+        T.note?.remove();
+        T.note = words.length ? h('div', { class: 'note', role: 'status' }, ...words) : null;
+        if (T.note) T.pane.append(T.note);
+    }
+    /** Fetches and mounts a tab's inside, once; resolves its module, or null when it could not be had (asked again, it tries again). */
+    function fill(id) {
+        const T = tabs[id];
+        if (T.mod) return Promise.resolve(T.mod);
+        return T.coming ??= Promise.resolve().then(TABS.find((x) => x.id === id).load).then((mount) => {
+            say(id);
+            if (gone) return null;
+            T.mod = mount(T.pane, ctx);
+            children.push(T.mod);
+            if (activeTab === id) refresh(T.mod);
+            return T.mod;
+        }).catch((err) => {
+            T.coming = null;
+            console.error(`[ui] the ${id} tab could not be loaded`, err);
+            if (gone) return null;
+            say(id, h('p', null, t("This part of the app couldn't load.")),
+                h('div', { class: 'btn-row' }, h('button', { class: 'btn btn--soft', type: 'button', onClick: () => { say(id); open(id); T.pane.focus({ preventScroll: true }); } }, t('Retry'))));
+            return null;
+        });
+    }
+    /** … for somebody who looks at it: after a moment it says that it is on its way. */
+    function open(id) {
+        const wait = setTimeout(() => { if (!tabs[id].mod && !tabs[id].note) say(id, t('Loading…')); }, SAY_AFTER_MS);
+        return fill(id).finally(() => clearTimeout(wait));
+    }
+    function refresh(mod) {
+        if (ui.snap) try { mod?.update?.(ui.snap); } catch (err) { console.error('[ui] tab update failed', err); }
+        mod?.shown?.();
+    }
 
     // ------------------------------------------------------------------ tabs behaviour
     let activeTab = '';
@@ -146,9 +222,8 @@ export function mountShell(root, ctx) {
                 tabs[tb.id].pane.hidden = !sel;
             }
             activeTab = id;
-            const mod = tabs[id].mod;
-            if (ui.snap) try { mod?.update?.(ui.snap); } catch (err) { console.error('[ui] tab update failed', err); }
-            mod?.shown?.();
+            if (tabs[id].mod) refresh(tabs[id].mod);
+            else open(id);
             // On phones the sheet's body is the scroller.
             tabs[id].pane.scrollTop = 0;
             body.scrollTop = 0;
@@ -210,7 +285,14 @@ export function mountShell(root, ctx) {
             const want = sheetSnap || 'half';
             if (SNAPS.indexOf(currentSnap) < SNAPS.indexOf(want)) setSnap(want, { animate: true });
         }
-        const pane = tabs[activeTab].pane;
+        if (reveal && !tabs[activeTab].mod) {
+            const at = activeTab;
+            open(at).then((mod) => { if (mod && activeTab === at) show(at, focus, reveal); });
+        } else show(activeTab, focus, reveal);
+    }
+    /** Puts the focus into a tab: into one of its sections, or on its pane. */
+    function show(id, focus, reveal) {
+        const pane = tabs[id].pane;
         const sec = reveal && pane.querySelector(`[data-reveal="${reveal}"]`);
         if (sec) {
             sec.closest('details')?.setAttribute('open', '');
@@ -476,13 +558,28 @@ export function mountShell(root, ctx) {
     return {
         overlay,
         update(snap) {
-            for (const c of [children[0], timebar, hud]) {
+            for (const c of [children[0], timebar, hud.now]) {
                 try { c?.update?.(snap); } catch (err) { console.error('[ui] update failed', err); }
             }
+            if (!hud.now && !(Math.abs(snap.tMs - hudAt) < HUD_LOOK_MS)) lookForEclipse();
             const mod = tabs[activeTab]?.mod;
             if (mod?.update) mod.update(snap);
         },
+        /** Fetches and mounts what waits for its first use, one after another; `rest` resolves in the next idle moment. */
+        async warm(rest) {
+            for (const tb of TABS) {
+                if (tabs[tb.id].mod || gone) continue;
+                await rest();
+                await fill(tb.id);
+            }
+            for (const c of children.slice()) {
+                if (!c?.warm || gone) continue;
+                await rest();
+                await c.warm();
+            }
+        },
         destroy() {
+            gone = true;
             offs.forEach((off) => off());
             bodyObserver.disconnect();
             ro?.disconnect();

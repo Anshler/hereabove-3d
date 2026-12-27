@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { LAYER_GROUPS, layersFor, BORTLE_NAMES, TIER_NAME } from '../js/ui/layers.js';
+import { LAYER_GROUPS, layersFor, BORTLE_NAMES, TIER_NAME } from '../js/ui/layer-list.js';
 import { LAYER_CODES } from '../js/core/url-state.js';
 import { LAYER_LABELS } from '../js/app/actions.js';
 import { DEFAULT_STATE } from '../js/core/store.js';

@@ -9,7 +9,7 @@
  *
  * @module astro/almanac
  */
-import { AE } from './ae.js';
+import { AE, aeObserverOf } from './ae.js';
 import { BODIES, bodyById, AU_KM } from './bodies.js';
 import { SUNRISE_ALT_DEG } from './photometry.js';
 import { glareLimitDeg, daytimeCapable, equipmentFor, DAYTIME_MIN_ELONG_DEG } from './visibility.js';
@@ -33,35 +33,6 @@ const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', '
  * @typedef {{sunsetMs:number|null, civilDuskMs:number|null, nauticalDuskMs:number|null, astroDuskMs:number|null,
  *            astroDawnMs:number|null, nauticalDawnMs:number|null, civilDawnMs:number|null, sunriseMs:number|null}} Twilight
  */
-
-// Numbers pass through, numeric strings convert; null, booleans and blanks do
-// not silently become 0 (Number(null) === 0 would put the observer at 0°N 0°E).
-function toNumber(v) {
-    if (typeof v === 'number') return v;
-    if (typeof v === 'string' && v.trim() !== '') return Number(v);
-    return Number.NaN;
-}
-
-/**
- * Builds a validated AE.Observer from an app observer. Latitude is clamped to
- * ±90°, elevation to astronomy-engine's atmosphere model range.
- * @param {ObserverLike} observer
- * @returns {object} AE.Observer
- * @throws {TypeError} When latitude or longitude is not a finite number.
- */
-export function aeObserverOf(observer) {
-    const lat = toNumber(observer?.latDeg);
-    const lon = toNumber(observer?.lonDeg);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-        throw new TypeError('observer.latDeg and observer.lonDeg must be finite numbers');
-    }
-    const elev = toNumber(observer.elevM);
-    return new AE.Observer(
-        Math.min(90, Math.max(-90, lat)),
-        lon,
-        Number.isFinite(elev) ? Math.min(100000, Math.max(-500, elev)) : 0,
-    );
-}
 
 /**
  * 16-point compass label for an azimuth in degrees ('N', 'NNE', …).

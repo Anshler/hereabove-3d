@@ -17,8 +17,8 @@ import { createSnapshot, computeSnapshot } from '../astro/snapshot.js';
 import { seeNow } from '../astro/visibility.js';
 import { eclipsePath, citiesInPath, nearestCentrePoint, shadowPoint } from '../astro/eclipse-path.js';
 import { createEclipseChase } from './eclipse-chase.js';
-import { localSolarEclipseAt } from '../astro/events.js';
-import { serializeHash } from '../core/url-state.js';
+import { localSolarEclipseAt } from '../astro/local-eclipse.js';
+import { homeNear, serializeHash } from '../core/url-state.js';
 import { LOCALES, locale, t, N_ } from '../core/i18n.js';
 import { placeName, compassWord } from '../core/format.js';
 import { SKY_DARK_SETTINGS, AURORA_SETTINGS, canLift, isGuessedPlace, imaginedWeather } from '../core/store.js';
@@ -176,7 +176,8 @@ function countryFor(cc, near, cities) {
  *   `approxTzForLon` with `tzApprox: true`;
  * - a missing `name` becomes the city name (within 15 km), "near <city>" (within 300 km),
  *   "North Pole"/"South Pole", or stays empty (the UI then shows coordinates);
- * - a missing `country` comes from the ISO code (`cc`) or the nearby city.
+ * - a missing `country` comes from the ISO code (`cc`) or the nearby city;
+ * - `spot: true` (one stands at these very coordinates) is kept, and with it where in the street the walk began that led there (`home`); who one was then (`from`) is not.
  *
  * @param {Partial<Observer> & {latDeg:number, lonDeg:number, source?:string, cc?:string}} input
  * @param {{cities?:any, tz?:any}} services
@@ -210,8 +211,16 @@ export function normalizeObserver(input, { cities = null, tz = null } = {}) {
     /** @type {Observer & {cc?:string}} */
     const obs = { latDeg, lonDeg, elevM, name, country, tz: zone, tzApprox: !!zone && tzApprox, source };
     if (cc) obs.cc = cc;
+    if (input.spot === true) {
+        obs.spot = true;
+        const home = homeNear(input.home, latDeg, lonDeg);
+        if (home) obs.home = home;
+    }
     return obs;
 }
+
+/** What not every observer has: a place without it must not keep the last one's (the store merges key by key). */
+export const NOWHERE = Object.freeze({ cc: '', spot: false, from: null, home: null });
 
 /** Observer → Place-like record for "Recent places". */
 function toPlace(o) {
@@ -224,7 +233,7 @@ function toPlace(o) {
 
 function sameSpot(a, b) {
     return !!a && !!b && Math.abs(a.latDeg - b.latDeg) < 1e-6 && Math.abs(a.lonDeg - b.lonDeg) < 1e-6
-        && (a.elevM ?? 0) === (b.elevM ?? 0) && a.name === b.name && a.tz === b.tz;
+        && (a.elevM ?? 0) === (b.elevM ?? 0) && a.name === b.name && a.tz === b.tz && !!a.spot === !!b.spot;
 }
 
 /**
@@ -446,7 +455,7 @@ export function telescopeFov(id, snap, aspect = 16 / 9) {
  *          toggleDebug?:()=>boolean,
  *          tours?:{start:(id:string)=>Promise<boolean>, stop:()=>void, next:()=>void, resume:()=>void},
  *          aim?:{start:()=>Promise<boolean>, stop:(reason?:string)=>void, align:()=>string|null},
- *          lift?:{press:(d:1|-1)=>void, release:()=>void}, lookNext?:(look:any)=>void, arriving?:(on:boolean)=>void, descend?:(start:()=>void)=>Promise<any>, sound?:(on:boolean)=>void,
+ *          lift?:{press:(d:1|-1)=>void, release:()=>void}, walk?:{ahead:(m?:number)=>any, off:()=>boolean, after?:(fn:()=>void)=>boolean}, lookNext?:(look:any)=>void, arriving?:(on:boolean)=>void, descend?:(start:()=>void)=>Promise<any>, sound?:(on:boolean)=>void,
  *          win?:Window, doc?:Document, nav?:Navigator}} deps
  *   `aim`: main.js's 'Point at the sky' runner (camera/aim.js, loaded on first use)
  * @returns {object} Actions
@@ -527,8 +536,7 @@ export function createActions(deps) {
             undoStack.push(prev);
             if (undoStack.length > MAX_UNDO) undoStack.shift();
         }
-        // (`cc` by name: a place without one must not keep the last one's.)
-        store.set({ observer: { cc: '', ...next } }, 'actions');
+        store.set({ observer: { ...NOWHERE, ...next } }, 'actions');
         persistObserver(next);
         if (USER_SOURCES.includes(next.source)) rememberPlace(next);
         // The UI shows its own Undo toast for click placements; other undoable moves get one here.
@@ -561,11 +569,19 @@ export function createActions(deps) {
         return ok;
     }
 
+    /**
+     * Sky view: one step the way one looks (app/step.js; the pointer's come by a click on the ground). @param {number} [metres]
+     * @returns {'go'|'no'|'busy'|null} 'no': no open ground that way; 'busy': on the way already; null: there is nowhere to walk (canWalk)
+     */
+    const walkAhead = (metres) => deps.walk?.ahead(metres) ?? null;
+    /** Calls the step off that is about to begin. @returns {boolean} there was one */
+    const stayHere = () => deps.walk?.off() === true;
+
     /** Restores the observer from before the last undoable move. */
     function undoObserver() {
         const prev = undoStack.pop();
         if (!prev) return;
-        store.set({ observer: prev }, 'actions');
+        store.set({ observer: { ...NOWHERE, ...prev } }, 'actions');
         persistObserver(prev);
         const r = rig();
         if (r && store.get().view.mode === 'orbit') settle(r.flyToLatLon?.(prev.latDeg, prev.lonDeg, { distance: clamp(camDistance(), 1.6, 150) }));
@@ -1524,6 +1540,8 @@ export function createActions(deps) {
             toast(t('Long exposures need the 3D view.'), 'info');
             return false;
         }
+        // (Whoever is on his way arrives first: his way would stay in the picture, and the place he goes to would wait for its end.)
+        if (deps.walk?.after?.(() => expose(k))) return true;
         const st = store.get();
         const o = st.observer;
         let look;
@@ -1598,6 +1616,17 @@ export function createActions(deps) {
         if (!has3d()) return null;
         return render.capture?.frame?.(opts) ?? null;
     }
+    /** Fetches what capture() needs (app/capture.js) when it is not here yet; false when it could not be had. */
+    async function readyCapture() {
+        if (!has3d() || render.capture || !render.loadCapture) return true;
+        try {
+            await render.loadCapture();
+            return true;
+        } catch (err) {
+            console.error('[actions] pictures of the view could not be loaded', err);
+            return false;
+        }
+    }
 
     /** The recorder module (loaded on the first recording) and the recording in progress. */
     let recorderP = null;
@@ -1606,7 +1635,7 @@ export function createActions(deps) {
      * Records a time-lapse video (app/recorder.js, loaded on the first call): 'day' | 'night' |
      * 'eclipse' at 'landscape' (1920×1080) or 'vertical' (1080×1920), with labels and the caller's
      * `paint` (the date stamp) burned in. A shadow chase or a tour on screen ends first. Resolves
-     * {blob, name, mime, …} or {error} ('no-3d', 'unsupported', 'busy', 'no-night', 'no-path',
+     * {blob, name, mime, …} or {error} ('no-3d', 'unsupported', 'busy', 'no-parts', 'no-night', 'no-path',
      * 'cancelled', 'changed', 'failed').
      * @param {object} opts see recorder.js recordVideo
      * @returns {Promise<object>}
@@ -1616,7 +1645,7 @@ export function createActions(deps) {
         if (recording) return Promise.resolve({ error: 'busy' });
         if (chase.active) chase.stop();
         if (store.get().ui.tour) deps.tours?.stop?.();
-        recorderP ??= import('./recorder.js');
+        recorderP ??= Promise.all([import('./recorder.js'), render.loadCapture?.()]).then(([m]) => m);
         recording = recorderP.then((m) => m.recordVideo({ store, clock, render, eclipsePath: eclipsePathFor }, opts))
             .catch((err) => {
                 recorderP = null;
@@ -1775,7 +1804,7 @@ export function createActions(deps) {
     });
 
     return {
-        setObserver, undoObserver, locateMe,
+        setObserver, undoObserver, locateMe, walkAhead, stayHere,
         select, flyToBody, setViewMode, cycleView, setEarthLock, setTracking, cycleTracking, telescope, leaveTelescope, scopeFromLink,
         setVantage, lift,
         // Phase 5: the flat world map, a second place to compare with, the solar-system zoom.
@@ -1793,7 +1822,7 @@ export function createActions(deps) {
         // Eclipse 2027 (ROADMAP Phase 1): the shared path request and 'Stand in the path'.
         eclipsePath: eclipsePathFor, standInPath, playEclipse,
         // Phase 5: long exposures and the capture path (postcards, Save image).
-        expose, exposeStatus, capture, recordVideo,
+        expose, exposeStatus, capture, readyCapture, recordVideo,
         /** True while a time-lapse video records. */
         get recording() { return recording !== null; },
         // Phase 5: finding it in the real sky (the angle ruler, pointing the phone).

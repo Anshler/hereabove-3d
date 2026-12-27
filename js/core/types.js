@@ -12,7 +12,10 @@
 
 /** @typedef {'sun'|'moon'|'mercury'|'venus'|'mars'|'jupiter'|'saturn'|'uranus'|'neptune'} BodyId */
 /** @typedef {{latDeg:number, lonDeg:number, elevM:number, name:string, country:string, tz:string|null, tzApprox:boolean,
- *   source:'default'|'url'|'saved'|'tzguess'|'click'|'city'|'search'|'geo'|'manual'|'visit'}} Observer */
+ *   source:'default'|'url'|'saved'|'tzguess'|'click'|'city'|'search'|'geo'|'manual'|'visit',
+ *   spot?:boolean, from?:object|null, home?:{lat:number, lon:number, az:number|null, side:number|null}|null}} Observer `spot`: one stands at these very coordinates (stepped there, or a link with spot=1); else the sky view picks the finest spot near by;
+ *   `from`: the observer as he was where the walk began (app/step.js), whose name he keeps (core/store.js basePlace); `home`: that spot in the street itself (core/url-state.js homeNear), for the
+ *   address and the next visit: what was made there for him who arrived is found where it was */
 /** @typedef {{beams:boolean, ghostBeams:boolean, sunMoonBeams:boolean, stars:boolean, constellations:boolean,
  *   constellationNames:boolean, starNames:boolean, milkyWay:boolean, clouds:boolean, atmosphere:boolean, ecliptic:boolean,
  *   eqGrid:boolean, altAzGrid:boolean, horizon:boolean, footprint:boolean, subpoints:boolean, trails:boolean, labels:boolean,

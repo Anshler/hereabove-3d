@@ -98,9 +98,9 @@ test('totality: the Sun material alone carries the SUN_ECLIPSE branch, gated by 
 
 test('totality: beads module registered, not depth-tested, flare follows the brightest bead, ring shared', () => {
     const main = stripComments(read('js/main.js'));
-    assert.match(main, /totality: import\('\.\/render\/totality\.js'\)/);
+    // (One of the modules the first picture does without: app/later.js.)
     // In the scene, or in the `space` group the flat map hides (globe-to-map-morph).
-    assert.match(main, /create\('totality', m\.totality && \(\(\) => m\.totality\.createTotality\(rc\)\)(, space)?\)/);
+    assert.match(main, /add\('totality', \(\) => import\('\.\/render\/totality\.js'\), \(m\) => m\.createTotality\(rc\), at\.space, eclipsed\)/);
     const tot = stripComments(read('js/render/totality.js'));
     assert.match(tot, /depthTest: false/);
     assert.match(tot, /new Float32Array\(MAX_BEADS \* 3\)/, 'preallocated');
@@ -117,8 +117,7 @@ test('totality: beads module registered, not depth-tested, flare follows the bri
 
 test('the path ribbon: registered in main.js, above the clouds, drawn after them, Earth-fixed, one geometry per eclipse', () => {
     const main = stripComments(read('js/main.js'));
-    assert.match(main, /eclipsePath: import\('\.\/render\/eclipse-path\.js'\)/, 'importRenderStack');
-    assert.match(main, /create\('eclipsePath', m\.eclipsePath && \(\(\) => m\.eclipsePath\.createEclipsePath\(rc\)\), (furniture(Space)?|earthFurnSpace)\)/, 'create list (in the furniture a vantage hides)');
+    assert.match(main, /add\('eclipsePath', \(\) => import\('\.\/render\/eclipse-path\.js'\), \(m\) => m\.createEclipsePath\(rc\), at\.earthFurnSpace, eclipsed,/, 'a later module (in the furniture a vantage hides)');
     assert.match(main, /furniture\.add\(furnitureSpace\)/, 'the map-hidden part of the furniture is inside it');
     assert.match(main, /earthFurnSpace = earthOnly\(furnitureSpace\)/, 'the Earth-only part of it (stand-on-mars) is inside that');
     const src = stripComments(read('js/render/eclipse-path.js'));

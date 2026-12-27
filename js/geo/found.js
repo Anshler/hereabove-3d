@@ -16,6 +16,7 @@ import { polygonsOf, ringArea2 } from './mvt.js';
 import { utm } from './cog.js';
 import { hash } from './town.js';
 import { HEIGHT_STEP, HEIGHTS_IN } from './scenery-source.js';
+import { column } from './anchor.js';
 
 /** Within this (m) the map is judged; built on less than this share of it, houses may be missing. */
 const THIN_R = 350, THIN = 0.11;
@@ -101,13 +102,13 @@ function judge(tile, on, { fill, clip, middle, half }) {
         if (!cells || taken > 0.2 * cells || road > 0.3 * cells || wet > 0.4 * cells) return false;
         fill(flat, n, 1, (i) => { there[i] = MAP; });            // (the same house may be in there twice)
         return true;
-    }).map(({ rings, u, v }) => ({ rings, u, v, seed: hash(Math.round((tile.x + u) * 700), Math.round((tile.y + v) * 700)) }));
+    }).map(({ rings, u, v }) => ({ rings, u, v, seed: hash(Math.round((column(tile) + u) * 700), Math.round((tile.y + v) * 700)) }));
 }
 
-/** Does an outline hold the viewer's own spot? */
-function roundUs(r) {
+/** Does an outline hold the spot where the viewer arrived? */
+function roundUs(r, { hx, hy }) {
     let inside = false;
-    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > 0) !== (r[j + 1] > 0) && 0 < (r[j] - r[i]) * -r[i + 1] / (r[j + 1] - r[i + 1]) + r[i]) inside = !inside;
+    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > hy) !== (r[j + 1] > hy) && hx < (r[j] - r[i]) * (hy - r[i + 1]) / (r[j + 1] - r[i + 1]) + r[i]) inside = !inside;
     return inside;
 }
 
@@ -116,11 +117,11 @@ function roundUs(r) {
  * @param {object} map readMap's
  * @param {object[]} feet tiles {z, x, y, features}
  * @param {object[]} vec the map's tiles, with their `layers`
- * @param {object} kit judge's, and `project`: a tile's rings into the local frame; `limit` (m); `noHeight`; `stands`: the viewer's spot is chosen
+ * @param {object} kit judge's, and `project`: a tile's rings into the local frame; `limit` (m); `noHeight`; `home`: the frame's anchor (geo/anchor.js) once the viewer's spot is chosen
  * @returns {number} how many
  */
 export function addFound(map, feet, vec, kit) {
-    const { project, limit, noHeight, stands } = kit, maps = new Map(vec.map((t) => [`${t.z}/${t.x}/${t.y}`, t]));
+    const { project, limit, noHeight, home } = kit, maps = new Map(vec.map((t) => [`${t.z}/${t.x}/${t.y}`, t]));
     let added = 0;
     for (const tile of feet) {
         if (!tile.features?.length) continue;
@@ -133,7 +134,7 @@ export function addFound(map, feet, vec, kit) {
             const rings = project(tile, own), r = rings[0];
             let near = Infinity;
             for (let i = 0; i < r.length; i += 2) near = Math.min(near, r[i] ** 2 + r[i + 1] ** 2);
-            if (near > limit * limit || (stands && roundUs(r))) continue;
+            if (near > limit * limit || (home && roundUs(r, home))) continue;
             const [[ax, ay]] = project(tile, [[u, v]]);
             if (ringArea2(r) < 0) for (const q of rings) turn(q);
             map.buildings.push({ rings, h: noHeight, min: 0, ax, ay, seed, colour: undefined, found: true });
@@ -147,27 +148,50 @@ function turn(r) {
     for (let i = 0, j = r.length - 2; i < j; i += 2, j -= 2) { let t = r[i]; r[i] = r[j]; r[j] = t; t = r[i + 1]; r[i + 1] = r[j + 1]; r[j + 1] = t; }
 }
 
+/** So far (m) from every spot a walk has heights about, it asks for more; and so many spots are kept, those nearest to the viewer. */
+const AGAIN_M = 100, SPOTS = 12;
+/**
+ * Which heights a site goes by; they come in windows 1.1 km wide about spots of 0.001 degrees. On arrival those about the place. After a step those the site before it
+ * had, by which every house keeps its height, whether anybody answers or not. Well away from them others are asked for as well (`ahead`), for which no step waits: they
+ * are there for one of the next, and by then for houses far off.
+ * @param {number[][]|undefined} had [lat, lon] of the spots whose heights the site one steps from was built with (site.home.tall)
+ * @param {number[][]} asked those asked for ahead before
+ * @returns {{now:number[][], ahead:number[][]}}
+ */
+export function heightSpots(had, asked, lat, lon) {
+    const here = [Number(lat.toFixed(3)), Number(lon.toFixed(3))];
+    if (!had?.length) return { now: [here], ahead: [] };
+    const off = ([a, b]) => 111320 * Math.hypot(a - lat, ((b - lon + 540) % 360 - 180) * Math.cos(lat * Math.PI / 180)), near = (list, n) => { const by = list.map(off).sort((a, b) => a - b)[n - 1] ?? Infinity; return list.filter((p) => off(p) <= by); };
+    const now = near(had, SPOTS), ahead = near(asked.filter((p) => !had.some((q) => q[0] === p[0] && q[1] === p[1])), 4);
+    if (![...now, ...ahead].some((p) => off(p) < AGAIN_M)) ahead.push(here);
+    return { now, ahead };
+}
+
 /**
  * Gives buildings without a height the one the satellites saw: the median over the outline (`whole`: before a tile border cut it).
  * @param {object[]} buildings
- * @param {object|null} seen heightsAt's grid (geo/scenery-source.js)
+ * @param {object|object[]|null} seen heightsAt's grid (geo/scenery-source.js), or several: the first that holds a house has the say
  * @param {(e:number, n:number) => [number, number]} place latitude and longitude of a point of the local frame
  * @param {(b:object) => boolean} lacks
  * @returns {number} how many
  */
 export function measure(buildings, seen, place, lacks) {
-    if (!seen) return 0;
-    // Over a kilometre or two the two maps differ by a turn and a scale: from three points (in the file's own zone and hemisphere).
-    const at = (e, n) => utm(...place(e, n), seen.zone, seen.south), o = at(0, 0), a = at(1000, 0), b = at(0, 1000), k = 1 / (1000 * seen.m);
-    const X = (e, n) => (o[0] - seen.x) / seen.m + ((a[0] - o[0]) * e + (b[0] - o[0]) * n) * k, Y = (e, n) => (seen.y - o[1]) / seen.m - ((a[1] - o[1]) * e + (b[1] - o[1]) * n) * k;
+    return [seen].flat().reduce((n, g) => n + (g ? measureBy(buildings, g, place, lacks) : 0), 0);
+}
+function measureBy(buildings, seen, place, lacks) {
+    // Over a house or two the two maps differ by a turn and a scale: from three points (in the file's own zone and hemisphere). But where each house
+    // stands is worked out for itself, or it would lie on other values, and be of another height, as soon as one looks from elsewhere.
+    const at = (e, n) => utm(...place(e, n), seen.zone, seen.south), o = at(0, 0), a = at(1000, 0), b = at(0, 1000), k = 1 / (1000 * seen.m), ux = (a[0] - o[0]) * k, uy = (a[1] - o[1]) * k, vx = (b[0] - o[0]) * k, vy = (b[1] - o[1]) * k;
     let done = 0;
-    const got = [];
+    const got = [], x9 = (o[0] - seen.x) / seen.m, y9 = (seen.y - o[1]) / seen.m, far = (v, n) => v < -4 || v > n + 4;
     for (const q of buildings) {
-        if (!lacks(q)) continue;
-        const r = q.whole ?? q.rings[0], m = r.length / 2, xs = new Float64Array(m), ys = new Float64Array(m);
+        if (q.seen || !lacks(q)) continue;
+        const r = q.whole ?? q.rings[0];
+        if (far(x9 + ux * r[0] + vx * r[1], seen.w) || far(y9 - uy * r[0] - vy * r[1], seen.h)) continue;
+        const m = r.length / 2, xs = new Float64Array(m), ys = new Float64Array(m), foot = at(r[0], r[1]), X = (foot[0] - seen.x) / seen.m, Y = (seen.y - foot[1]) / seen.m;
         let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
         for (let i = 0; i < m; i++) {
-            const x = xs[i] = X(r[2 * i], r[2 * i + 1]), y = ys[i] = Y(r[2 * i], r[2 * i + 1]);
+            const e = r[2 * i] - r[0], n = r[2 * i + 1] - r[1], x = xs[i] = X + ux * e + vx * n, y = ys[i] = Y - uy * e - vy * n;
             x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
         }
         if (x0 < 0 || y0 < 0 || x1 >= seen.w || y1 >= seen.h) continue;

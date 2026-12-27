@@ -69,6 +69,21 @@ export const EYE_M = Object.freeze({ min: 1.7, max: 400 });
 export const canLift = (s) => s.view?.mode === 'sky' && s.host?.id === 'earth' && s.status?.webgl !== false
     && (s.status?.scenery === 'ready' || s.status?.scenery === 'loading');
 
+/**
+ * Where one can go on foot (app/step.js): on the ground of a place that is there, and while nothing goes on that wants the
+ * viewer to stand still (a trip, also the one after the sunset, a tour, a long exposure, the ruler, the telescope).
+ * @param {AppState} s
+ */
+export const canWalk = (s) => canLift(s) && s.status.scenery === 'ready' && s.status.phase === 'ready' && !s.status.introPlaying && s.layers?.landscape !== false
+    && !(s.ui.trip || s.ui.tour || s.ui.expose || s.ui.ruler || s.ui.scope);
+
+/**
+ * What the slow things of a place (almanac, events, weather, sky glow) are worked out for: on a walk where it began (observer.from), for a kilometre of it, else the
+ * place itself. All that way it is the very same object: whoever subscribes to it hears nothing of single steps.
+ * @param {any} observer
+ */
+export const basePlace = (observer) => observer?.from ?? observer;
+
 /** Weather to taste (core/weather-taste.js) counts only in the sky view on Earth: the id asked for, else 'real'. */
 export const imaginedWeather = (s) => (s.view?.mode === 'sky' && s.host?.id === 'earth' && s.layers?.weather ? s.view.wx ?? 'real' : 'real');
 

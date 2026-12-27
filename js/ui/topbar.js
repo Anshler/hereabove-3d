@@ -83,7 +83,7 @@ export function mountTopbar(root, ctx) {
         if (!o) return;
         let label = ui.placeLabel(o);
         label = label.charAt(0).toUpperCase() + label.slice(1);
-        const coords = ui.latLonText(o.latDeg, o.lonDeg, 2);
+        const coords = ui.latLonText(o.latDeg, o.lonDeg, o.spot ? 4 : 2);      // (whoever walks sees his steps in them)
         setText(chipName, label);
         setText(chipCoords, coords);
         chip.setAttribute('aria-label', guess ? t('Approximate location, a guess: {place}, {coords}. Choose your place', { place: label, coords })

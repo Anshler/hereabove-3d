@@ -16,6 +16,12 @@
  * moment the texture arrives, with no recompile. Features that add texture
  * fetches (BUMP, CLOUD_SHADOWS) are #defines set once per tier.
  *
+ * FIRST_LOOK is what a visit opens with on a globe seen from its usual distance: the same picture without what shows only later or
+ * elsewhere (the seasons, whose map comes after the first pictures; the grains of a close look; the footprint; the clouds on the
+ * way down). Direct3D compiles it in 0.8 s instead of 1.7, and the loader waits for the longest; the whole
+ * program follows behind the first picture and takes its place (render/earth.js `complete`). The flat map is in it (0.07 s): somebody who
+ * opens it at once sees its edges, its lines and its overhead points from the first frame.
+ *
  * The sharpen-in (every variant): while a day or night map replaces its 512 px preview,
  * uSharpen runs from 0 to 1 and the shader mixes the two (render/earth.js); at 1 the preview is
  * not sampled.
@@ -275,19 +281,20 @@ const float NIGHT_FLOOR = 0.002;
 // cell keeps its energy) breaks the blobs into grain no finer than a pixel, and only once a cell
 // spans several pixels; it is invented detail, so it is faint and gone by lod -1.5. Clipped cores
 // (max channel near 1) get a pseudo-HDR boost so metropolis centres bloom harder than suburbs.
-vec3 nightLights(vec2 uv) {
+vec3 nightLights(vec2 uv, vec2 dx, vec2 dy) {
     vec2 nsz = vec2(textureSize(uNight, 0));
-    vec2 ndx = dFdx(uv) * nsz, ndy = dFdy(uv) * nsz;
+    vec2 ndx = dx * nsz, ndy = dy * nsz;
     float nLod = 0.5 * log2(max(max(dot(ndx, ndx), dot(ndy, ndy)), 1e-8));
     float pxc = 2.0 * sqrt(max(max(dot(ndx, ndx), dot(ndy, ndy)), 1e-12));   // a pixel, in grain cells
-    vec3 raw = texture(uNight, uv).rgb;
+    vec3 raw = textureGrad(uNight, uv, dx, dy).rgb;
     if (nLod < 0.5) raw = mix(pcTextureBSpline(uNight, uv).rgb, raw, smoothstep(-0.5, 0.5, nLod));
-    if (uSharpen.y < 1.0) raw = mix(texture(uNightPrev, uv).rgb, raw, uSharpen.y);
+    if (uSharpen.y < 1.0) raw = mix(textureGrad(uNightPrev, uv, dx, dy).rgb, raw, uSharpen.y);
     float maxc = max(raw.r, max(raw.g, raw.b));
     vec3 lights = pow(max(raw, vec3(0.0)), vec3(1.0, 1.1, 1.35)) * vec3(1.0, 0.85, 0.62) * uLightsGain;
     lights *= 1.0 + 1.5 * smoothstep(0.85, 1.0, maxc);
     float sig = max(pxc, 0.12);   // point radius in cells: never under a pixel
     float vis = (1.0 - smoothstep(-3.0, -1.5, nLod)) * (1.0 - smoothstep(0.3, 0.5, sig)) * step(2048.0, nsz.x);   // never on the preview
+#ifndef FIRST_LOOK
     if (vis > 0.0) {
         vec2 st = vec2(fract(uv.x), uv.y) * nsz * 2.0;
         float wrapW = nsz.x * 2.0;
@@ -303,6 +310,7 @@ vec3 nightLights(vec2 uv) {
         }
         lights *= mix(1.0, min(acc / (2.0 * PI * sig * sig), 4.0), 0.5 * vis);
     }
+#endif
     return lights;
 }
 
@@ -323,6 +331,7 @@ vec4 dayMap(vec2 uv) {
     // Off the smeared polar rows, and never on the preview.
     near *= (1.0 - smoothstep(0.75, 0.9, abs(uv.y - 0.5) * 2.0)) * step(2048.0, sz.x);
     float g = 0.0;
+#ifndef FIRST_LOOK
     if (near > 0.0) {
         vec2 p = vec2(fract(uv.x), uv.y) * sz * 0.7;
         float a = 0.36, cell = 0.7;   // amplitude; cells per texel
@@ -337,6 +346,7 @@ vec4 dayMap(vec2 uv) {
             cell *= 2.17;
         }
     }
+#endif
     return vec4(c, g * near);
 }
 
@@ -395,6 +405,7 @@ void main() {
                   * (1.0 - smoothstep(0.25, 0.45, lum));   // bright = ice or cloud, not water
     float ocean = uMaskMode < 0.5 ? derived : 1.0 - smoothstep(0.25, 0.45, maskTex.g);
     albedo *= 1.0 + day.a * (1.0 - max(ocean, derived));
+#ifndef FIRST_LOOK
     float plPx = length(fwidth(pl));
     if (uSeasonK > 0.0 && abs(pl.y) > 0.36) {
         float ridge = 0.0;
@@ -407,6 +418,7 @@ void main() {
 #endif
         seasons(albedo, ocean, lum, pl, uv, ridge, plPx);
     }
+#endif
 
     float cloud = cloudAt(uClouds, uv);
 
@@ -490,12 +502,14 @@ void main() {
     float VoH = max(dot(V, H), 0.0);
     const float A_CORE = 0.045;
     const float A_SHEEN = 0.20;
-    float spec = 3.2 * D_GGX(NoH, A_CORE) * V_SmithFast(NoV, NoLg, A_CORE)
-               + 6.5 * D_GGX(NoH, A_SHEEN) * V_SmithFast(NoV, NoLg, A_SHEEN);
-    float glint = min(spec * F_Schlick(0.02, VoH) * NoLg * uSunE * uGlintGain, 6.0);
-    // Seen straight down everywhere, the map would blaze one glint at the subsolar point: keep a hint.
-    glint *= 1.0 - 0.85 * uMapK;
-    col += sunT * ocean * (1.0 - cloud) * (1.0 - csh) * sunVis * glint;
+    if (ocean * NoLg > 0.0) {
+        float spec = 3.2 * D_GGX(NoH, A_CORE) * V_SmithFast(NoV, NoLg, A_CORE)
+                   + 6.5 * D_GGX(NoH, A_SHEEN) * V_SmithFast(NoV, NoLg, A_SHEEN);
+        float glint = min(spec * F_Schlick(0.02, VoH) * NoLg * uSunE * uGlintGain, 6.0);
+        // Seen straight down everywhere, the map would blaze one glint at the subsolar point: keep a hint.
+        glint *= 1.0 - 0.85 * uMapK;
+        col += sunT * ocean * (1.0 - cloud) * (1.0 - csh) * sunVis * glint;
+    }
 
     // --- city lights, night side only, dimmed under clouds (HDR: they bloom). A per-cell jitter
     //     (±0.015 in mu, ~20 km cells) switches them on progressively across the terminator ---
@@ -505,11 +519,12 @@ void main() {
     float dusk = (mu - jn + 0.12) / 0.15;
     if (dusk > 1.0) dusk = 1.0 + 0.68 * (1.0 - exp(-4.0 * max(mu - jn - 0.03, 0.0)));
     float nightW = 1.0 - smoothstep(0.0, 1.0, dusk + 0.217 * log(max(sunVis, 1e-5)));
-    col += nightLights(uv) * nightW * (1.0 - 0.8 * cloud);
+    vec2 nightX = dFdx(uv), nightY = dFdy(uv);
+    if (nightW > 0.0) col += nightLights(uv, nightX, nightY) * nightW * (1.0 - 0.8 * cloud);
 
 #ifdef MOON_GLINT
     // --- moonglint: the Moon's silver path on dark water (sheen lobe plus a soft core) ---
-    if (uMoonK > 0.0) {
+    if (uMoonK * ocean * nightW > 0.0) {
         vec3 hm = M + V;
         vec3 Hm = hm * inversesqrt(max(dot(hm, hm), 1e-12));
         float NoLm = max(dot(Ng, M), 0.0);
@@ -537,6 +552,7 @@ void main() {
     // --- aurora: the modelled oval seen from above (shaders/aurora.glsl.js), over the haze ---
     col += auroraFace(Ng, V, L);
 
+#ifndef FIRST_LOOK
     // --- visibility footprint of the selected body: a crisp horizon line
     //     (pixel-stable) with a tint that glows just inside it and fades inward ---
     if (uFoot.w > 0.5) {
@@ -546,6 +562,7 @@ void main() {
         float inside = smoothstep(-w, w, k);
         col += uFootColor * (inside * (0.018 + 0.09 * exp(-max(k, 0.0) / 0.07)) + 0.5 * edgeK);
     }
+#endif
 
     // --- sub-point dots: about 4 px when far, about 50 km when close ---
     if (uSubOn > 0.5) {
@@ -559,7 +576,9 @@ void main() {
         }
     }
 
+#ifndef FIRST_LOOK
     col = throughCloud(col, uv, L, M, sunT, mu, nightW);
+#endif
 
     // --- the map's twilight contours (sunset, civil, nautical, astronomical) ---
     if (uMapK > 0.0) col += twilightLines(mu) * uMapK;

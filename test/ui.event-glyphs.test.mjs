@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { glyphSpec, lensPath, offsetForCover, phasePath, circlePath } from '../js/ui/event-glyphs.js';
 import { discVisibleFraction } from '../js/astro/shadow.js';
-import { upcomingEvents, localSolarEclipseAt } from '../js/astro/events.js';
+import { upcomingEvents } from '../js/astro/events.js';
+import { localSolarEclipseAt } from '../js/astro/local-eclipse.js';
 
 const nums = (d) => (d.match(/-?\d+(\.\d+)?/g) || []).map(Number);
 const fills = (spec) => spec.map(([, a]) => a.fill).filter((f) => f && f !== 'none');

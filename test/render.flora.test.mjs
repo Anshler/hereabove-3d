@@ -52,7 +52,7 @@ test('shaders: the scenery\'s light and air, every position through sceneryClip 
 /** The part in a scenery that draws nothing; the atlas is set by hand (there are no workers in Node). */
 async function part({ reducedMotion = false, tier = 'high', life = { green: 1, water: 0, blossom: 1, leaves: 1 } } = {}) {
     const V = (x, y, z) => ({ value: new THREE.Vector3(x, y, z) });
-    const uniforms = { uOpaque: { value: 1 }, uSunAltDeg: { value: 40 }, uKeyCol: V(5, 4.6, 4), uSunDir: V(0.6, 0.64, 0.48), uUp: V(0, 1, 0), uNorth: V(0, 0, -1), uEast: V(1, 0, 0) }, made = [];
+    const uniforms = { uEye: { value: new THREE.Vector4(0, 0, 1.7, 0) }, uOpaque: { value: 1 }, uSunAltDeg: { value: 40 }, uKeyCol: V(5, 4.6, 4), uSunDir: V(0.6, 0.64, 0.48), uUp: V(0, 1, 0), uNorth: V(0, 0, -1), uEast: V(1, 0, 0) }, made = [];
     const rc = { tier: { name: tier, composer: true, msaa: 4 }, invalidate() {}, camera: new THREE.PerspectiveCamera(60, 16 / 9), renderer: {} };
     const f = createFlora({ rc, uniforms, reducedMotion, geometry: (g = new THREE.BufferGeometry()) => g, tier: () => tier, material(name, vertexShader, fragmentShader, more) { const m = new THREE.ShaderMaterial({ name, vertexShader, fragmentShader, ...more }); made.push(m); return m; } });
     const n = 14, groups = Array.from({ length: 7 }, (_, i) => [2 * i, 2]), cards = { n, groups, pos: new Float32Array(3 * n), axis: new Int8Array(4 * n), crown: new Int8Array(4 * n), look: new Uint8Array(4 * n), tint: new Uint8Array(4 * n) };

@@ -643,3 +643,33 @@ test('eclipse magnitudes: the annular Sun of 2027-02-06 at greatest eclipse is d
     computeSnapshot(tl, { latDeg: -25.69, lonDeg: 32.64 - 180, elevM: 0 }, snap);
     assert.equal(snap.bodies[0].mag, illMag('Sun', tl));
 });
+
+test('glide: while time runs fast the bodies come from a cubic, under 0.01″ and 0.01 mag off, and the first frames and leaps are exact', () => {
+    const o = { latDeg: 48.86, lonDeg: 2.35, elevM: 35 }, g = createSnapshot(), x = createSnapshot(), ARCSEC = 180 / Math.PI * 3600;
+    const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) * ARCSEC;
+    let worst = 0, mag = 0, dist = 0, orbit = 0, turned = 0;
+    for (const [from, step] of [['2026-12-27T00:00:00Z', 60e3], ['2027-08-02T06:00:00Z', 25e3], ['1604-10-09T00:00:00Z', 20 * 60e3], ['2027-02-06T20:00:00Z', -90e3]]) {
+        let t = Date.parse(from);
+        for (let i = 0; i < 300; i++, t += step) {
+            computeSnapshot(t, o, g, { detail: 'frame', glide: true });
+            if (i % 7) continue;
+            computeSnapshot(t, o, x, { detail: 'frame' });
+            assert.deepEqual([...g.earthMatrix], [...x.earthMatrix], 'the Earth turns exactly');
+            assert.deepEqual([...g.observer.posS], [...x.observer.posS]);
+            for (let b = 0; b < 9; b++) {
+                worst = Math.max(worst, apart(g.bodies[b].dirS, x.bodies[b].dirS), apart(g.bodies[b].geoDirS, x.bodies[b].geoDirS));
+                mag = Math.max(mag, Math.abs(g.bodies[b].mag - x.bodies[b].mag));
+                dist = Math.max(dist, Math.abs(g.bodies[b].distAU / x.bodies[b].distAU - 1));
+                turned = Math.max(turned, Math.abs(g.bodies[b].altDeg - x.bodies[b].altDeg));
+            }
+            orbit = Math.max(orbit, apart(g.helio.earthS, x.helio.earthS));
+        }
+    }
+    assert.ok(worst < 0.01, `${worst}″`);
+    assert.ok(mag < 0.01, `${mag} mag`);                     // (the Moon's, a few hours from new)
+    assert.ok(dist < 1e-7 && orbit < 0.01 && turned < 1e-4, `${dist} ${orbit} ${turned}`);
+    // A leap (or a rate so high that every frame is one) is worked out itself.
+    computeSnapshot(Date.parse('2033-03-03T03:03:03Z'), o, g, { detail: 'frame', glide: true });
+    computeSnapshot(Date.parse('2033-03-03T03:03:03Z'), o, x, { detail: 'frame' });
+    assert.deepEqual(g.bodies.map((b) => [...b.dirS, b.mag]), x.bodies.map((b) => [...b.dirS, b.mag]));
+});

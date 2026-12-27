@@ -216,7 +216,9 @@ function wireEvents(client) {
         // Network failures are tracked (and judged) through the Network domain below, and
         // exceptions of attached workers already arrive through their own Runtime sessions.
         if (entry.source === 'network' || (entry.source === 'worker' && workerSessions > 0)) return;
-        if (entry.level === 'error') log.errors.push(`${entry.source}: ${entry.text}${entry.url ? ` @ ${entry.url}` : ''}`);
+        // (A draw the driver has refused is only a warning to the browser, and the page's own console never hears of it.)
+        const refused = entry.source === 'rendering' && /GL_INVALID_(FRAMEBUFFER_)?OPERATION/.test(entry.text);
+        if (entry.level === 'error' || refused) log.errors.push(`${entry.source}: ${entry.text}${entry.url ? ` @ ${entry.url}` : ''}`);
         else if (entry.level === 'warning') log.warnings.push(`${entry.source}: ${entry.text}`);
     });
     const urls = new Map();
@@ -554,10 +556,11 @@ async function acceptance({ evaluate, stats }) {
 
     // Deferred textures stream in after "ready"; wait until resource counts are stable for
     // 2 s (max 10 s) so the leak check measures steady state, not the loader. The sky view's real
-    // surroundings may take longer to download (max 25 s) and count as streaming until they stand.
+    // surroundings may take longer to download (max 25 s) and count as streaming until they stand, like the
+    // modules that come behind the first picture (app/later.js).
     let prev = first, stableSince = Date.now(), settleBy = Date.now() + 10000;
     const latest = settleBy + 15000;
-    const arriving = () => evaluate("(() => { const s = window.__app.internals?.mods?.ground?.scenery; return !!s && (s.state === 'loading' || s.revealing); })()").catch(() => false);
+    const arriving = () => evaluate("(() => { const s = window.__app.internals?.mods?.ground?.scenery; return window.__app.stats().later > 0 || (!!s && (s.state === 'loading' || s.revealing)); })()").catch(() => false);
     while (Date.now() < settleBy && Date.now() - stableSince < 2000) {
         await sleep(400);
         const s = await stats();

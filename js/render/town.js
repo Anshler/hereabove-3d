@@ -9,6 +9,22 @@ import { litAt, solarHour } from '../geo/town.js';
 import { TOWN_VERT, TOWN_FRAG, FINE_VERT, FINE_FRAG } from './shaders/town.glsl.js';
 
 const DEG = Math.PI / 180, SECTOR = 360 / SECTORS;
+/**
+ * A place's things lie sorted by the direction they are in from its middle, and for a moment the eye may stand somewhere else in it (render/steps.js). Which directions
+ * from the middle does a look from there meet, that is `half` degrees wide to either side of `az`? All between where the eye is and where it looks.
+ * @param {{x:number, y:number}} eye local metres @param {[number, number]} out the middle and half the width of them, degrees; the look's own while one stands in the middle
+ */
+export function seenFrom(eye, az, half, out) {
+    out[0] = az; out[1] = half;
+    if (Math.abs(eye.x) + Math.abs(eye.y) < 0.02) return out;
+    const off = ((Math.atan2(eye.x, eye.y) / DEG - az) % 360 + 540) % 360 - 180;      // where the eye is, from the look
+    if (Math.abs(off) <= half) return out;
+    // (Looking back over the middle one sees to both sides of it.)
+    if (180 - Math.abs(off) <= half) { out[1] = 180; return out; }
+    out[0] = az + (Math.abs(off) - half) / 2 * Math.sign(off);
+    out[1] = (Math.abs(off) + half) / 2;
+    return out;
+}
 /** What stands in a sector may lean this far out of it (geo/town.js puts wider things in the near group), degrees. */
 const LEAN = 18;
 /** Smooth noise to tile over walls and streets, one byte a cell: cheaper than working it out per pixel, and its mips cannot shimmer. */
@@ -40,10 +56,11 @@ export function createTown(kit) {
     const [solidIn, ...fineIn] = [solidMat, fineMat, paintMat].map((mat) => new THREE.Mesh(new THREE.BufferGeometry(), mat));
     standIns.add(solidIn);
     let runs = [], groups = null, lat = 0, blink = 0, steps = 0;
+    const wedge = [0, 0];
     const shares = [0, 0, 0], left = new THREE.Vector3();
 
     function meshes(name, part, mat, count, order) {
-        const attr = { position: new THREE.BufferAttribute(part.pos, 3), aN: new THREE.BufferAttribute(part.nor, 4, true), aTone: new THREE.BufferAttribute(part.tone, 4, true), aUv: new THREE.BufferAttribute(part.uv, 2) };
+        const attr = { position: new THREE.BufferAttribute(part.pos, 3), aN: new THREE.BufferAttribute(part.nor, 4, true), aTone: new THREE.BufferAttribute(part.tone, 4, true), aUv: new THREE.BufferAttribute(part.uv, 2, true) };
         const index = new THREE.BufferAttribute(part.index, 1);
         return Array.from({ length: count }, (_, i) => {
             const g = kit.geometry();
@@ -57,42 +74,56 @@ export function createTown(kit) {
         });
     }
 
-    function clear() {
-        for (const m of [...object3d.children]) { m.geometry.dispose(); object3d.remove(m); }
-        for (const c of casters.splice(0)) c.mesh.geometry.dispose();
+    /** @param {(() => void)[]} [later] what it held goes to this list, to be let go of there */
+    function clear(later = null) {
+        const old = [...object3d.children, ...casters.map((c) => c.mesh)].map((m) => m.geometry), go = () => { for (const g of old) g.dispose(); };
+        object3d.clear();
+        casters.length = 0;
         runs = [];
         groups = null;
+        if (later) later.push(go); else go();
     }
 
     /** Low has nothing fine to draw, so it does not compile the program either. */
     function setQuality(tier) { for (const m of fineIn) if (tier === 'low') standIns.remove(m); else standIns.add(m); }
     setQuality(kit.tier());
 
-    function install(site) {
-        clear();
-        const t = site.town;
-        lat = site.lat;
-        blink = t?.blink ?? 0;
-        if (!t) return;
-        if (t.solid.index.length) {
+    function prepare(site) {
+        const t = site.town, made = [], casts = [];
+        let own = null, taken = false;
+        if (t?.solid.index.length) {
             // The near group, two runs of sectors, and the whole of it for the shadow map.
             const [near, a, b, all] = meshes('scenery.town', t.solid, solidMat, 4, -48.9);   // after the buildings, which hide more of it than it of them
-            groups = t.solid.groups;
             near.renderOrder = -49.6;
-            near.geometry.setDrawRange(...groups[SECTORS]);
-            near.visible = groups[SECTORS][1] > 0;
-            runs = [a, b];
-            object3d.add(near, a, b);
-            casters.push({ mesh: all });
+            near.geometry.setDrawRange(...t.solid.groups[SECTORS]);
+            near.visible = t.solid.groups[SECTORS][1] > 0;
+            own = [a, b];
+            made.push(near, a, b);
+            casts.push({ mesh: all });
         }
-        const [paint, fine] = t.fine.groups;
-        for (const [name, mat, order, range] of [['scenery.paint', paintMat, -47.9, paint], ['scenery.fine', fineMat, -46.8, fine]]) {
+        const [paint, fine] = t?.fine.groups ?? [];
+        for (const [name, mat, order, range] of t ? [['scenery.paint', paintMat, -47.9, paint], ['scenery.fine', fineMat, -46.8, fine]] : []) {
             if (!range[1]) continue;
             const [m] = meshes(name, t.fine, mat, 1, order);
             m.geometry.setDrawRange(...range);
-            object3d.add(m);
+            made.push(m);
         }
+        const geometries = [...made, ...casts.map((c) => c.mesh)].map((m) => m.geometry), loosen = () => { for (const g of geometries) g.dispose(); };
+        return {
+            geometries, meshes: made, casters: casts, loosen,
+            drop() { if (!taken) loosen(); taken = true; },
+            take(step, later) {
+                clear(later);
+                taken = true;
+                lat = site.lat;
+                blink = t?.blink ?? 0;
+                if (own) { runs = own; groups = t.solid.groups; }
+                if (made.length) object3d.add(...made);
+                casters.push(...casts);
+            },
+        };
     }
+    const install = (site) => prepare(site).take();
 
     function run(mesh, first, n) {
         const a = n > 0 ? groups[first][0] : 0, last = n > 0 ? groups[first + n - 1] : null, len = last ? last[0] + last[1] - a : 0;
@@ -113,8 +144,8 @@ export function createTown(kit) {
         const diag = Math.atan(Math.tan(cam.fov * DEG / 2) * Math.hypot(1, cam.aspect)) / DEG;
         let first = 0, count = SECTORS;
         if (Math.abs(alt) + diag < 82) {
-            const half = Math.asin(Math.min(1, Math.sin(diag * DEG) / Math.cos(alt * DEG))) / DEG + LEAN;
-            const lo = Math.floor((az - half) / SECTOR), hi = Math.floor((az + half) / SECTOR);
+            const [mid, half] = seenFrom(uniforms.uEye.value, az, Math.asin(Math.min(1, Math.sin(diag * DEG) / Math.cos(alt * DEG))) / DEG + LEAN, wedge);
+            const lo = Math.floor((mid - half) / SECTOR), hi = Math.floor((mid + half) / SECTOR);
             count = Math.min(SECTORS, hi - lo + 1);
             first = count === SECTORS ? 0 : ((lo % SECTORS) + SECTORS) % SECTORS;
         }
@@ -124,12 +155,12 @@ export function createTown(kit) {
     }
 
     return {
-        object3d, standIns, casters, throwers: [{ mesh: solidIn }], install, clear, update, setQuality,
+        object3d, standIns, casters, throwers: [{ mesh: solidIn }], prepare, install, clear, update, setQuality,
         /** Only a step (3 s) that changes a signal asks for frames. While things must stand still nobody asks (app/loop.js living), and their clock stands too. */
         get animating() {
             steps = performance.now() / 3000;
             return steps % 1 < 0.11 && (blink >> (Math.floor(steps) & 15) & 1) === 1;
         },
-dispose() { clear(); uniforms.uGrain.value.dispose(); },
+        dispose() { clear(); uniforms.uGrain.value.dispose(); },
     };
 }

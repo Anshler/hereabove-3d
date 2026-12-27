@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { SECTORS } from '../geo/scenery.js';
 import { FETCH_N, SWELLS, TRAINS_MOST, seaState, swellAt, trainOf, runUp } from '../geo/waves.js';
 import { SEA_VERT, SEA_FRAG } from './shaders/sea.glsl.js';
+import { seenFrom } from './town.js';
 
 const DEG = Math.PI / 180, SECTOR = 360 / SECTORS;
 /** The trains of waves drawn, per tier. */
@@ -32,38 +33,28 @@ export function createSea(kit) {
     const object3d = new THREE.Group(), standIns = [openMat, washMat].map((m) => new THREE.Mesh(new THREE.BufferGeometry(), m)), fwd = new THREE.Vector3(), train = [0, 0, 0, 0];
     object3d.name = 'scenery.sea';
     let coast = null, at = null, weather = null, state = null, meshes = [], last = 0, key = '', hour = 0, eyeM = 1.7;
-    const spin = new Float64Array(TRAINS_MOST), pace = new Float64Array(TRAINS_MOST);
+    const wedge = [0, 0], spin = new Float64Array(TRAINS_MOST), pace = new Float64Array(TRAINS_MOST);
     const setTrains = (tier) => { for (const m of [openMat, edgeMat, washMat]) { m.defines.TRAINS = TRAINS[tier] ?? 9; m.needsUpdate = true; } };
     setTrains(kit.tier());
 
-    function clear() {
-        for (const m of object3d.children) m.geometry.dispose();
+    /** @param {(() => void)[]} [later] what it held goes to this list, to be let go of there */
+    function clear(later = null) {
+        const old = [...object3d.children.map((m) => m.geometry), own.uShore.value].filter(Boolean), go = () => { for (const x of old) x.dispose(); };
         object3d.clear();
-        own.uShore.value?.dispose();
         own.uShore.value = coast = state = null;
         meshes = [];
         key = '';
+        if (later) later.push(go); else go();
     }
 
-    function install(site) {
-        clear();
-        coast = site.coast ?? null;
-        if (!coast) return;
-        at = site;
-        const { mesh, shore } = coast, n = Math.sqrt(shore.length / 4), t = own.uShore.value = new THREE.DataTexture(shore, n, n, THREE.RGBAFormat, THREE.HalfFloatType);
+    function prepare(site) {
+        const c = site.coast ?? null;
+        if (!c) return null;
+        const { mesh, shore } = c, n = Math.sqrt(shore.length / 4), t = new THREE.DataTexture(shore, n, n, THREE.RGBAFormat, THREE.HalfFloatType);
         t.minFilter = t.magFilter = THREE.LinearFilter;
         t.needsUpdate = true;
-        if (coast.lace && !own.uLace.value) {
-            const m = Math.sqrt(coast.lace.length / 2), l = own.uLace.value = new THREE.DataTexture(coast.lace, m, m, THREE.RGFormat, THREE.UnsignedByteType);
-            l.wrapS = l.wrapT = THREE.RepeatWrapping;
-            l.minFilter = THREE.LinearMipmapLinearFilter;
-            l.magFilter = THREE.LinearFilter;
-            l.generateMipmaps = true;
-            l.anisotropy = 8;
-            l.needsUpdate = true;
-        }
         const pos = new THREE.BufferAttribute(mesh.pos, 3), index = new THREE.BufferAttribute(mesh.index, 1);
-        meshes = mesh.groups.map(([a, len], i) => {
+        const made1 = mesh.groups.map(([a, len], i) => {
             const g = kit.geometry(), open = i < SECTORS;
             g.setAttribute('position', pos);
             g.setIndex(index);
@@ -73,22 +64,47 @@ export function createSea(kit) {
             m.frustumCulled = m.matrixAutoUpdate = false;
             m.renderOrder = open ? -48.6 : -47.95;       // before the ground it hides; over the ground it lies on
             m.userData.some = len > 0;
-            object3d.add(m);
             return m;
         });
-        light(own.uSandCol.value, coast.sand, 1.15);
-        const [r, , b] = coast.water;
-        // (The satellite's water has the sky's light on it and the air's: what is left without it is little. A brown sea is murky, a blue one clear.)
-        light(own.uSeaCol.value, coast.water, 0.55);
-        own.uSeaCol.value.w = clamp(1.8 + 6 * (r - b * 0.45) / (b + 1), 1.4, 7);
-        coast.waves.forEach((v, i) => { heights[4 * i + 2] = v; });
-        own.uSea.value.x = coast.level;
-        own.uAfloat.value = coast.afloat ? 1 : 0;
-        own.uGrow.value = mesh.grow;
-        own.uFree.value = coast.free ? 1 : 0;
-        own.uSea.value.w = 0;
-        sea();
+        let taken = false;
+        const loosen = () => { t.dispose(); for (const m of made1) m.geometry.dispose(); };
+        return {
+            geometries: made1.map((m) => m.geometry), meshes: made1, textures: [t], loosen,
+            drop() { if (!taken) loosen(); taken = true; },
+            /** @param {boolean} [step] the same sea from a few steps on: it does not rise anew, and its waves are where they were (shaders/sea.glsl.js counts from the walk) */
+            take(step, later) {
+                clear(later);
+                taken = true;
+                coast = c;
+                at = site;
+                own.uShore.value = t;
+                meshes = made1;
+                object3d.add(...meshes);
+                if (coast.lace && !own.uLace.value) {
+                    const m = Math.sqrt(coast.lace.length / 2), l = own.uLace.value = new THREE.DataTexture(coast.lace, m, m, THREE.RGFormat, THREE.UnsignedByteType);
+                    l.wrapS = l.wrapT = THREE.RepeatWrapping;
+                    l.minFilter = THREE.LinearMipmapLinearFilter;
+                    l.magFilter = THREE.LinearFilter;
+                    l.generateMipmaps = true;
+                    l.anisotropy = 8;
+                    l.needsUpdate = true;
+                }
+                light(own.uSandCol.value, coast.sand, 1.15);
+                const [r, , b] = coast.water;
+                // (The satellite's water has the sky's light on it and the air's: what is left without it is little. A brown sea is murky, a blue one clear.)
+                light(own.uSeaCol.value, coast.water, 0.55);
+                own.uSeaCol.value.w = clamp(1.8 + 6 * (r - b * 0.45) / (b + 1), 1.4, 7);
+                coast.waves.forEach((v, i) => { heights[4 * i + 2] = v; });
+                own.uSea.value.x = coast.level;
+                own.uAfloat.value = coast.afloat ? 1 : 0;
+                own.uGrow.value = mesh.grow;
+                own.uFree.value = coast.free ? 1 : 0;
+                if (!step) own.uSea.value.w = 0;
+                sea();
+            },
+        };
     }
+    function install(site) { const p = prepare(site); if (p) p.take(); else clear(); }
 
     /** The sea the weather makes; its waves go on from where they are. */
     function sea() {
@@ -130,12 +146,12 @@ export function createSea(kit) {
         const cam = fi.camera || rc.camera;
         cam.getWorldDirection(fwd);
         const up = fwd.dot(uniforms.uUp.value), az = Math.atan2(fwd.dot(uniforms.uEast.value), fwd.dot(uniforms.uNorth.value)) / DEG, half = Math.atan(Math.tan(cam.fov * DEG / 2) * Math.hypot(1, cam.aspect)) / DEG, flat = Math.sqrt(Math.max(1 - up * up, 0)), s = Math.sin(half * DEG) / Math.max(flat, 1e-3);
-        const reach = Math.asin(clamp(Math.abs(up), 0, 1)) / DEG + half > 84 || s >= 1 ? 180 : Math.asin(s) / DEG + SECTOR / 2 + 4;
-        for (let i = 0; i < meshes.length; i++) meshes[i].visible = meshes[i].userData.some && (i >= SECTORS || Math.abs(((az - (i + 0.5) * SECTOR) % 360 + 540) % 360 - 180) <= reach);
+        const [mid, reach] = seenFrom(uniforms.uEye.value, az, Math.asin(clamp(Math.abs(up), 0, 1)) / DEG + half > 84 || s >= 1 ? 180 : Math.asin(s) / DEG + 4, wedge);
+        for (let i = 0; i < meshes.length; i++) meshes[i].visible = meshes[i].userData.some && (i >= SECTORS || Math.abs(((mid - (i + 0.5) * SECTOR) % 360 + 540) % 360 - 180) <= reach + SECTOR / 2);
     }
 
     return {
-        object3d, standIns, install, clear, update,
+        object3d, standIns, prepare, install, clear, update,
         setWeather(w) { weather = w; sea(); },
         setQuality(tier) { setTrains(tier); if (tier === 'low') clear(); },
         /** The waves move by themselves; behind the town, a kilometre off, nobody sees it. */

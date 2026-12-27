@@ -13,6 +13,7 @@
  * month 0…11 (northern; the caller turns it round for the south), lat.
  *
  *   s.thunder({km, bolt, seed});      a flash of lightning (core/storm.js): its thunder comes when the sound has gone the way
+ *   s.step(phase);                    somebody goes to another spot (app/step.js): 'charge', 'go', then 'there' or 'off'
  *
  * mixFor(), nextNote() and thunderOf() are pure and tested; the rest only turns their numbers into sound.
  * @module audio/soundscape
@@ -71,6 +72,13 @@ const MODES = { day: [0, 2, 4, 7, 9], dusk: [0, 2, 4, 7, 11], night: [0, 3, 5, 7
 /** Roots (MIDI) a slow bass walks through. */
 const ROOTS = { day: [53, 50, 57, 55], dusk: [53, 57, 50, 48], night: [50, 46, 53, 48] };
 
+const modeAt = (altDeg) => (altDeg > 9 ? 'day' : altDeg > -8 ? 'dusk' : 'night');
+
+/** A step, by phase: how loud the passing air gets, the middle of its band (Hz) and in what time (s). Under the wind of a fresh day one hardly hears it. */
+export const STEP_AIR = Object.freeze({ charge: [0.12, 480, 0.8], go: [0.30, 780, 0.16], there: [0, 300, 0.45], off: [0, 300, 0.25] });
+/** The notes of the scale on which one arrives, step after step. */
+const STEP_NOTES = [2, 0, 3, 4];
+
 /**
  * The next note of the sparse music. A phrase of a few notes drifts up or down the scale in small steps, then a
  * long breath; every phrase the bass moves on.
@@ -79,7 +87,7 @@ const ROOTS = { day: [53, 50, 57, 55], dusk: [53, 57, 50, 48], night: [50, 46, 5
  * @returns {{midi:number, bass:number|null, wait:number, vel:number}} wait: seconds until the next
  */
 export function nextNote(st, altDeg, rnd) {
-    const mode = altDeg > 9 ? 'day' : altDeg > -8 ? 'dusk' : 'night', scale = MODES[mode];
+    const mode = modeAt(altDeg), scale = MODES[mode];
     const fresh = st.left <= 0;
     if (fresh) { st.left = 3 + Math.floor(rnd() * 4); st.bar = (st.bar + 1) % 4; }
     st.left--;
@@ -274,6 +282,24 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
         }
     }
 
+    let air = null, arrivals = 0;
+    /** A step: the air leans in while the light runs, passes on the way and lets go; and where one arrives, if the music is wanted, one soft note of the hour's scale. */
+    function step(phase) {
+        const want = STEP_AIR[phase];
+        if (!on || !voices || !want || (!air && phase !== 'charge')) return;
+        const [v, f, s] = want, t = ctx.currentTime;
+        if (!air) { const g = gain(0); air = { g: g.gain, f: burst(voices.pink, 'bandpass', 300, 0.7, g, t, 12).frequency }; }      // (it cleans up after itself)
+        air.g.setTargetAtTime(v * (0.4 + 0.6 * mix.muffle), t, s);
+        air.f.setTargetAtTime(f, t, s);
+        if (phase === 'go') air.g.setTargetAtTime(0.04, t + 0.75, 0.3);
+        if (v) return;
+        air = null;
+        if (phase !== 'there' || !music) return;
+        const mode = modeAt(num(scene.sunAltDeg, 20));
+        piano(ROOTS[mode][0] + 24 + MODES[mode][STEP_NOTES[arrivals++ % 4]], 0.12, t + 0.05, 0);
+        due.note = Math.max(due.note, t + 1.8);
+    }
+
     /** Looks a little ahead and schedules what falls in it: notes, drops, birds, a car far off. */
     function tick() {
         if (!on || !ctx) return;
@@ -375,6 +401,7 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
         /** A flash of lightning (core/storm.js) has just struck. */
         thunder,
         hushThunder,
+        step,
         setMusic(v) { music = !!v; if (on) settle(); },
         setVolume(v) { volume = clamp(num(v, 0.7)); level(); },
         /** The page went to the background, or came back. */

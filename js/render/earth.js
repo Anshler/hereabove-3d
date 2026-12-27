@@ -86,14 +86,15 @@ function nullStore() {
 /**
  * Creates the Earth render module.
  * @param {{tier?:object|string, invalidate?:()=>void}} rc RenderContext
- * @param {{textures?:ReturnType<import('./textures.js').createTextureStore>, reducedMotion?:boolean}} [deps]
+ * @param {{textures?:ReturnType<import('./textures.js').createTextureStore>, reducedMotion?:boolean, firstLook?:boolean}} [deps] `firstLook`: open
+ *   with the surface program that shows only what a globe at its usual distance does (shaders/earth.glsl.js FIRST_LOOK), until `complete`
  * @returns {{object3d:THREE.Group, mesh:THREE.Mesh, clouds:THREE.Mesh,
  *   apply:(snap:object)=>void, update:(fi:object)=>void, setLayers:(layers:object)=>void,
  *   setViewMode:(mode:string, skyBlend:number)=>void, setSelection:(id:string|null)=>void,
  *   setQuality:(cfg:object)=>void, setFootprint:(dirS:ArrayLike<number>|null, colorHex?:number|string, opts?:{distER?:number})=>void,
  *   setSubpoints:(on:boolean)=>void, dispose:()=>void}}
  */
-export function createEarth(rc, { textures, reducedMotion = false } = {}) {
+export function createEarth(rc, { textures, reducedMotion = false, firstLook = false } = {}) {
     const store = textures ?? nullStore();
     const isReady = (key) => (store.isReady ? store.isReady(key) : false);
     const invalidate = () => { try { rc?.invalidate?.(); } catch { /* never let a redraw request throw */ } };
@@ -159,13 +160,16 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
     Object.assign(u, aur);
     const aurora = createAuroraDriver(aur, { reducedMotion });
 
-    const material = new THREE.ShaderMaterial({
+    const surface = (more) => new THREE.ShaderMaterial({
         name: 'earth-surface',
         uniforms: u,
         vertexShader: EARTH_SHADER.vertex,
         fragmentShader: EARTH_SHADER.fragment,
-        defines: definesFor(cfg),
+        defines: { ...definesFor(cfg), ...more },
     });
+    /** Still the first look's program? */
+    let first = firstLook === true;
+    let material = surface(first ? { FIRST_LOOK: '' } : null);
 
     // The clouds draw over the sky-view ground, so they fade with its cover (groundCover), not
     // with the sky blend: gone before the camera descends through their shell.
@@ -436,7 +440,7 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
             sharpen(PREV.day, now);
             sharpen(PREV.night, now);
             if (snowing) {
-                if (snowing < 0) snowing = now;
+                if (snowing < 0 || first) snowing = now;     // (the first look shows no snow: it fades in once the whole program is there)
                 const k = u.uSeasonK.value = Math.min(1, Math.max(0, (now - snowing) * 1000 / SHARPEN_MS));
                 if (k < 1) invalidate(); else snowing = NaN;
             }
@@ -505,6 +509,7 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
             if (Object.keys(d0).join() !== Object.keys(d1).join()) {
                 material.defines = d1;
                 material.needsUpdate = true;
+                first = false;
             }
             const c0 = cloudDefinesFor(prev), c1 = cloudDefinesFor(cfg);
             if (Object.keys(c0).join() !== Object.keys(c1).join()) {
@@ -512,6 +517,22 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
                 cloudMaterial.needsUpdate = true;
             }
             bindTier();
+            invalidate();
+        },
+
+        /**
+         * Puts the whole surface program in the place of the first look's, once `link` (rc.compile `only`) has it ready. Nothing
+         * changes in the picture; from then on it can show the map, the seasons, the way down.
+         * @param {(only:{root:THREE.Object3D})=>Promise<void>} link
+         */
+        async complete(link) {
+            if (!first) return;
+            const whole = surface(null);
+            await link({ root: new THREE.Mesh(mesh.geometry, whole) });
+            if (!first) { whole.dispose(); return; }         // (a tier switch has done it meanwhile)
+            first = false;
+            material.dispose();
+            mesh.material = material = whole;
             invalidate();
         },
 

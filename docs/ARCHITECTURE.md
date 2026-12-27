@@ -61,7 +61,9 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/app/eclipse-chase.js` | `ribbonPlan` (which eclipse the globe's path ribbon shows), `chaseLegs`/`chaseTarget` and `createEclipseChase` (the shadow chase behind `actions.chaseEclipse`). No three.js. |
 | | `js/app/loop.js` | `createLoop(deps)`: the frame loop with render-on-demand, guarded module calls and strikes, governor sampling, the 4 Hz readout and idle supersampling (extra jittered frames once nothing moves, `core/sampling.js`). `redraw()` draws one frame on demand (captures); `step(now, dt, io)` runs one whole frame on a caller's time base (video sessions). |
 | | `js/app/tier-switch.js` | `createTierSwitch(hooks)`: the staged tier switch's sequencing (pause, stage, compile, commit, resume; DPR steps at once; a newer request replaces a staged one; a 10 s cap), driven by `main.js makeTierSwitch` (§8, Applying a tier). No three.js. |
+| | `js/app/later.js` | `createLater({idle, onFail, onWait})`: what the first picture does without, one job per idle moment, needed ones first and at once, their files fetched beside the queue; failures rest until needed anew; `bring(...names)` waits for some of it (§3 'What comes later'). |
 | | `js/app/lift.js` | `createLift({reducedMotion, onMove, onRest})`: the sky view's eye height (`press`, `release`, `update(dt)`, `set`, `reset`, `setMax`; §4 'The eye's height') and `bindLift`, which ties it to the store, the bus and the ground. No three.js. |
+| | `js/app/step.js` | Steps in the sky view, loaded with the first whole street: `createWalk` (the rules: charge, glide, settle; when a step is called off), `walkedTo` (who the observer is after one), `bindWalk` (pointer, key, words, place), over `ground.steps` (§4 'Steps'). No three.js. |
 | | `js/app/capture.js` | `createCapture(deps).frame(opts)`: the scene rendered once at a requested size into a 2D canvas, with the label feed's labels reprojected for that camera (`projectAnchor`, `projectLabels`, `paintLabels`). Postcards and the long exposure's Save image. `session(opts)`: the same, frame after frame at one size (the time-lapse video). No three.js. |
 | | `js/app/recorder.js` | Time-lapse video export, loaded on demand by `actions.recordVideo`: the pure frame plans (`videoPlan`: holds and clock ranges for a day, a night of star trails, the 2027 eclipse chase; `nightSpan`), `pickEncoder`, and `recordVideo` (deterministic frames on a virtual time base, WebCodecs into `mp4.js`, else MediaRecorder in real time; state restored afterwards). No three.js. |
 | | `js/app/mp4.js` | A tiny faststart MP4 muxer for one H.264 (`avcC`) or VP9 (`vpcC`) track, pure; `mp4Boxes` walks boxes (tests). |
@@ -98,7 +100,9 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/geo/mapview.js` | The flat world map: the plane's frame (`orientMapFrame`: north up, square to the camera that entered it, `MAP_LIFT` clear of the globe), `mapPoint`/`mapPointOfDir` (the projection the Earth's vertex shader shares) and the analytic inverse `mapRayHit` (picking), `mapFitDistance`. |
 | | `js/geo/horizon.js` | The sky view's horizon profile: flat with sea sectors on Earth, a low ridge on Mars, or the real skyline (`setSkyline`); its queries (`horizonAltDeg`, `clearanceDeg`). |
 | | `js/geo/scenery.js`, `mvt.js` | The real surroundings, pure: which tiles a place needs (`tilePlan`), the vector-tile reader, where to stand (`openSpot`), the terrain and building meshes, ground maps and lamps (`buildSite`), and the skyline from a height (`skyline`). |
+| | `js/geo/anchor.js`, `open-ground.js`, `stepping.js` | Pure. What ties everything made up to the map and to where one arrived (`anchorOf`, `gridOf`, `hash`), so that a step finds the same world; where a person can stand round the viewer and what stops a look there (`site.open`, built with the site); and, on the main thread, pointing at it: `hitGround`, `standNear`, `canStep`, `offsetToLatLon`. |
 | | `js/geo/scenery-source.js`, `scenery-worker.js` | The three tile services and their backups (with `geocode.js` and `weather.js`, the only modules that name other hosts) and the worker that downloads and builds a site. |
+| | `js/geo/tile-store.js` | The decoded tiles of the last place, for the next one close by; pure. |
 | | `js/geo/found.js`, `poi.js` | Pure, in the worker: buildings the map lacks and heights seen by satellite; the map's shops and street things. |
 | | `js/geo/pmtiles.js`, `cog.js` | Pure readers of parts of big files: a PMTiles archive, a cloud-optimised GeoTIFF; UTM and S2 cells. |
 | | `js/geo/town.js`, `flora.js`, `detail.js` | Pure, in the worker: roofs, balconies, wires, road paint, shops and street furniture by region; trees, shrubs, grass and flowers by map, satellite green, climate and season; the street's own texture. All seeded from map coordinates. |
@@ -140,7 +144,7 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | Data | `js/data/catalog.js` | Decodes `data/sky.json` into GPU-ready typed arrays in the scene frame (with B−V and sky.json's own order, `srcHip`); `applyProperMotion(catalog, years)` moves the fast stars, their constellation endpoints and name labels in place; `mergeDeepStars` appends the max tier's `data/stars8.json`. |
 | | `js/data/starinfo.js` | Decodes `data/starinfo.json` (parallax per star, proper names, Bayer and Flamsteed designations; `GENITIVE`, `designations`). |
 | Render | `js/render/context.js` | Renderer, scene, camera, tier switching (`setTier`, or staged: `prepareTier` builds the post chain, `compile({paced})` warms every variant, `commitTier` applies the DPR), `invalidate`/`onInvalidate`, context loss (three's bookkeeping released while lost; drawing waits for the restore listeners' promises), stats; `setAccumulation` (long exposures), `capture` (a one-task render at another size), video sessions (`beginCapture`, `captureCamera`/`releaseCamera`, `endCapture`), `render(ss)` (a jittered supersampling sample; a shown overlay takes the same jitter) and `setOverlay` (a second scene drawn over the first with its own camera and depth: the orrery). |
-| | `js/render/postfx.js` | Composer with bloom and the final pass (FXAA when the scene target has no MSAA; the night-vision grade, `rc.setVision`). An `OverlayPass` right after the scene draws the overlay scene (`setOverlay`). While Expose is on, `AccumPass` (`accum.js`: two half-float targets, max-stacking, bright-only for the analemma) sits between the scene and the bloom; otherwise, on tiers that supersample, `SupersamplePass` (`supersample.js`: one half-float history, a hardware-blended running mean) sits there. |
+| | `js/render/postfx.js` | Composer with bloom and the final pass (FXAA when the scene target has no MSAA; the night-vision grade, `rc.setVision`). An `OverlayPass` right after the scene draws the overlay scene (`setOverlay`). While Expose is on, `AccumPass` (`accum.js`: two half-float targets, max-stacking, bright-only for the analemma) sits between the scene and the bloom; otherwise, on tiers that supersample, `SupersamplePass` (`supersample.js`: one half-float history, a hardware-blended running mean) sits there. No pass draws into what it reads: the later ones read the stack or the mean where it stands, the bloom hands its light to the final pass (`uGlow`), and the scene's depth is resolved only for the air, the rain and the rings on the ground. What a step lays over the picture (`setOver`) is a second program of the final pass, drawn only where that is. |
 | | `js/render/streaks.js` | Fast-time star streaks, a render module for its per-frame hook: measures the camera's turn since the last frame and publishes `STREAK_UNIFORMS` (the shutter's opening as a world → view mat3, the cap), shared by the stars and the planet glyphs (`STREAK_VERT_CHUNK`), and `streakState.dim` for line art and the Milky Way. |
 | | `js/render/orrery.js` | The solar-system zoom's orrery: its own scene and camera in AU (the overlay), orbits, the Earth→body sight lines the beams fade into, sprites lit by the Sun, the Sun on the bodies' `DISC_FRAG`, the retrograde figure for a selected planet, edge arrows; live label points (`labelPoint`, `labelOffset`) and `pick`. Shaders in `shaders/orrery.glsl.js`. |
 | | `js/render/long-exposure.js` | The long exposure's controller, a render module for its per-frame hook: turns stacking on in sky view while `ui.expose` is set, resets the stack when the framing changes, gates star trails by daylight, reports `stats()`. |
@@ -158,10 +162,12 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/render/cloudscape.js` | The low clouds, marched in 3D into an octahedral map of the sky, a few tiles a frame, then only looked up; their shadows on the land and the rays between them. A band about the horizon in the same target holds the clouds that stand far off by day (`turretsOf` in `weather.js`: decoration, chosen by the air's warmth and humidity). |
 | | `js/render/film.js` | The surroundings' tone curve on the low tier, which has no final pass: it sits in three's place for a custom curve. |
 | | `js/render/sunshadow.js`, `irradiance.js` | The surroundings' sun shadows (a cached atlas) and indirect light (probes). |
+| | `js/render/steps.js` | Steps from place to place in the sky view, by the object it fills in (`ground.steps`): the rings of light on the ground, the way there, the change-over, the last picture that goes out over the new place (§7). |
+| | `js/render/lean.js` | Lean twins of the surroundings' programs, without the weathers and hours that are not now (§7). |
 | | `js/render/town.js`, `flora.js`, `flora-atlas.js`, `flora-worker.js` | Parts of the surroundings: town detail; plants, their pictures painted in code in a worker of their own, and what drifts in the air. |
 | `js/audio/soundscape.js` | The place's sound, made in code with Web Audio: wind, rain, surf wave by wave, birds, crickets, the far city, sparse notes, thunder. `mixFor`, `nextNote` and `thunderOf` are pure. |
 | | `js/render/sea.js`, `shaders/sea.glsl.js` | A part that comes with the first open shore: the sea as a mesh that moves, swell, breaking waves, foam, the wash on the sand. |
-| | `js/render/air.js` | `AirPass`, between the scene and the bloom while the real surroundings show (medium up): soft screen-space occlusion, screen-space reflections where the scenery's alpha says so, and beams of light in the mist, past the shadow atlas. It also lays the multisampled scene into the composer's plain buffer, where all later passes work: drawn back into the multisampled one, each would cost another resolve. |
+| | `js/render/air.js` | `AirPass`, between the scene and the bloom while the real surroundings show (medium up): soft screen-space occlusion, screen-space reflections where the scenery's alpha says so, beams of light in the mist, past the shadow atlas, and the lamps' light in it by night. Its code comes with the surroundings (`mood.Air`). |
 | | `js/render/rainfall.js` | The falling rain (and the snow of `weather.js`, laid over the picture the same way): instanced streaks as thin as drops are, about the viewer and in a swarm about every lamp near by (`mood.lamps`). `RainPass` draws them over the finished picture, after the long exposure and the supersampling mean, which would string every drop like beads, and before the bloom; each bends the picture behind it. That picture is kept, so the loop can draw the rain alone between two frames of the scene (`rc.renderRain`). The low tier has the same streaks in the scene. |
 | | `js/core/storm.js` | When and where the lightning of an hour and place strikes, its strokes, its hail: pure, the same for the same moment, never more than three flashes a second. |
 | | `js/render/storm.js`, `shaders/storm.glsl.js` | Lightning and hail, loaded with the first thunderstorm (§7). |
@@ -208,11 +214,14 @@ the UI and the render stack with literal `import('./…')` calls, so:
    night maps start downloading at once (`prefetchTextures`, handed to the texture store later).
 2. **Clock and first snapshot.** A hash `t` starts the clock paused at that moment. Otherwise it
    starts Live.
-3. **UI.** It mounts immediately (in Vietnamese, once its table is in, waiting up to 3 s: §12
-   'Choosing'). The loop starts headless and publishes 4 Hz readouts, so the
-   Sky Now table works before WebGL exists.
+3. **UI.** It mounts (in Vietnamese, once its table is in, waiting up to 3 s: §12
+   'Choosing') while the graphics process links the 3D view's programs: `bootRender` is started
+   first (a stack still downloading is waited for 60 ms at most) and comes back for the interface (`uiP`) after
+   the compile, the longest wait of a first visit. Behind the loader nobody sees which came first. Only Up now, the
+   time bar, the toolbar and the place search are mounted; the rest is 'What comes later' below. The loop starts headless and
+   publishes 4 Hz readouts, so the Sky Now table works before WebGL exists.
 4. **Render stack.** It is imported in parallel (already downloaded: see 'Early downloads' below).
-   The render context is created, then each module in its own `try/catch`. Textures start as 1×1
+   The render context is created, then each module of the first picture in its own `try/catch`. Textures start as 1×1
    placeholders, and a day or night slot shows its 512 px preview as soon as that is decoded.
 5. **Data.** `data/sky.json`, `data/cities.json`, the previews (critical) and the day and night maps
    (primary) load in parallel; the texture store claims them as soon as it exists, so they decode
@@ -231,9 +240,13 @@ the UI and the render stack with literal `import('./…')` calls, so:
    meanwhile is still bound; the frame that draws it uploads it. three's
    `debug.checkShaderErrors` stays on: turning it off only moved the same wait from
    `getProgramInfoLog` to `getProgramParameter` (5.4 s against 5.0–5.5 s under SwiftShader), and
-   it is what reports a shader that fails on an exotic driver. The inline probe's context is not
-   handed to three either: three asks for `alpha: false` and antialiasing by tier, which is only
-   known in `main.js` (hash, prefs, learned tier).
+   it is what reports a shader that fails on an exotic driver. three draws with the very context the
+   inline probe opened on `#scene`: opening another waited 0.4–0.6 s for a graphics process busy with
+   the loader's own picture. The probe asks for it as three does (r170 always takes `alpha: true`), so on a machine
+   with two graphics chips the tier is chosen for the one that draws; the low tier, whose
+   anti-aliasing is the canvas's own, gets a fresh canvas (`takeCanvas`). On a globe the branches the first
+   picture does not show (`but`: the sky view's ground, the telescope's discs, a second place's
+   beams) are left for later.
 7. **Render.** `loop.attach(...)` adds the renderer, after waiting up to 300 ms for the previews to
    decode (a downloaded preview is a few ms from ready, and a decode that resolved after the first
    frame would leave that frame without it). Store subscriptions start driving modules. Modules
@@ -259,7 +272,8 @@ the UI and the render stack with literal `import('./…')` calls, so:
    it helps, without a veil (`ui/coach.js`, pref `tipsDone`). While the place is a guess (`store.js
    isGuessedPlace`: source `tzguess` or `default`) the first is 'Is this your place?', and the location chip
    carries an 'approximate' mark until a place is chosen.
-10. **Idle work.** Deferred textures (cloud and ocean masks, Moon, Milky Way), one almanac
+10. **Idle work.** What comes later (below), after the opening film if there is one; then the sky view's code (`ground.prepare`).
+    Deferred textures (cloud and ocean masks, Moon, Milky Way), one almanac
     and events push from the worker, and the service worker (`app/sw-client.js`: on https hosts,
     or with `#sw=1` in the hash the page opened with). The worker is handed the URLs this visit
     already loaded, so the next visit works offline with this visit's textures too (§9 'The
@@ -283,8 +297,8 @@ round trips:
 
 | What | Started by | When |
 |---|---|---|
-| main.js's and the UI's static module graphs (≈ 100 files) | static `<link rel=modulepreload>` in `<head>` | as the HTML is parsed |
-| three.js and the render stack (≈ 65 files, `importRenderStack()`'s static graph) | the feature-detection script, only when WebGL2 and import maps work | right after the probe |
+| main.js's and the UI's static module graphs (97 files) | static `<link rel=modulepreload>` in `<head>` | as the HTML is parsed |
+| three.js and the render stack (51 files, `importRenderStack()`'s static graph) | the feature-detection script, only when WebGL2 and import maps work | right after the probe |
 | `earth_day_preview.webp`, `earth_night_preview.webp` (12 + 6 KB) | the same script: `<link rel=preload as=fetch crossorigin fetchpriority=high>` | right after the probe |
 | the tier's day and night maps | `main.js boot()` (`prefetchTextures`, same mode and credentials, so the previews' preloads are reused rather than fetched twice) | as soon as the tier is known |
 
@@ -293,8 +307,43 @@ Text mode downloads none of the 3D files (three.js included). Both module lists 
 closure of `js/main.js` and `js/ui/index.js`, the 3D list that of every `import()` in
 `importRenderStack()`, minus the core, three.js first. `test/repo.importmap.test.mjs` fails when
 index.html's lists are stale, so a new render module or a new static import means one
-`npm run preload`. Modules loaded on demand (tours, the recorder, Mars) and the astro worker's
+`npm run preload`. Modules that come later and the astro worker's
 graph (a worker has its own module map) are not preloaded.
+
+### What comes later
+
+The lists hold what the first picture and the interface beside it run, no more; the size check counts the rest apart
+(`later`, scripts/check-size.mjs). Nothing of it is ever waited for unless it is asked for:
+
+- *Render modules* a globe just opened does not show (`createLaterModules` in `main.js`, the queue is `app/later.js`): the
+  orrery, satellites, the ruler, the long exposure, edge chips, meteors, the eclipse's ribbon and beads, Sun paths, the
+  precession circle, comets' tails, spacecraft beams, captures, and the programs left out of the boot's compile. One at a
+  time, each in an idle moment: fetched, made, compiled by itself (`rc.compile({only})`), then put in with
+  `loop.replaceModule`, so no frame waits for a link. A job's `need` (a link into the sky view or the solar system, a tool, a
+  layer, a selection, an eclipse) brings it at once, before the first picture if the address already asks for it. Only making and
+  compiling go one at a time; the files come beside that, so one that stalls holds nobody up. Whoever waits for one reads 'Loading…'
+  after a second, and after 15 s that it couldn't load. A video waits for the modules its preset is about (`later.bring`,
+  recorder.js `VIDEO_PARTS`).
+- *Programs that link in the background* (`rc.compile({quiet: true})` once `rc.linkGently` is set, at 'ready') link a few at a time, a third as
+  many as there are cores (`compileBeside`): the street's thirty at once kept every core with the driver's compiler and the main thread stood
+  still for a second. And a compile asks only the programs it brought, once they are linked (`firstUse`): a query about one still
+  being linked holds the page until it is, which for the street's took 4 to 6 s.
+- *The Earth's whole surface program.* Direct3D takes longer over `earth-surface` than over any other program of the globe, and the loader waits for it
+  whenever the browser has no compiled copy (a new version, a new driver). A plain globe therefore opens with its `FIRST_LOOK` (`shaders/earth.glsl.js`):
+  the same lines without the seasons, the close grains, the footprint and the clouds on the way down. The whole one is the first job of the queue and takes its place (`earth.complete`); the seasons fade in then. The opening film, links with
+  a camera, the map and the sky view start with the whole program.
+- *Parts of the interface* (`ui/lazy.js`, `shell.js warm`): the tabs but Up now, the help, the postcard and video dialogs, and
+  the Eclipse Companion, which comes when an eclipse seen from here is within twelve hours or in focus (one that failed is tried
+  again after 5 s, then ever more rarely). A tab opened before its code is here says 'Loading…' after a quarter of a second. Of
+  several dialogs on their way only the one asked for last opens, and none after Esc or over another opened meanwhile (`forget`).
+  `ui.help` is set once the help is here: the shortcuts keep still while it is.
+- *The street's air* (`render/air.js`) is brought by the surroundings (`mood.Air`, a class the post chain makes its pass of); its programs are
+  linked with theirs, before the first of its air is seen.
+- *The event search* (`astro/events.js`, `almanac.js`) runs in the worker alone; what one place sees of a solar eclipse, which the page needs at
+  once, is `astro/local-eclipse.js`.
+
+A file that does not arrive says so where somebody waits for it, with a Retry, and is tried again with the next need or
+when the network is back. The service worker precaches all of it, so offline nothing is missing.
 
 ### Body classes
 
@@ -494,6 +543,26 @@ critical CSS read them.
   the ground (`setEye(m)`), emits bus `eye`, and commits `view.eyeM` when it stops (not saved in
   prefs). The ground module says what there is: `scenery` ({state, maxEyeM}; also bus `scenery`), 'none'
   without it. A new place starts at 1.7 m. Elsewhere Space plays and pauses; P does everywhere.
+- **Steps** (`js/app/step.js`; what one sees of them is `ground.steps`, `js/render/steps.js`, §7). A click on open ground, or W (15 m the way one looks: `actions.walkAhead`), and one goes there. It is loaded by
+  `main.js bindSteps` the first time `canWalk` holds (`core/store.js`: a street that stands, and no trip, tour, long exposure, ruler or telescope; nor a recording. In the city one has chased the sunset to one may walk), and joins the loop as a
+  module without an object: its `update` notices that the view has turned under a resting pointer. Listeners sit on the canvas only while `canWalk` holds and the interface is up.
+  - *The rules.* The light runs 1 s at least, and up to 2 s while `steps.ready` is below 1 (`chargeAt`); then one goes, ready or not. One step at a time: any other click on the ground gives the dull light.
+    Clicks that follow each other within 0.6 s are one, so that haste calls nothing off. While it charges, a click on the light, Esc (`actions.stayHere`), the globe, Mars, another place (chosen, or by a jump to a moment elsewhere), whatever ends `canWalk`, the hidden interface called back,
+    a hidden tab and a lost context call it off. (A second place, `loc2`, does not: nobody moves by it.) Once under way one arrives: leaving the street (or switching it off) then leaves one on the new spot, and only another place is stronger.
+    What needs him to stand still waits for that (`after`: a long exposure). W is deaf behind an open menu.
+  - *What a click means.* First what is drawn in the sky there (`main.js pickDrawn`), then the ground (`steps.look`), and only where a look meets neither ground nor house the stars and deep-sky objects. A double click on the
+    ground is one click; on the sky and on houses it zooms as before. A tap that woke the interface (`ui.wokeAt`; a mouse wakes it by moving, so its click goes), shut a menu (`ui.shutAt`) or finds a phone's panel raised sends nobody anywhere.
+  - *Who one is.* The observer changes with the store's source `'step'`, in the frame of the swap (`steps.onSwap`): `spot: true`, six decimals, and `from`, the observer as he was where the walk began, whose name, country and time zone
+    he keeps for 300 m; farther on the offline cities name the place. Whoever works something out for a place that a few hundred metres do not change (almanac, events, weather, sky glow, notices, thunder) goes by `basePlace(observer)`:
+    `from` itself, the same object all the way, so that nothing is asked for again or blinks. A kilometre on the walk begins anew. Whoever subscribes to `s.observer` itself has to say what a `'step'` means to him:
+    the height above the ground stays (`lift.js`), the view is not turned (`R.keepLook`), the fade of reduced motion and the 'Observer set to' of the narrator keep out of it.
+    `home` is the spot in the street where the walk began (`url-state.js homeNear`: `{lat, lon, az, side}` out of `site.home`). The address (`spot=lat,lon,az,side`) and the saved place keep it, so that a link, a reload
+    or Forward finds the walker's own world, with what was made for him where he arrived, and nothing new made for whoever opens it.
+  - *A place that cannot be had.* He then stands on the new spot in the old place and may walk about in it. `ground.retryScenery()` asks for the place about him; the surroundings' own patience goes on from there (the notice
+    `stretch` with its Retry, later tries, the network coming back), and a step that finds no way on asks again. One that is only late dissolves in by itself.
+    What is asked for like that never comes in under a step (`scenery.js` `due`, `owed`, `afoot`): his goal is in metres of the place he left. It is put off, and asked for again when he stays (`walk.stay`); so is another quality.
+    What of a place is missing says `scenery.js lacking` in `geo`: a walker's new place needs every tile within a kilometre, for he has a whole one already; where only farther ones are missing it is taken, and `problem` is `stretch`.
+  - *Going back.* A walk is one entry of the browser's history (`url-state.js setOut`): Back leads to where it began.
 - **Modes, menus and Esc** (docs/roadmap/UI-REDESIGN.md §4.2–4.4, §5.1). `ui/modes.js` keeps one
   status stack after the top bar (`role=region` 'Active modes'): each mode's owner sets a chip with
   `ui.modes.set(id, {icon, title, detail, actions, exit, guard})` and clears it when the mode ends
@@ -504,7 +573,7 @@ critical CSS read them.
   such as Play the eclipse). Under the top bar the stack sits below the Eclipse Companion, or
   beside it on a window 1240 px or wider (css `--sx`/`--sy` from the HUD's `--ecl-w`/`--ecl-h`). Chips keep activation order, the flash (`ui.flash`, an alias of `ui.modes.flash`) is
   always the last child, and the newest mode's exit carries `Esc`. `shortcuts.js` Esc runs: Search,
-  Help, a text field, the hidden interface, `ui.modes.exitTop()` (the newest chip's exit, flashing
+  Help, a text field, a step about to begin, the hidden interface, `ui.modes.exitTop()` (the newest chip's exit, flashing
   its `done` text), then the selection; menus, dialogs, tours and the phone sheet at full take it
   first. `dom.js menu({button, label, items, placement})` builds Tools, Share and ⋯: rebuilt from
   `items` on each open (no store subscriptions), `menuitem`/`menuitemradio`/`menuitemcheckbox` in
@@ -554,7 +623,7 @@ critical CSS read them.
   the orrery, a sky object, the map: `main.js showPicked`) opens Details and, at peek, raises it
   too, so its name shows; a Jump, a moment or a tour does not. Above peek the floating column keeps
   only the view segment, and none at full; the focus trap at full covers the sheet and the tab bar
-  (`trapFocus` takes several roots). Tablets in portrait (≥ 600 px) get a 560-px sheet and tab bar
+  (`trapFocus` takes several roots; of several traps only the newest acts, and its dialog lies on top). Tablets in portrait (≥ 600 px) get a 560-px sheet and tab bar
   on the left, the globe beside them. Display's layers (`LAYER_GROUPS`, each with `where`: 'globe'
   (the map and the solar system count as the globe), 'sky' or 'both', checked against the render
   modules) list the current view's first (`layersFor(view)`, pure) and the other view's in an 'Only in
@@ -842,7 +911,8 @@ critical CSS read them.
   only when time or the observer changed. The UI requests its own almanac data through
   `services.astro`. `main.js` pushes one almanac and events set at boot as a head start.
 - **Snapshots.** `snap` is frame detail. It is recomputed when sim time moves by 0.5 s or more, the
-  observer changes or the clock jumps. `snapFull` is full detail at 4 Hz. Both are preallocated
+  observer changes or the clock jumps; at 10× and faster, where that is every frame, the ephemeris comes from a curve (`glide`,
+  ASTRONOMY §4). `snapFull` is full detail at 4 Hz. Both are preallocated
   once and rewritten in place. `__app.snapshot()` returns `snapFull`.
 
 ### Extra objects: selections beyond the nine bodies
@@ -1054,6 +1124,10 @@ frame(now):  dt = min(now − last, 100)
   requestAnimationFrame(frame)                   // stops while the tab is hidden; resumes dirty
 ```
 
+- **Naps.** A look at whether there is anything to draw costs little, but the browser prepares a frame round each. After four idle
+  ones in a row the loop looks again only after 45 ms, or when the next readout is due. `invalidate()`, the store, the clock, a new module, a
+  pointer and a key wake it at once; twinkle, rain, wind and an armed 'Point at the sky' keep it awake. What sets the camera
+  moving by itself starts at most that much later.
 - **Render on demand.** Live at 1× redraws about twice a second, when the snapshot goes stale. A
   paused, idle app draws nothing. A module that animates, such as a texture swap, the launch tween
   or a pulse fade, calls `rc.invalidate()`. `rc.onInvalidate` is wired to `loop.invalidate()`.
@@ -1139,7 +1213,8 @@ Every `js/render/*` feature exports `createX(rc, deps)` returning a `RenderModul
 To add one:
 
 1. Write `js/render/foo.js` and follow R5 and R6.
-2. Add `foo: import('./render/foo.js')` to `importRenderStack()` in `main.js`.
+2. If a globe just opened shows it, add `foo: import('./render/foo.js')` to `importRenderStack()` in `main.js`; otherwise
+   `add('foo', () => import('./render/foo.js'), …)` in `createLaterModules`, with what needs it at once, and skip steps 3 and 4.
 3. Add `create('foo', …)` next to the others. The order of that list is the update order. Pass
    `furniture` as the third argument for observer furniture that a vantage point hides (beams,
    pin, medallions, trails, the eclipse ribbon, the flare live there).
@@ -1228,13 +1303,15 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
 - *Flow.* `scenery.want({lat, lon})` goes out with the first frame of the way down (after another request less than
   1.5 s old it waits 450 ms) to the worker (`geo/scenery-worker.js`). That fetches the tiles of the neighbourhood first
   (`firstTiles`), builds 430 m around the viewer (`buildSite` `first`) and sends it as `partial`; the whole site follows
-  under the same id. The neighbourhood comes out of the mist only as far as `HOLD`, so its far edge never shows. `install`
+  under the same id. The worker keeps the decoded tiles of the last place for three minutes, half a minute on low or where memory is short
+  (`geo/tile-store.js`, `KEEP_MS`: some 60 MB in Paris on high), and the parts of the height files it read:
+  a place a few steps away fetches and decodes nothing, and where the last one was built in under a second it comes whole at once. The neighbourhood comes out of the mist only as far as `HOLD`, so its far edge never shows. `install`
   uploads one texture or mesh a frame into a stage that draws nothing, then changes over in one step. A newer place aborts
   an older one; one that is already being built has its worker replaced. The current site stays on the GPU while the
   globe is shown.
 - *Parts.* Town detail (`render/town.js`) and plants (`render/flora.js`) are parts: `{object3d, standIns, casters, install,
   clear, setQuality, update, dispose}`, made with the scenery's `kit`. Detail is a function of the distance from the
-  viewer, who never walks, so it is fixed when the place is built and nothing pops.
+  site's middle, so it is fixed when the place is built and nothing pops.
 - *The sea* (`geo/surf.js`, `render/sea.js`). Where the tiles hold open water (`openWater`) the worker imports `surf.js` and hands it to
   `buildSite`. `coastOf` first asks how high the usual waves are (the fetch from 16 sides): below `WORTH` it is null, and nothing of a sea is left in ground,
   houses, plants or water. The first glimpse and the whole place must agree: what the first found (`site.shore`) goes along as `was` and shifts the limit. Else it gives the
@@ -1276,14 +1353,73 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
 - *The ground's maps* (`groundMap`) are painted with soft edges: `coverRings` stores the share of each cell inside an
   outline, so a kerb or a shore runs true between the cells (within 3 cm on half-metre cells). Of two coats the fuller
   counts, not their sum: neighbouring tiles both draw what lies near their border.
-- *Drawing.* The viewer moves only up and down (`setEye`), so the meshes are static, sorted near to far
-  and split into eight azimuth sectors; a frame draws the one or two index runs in view, at most six
+- *The world stays put* (`geo/anchor.js`). One steps from spot to spot; each is a site of its own about its own middle, and must show the same lamps,
+  trees, fences and tufts where the last one did. A request says `exact` (one stands at `lat`, `lon` itself; without it `openSpot` picks the finest spot
+  within 110 m) and `home`, the `site.home` of the site one steps from: `{lat, lon, az, side}` of the arrival, and what was judged there once for the whole walk
+  (`z`, `dry`, `feet`) or for a stretch of it (`shore`, asked again 250 m after `judged`; `tall`, the spots whose satellite heights the houses stand by). All frames of a walk have home's scale (`site.at.mpp`) and so differ by a shift alone, exact to some 1e-8 m. The rules for whatever is made up:
+  - draw lots from whole numbers that belong to the thing: rounded map metres (`w.at(x, y, k)`), a tile's own units, a street's `lot` and the metre or
+    station along it; never from local metres. Grids lie on the map (`gridOf`; `fillRings` takes the viewer's column and row), and nothing is asked for at a point on the very line between two cells;
+  - decide in an order the map gives (tiles, features, metres of a street), never by how far off things are; let no choice hang on how far a street goes on or on a running count, or it
+    hangs on where the known ground ends. The town's things are placed 26 m farther than they are drawn (`BEYOND`), for what is there first keeps the next away;
+  - what is made for who arrives (the cleared view, the lamp that lights him, the glade, the framing trees, the things left near by, which side of a post box one sees) goes by `w.hx`, `w.hy`;
+  - detail may come as one gets nearer, never go: the kind and place of a thing do not depend on whether it is drawn yet;
+  - no limit counts from the viewer's own ground: a house is high or low by itself (`b.h`), not by `b.top` or `b.low`, which are metres above his feet;
+  - what arrives late changes nothing near by. A house keeps the height it had (`found.js heightSpots`: the walk's windows first, others asked for 100 m on and used by a later step); a sea neither
+    comes nor goes for the next 250 m. Over the date line the anchor goes on counting from home's side (tiles wrap: `anchor.js column`).
+
+  `test/geo.steady.test.mjs` lays sites a step apart over each other, everything they are made of (`test/helpers/steady.mjs`). What only shaders draw lies on the map as well (`shaders/winter.glsl.js`): paving, cracks,
+  patches and puddles by `uMapO` (from `site.over`), map metres that begin again every 500 m, into which a whole number of each pattern goes, stones too (`fitted`), so that small numbers do; whatever does not
+  repeat like that (waves, wind in the leaves, snow, ripples, rust on paint) by `uWalk`, metres from where the walk began, 0 on arrival; what lies along the wind by `uLay`. Never by `vP.xy` alone: those metres
+  begin anew with every step.
+- *Open ground* (`geo/open-ground.js`, `site.open`): cells of 0.64 m, 105 m each way, with the ground's height, the top of what blocks the sight, and whether one can stand: not within half a metre
+  or so of walls, hedges, fences, posts, trunks and things (placed, if not drawn yet), not in water or where waves run up a beach, not under what hangs lower than one walks (a balcony or an awning on a slope: `town.js overhangs`; the clumps and limbs of a small tree: `flora.js inTheWay`) nor under a gateway, not on more than 42 degrees, not in a yard that is shut
+  all round. Bridges, piers and quays are ground; crowns hide nothing. A garden wall or a hedge is in it as it is drawn, level from end to end, leaves and all (`town.js` hands over its top, not its height). An address that leads into a house or
+  out on the water opens on the nearest way (`scenery.js outside`), or one would be shut in. `hitGround` follows a look through it cell by cell (about 3 µs, 0.05 ms at most).
+- *Steps* (`render/steps.js`; who may step, how long the light runs and what the rest of the app hears is `app/step.js`'s, over `ground.steps`, whose parts `ground.js` names).
+  - *The eye* is a point in the place's own metres (`uEye`; its `w`: the ground under it, from which every height over the street counts): (0, 0, height, 0) but for the moments of a step. What is about the viewer (culling, the grain of a
+    wet street, far city lights, clouds' shade, falling snow, the shadow atlas' squares) counts from it. Culling by sector goes by `seenFrom`: from beside the middle a look meets every direction between where the eye is and where it looks.
+  - *A place is one object* (`housed` in `scenery.js`): meshes, maps, town and plants (each part's `prepare(site)`, shown by `take()`), shadow atlas and light probes of its own, and what the uniforms hold while it is looked at (`bind`). For a
+    step the next one is asked for (`ask`: `exact`, `home`) and made ready beside the drawing, a job at a time (`work`): textures and buffers with draws into a target of one pixel, so that a view at rest stays at rest, no large
+    piece before the last has gone through (a fence: a card that is behind makes the sender wait for a tenth of a second); its shadows; one triangle of every mesh (Direct3D makes its own copy of a buffer when it is first drawn from; without the shadow
+    atlas the driver refuses that draw, and only the browser's own log says so: the smoke test listens to it); then its light, which here does not start over when the hour changes (`irradiance.update(false)`: with time running fast it would never be done).
+    All that with the uniforms bound to it for that moment (`inside`). `cross()` swaps the two in one frame and hands the old one to `gone`, which lets go of a piece at a time. There are never more than two.
+  - *The way* goes through the old place, straight, but round trunks and things (`wayTo`), as high above the ground as one stood; what one saw over it holds no wall. Away from the middle the houses are drawn that no eye there could see (`cull`, `moved`). Where the look ahead would end at a wall or a hedge less than 2.6 m on, the spot is
+    drawn back toward him by up to 3.2 m (`leaveRoom`), but not where he points nearer than 4 m: there he means it. Its pace is `goesAt`; the field opens by a twentieth, and the final pass draws every
+    spot out along the way it has gone, by its depth: the ground streams past, the distance stands. Meanwhile no frame goes into the mean (`over.moves`).
+  - *The change* comes on the way, between 22 and 70 % of its time, where all streams past: what is only drawn near by (grass, leaves, ivy) must not spring up before somebody who stands. The frame before it is copied off the canvas and goes out over
+    the new place in 0.17 s; the rest of the way, the rings and the height go on in the new place's metres (`change`), and one arrives in its middle. A place that is not ready by then changes over when he stands there, within 0.4 s.
+    The shade counts for up to twice as much in a lane as on a square (`adapt`), and the probes are baked with that: he sees at first with the eye he comes with, and it settles in 1.3 s (`uSettle`, in `indirect()`).
+  - *Late or failed*: one stands on the new spot in the old place, with the finest shadows and the skyline of that spot, and may step on; the late place comes by itself. Its neighbourhood alone is not shown first: that loses the far bank and the
+    surf, and in a street shows nothing the old place has not.
+  - *The rings* are part of the final pass, not of the scene: over the kept picture, so that one which follows the mouse costs no frame of it (`rc.renderOver`), after the bloom and before the film. `FinalPass.step` draws
+    once more only the pixels their light falls on, 0.06 to 0.08 ms on an integrated chip; without a ring nothing at all. Each lies in the plane of the ground there; the picture's depth says what stands before it. A pixel's breadth on the
+    ground sets how fine the line is. From eye level one 30 m off would be a line, on a slope across half the picture: seen flatter than 9 px it leans toward the eye on its near edge (`tilted`), so that it is a ring at 100 m too. The low tier has no such pass and blends quads into the scene. Not in postcards, videos and long exposures (`rc.picturing`).
+- *Drawing.* A site's viewer stands in its middle, turns and rises (`setEye`), so the meshes are static, sorted near to far
+  and split into eight azimuth sectors; a frame draws the one or two index runs in view, a handful of
   draw calls. Positions are metres about the viewer: `sceneryClip` applies the view's rotation, not
   the globe camera's position, and maps depth into the front of the range (z/w in −1 … −0.1) with a
   25 cm near plane.
 - *Depth first.* Once the surroundings are opaque (`rc.covered`), their depth is drawn before anything else: the sky,
   the clouds and every wall behind a wall are then never shaded. Vertex shaders end in `sceneryClip()`, whose
-  `gl_Position` is `invariant`.
+  `gl_Position` is `invariant`. Of the ground only the nearer half of the rings goes ahead (`NEAR_RINGS`): the rest hides little and has as many corners.
+- *Lean programs* (`render/lean.js`). What a pixel does not run costs it all the same: the driver keeps registers for every branch and falls back to
+  slower code. So once the place stands and the light has been of one kind for a second and a half, each material gets a twin in which the uniforms that are
+  neutral now (`KINDS`: wet, winter, fog, flash, night, noon, gold, over) and those of a place that stands (`uReveal`, `uProbe`, …) are constants. They
+  are linked beside the drawing and drawn once each while the camera rests (while it never does, half a second apart from its third second on: all are in use after
+  some 10 s of turning on an integrated GPU); anything that stops being neutral puts the full program back in the same frame. The
+  picture is the same (a single pixel may round by one step of 255), and a street costs an integrated GPU a sixth less. A new weather or hour with code of its own belongs in `KINDS`: its test
+  (`off`) must hold only while *every* constant it stands for is what the uniform holds, and a vector of which one number is taken for granted is never read whole
+  (`test/render.lean.test.mjs`).
+- *What a shader costs* on such a chip, by experience: a **constant array read with a changing index** is written into every pixel's memory first, also where
+  nothing reads it (Leinert's table did that to the Milky Way: half the globe's frame; it is a texture now). **Derivatives and `texture()` behind a branch** are taken
+  everywhere: take them before it, use `textureGrad` in it. And if only the branch needs them, let its **condition ask for them too** (`if (cloud > 0.0 && lod < 40.0)`):
+  NVIDIA's driver else moves them in, where a neighbouring pixel that skips the branch has none, and the wrong level bites pieces out of the edges. Intel's does not:
+  compare pictures on both chips. **What many lines keep alive**: work out the light first, the colours after it, each kind of surface in a branch of its own.
+  Leaves and twigs look up the light from all sides at their corners (`litVert`), many of them being smaller than a pixel; such light travels as **`centroid varying`**, or
+  the samples at a thin triangle's edge carry it on past the corners, to black and white dots (`test/render.light.test.mjs`). The low Sun's gold is too sharp for the four corners of
+  a whole tree: the pixels add it (`gild`), and only how open the sky is comes from the corners. **Whole numbers in vertex
+  attributes are `normalized`**, or Direct3D compiles the vertex shader again in the first frame that has them. A blended layer over all of the multisampled sky costs more than a
+  millisecond, whatever its shader. The same source runs up to a fifth faster or slower after an innocent change, for the driver's own reasons: measure every one.
 - *A look for every weather.* The measured weather decides what there is, `moods.js` how it feels, laid over the hour's look
   (`HOURS`) in `setLight`: a fine noon is cream and blue-violet, with thrown light (`uNoon`); a low Sun gold over lilac (`uGold`); a deck
   heavy and soft (`uOver`); rain rich and wet; fog dark and without a direction (`uFogL`); deep cold one family of ice blues (`uFrost`). Each has a
@@ -1295,11 +1431,12 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
 - *Light.* Surfaces take all their light from `shade()`, or from its parts `sunAt(p, n)` and `indirect(p, n)`
   (`scenery.glsl.js`). The land's light and haze (`LAND_LIGHT_CHUNK`) are shared with the plain ground, so the two meet at
   the horizon.
-  - *Shadows* (`render/sunshadow.js`): one depth atlas of four nested squares (24 m to 2.6 km), redrawn only when the light
-    has moved 0.07°. A caster is compiled again from its own vertex shader with `#define CAST`. The atlas also keeps
+  - *Shadows* (`render/sunshadow.js`): one depth atlas of four nested squares (24 m to 2.6 km) about the viewer, redrawn only when the light
+    has moved 0.07° or he stays somewhere else. A caster is compiled again from its own vertex shader with `#define CAST`. The atlas also keeps
     the caster's height toward the light, which sets how soft the edge is. It is bound and drawn once even without light: a
     program that finds an undrawn shadow texture draws nothing at all.
-  - *Hills* are not in the atlas: `hillMap` (`geo/scenery.js`) knows the horizon's height in 16 directions from every spot,
+  - *Hills* are not in the atlas: `hillMap` (`geo/scenery.js`) knows the horizon's height in 16 directions from every spot
+    (`uHilly`: 0 while the light stands above all of them, and nobody asks),
     so valleys lose the Sun while the peaks still glow (`uKeyHigh`).
   - *Clouds* shade the land through `cloudShade()` (`cloudscape.glsl.js`); the key light itself is dimmed only by what is
     not a heap (`sunThin`).
@@ -1320,7 +1457,8 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
   holds the sky as drawn; clear air fades a surface toward it (`throughAir`), the mist is lit by it
   (`mistLight`, never brighter than the horizon behind it, and nearly colourless once it is fog), and the
   same mist veils the sky in `GROUND_FRAG` (`uVeil`), so a hill in fog and the sky beside it end in one
-  light. Lamplight hangs in it at night, before the walls (`lampAir`) and the sky (`scenery.glow`) alike.
+  light. Lamplight hangs in it at night, before the walls and the sky alike: `air.js` `lampHaze` lays it over everything once, and into the mirrors; only while the place
+  appears do the surfaces (`lampAir`) and a dome (`scenery.glow`) have it themselves.
   Windows and water read the same map. `uAmbient` is the light of a whole sky together: what mirrors or splashes
   gets a fifth of it at most, times the exposure (`mood.display`), or wet streets turn white as snow.
 - *Wet ground.* `uWet` is the film, `uPool` the standing water (`geo/weather.js`). `soaked()` darkens the albedo and never the light; `uSoak` (`soakMap` in
@@ -1665,6 +1803,7 @@ report carries the version.
 - No `t` means Live.
 - `r` is the signed rate in sim-seconds per second, snapped to the ladder.
 - `up` is the sky view's eye height in metres (1.7–400, one decimal), written in sky view above 2.2 m.
+- `spot=1` with a `loc` of six decimals: somebody stepped to this very spot (`observer.spot`), and the sky view opens exactly there. Without it, as in every older link, it opens at the finest spot near by.
 - `ly` is the exact set of enabled layers. `d` is the sky view's real surroundings: links made before it
   existed carry no `d`, so they open with the flat horizon. `w` is meteors (on by default; older
   links open without them) and `y` the Sun paths and analemma (off by default).
@@ -1740,7 +1879,7 @@ About's 'Install app' (`ui/install.js`); the browser's own install UI is left al
 - **`npm test`** runs the `node:test` suites: astronomy against fixtures, core and geo, data, and
   repo rules (import-map closure, purity, no external URLs, assets exist).
 - **`npm run smoke`** opens the app in headless Chrome (SwiftShader) with every non-local host
-  blocked. It waits for `__app.ready` and asserts no console errors, `phase === 'ready'`,
+  blocked. It waits for `__app.ready` and asserts no console errors and no draw the driver has refused, `phase === 'ready'`,
   `frames > 10`, `beamsVisible ≥ 7`, and stable geometry and texture counts while time runs at
   1 day/s. A `--url` with `sel=` must open the Details tab, and with `--mobile` the time-bar date
   and time must fit unclipped on 14 consecutive days (every weekday, one- and two-digit days).

@@ -208,6 +208,7 @@ test('the bloom of a flash fades with it in the frames of the rain', () => {
 
 test('the mean waits while a flash has a picture of its own', () => {
     const p = new SupersamplePass(THREE.HalfFloatType), at = [];
+    p.composer = {};
     let target = null;
     const r = { autoClear: true, setRenderTarget(t) { target = t; }, render(m) { at.push([m.material.name, target?.texture?.name ?? 'pic', m.material.uniforms.uWeight?.value]); } };
     const pic = { width: 64, height: 32, texture: { name: 'pic' } };
@@ -225,10 +226,11 @@ test('the mean waits while a flash has a picture of its own', () => {
     for (const w of [0.2, 0.2, 0.2]) { p.weight = w; p.render(r, null, pic); }
     assert.deepEqual(at.filter((a) => a[0] === 'supersample.blend').map((a) => a[2]), [1, 1 / 2, 1 / 3]);
     assert.ok(p.lit);
+    assert.equal(p.composer.readBuffer.texture.name, 'supersample.history', 'the passes after it read the mean where it stands, flash or no');
     p.dropLit();
     assert.equal(p.lit, null);
     assert.match(read('js/render/rainfall.js'), /c\.uLit\.value = c\.tLit\.value && this\.flash \? this\.flash\.k : 0;/);
-    assert.match(read('js/render/context.js'), /flash\?\.begin\(!!jitter, waits\) === 0 && postfx\.renderRain\(\)[\s\S]*finally \{\s*flash\?\.end\(\);/);
+    assert.match(read('js/render/context.js'), /flash\?\.begin\(!!jitter, waits\) === 0 && postfx\.renderRain\(shows\)[\s\S]*finally \{\s*flash\?\.end\(\);/);
 });
 
 test('fragments of the storm end as all do; a bolt is at least a pixel and at most a few wide', () => {

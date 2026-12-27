@@ -75,6 +75,10 @@ test('what only draws into a target of its own says so, and is compiled and firs
     const src = (f) => fs.readFileSync(new URL(`../js/render/${f}`, import.meta.url), 'utf8');
     for (const f of ['sunshadow.js', 'irradiance.js', 'cloudscape.js', 'sky-cube.js']) assert.match(src(f), /\.userData\.offscreen = true;/, f);
     assert.match(src('context.js'), /units\.push\(o, cam, sc, toCanvas && !o\.material\.userData\?\.offscreen\)/);
-    assert.match(src('context.js'), /const units = compileUnits\(!postfx\?\.inputTarget\);/, 'object by object where the scene goes to the canvas');
+    assert.match(src('context.js'), /const units = compileUnits\(!postfx\?\.inputTarget, only, but\);/, 'object by object where the scene goes to the canvas');
     assert.match(src('scenery.js'), /if \(o\.material && !\(rc\.direct && o\.material\.userData\.offscreen\)\) dry\.push\(o\);/);
+    // The gate that counts a resting picture's frames waits until that is over.
+    assert.match(src('scenery.js'), /get warming\(\) \{ return warming \|\| dry\.length > 0 \|\| rehearsed \|\| tide\.length > 0; \}/);
+    assert.match(src('ground.js'), /status\.warming = !!scenery && scenery\.warming;/);
+    assert.match(fs.readFileSync(new URL('../scripts/lib/perf-gates.mjs', import.meta.url), 'utf8'), /s\.warming === true/);
 });

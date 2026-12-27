@@ -74,13 +74,14 @@ bool hidden(float w) { return false; }
 /** OVER: laid over the finished picture (rainfall.js RainPass); without it a part of the scene (the low tier). */
 export const STREAK_VERT = /* glsl */`
 attribute vec4 iSeed;
-attribute vec4 iLamp;      // the lamp it falls beside (m about the viewer) and that one's turn; below 0: it falls about the viewer
+attribute vec4 iLamp;      // the lamp it falls beside (local m) and that one's turn; below 0: it falls about the viewer
 uniform vec3 uFall;        // the way it falls and two axes across, local (x east, y north, z up)
 uniform vec3 uFallB;
 uniform vec3 uFallC;
 uniform vec3 uRainCol;
 uniform vec4 uRainK;       // how far it has fallen (m); how long a streak is (m); how many of the drops there are (about a lamp more); how clear they are
-uniform vec4 uRainL;       // lamplight; which lamps are on (night); the eye's height (m); mist per metre
+uniform vec4 uRainL;       // lamplight; which lamps are on (night); mist per metre in w
+uniform vec4 uEye;         // where the eye is among the lamps (local m)
 uniform vec4 uNear[NEAR_LAMPS];    // the lamps close by, as iLamp
 uniform vec2 uRes;
 varying vec3 vS;           // px across, 0…1 along, half the width
@@ -93,7 +94,7 @@ varying vec2 vBend;
 #endif
 // What a lamp (l, from the eye) throws to the eye through a drop at p: mostly onward, so most where it hangs before the lamp.
 float thrown(vec4 l, vec3 p) {
-    vec3 d = p - vec3(l.xy, l.z - uRainL.z);
+    vec3 d = p - (l.xyz - uEye.xyz);
     float e = dot(d, d), c = -dot(d, p) * inversesqrt(max(e * dot(p, p), 1e-6));
     return step(l.w * 0.5, uRainL.y) * (0.20 + 1.3 * pow(max(0.5 + 0.5 * c, 0.0), 2.5)) / (e + 0.15);
 }
@@ -114,7 +115,7 @@ void main() {
     if (lamp) rho = 0.16 + 4.4 * pow(max(fract(iSeed.z + n * 0.7548777), 0.0), 1.7);
     float a = 6.2831853 * fract(iSeed.y + n * 0.6180340);
     vec3 fall = uFall + uFallB * 0.05 * (r1 - 0.5) + uFallC * 0.05 * (r2 - 0.5), p = (uFallB * cos(a) + uFallC * sin(a)) * rho + fall * (at - 0.5) * H;
-    if (lamp) p += vec3(iLamp.xy, iLamp.z - uRainL.z);
+    if (lamp) p += iLamp.xyz - uEye.xyz;
     mat3 V = mat3(viewMatrix) * mat3(modelMatrix);
     // (Far off one streak stands for several drops in a line, or they would be sparks.)
     float far = max(1.0, length(p) * 0.08);
@@ -210,6 +211,7 @@ uniform float uPxPerRad;
 uniform float uPx;
 uniform sampler2D uMap;    // the ground map, whose fourth channel is lamplight
 uniform vec3 uMapM;        // its width (m; 0: none), the eye's height (m), night
+uniform vec4 uEye;         // where the eye is on it (local m)
 varying vec2 vQ;
 varying float vA;
 varying vec4 vFlake;       // 1 a flake, 2 a crystal; out of focus; lamplight; metres along the view
@@ -240,7 +242,7 @@ void main() {
         l = min(l, 2.5 * w);
         vA *= max(min(1.3 * px * px / (w * w), 1.0), 0.20) * w / (w + 0.3 * l);
         at += u * (position.y * (w + 0.5 * l) - 0.5 * l) + vec2(-u.y, u.x) * position.x * w;
-        if (uMapM.x > 0.0) vFlake.z = textureLod(uMap, q.xy / uMapM.x + 0.5, 2.0).a * exp(-abs(q.z + uMapM.y - 2.6) / 3.0) * uMapM.z;
+        if (uMapM.x > 0.0) vFlake.z = textureLod(uMap, (q.xy + uEye.xy) / uMapM.x + 0.5, 2.0).a * exp(-abs(q.z + uMapM.y - 2.6) / 3.0) * uMapM.z;
     }
     vFlake.w = ca.w;
     gl_Position = vec4(at / uRes * 2.0, clamp(0.45 * (160000.25 - 80000.0 / ca.w) / 159999.75 - 0.55, -1.0, 1.0), 1.0);      // (sceneryClip's depth)

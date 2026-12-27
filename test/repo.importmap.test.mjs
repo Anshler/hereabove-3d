@@ -70,10 +70,19 @@ test('index.html preloads the whole boot graph, and the lists are current (modgr
         'the core list is three-free');
     assert.ok(!core.some((p) => view3d.includes(p)), 'no module in both lists');
     for (const p of [...core, ...view3d]) assert.ok(fs.existsSync(`${ROOT}/${p}`), `${p} exists`);
-    // Lazy modules are not preloaded.
-    for (const p of ['js/app/tours.js', 'js/app/recorder.js', 'js/app/mars-host.js']) {
+    // Lazy modules are not preloaded: what only a click brings, what a globe just opened does not show, and the worker's search.
+    for (const p of ['js/app/tours.js', 'js/app/recorder.js', 'js/app/mars-host.js', 'js/app/capture.js', 'js/ui/body-card.js', 'js/ui/events-panel.js',
+        'js/ui/explore.js', 'js/ui/layers.js', 'js/ui/eclipse-hud.js', 'js/ui/help.js', 'js/ui/postcard.js', 'js/ui/video.js', 'js/ui/year-planner.js', 'js/ui/eyepiece.js',
+        'js/render/orrery.js', 'js/render/satellites.js', 'js/render/meteors.js', 'js/render/air.js', 'js/render/ruler.js', 'js/render/shaders/rain.glsl.js',
+        'js/astro/events.js', 'js/astro/almanac.js', 'js/astro/planner.js', 'js/geo/weather.js']) {
+        assert.ok(fs.existsSync(`${ROOT}/${p}`), `${p} exists`);
         assert.ok(!core.includes(p) && !view3d.includes(p), `${p} loads on demand only`);
     }
+});
+
+test('what comes later is precached all the same: it opens offline', async () => {
+    const { precacheList } = await import('../scripts/stage-site.mjs'), list = new Set(precacheList(ROOT));
+    for (const p of ['js/ui/body-card.js', 'js/ui/postcard.js', 'js/render/orrery.js', 'js/render/air.js', 'js/app/capture.js', 'js/geo/tile-store.js']) assert.ok(list.has(p), p);
 });
 
 test('three.js and the previews are preloaded only when the 3D view can run (text mode skips them)', async () => {

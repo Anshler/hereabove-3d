@@ -2,9 +2,10 @@
 // and what of a town a street-level eye can see (js/geo/scenery.js markStreet).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addFound, measure, mayLack, inHeights } from '../js/geo/found.js';
+import { addFound, heightSpots, measure, mayLack, inHeights } from '../js/geo/found.js';
 import { giveShops, poiKind } from '../js/geo/poi.js';
 import { utm } from '../js/geo/cog.js';
+import { NOWHERE } from '../js/geo/anchor.js';
 import { HEIGHT_STEP } from '../js/geo/scenery-source.js';
 import { STREET_EYE, buildSite, fillRings, markStreet, tilePlan } from '../js/geo/scenery.js';
 
@@ -62,7 +63,7 @@ test('a house across the border of two tiles is taken once and whole; none is pu
     assert.deepEqual(added([found([house], beside), found([house])], mapped()), [[Math.round(T / 2 - 5), 40]], 'whichever comes first');
     const over = [[slab(-6, -6, 12)], [slab(30, 30, 12)]];
     assert.equal(added([found(over)], mapped()).length, 2, 'before the spot is chosen it counts, so that the spot is chosen beside it');
-    assert.deepEqual(added([found(over)], mapped(), { stands: true }), [[30, 30]]);
+    assert.deepEqual(added([found(over)], mapped(), { home: NOWHERE }), [[30, 30]]);
 });
 
 test('heights: the median over the outline, only where one is lacking and something stood there', () => {
@@ -88,6 +89,37 @@ function mapTile(share, streets = 6) {
     for (let i = -9; i < 9; i++) for (let j = -9; j < 9; j++) building.push({ type: 3, tags: {}, rings: [at(slab(40 * i, 40 * j, side))] });
     return { lat, lon, vec: [{ z: 14, x, y, layers: { building: share ? building : [], transportation: Array.from({ length: streets }, (_, i) => ({ type: 2, tags: { class: 'minor' }, rings: [at([-300, 30 * i, 300, 30 * i])] })) } }] };
 }
+test('a house has the height the satellites saw, from whichever spot near by one looks', () => {
+    const lat = 10.8, lon = 106.6, m = 4, w = 300, [e0, n0] = utm(lat, lon, 48), g = { x: e0 - 600, y: n0 + 600, m, w, h: w, zone: 48, south: false, data: new Uint8Array(w * w).map((_, i) => 8 + (i * 7919 + (i >> 5) * 31) % 60) };
+    // Mercator metres about a spot, as the scenery's frames have them (one scale for a whole walk).
+    const K = Math.cos(lat * Math.PI / 180) * 2 * Math.PI * 6378137, y0 = 0.5 - Math.asinh(Math.tan(lat * Math.PI / 180)) / (2 * Math.PI), from = (x, y) => (e, n) => [Math.atan(Math.sinh(Math.PI * (1 - 2 * (y0 - (y + n) / K)))) * 180 / Math.PI, lon + (x + e) / K * 360];
+    const houses = (x, y) => Array.from({ length: 300 }, (_, i) => ({ h: 5, rings: [slab(-380 + (i % 20) * 37.3 - x, -270 + Math.floor(i / 20) * 35.9 - y, 9 + i % 13, 8 + i % 7)] })), a = houses(0, 0), b = houses(83.1, -61.7);
+    assert.equal(measure(a, g, from(0, 0), () => true), 300);
+    assert.equal(measure(b, g, from(83.1, -61.7), () => true), 300);
+    assert.deepEqual(b.map((q) => q.h), a.map((q) => q.h));
+    assert.ok(new Set(a.map((q) => q.h)).size > 20);
+});
+
+test('a walk goes by the heights it began with: the first window that holds a house has the say, and others are asked for well away from them only', () => {
+    const lat = 10.8, lon = 106.6, [e, n] = utm(lat, lon, 48), window = (x, v) => ({ x: e + x, y: n + 400, m: 4, w: 200, h: 200, zone: 48, south: false, data: new Uint8Array(200 * 200).fill(v / HEIGHT_STEP) });
+    const place = (x, y) => [lat + y / 110600, lon + x / (111320 * Math.cos(lat * Math.PI / 180))], houses = () => [-300, 0, 300, 700, 1100].map((x) => ({ h: 5, rings: [slab(x, 0, 12)] }));
+    for (const [seen, want] of [[[window(-400, 20)], [20, 20, 20, 5, 5]], [[window(-400, 20), window(-40, 32)], [20, 20, 20, 32, 5]], [[undefined, window(-40, 32), null], [5, 32, 32, 32, 5]]]) {
+        const b = houses(), k = measure(b, seen, place, (q) => q.h === 5);
+        assert.deepEqual(b.map((q) => Math.round(q.h)), want);
+        assert.equal(k, want.filter((h) => h > 5).length);
+    }
+    // Some 111 m to a thousandth of a degree.
+    assert.deepEqual(heightSpots(undefined, [], 10.80041, 106.6), { now: [[10.8, 106.6]], ahead: [] }, 'on arrival, or where none have come so far');
+    assert.deepEqual(heightSpots([], [], 10.80041, 106.6), { now: [[10.8, 106.6]], ahead: [] });
+    assert.deepEqual(heightSpots([[10.8, 106.6]], [], 10.80041, 106.60041), { now: [[10.8, 106.6]], ahead: [] }, 'near by nobody is asked');
+    assert.deepEqual(heightSpots([[10.8, 106.6]], [], 10.802, 106.6), { now: [[10.8, 106.6]], ahead: [[10.802, 106.6]] }, 'well away others are, beside the step');
+    assert.deepEqual(heightSpots([[10.8, 106.6]], [[10.802, 106.6]], 10.8024, 106.6), { now: [[10.8, 106.6]], ahead: [[10.802, 106.6]] }, 'once, however long they take');
+    assert.deepEqual(heightSpots([[10.8, 106.6], [10.802, 106.6]], [[10.802, 106.6]], 10.8024, 106.6), { now: [[10.8, 106.6], [10.802, 106.6]], ahead: [] }, 'and when they are here they stay');
+    const long = Array.from({ length: 30 }, (_, i) => [10.8 + i / 1000, 106.6]), kept = heightSpots(long, [], 10.829, 106.6).now;
+    assert.deepEqual(kept, long.slice(18), 'a long walk leaves the farthest behind');
+    assert.deepEqual(heightSpots([[-16.8, 179.9996]], [], -16.8, -179.9999), { now: [[-16.8, 179.9996]], ahead: [] }, 'over the date line it is as near');
+});
+
 test('more buildings are asked for where the map may lack some, and nobody is asked about Tokyo, Paris or the desert', () => {
     assert.equal(mayLack({ lat: 10.82, lon: 106.63, vec: [] }), true, 'most houses there were found by machine');
     assert.equal(mayLack(mapTile(0.3)), false, 'a town that is on the map');

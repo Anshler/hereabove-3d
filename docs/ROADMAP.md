@@ -343,3 +343,16 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   the old view came back when one turned during a flash; a still picture never came to rest under an aurora nobody could see. Whitecaps were hard
   white lenses, now torn crests. New README: every scene taken again from its own link, a rainy evening added.
   Open: phones, Safari and Firefox; thunder and surf by ear; a quay on an open shore is a steep slope, not a wall; the knowledge graph on hold.
+- 2026-12-28: walking, and a faster app. Owner: "i want to at least has googlemap-style navigation, you can click on the ground to teleport to that
+  coordinate from 1-100m away … under us will be a faint circle … something similar to google map where it morphs toward the new scene with motion
+  effect", and: "when you click teleport, it should have a 1-2s "charge"". Built in three parts: a world that stays put (everything made up hangs on
+  the map, not on the viewer: `geo/anchor.js`), what one sees (rings of light in the final pass, the glide through the old place, the change under a
+  dissolve: `render/steps.js`), and the rules (`app/step.js`). A place 50 m on is built from the tiles that are here in 1.5 to 4 s, so on a busy
+  machine the change comes a moment after one has landed. Kept on purpose: browser Back leads to where the walk began, not step by step; no
+  footsteps. Speed, on the integrated GPU at medium: streets 18 to 38 % less time a frame, dark skies half, the globe less than half (a constant
+  table that every pixel rebuilt; programs without what the weather does not have, `render/lean.js`; no resolves and copies for nobody). Opening the
+  page takes 0.6 MB less, a place link is ready in 3.3 s instead of 4.7. A first visit still waits for the street's programs before the film.
+  Walked by two testers before the push, one for the feel, one to break it: 23 findings, repaired. The weightiest: houses behind the first row lost their
+  walls while one arrived; one landed with one's face against a shop window; the grass changed after one had come to rest (the places now change over
+  on the way); a place asked for again after a failure pulled the street away from under the next step. Open: narrow lanes, where every spot is near a
+  wall; piers the map draws as houses; a real phone; the sound of a step by ear.

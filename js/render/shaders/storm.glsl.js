@@ -63,6 +63,7 @@ uniform vec4 uHail;        // how much of it falls; the wind (m/s, local); is th
 uniform sampler2D uMap;    // the ground map, whose fourth channel is lamplight; the ground's height
 uniform sampler2D uBare;
 uniform vec3 uMapM;        // the map's width (m), the eye's height (m), night
+uniform vec4 uEye;         // where the eye is on it (local m)
 varying vec3 vQ;           // px along its way, across, how long that is
 varying vec4 vW;           // half as wide as it is (px), how much it hides, lamplight, metres along the view
 void main() {
@@ -74,7 +75,7 @@ void main() {
     // Its place on the ground, another one each time; most of them close by.
     float a = 6.2831853 * fract(iSeed.y + n * 0.7548777), rho = 0.9 + 13.0 * pow(max(fract(iSeed.z + n * 0.5698403), 0.0), 1.3), z0 = 0.0;
     vec2 at = vec2(cos(a), sin(a)) * rho, go = vec2(cos(a * 17.0 + n), sin(a * 17.0 + n)) * (0.3 + 0.8 * r2) + 0.06 * uHail.yz;
-    if (uMapM.x > 0.0) z0 = textureLod(uBare, at / uMapM.x + 0.5, 0.0).r;
+    if (uMapM.x > 0.0) z0 = textureLod(uBare, (at + uEye.xy) / uMapM.x + 0.5, 0.0).r;
     // Down at some 14 m/s, then a hop of a hand's breadth or two, a small one, and still.
     const float DOWN = 0.62;
     float up = 0.05 + 0.26 * r2 * r2, h1 = 2.0 * sqrt(max(up, 0.0) / 4.9), h2 = 0.36 * h1, s = t - DOWN, v = 0.0, z;
@@ -98,7 +99,7 @@ void main() {
     vQ = vec3((position.y * 0.5 + 0.5) * l + position.y * (wide + 1.0), position.x * (wide + 1.0), l);
     // (It melts into the wet, or the next one takes its place.)
     vW = vec4(wide, min(px / wide, 1.0) * smoothstep(0.5, 1.1, length(w)) * (1.0 - smoothstep(P0 - 0.8, P0, t)) * wide / (wide + 0.35 * l), 0.0, -e.z);
-    if (uMapM.x > 0.0) vW.z = textureLod(uMap, p / uMapM.x + 0.5, 2.0).a * uMapM.z;
+    if (uMapM.x > 0.0) vW.z = textureLod(uMap, (p + uEye.xy) / uMapM.x + 0.5, 2.0).a * uMapM.z;
     vec2 to = sa - u * l + u * vQ.x + vec2(-u.y, u.x) * vQ.y;
     gl_Position = vec4(to / uRes * 2.0, clamp(0.45 * (160000.25 - 80000.0 / vW.w) / 159999.75 - 0.55, -1.0, 1.0), 1.0);      // (sceneryClip's depth)
 }

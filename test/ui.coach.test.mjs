@@ -5,7 +5,7 @@ import { featuredWorld, nextTip, TIPS } from '../js/ui/coach.js';
 import { createStore } from '../js/core/store.js';
 
 const altAz = (b) => ({ alt: b.alt, az: 0 });
-const at = (mode, source = 'saved', scenery = 'ready') => createStore({ view: { mode }, observer: { source }, status: { scenery } }).get();
+const at = (mode, source = 'saved', scenery = 'ready') => createStore({ view: { mode }, observer: { source }, status: { scenery, phase: 'ready' } }).get();
 
 test('every tip has a title and a mouse and a touch sentence; touch copy names no keys or clicks', () => {
     for (const [id, when, title, fine, touch] of TIPS) {
@@ -19,11 +19,13 @@ test('one at a time, in order, each only where it helps and gone once done', () 
     const id = (state, done = [], seen = {}) => nextTip(state, done, seen)?.[0] ?? null;
     assert.equal(id(at('sky', 'tzguess')), 'place', 'a guessed place first');
     assert.equal(id(at('sky')), 'look', 'a chosen one is not asked about');
-    assert.equal(id(at('sky'), ['look']), 'rise');
-    assert.equal(id(at('sky', 'saved', 'loading'), ['look']), 'light', 'no rising before there are rooftops');
+    assert.equal(id(at('sky'), ['look']), 'walk', 'as soon as there is ground to click');
+    assert.equal(id(at('sky'), ['look', 'walk']), 'rise');
+    assert.equal(id(at('sky', 'saved', 'loading'), ['look']), null, 'neither ground to go to nor rooftops yet: the next tip waits for them');
+    assert.equal(id(at('sky', 'saved', 'none'), ['look']), 'light', 'no street here');
     // (Without Web Audio, as in Node, there is no word about sound.)
-    assert.equal(id(at('sky'), ['look', 'rise', 'light']), null);
-    assert.equal(id(at('sky'), ['look', 'rise', 'light'], { woke: true }), 'still', 'once it has stepped back and returned');
+    assert.equal(id(at('sky'), ['look', 'walk', 'rise', 'light']), null);
+    assert.equal(id(at('sky'), ['look', 'walk', 'rise', 'light'], { woke: true }), 'still', 'once it has stepped back and returned');
     assert.equal(id(at('orbit')), 'world');
     assert.equal(id(at('orbit'), ['world']), 'street');
     assert.equal(id(at('orbit'), ['world', 'street']), null);

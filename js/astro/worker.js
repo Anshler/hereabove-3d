@@ -15,7 +15,8 @@
  *
  * @module astro/worker
  */
-import { riseTransitSet, twilight, tonight, sunAltitudeSeries, altitudeSeries, aeObserverOf } from './almanac.js';
+import { riseTransitSet, twilight, tonight, sunAltitudeSeries, altitudeSeries } from './almanac.js';
+import { aeObserverOf } from './ae.js';
 import { upcomingEvents } from './events.js';
 import { apparentPath, stationaryPoints } from './paths.js';
 import { eclipsePath, citiesInPath } from './eclipse-path.js';

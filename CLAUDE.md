@@ -52,7 +52,8 @@ before larger changes.
 index.html      import map (three → vendor/three), inline loader, feature detection, error capture
 js/main.js      composition root: boot order, wiring, store→module subscriptions, window.__app
 js/app/         actions (the UI's only API) · loop (render-on-demand) · labels-feed · intro (the opening shot) ·
-                trips (light of the day, chase the sunset, beautiful places) · sound · fallback
+                trips (light of the day, chase the sunset, beautiful places) · step (walking) · later (what loads after the start) ·
+                sound · fallback
 js/core/        store · bus · clock · url-state · quality (tiers, governor) · prefs · tz · format ·
                 i18n (t/tn/N_, Intl)                                                               [pure]
 js/geo/         cities (offline) · geocode (online, optional) · coords · horizon · scenery (real
@@ -143,7 +144,9 @@ data/i18n/      locale tables keyed by the English text (vi.json), fetched only 
   the most beautiful hour, fog dark and frightening, rain rich and wet, deep cold an ice-blue desolation, overcast heavy and photographic. Occlusion is soft, roads are dry unless it rained, the air is never brighter than the sky.
   - All light goes through `shade()`, `sunAt()` and `indirect()` (`shaders/scenery.glsl.js`); every new
     material needs a hidden stand-in, or its first draw freezes the page (ARCHITECTURE §7).
-  - The viewer never walks, only turns and rises: detail is fixed by distance when the place is built.
+  - The viewer turns, rises and steps from place to place (click on the ground: `js/app/step.js`, `js/render/steps.js`): each place is
+    built about its own middle, detail is fixed by distance when it is built, and nothing drawn or dealt may hang on local metres
+    alone, or it jumps with every step (`js/geo/anchor.js`).
 - **Failure handling.**
   - No WebGL2 or no import maps gives text mode with a banner.
   - Context loss pauses rendering behind an overlay, then restores without WebGL warnings,

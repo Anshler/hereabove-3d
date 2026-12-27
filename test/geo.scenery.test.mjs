@@ -62,6 +62,11 @@ test('decodeTile reads the wanted layers: tags of every kind, polygons with hole
     assert.deepEqual(t.transportation[0].rings, [[0, 0, 1, 0.5]]);
     assert.deepEqual(decodeTile(bytes, new Set(['building']), new Set(['colour'])).building[0].tags, { colour: '#a0b0c0' }, 'only the tags asked for');
     assert.throws(() => decodeTile(bytes.subarray(0, 40), LAYERS), RangeError, 'truncated');
+    // (The arrays the reader gathers in are its own: a later tile, shorter or longer, changes nothing in an earlier one.)
+    const was = JSON.stringify(t);
+    const next = decodeTile(new Uint8Array(layer('building', [{ type: 3, rings: [square(0, 0, 64)] }, { type: 1, rings: [[[1, 2]], [[3, 4]], [[5, 6]]] }])), new Set(['building']));
+    assert.deepEqual(next.building.map((f) => f.rings.map((r) => r.length)), [[8], [2, 2, 2]]);
+    assert.equal(JSON.stringify(t), was);
 });
 
 test('polygonsOf: a multi-polygon splits at every outer ring, and holes stay with theirs', () => {
@@ -138,6 +143,11 @@ test('openSpot: never inside a building or in water when open ground is near; a 
     assert.ok(n > 28 && n < 60 && Math.abs(e) < 40, `on the street (${e}, ${n})`);
     const [e2, n2] = openSpot({ buildings: [], water: [[box(-60, -60, 60, 60)]], roads: [] });
     assert.ok(Math.max(Math.abs(e2), Math.abs(n2)) > 60, `ashore (${e2}, ${n2})`);
+});
+
+test('openSpot: a way that runs through a house does not make it a place to stand, not even with water all round', () => {
+    const box = (x0, y0, x1, y1) => [x0, y0, x1, y0, x1, y1, x0, y1], hall = { rings: [box(-20, -20, 20, 20)], min: 0, h: 8 }, [e, n] = openSpot({ buildings: [hall], water: [[box(-400, -400, 400, 400)]], roads: [{ rings: [box(-18, -2, 18, 2)] }] });
+    assert.ok(Math.max(Math.abs(e), Math.abs(n)) > 21, `${e}, ${n}`);
 });
 
 test('openSpot: at the edge of a street, looking down it, in the shade; never by the water or in a park', () => {

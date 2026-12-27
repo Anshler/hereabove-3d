@@ -385,11 +385,13 @@ export function mountPostcard(host, ctx) {
         layer.classList.add('is-busy');
         // Let the dialog and the spinner paint before the (synchronous) render.
         await new Promise((r) => setTimeout(r, 30));
+        const able = await (ui.act('readyCapture') ?? true);
         if (my !== seq || layer.hidden) return;
         const at = Number.isFinite(ui.snap?.tMs) ? ui.snap.tMs : ctx.clock.tMs;
         let canvas = null;
         let W, H;
-        if (mode === 'photo') {
+        if (!able) canvas = null;
+        else if (mode === 'photo') {
             canvas = ui.act('capture', { labels: false }) ?? null;
             if (canvas) {
                 W = canvas.width; H = canvas.height;

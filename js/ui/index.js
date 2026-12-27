@@ -35,6 +35,7 @@ import { mountStill } from './still.js';
 import { mountCoach } from './coach.js';
 import { toCalendar, fromCalendar } from '../core/tz.js';
 import { isExtraId } from '../core/selection.js';
+import { basePlace } from '../core/store.js';
 import { t, N_, dateText, timeText, intl, locale } from '../core/i18n.js';
 import { placeName } from '../core/format.js';
 
@@ -82,7 +83,7 @@ export function mountUI(rootEl, ctx) {
     offs.push(ctx.bus.on('almanac', (payload) => ui.ingestAlmanac(payload)));
     offs.push(ctx.bus.on('events', (list) => ui.ingestEvents(list)));
     offs.push(ctx.bus.on('weather', (w) => { ui.weather = w; ui.emit('weather'); }));
-    offs.push(ctx.store.subscribe((st) => st.observer, () => ui.invalidateAlmanac()));
+    offs.push(ctx.store.subscribe((st) => basePlace(st.observer), (_o, _prev, _st, source) => { if (source !== 'step') ui.invalidateAlmanac(); }));
     offs.push(ctx.store.subscribe((st) => st.display, () => { ui.emit('display'); }));
 
     let failed = false;
@@ -103,6 +104,8 @@ export function mountUI(rootEl, ctx) {
     return {
         update,
         openPanel: (id, opts) => ui.openPanel(id, opts),
+        /** Brings what waits for its first use, in idle moments (`rest` resolves in the next one): from then on it opens at once, offline too. */
+        warm: (rest) => shell.warm(rest),
         /** When a press last did nothing but bring the interface back (ui/still.js; performance.now ms). */
         get wokeAt() { return ui.wokeAt; },
         destroy() {
@@ -408,9 +411,15 @@ export function createUiHub(ctx, rootEl) {
     /** The satellites' next visible passes (astro/satellites.js SatPass[], the worker's 'satPasses'). */
     const passes = { list: null, fromMs: NaN, toMs: NaN, key: '', tle: null };
 
-    const observerKey = (o = ctx.store.get().observer) =>
-        `${(+o.latDeg).toFixed(4)},${(+o.lonDeg).toFixed(4)},${Math.round(+o.elevM || 0)}`;
-    const astroObserver = (o = ctx.store.get().observer) => ({ latDeg: +o.latDeg, lonDeg: +o.lonDeg, elevM: +o.elevM || 0 });
+    // (On a walk both stay where it began, and what was asked for with them stays good; a kilometre on, what is shown stays until the new answer is here.)
+    const observerKey = (ob = ctx.store.get().observer) => {
+        const o = basePlace(ob);
+        return `${(+o.latDeg).toFixed(4)},${(+o.lonDeg).toFixed(4)},${Math.round(+o.elevM || 0)}`;
+    };
+    const astroObserver = (ob = ctx.store.get().observer) => {
+        const o = basePlace(ob);
+        return { latDeg: +o.latDeg, lonDeg: +o.lonDeg, elevM: +o.elevM || 0 };
+    };
 
     /** Minimum wall-clock gap between requests of a kind (ms): grows 2× per consecutive failure (max 60 s). */
     const GAP = { next: 700, day: 900, night: 1500, events: 2500, passes: 3000 };
@@ -670,6 +679,8 @@ export function createUiHub(ctx, rootEl) {
             const u = ctx.store.get().ui;
             ctx.store.set({ ui: { ...u, help: typeof force === 'boolean' ? force : !u.help } });
         },
+        /** Esc while a dialog is still on its way: it stays shut (ui/lazy.js). True when one was. */
+        forget: () => false,
         share: async () => act('share'),
         // The tips (ui/coach.js): start them over; is a card on screen; close it.
         showTips: () => {},
@@ -678,6 +689,8 @@ export function createUiHub(ctx, rootEl) {
         // The fading interface (ui/still.js): stay up for so many ms; when a press only woke it.
         stayUp: (_ms) => {},
         wokeAt: -Infinity,
+        /** When a press only shut an open menu. */
+        shutAt: -Infinity,
         flash: (_text) => {},
         pickHint: (_on) => {},
         dispose() {
@@ -714,8 +727,9 @@ function startNarrator(ctx) {
     const offs = [];
     let timeTimer = 0;
 
-    offs.push(store.subscribe((s) => s.observer, (o, prev) => {
-        if (!o || !prev) return;
+    offs.push(store.subscribe((s) => s.observer, (o, prev, _st, source) => {
+        // (app/step.js speaks for a step.)
+        if (!o || !prev || source === 'step') return;
         say(t('Observer set to {place}', { place: ui.placeLabel(o) }));
         if (o.source === 'click') {
             // The click-placement Undo toast (SPEC F.2). Only one Undo toast is kept on screen.

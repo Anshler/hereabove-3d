@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AE } from '../js/astro/ae.js';
 import { BODIES, BODY_IDS } from '../js/astro/bodies.js';
-import { riseTransitSet, twilight, sunAltitudeSeries, altitudeSeries, tonight, compass16, aeObserverOf } from '../js/astro/almanac.js';
+import { riseTransitSet, twilight, sunAltitudeSeries, altitudeSeries, tonight, compass16 } from '../js/astro/almanac.js';
+import { aeObserverOf } from '../js/astro/ae.js';
 import { twilightClass } from '../js/astro/photometry.js';
 
 const HOUR = 3600e3;

@@ -102,8 +102,8 @@ export function bindLift({ store, bus, setEye, scenery }) {
     // A link, or a tour giving back what it found.
     store.subscribe((s) => s.view.eyeM, (m, _prev, _st, source) => { if (source !== 'lift') lift.set(m); });
     store.subscribe(canLift, (ok) => { if (!ok) lift.release(); });
-    // A new place starts on its ground; the late name or zone of the same one does not.
-    store.subscribe((s) => s.observer, (o, prev) => { if (o.latDeg !== prev.latDeg || o.lonDeg !== prev.lonDeg) lift.reset(); });
+    // A new place starts on its ground; the late name or zone of the same one does not, nor does a step (app/step.js): one stays as high up.
+    store.subscribe((s) => s.observer, (o, prev, _st, source) => { if (source === 'step') return; if (o.latDeg !== prev.latDeg || o.lonDeg !== prev.lonDeg) lift.reset(); });
     bus.on('scenery', onScenery);
     lift.sync = () => { onScenery(scenery()); setEye(lift.eyeM); };
     return lift;

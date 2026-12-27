@@ -20,18 +20,18 @@ uniform mediump sampler3D uFogMap;     // the clouds' billows (cloudscape.js)
 uniform sampler2D uFogBare;            // the bare ground's height over the near map
 uniform sampler2D uFogLamp;            // the ground map, whose fourth channel is lamplight
 const float FOG_TOP = 9.0;
-// The fog between the eye (z metres up) and a surface r metres off along d (local axes): its light, and what is left of the surface.
-vec4 banks(vec3 d, float z, float r, float n0) {
-    float t0 = z > FOG_TOP ? (d.z < 0.0 ? (z - FOG_TOP) / -d.z : 1e6) : 0.0, t1 = min(r, d.z > 1e-3 ? max(FOG_TOP - z, 0.0) / d.z : 1e6);
+// The fog between the eye (local m, w: the ground under it) and a surface r metres off along d (local axes): its light, and what is left of the surface.
+vec4 banks(vec3 d, vec4 eye, float r, float n0) {
+    float z = eye.z - eye.w, t0 = z > FOG_TOP ? (d.z < 0.0 ? (z - FOG_TOP) / -d.z : 1e6) : 0.0, t1 = min(r, d.z > 1e-3 ? max(FOG_TOP - z, 0.0) / d.z : 1e6);
     t1 = min(t1, t0 + min(5.0 / uFog.x, 240.0));
     if (t1 <= t0) return vec4(0.0, 0.0, 0.0, 1.0);
     // (The land may rise or fall on the way: straight from here to there.)
-    vec2 end = d.xy * t1 / uFog.z;
-    float g = textureLod(uFogBare, end + 0.5, 0.0).r * step(max(abs(end.x), abs(end.y)), 0.49), T = 1.0, a = t0;
+    vec2 end = (eye.xy + d.xy * t1) / uFog.z;
+    float g = (textureLod(uFogBare, end + 0.5, 0.0).r - eye.w) * step(max(abs(end.x), abs(end.y)), 0.49), T = 1.0, a = t0;
     vec3 L = fogLight(max(d.z, 0.35 * d.z)), sum = vec3(0.0);
     for (int i = 0; i < BEAM_STEPS; i++) {
         float k = (float(i) + n0) / float(BEAM_STEPS), e = (float(i) + 1.0) / float(BEAM_STEPS), t = t0 + (t1 - t0) * k * sqrt(max(k, 0.0)), b = t0 + (t1 - t0) * e * sqrt(max(e, 0.0));
-        vec3 q = vec3(d.xy * t, z + d.z * t - g * t / t1), s = q - uFogGo;
+        vec3 q = vec3(eye.xy + d.xy * t, z + d.z * t - g * t / t1), s = q - uFogGo;
         float lod = log2(max((b - a) * 0.5, 1.0)), wide = textureLod(uFogMap, s * vec3(0.0052, 0.0052, 0.011), 0.0).g, heap = textureLod(uFogMap, (s + 6.0 * wide) * vec3(0.019, 0.019, 0.034), lod).r;
         // Low heaps with a top of their own, some to the knee, some over the door.
         float top = mix(0.7, FOG_TOP, smoothstep(0.50, 0.92, wide) * smoothstep(0.40, 0.95, heap)), n = 0.5 * heap + 0.5 * wide;

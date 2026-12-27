@@ -18,8 +18,7 @@
  * Pure: no DOM, no three.js; astronomy-engine only through ./ae.js.
  * @module astro/sunpath
  */
-import { AE } from './ae.js';
-import { aeObserverOf } from './almanac.js';
+import { AE, aeObserverOf } from './ae.js';
 
 const DAY_MS = 86400000;
 const DEG = Math.PI / 180;

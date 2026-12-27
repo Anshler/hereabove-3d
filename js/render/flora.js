@@ -9,10 +9,12 @@
 import * as THREE from 'three';
 import { CELLS, GROWTH, PLANT_IDS, VIEWS, seasonOf } from '../geo/flora.js';
 import { atlasSteps } from './flora-atlas.js';
+import { seenFrom } from './town.js';
 import { CARD_VERT, CARD_FRAG, CARD_CAST_FRAG, WOOD_VERT, WOOD_FRAG, DRIFT_VERT, DRIFT_FRAG } from './shaders/flora.glsl.js';
 
 /** Pixels per atlas unit (8 × 4 of them), and things in the air at most, per tier. */
 const UNIT = { low: 128, medium: 128, high: 256, max: 256 }, DRIFT = { low: 160, medium: 420, high: 900, max: 1400 };
+const DEG = 180 / Math.PI;
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const num = (x, d = 0) => (Number.isFinite(x) ? x : d);
 
@@ -73,6 +75,7 @@ export function createFlora(kit) {
     air.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(DRIFT.max * 4).map(() => (s = (s * 48271) % 2147483647) / 2147483647), 4));
 
     let tier = kit.tier(), unit = 0, artist = null, gone = false;
+    const wedge = [0, 0];
     /**
      * The leaves' edges: where there is time for it their coverage goes to the picture's samples; elsewhere they are cut
      * hard, which costs the integrated chips much less, and the averaging of still pictures smooths them.
@@ -116,34 +119,49 @@ export function createFlora(kit) {
 
     // ---- a place ----------------------------------------------------------------------------------
     let site = null, day = NaN, weather = null, season = null, stirring = false, lastS = 0;
-    function clear() {
-        for (const m of [...cards, wood, ...cast]) { if (m.geometry !== empty) m.geometry.dispose(); m.geometry = empty; m.visible = false; }
+    /** @param {(() => void)[]} [later] what it held goes to this list, to be let go of there */
+    function clear(later = null) {
+        const old = [...cards, wood, ...cast].map((m) => m.geometry).filter((g) => g !== empty), go = () => { for (const g of old) g.dispose(); };
+        for (const m of [...cards, wood, ...cast]) { m.geometry = empty; m.visible = false; }
         drift.visible = false;
         site = null;
+        if (later) later.push(go); else go();
     }
-    function install({ flora: f, lat, lon, groundM, tier: built }) {
-        clear();
-        if (!f) return;
+    function prepare({ flora: f, lat, lon, groundM, tier: built }) {
+        if (!f) return null;
         draw();
-        const deck = (c, from, n) => {
-            const g = instanced(quad), part = (name, size, normalized) => g.setAttribute(name, new THREE.InstancedBufferAttribute(c[name.slice(1).toLowerCase()].subarray(from * size, (from + n) * size), size, normalized));
-            part('aPos', 3, false); part('aAxis', 4, true); part('aCrown', 4, true); part('aLook', 4, false); part('aTint', 4, true);
+        const card = quad.clone(), deck = (c, from, n) => {
+            const g = instanced(card), part = (name, size, normalized) => g.setAttribute(name, new THREE.InstancedBufferAttribute(c[name.slice(1).toLowerCase()].subarray(from * size, (from + n) * size), size, normalized));
+            part('aPos', 3, false); part('aAxis', 4, true); part('aCrown', 4, true); part('aLook', 4, true); part('aTint', 4, true);
             g.instanceCount = n;
             return g;
         };
-        f.cards.groups.forEach(([from, n], i) => { if (n) cards[i].geometry = deck(f.cards, from, n); });
-        if (f.cast.n) cast[0].geometry = deck(f.cast, 0, f.cast.n);
+        const leaves = f.cards.groups.map(([from, n]) => (n ? deck(f.cards, from, n) : empty)), shade = f.cast.n ? deck(f.cast, 0, f.cast.n) : empty, w = f.wood ? kit.geometry() : empty;
         if (f.wood) {
-            const w = wood.geometry = cast[1].geometry = kit.geometry();
             w.setAttribute('position', new THREE.BufferAttribute(f.wood.pos, 3));
             w.setAttribute('aNormal', new THREE.BufferAttribute(f.wood.normal, 4, true));
             w.setAttribute('aBark', new THREE.BufferAttribute(f.wood.bark, 4, true));
             w.setIndex(new THREE.BufferAttribute(f.wood.index, 1));
         }
-        site = { lat, lon, groundM, life: f.life, counts: f.counts };
-        own.uLawnM.value = (GROWTH[built] ?? GROWTH.medium).lawn;
-        day = NaN;
+        const geometries = [...leaves, shade, w].filter((g) => g !== empty), loosen = () => { for (const g of geometries) g.dispose(); };
+        let taken = false;
+        return {
+            geometries, meshes: [...leaves.map((g) => [g, cardMat]), [w, woodMat]].filter(([g]) => g !== empty).map(([g, mat]) => new THREE.Mesh(g, mat)), loosen,
+            casters: [[shade, cardMat, CARD_CAST_FRAG], [w, woodMat]].filter(([g]) => g !== empty).map(([g, mat, frag]) => ({ mesh: new THREE.Mesh(g, mat), frag })),
+            drop() { if (!taken) loosen(); taken = true; },
+            take(step, later) {
+                clear(later);
+                taken = true;
+                leaves.forEach((g, i) => { cards[i].geometry = g; });
+                cast[0].geometry = shade;
+                wood.geometry = cast[1].geometry = w;
+                site = { lat, lon, groundM, life: f.life, counts: f.counts };
+                own.uLawnM.value = (GROWTH[built] ?? GROWTH.medium).lawn;
+                if (!step) day = NaN;                        // (a few steps on it is the same season)
+            },
+        };
     }
+    function install(at) { const p = prepare(at); if (p) p.take(); else clear(); }
 
     const A = new THREE.Color(), look = new THREE.Vector3(), hex = (c, h) => c.set(`#${h}`);
     /** The season's colours; once a day of simulated time. */
@@ -188,8 +206,10 @@ export function createFlora(kit) {
         // Only the sectors the camera looks into (a card leans out of its own by a few degrees at most).
         cam.getWorldDirection(look);
         const alt = Math.asin(Math.min(1, Math.max(-1, look.dot(U.uUp.value)))), wide = Math.atan(Math.tan(cam.fov * Math.PI / 360) * Math.hypot(1, cam.aspect)), az = Math.atan2(look.dot(U.uEast.value), look.dot(U.uNorth.value));
-        const half = Math.abs(alt) + wide < 1.45 ? Math.asin(Math.min(1, Math.sin(wide) / Math.cos(alt))) + 0.16 + Math.PI / VIEWS : 9;
-        for (let i = 0; i < VIEWS; i++) if (turn(az - (2 * i + 1) * Math.PI / VIEWS) > half) cards[i].visible = false;
+        if (Math.abs(alt) + wide < 1.45) {
+            const [mid, half] = seenFrom(U.uEye.value, az * DEG, (Math.asin(Math.min(1, Math.sin(wide) / Math.cos(alt))) + 0.16) * DEG, wedge);
+            for (let i = 0; i < VIEWS; i++) if (turn(mid / DEG - (2 * i + 1) * Math.PI / VIEWS) > half / DEG + Math.PI / VIEWS) cards[i].visible = false;
+        }
         // Coverage goes to the samples; the picture's own alpha (how much a pixel mirrors) stays.
         const opaque = U.uOpaque.value > 0.5;
         cardMat.blending = THREE.CustomBlending;
@@ -207,7 +227,7 @@ export function createFlora(kit) {
     }
 
     return {
-        object3d: group, standIns, install, clear, update,
+        object3d: group, standIns, prepare, install, clear, update,
         /** Throw shadows: the leaves within 130 m (cut out by `frag`) and the wood. In no scene; their geometry changes with every place. */
         casters: [{ mesh: cast[0], frag: CARD_CAST_FRAG }, { mesh: cast[1] }],
         /** @param {object|null} sample geo/weather.js */

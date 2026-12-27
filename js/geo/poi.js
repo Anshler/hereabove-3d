@@ -6,6 +6,7 @@
  * Pure.
  * @module geo/poi
  */
+import { NOWHERE, cellKey, gridOf } from './anchor.js';
 
 const words = (s, v) => s.split(' ').map((w) => [w, v]);
 /** OpenMapTiles `subclass` (else `class`) → what it is here. */
@@ -33,15 +34,16 @@ const REACH = 520, STRAY = 4;
  * Gives every house the shops the map has in it (`b.wares`: their kinds and places), and marks the houses of districts
  * whose shops are mapped but that have none (`b.quiet`).
  * @param {{buildings:object[], pois:{x:number, y:number, kind:string}[]}} map
- * @param {(rings:number[][], n:number, cell:number, visit:(i:number) => void) => void} fill scenery.js fillRings
+ * @param {Function} fill scenery.js fillRings
+ * @param {object} [w] the frame's anchor: districts are cells of the map
  */
-export function giveShops({ buildings, pois }, fill) {
-    const shops = pois.filter((p) => WARES.has(p.kind) && Math.abs(p.x) < REACH && Math.abs(p.y) < REACH), count = new Map(), key = (i, j) => i * 1009 + j;
+export function giveShops({ buildings, pois }, fill, w = NOWHERE) {
+    const shops = pois.filter((p) => WARES.has(p.kind) && Math.abs(p.x) < REACH && Math.abs(p.y) < REACH), count = new Map(), key = cellKey(w, CELL);
     if (!shops.length) return;
-    const n = 2 * REACH + 20, whose = new Int32Array(n * n);
-    buildings.forEach((b, i) => { if (b.near < REACH * 1.45 && !(b.min > 0)) fill(b.rings, n, 1, (k) => { whose[k] = i + 1; }); });
+    const n = 2 * REACH + 40, G = gridOf(w, n, 1), whose = new Int32Array(n * n);
+    buildings.forEach((b, i) => { if (b.near < REACH * 1.45 && !(b.min > 0)) fill(b.rings, n, G.cell, (k) => { whose[k] = i + 1; }, G.u, G.v); });
     for (const p of shops) {
-        const c = key(Math.floor(p.x / CELL), Math.floor(p.y / CELL)), x = Math.floor(p.x + n / 2), y = Math.floor(p.y + n / 2);
+        const c = key(p.x, p.y), x = Math.floor(p.x / G.cell + G.u), y = Math.floor(p.y / G.cell + G.v);
         count.set(c, (count.get(c) ?? 0) + 1);
         let hit = 0;
         for (let r = 0; r <= STRAY && !hit; r++) for (let v = -r; v <= r && !hit; v++) for (let u = -r; u <= r && !hit; u++) if (Math.max(Math.abs(u), Math.abs(v)) === r) hit = whose[(y + v) * n + x + u] ?? 0;
@@ -49,9 +51,9 @@ export function giveShops({ buildings, pois }, fill) {
     }
     for (const b of buildings) {
         if (b.wares || b.near > REACH) continue;
-        const i = Math.floor(b.cx / CELL), j = Math.floor(b.cy / CELL);
+        const c = key(b.cx, b.cy);
         let near = 0;
-        for (let v = -1; v < 2; v++) for (let u = -1; u < 2; u++) near += count.get(key(i + u, j + v)) ?? 0;
+        for (let v = -1; v < 2; v++) for (let u = -65536; u <= 65536; u += 65536) near += count.get(c + u + v) ?? 0;
         b.quiet = near >= KNOWN;
     }
 }

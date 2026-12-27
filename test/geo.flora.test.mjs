@@ -3,14 +3,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CELLS, GROWTH, KIND, PLANTS, PLANT_IDS, VIEWS, buildFlora, climateOf, kindOf, seasonOf } from '../js/geo/flora.js';
+import { anchorOf } from '../js/geo/anchor.js';
 
 const MPP = 2 * Math.PI * 6378137, box = (x0, y0, x1, y1) => [x0, y0, x1, y0, x1, y1, x0, y1];
 /** scenery.js's scanline fill, in the plainest form. */
-function fill(rings, n, cell, visit) {
-    const g = (v) => v / cell + n / 2;
+function fill(rings, n, cell, visit, u = n / 2, v = n / 2) {
+    const g = (q) => q / cell + v, h = (q) => q / cell + u;
     for (let y = 0; y < n; y++) {
         const xs = [];
-        for (const r of rings) for (let i = 0, m = r.length; i < m; i += 2) { const j = (i + 2) % m, a = g(r[i + 1]) - y - 0.5, b = g(r[j + 1]) - y - 0.5; if (a > 0 !== b > 0) xs.push(g(r[i]) + (g(r[j]) - g(r[i])) * a / (a - b)); }
+        for (const r of rings) for (let i = 0, m = r.length; i < m; i += 2) { const j = (i + 2) % m, a = g(r[i + 1]) - y - 0.5, b = g(r[j + 1]) - y - 0.5; if (a > 0 !== b > 0) xs.push(h(r[i]) + (h(r[j]) - h(r[i])) * a / (a - b)); }
         xs.sort((a, b) => a - b);
         for (let i = 0; i + 1 < xs.length; i += 2) for (let x = Math.max(0, Math.round(xs[i])); x < Math.min(n, Math.round(xs[i + 1])); x++) visit(y * n + x);
     }
@@ -28,7 +29,7 @@ function plant(map, { lat = 48.85, lon = 2.35, tier = 'medium', sat = () => GREY
         roads: (map.roads ?? []).map((q) => ({ ...q, line: q.line && [q.line[0] - east, q.line[1], q.line[2] - east, q.line[3], q.line[4]], rings: q.rings.map(move) })),
         buildings: (map.buildings ?? []).map((b) => ({ ...b, rings: b.rings.map(move) })),
     };
-    return buildFlora({ map: full, elev, z0: elev(0, 0), lat, lon, tier, frame, fill, rect: [-3000, -3000, 3000, 3000], colour: (x, y, out) => { const c = sat(x + east, y); for (let i = 0; i < 3; i++) out[i] = c[i]; } });
+    return buildFlora({ map: full, elev, z0: elev(0, 0), home: { lat, lon, z: elev(0, 0), dry: false }, tier, fill, w: anchorOf(frame, lat), rect: [-3000, -3000, 3000, 3000], colour: (x, y, out) => { const c = sat(x + east, y); for (let i = 0; i < 3; i++) out[i] = c[i]; } });
 }
 const feet = (f) => Array.from({ length: (f?.feet.length ?? 0) / 5 }, (_, i) => [...f.feet.subarray(5 * i, 5 * i + 5)]);
 const pictures = (f) => { const o = {}; for (let i = 0; i < f.cards.n; i++) { const n = CELLS[f.cards.look[4 * i]].name; o[n] = (o[n] ?? 0) + 1; } return o; };
@@ -76,6 +77,14 @@ test('a place always looks the same, and its trees stay where they are when the 
     const near = (x, y) => [-1, 0, 1].some((i) => [-1, 0, 1].some((j) => at.has(`${Math.round(x) + i},${Math.round(y) + j}`)));
     const kept = old.filter(([x, y]) => near(x, y)).length / old.length;
     assert.ok(old.length > 40 && kept > 0.9, `${(kept * 100).toFixed(0)} % of ${old.length} trees still there`);
+});
+
+test('a street at just 45 degrees, as many a map has them, keeps its trees whatever the last digit of its ends', () => {
+    // (Two frames give the same point to some 1e-8 m, no better.)
+    const rows = (east, k = 0) => { const off = (i) => 1e-9 * Math.sin(12.9 * i + 78.2 * k) * k, map = { roads: [-60, 0, 60].map((d) => road(-160 + d + off(d + 1), -160 - d + off(d + 2), 160 + d + off(d + 3), 160 - d + off(d + 4), 4, 'primary')) }; return feet(plant(map, { east, sat: () => LAWN })).filter(([x, y, , , h]) => h > 3 && Math.hypot(x + east, y) < 120 && Math.hypot(x + east, y) > 45).map(([x, y, , , h]) => `${(x + east).toFixed(1)},${y.toFixed(1)},${h.toFixed(1)}`).sort(); };
+    const first = rows(0);
+    assert.ok(first.length > 20, String(first.length));
+    [0, 0.3, 1.1, 2.3, 3.7, 5.9, 7.3].forEach((east, k) => assert.deepEqual(rows(east, k + 1), first, `${east} m aside`));
 });
 
 test('without a map the satellite says where it is green: dark green grows trees, a lawn few, paving none', () => {
@@ -135,7 +144,7 @@ test('a desert, as the satellite sees it, grows palms; the town\'s hedges and po
     assert.equal(climateOf(31, -4, 700, true).zone, 'arid');
     assert.equal(climateOf(31, -4, 700).zone, 'mild');
     assert.equal(climateOf(64, -20, 100, true).zone, 'north', 'bare lava is no desert');
-    const base = { map: { green: [], water: [], roads: [], buildings: [], lamps: new Float32Array(0) }, elev: () => 0, z0: 0, lat: 48, lon: 8, tier: 'high', frame: { cx: 0.52, cy: 0.35, mpp: 2.6e7 }, fill() {}, rect: [-3000, -3000, 3000, 3000], colour: (x, y, out) => { out[0] = out[1] = out[2] = 120; } };
+    const base = { map: { green: [], water: [], roads: [], buildings: [], lamps: new Float32Array(0) }, elev: () => 0, z0: 0, home: { lat: 48, lon: 8, z: 0, dry: false }, tier: 'high', w: anchorOf({ cx: 0.52, cy: 0.35, mpp: 2.6e7 }, 48), fill() {}, rect: [-3000, -3000, 3000, 3000], colour: (x, y, out) => { out[0] = out[1] = out[2] = 120; } };
     const town = { props: [], hedges: [10, 10, 18, 10, 0, 1.4, 0.34], pots: [6, 0, 0.3, 0.5, 0.2] }, f = buildFlora({ ...base, town });
     assert.equal(buildFlora(base), null, 'nothing green, no town: nothing grows');
     assert.ok(f.cards.n > 60 && f.cards.n < 900, String(f.cards.n));
@@ -198,7 +207,7 @@ test('far rows of trees follow the slope they stand on: none sticks out of a hil
 });
 
 test('a hedge is leafy on every side one sees, its end too, and no sprig of it is seen on edge', () => {
-    const base = { map: { green: [], water: [], roads: [], buildings: [], lamps: new Float32Array(0) }, elev: () => 0, z0: 0, lat: 48, lon: 8, tier: 'high', frame: { cx: 0.52, cy: 0.35, mpp: 2.6e7 }, fill() {}, rect: [-3000, -3000, 3000, 3000], colour: (x, y, out) => { out[0] = out[1] = out[2] = 120; } };
+    const base = { map: { green: [], water: [], roads: [], buildings: [], lamps: new Float32Array(0) }, elev: () => 0, z0: 0, home: { lat: 48, lon: 8, z: 0, dry: false }, tier: 'high', w: anchorOf({ cx: 0.52, cy: 0.35, mpp: 2.6e7 }, 48), fill() {}, rect: [-3000, -3000, 3000, 3000], colour: (x, y, out) => { out[0] = out[1] = out[2] = 120; } };
     // It runs away from the viewer, its near end 3 m off: x 3 … 9, a little to the left.
     const c = buildFlora({ ...base, town: { props: [], hedges: [3, 1, 9, 1, 0, 1.4, 0.34], pots: [] } }).cards, at = (i) => c.pos.subarray(3 * i, 3 * i + 3), all = Array.from({ length: c.n }, (_, i) => i);
     assert.ok(c.n > 250 && c.n <= 1005, String(c.n));

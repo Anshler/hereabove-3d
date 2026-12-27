@@ -19,10 +19,10 @@ uniform vec4 uTrain[TRAINS];   // the trains out at sea, the swell's three first
 vec4 shoreAt(vec2 p) { return textureLod(uShore, sign(p) * log2(max(1.0 + abs(p) / 40.0, vec2(1.0))) * 0.0843066 + 0.5, 0.0); }
 vec3 sharesAt(vec2 p) { vec3 s = textureLod(uSeaH, p / 4800.0 + 0.5, 0.0).xyz; return vec3(s.xy * uSea.w, smoothstep(0.3, 1.0, s.z)); }
 // How large wave n is there, in significant heights: about 0.65, the seventh or so more, and along its crest in places higher and lower.
-float sizeOf(vec2 p, float n) { return (0.62 + 0.20 * sin(n * 0.9)) * max(3.4 * textureLod(uDetail, p / 610.0 + n * vec2(0.3819, 0.7236), 2.0).g - 0.60, 0.25); }
+float sizeOf(vec2 p, float n) { return (0.62 + 0.20 * sin(n * 0.9)) * max(3.4 * textureLod(uDetail, (p + uWalk) / 610.0 + n * vec2(0.3819, 0.7236), 2.0).g - 0.60, 0.25); }
 // The place on the shore a wave at p comes to; and how many have reached it. (Asked there, the wave and its wash agree.)
 vec2 ashore(vec2 p, vec4 S) { return p - S.yz / max(length(S.yz), 0.05) * clamp(S.x, -40.0, 40.0); }
-float comes(vec2 p) { return uSea.z - dot(uWay, p) + 1.3 * (textureLod(uDetail, p / 640.0, 4.0).g - 0.48); }
+float comes(vec2 p) { p += uWalk; return uSea.z - dot(uWay, p) + 1.3 * (textureLod(uDetail, p / 640.0, 4.0).g - 0.48); }
 // The wave that comes in at p. x: its height over the still water, y: how fast that rises on the way out; z: which wave it is; w: where in it, −0.5…0.5, 0 the crest, above 0 behind it.
 // least: no slope within fewer metres (the mesh is no finer). most: the highest a wave stands here before it breaks (m); way: 1 near the shore … 0 where the trains are;
 // steep: how high waves of a size of 1 are in parts of that.
@@ -42,6 +42,7 @@ vec4 breaker(vec2 p, vec4 S, float hs, float least, out float most, out float wa
 // of them stand there (zw; waves go in groups). gust: how much of the wind there is there.
 float gust = 1.0;
 vec4 stirred(vec2 p) {
+    p += uWalk;
     vec2 n = vec2(textureLod(uDetail, p / 1900.0, 3.0).g, textureLod(uDetail, p.yx / 1500.0 + 0.3, 3.0).g);
     gust = 0.5 + textureLod(uDetail, p / 310.0 + 0.6, 2.0).g;
     return vec4(p + 75.0 * (n - 0.48) + vec2(17.0, -13.0) * (gust - 0.98), 2.8 * n.yx - 0.34);
@@ -53,6 +54,7 @@ vec2 trainsLeft(float d, float sand, float way) { return mix(vec2(1.0), vec2(1.0
 export const SEA_VERT = /* glsl */`
 varying vec3 vP;
 uniform sampler2D uDetail;
+uniform vec2 uWalk;        // winter.glsl.js
 uniform float uGrow;       // the mesh: how much farther out each ring lies (geo/surf.js MESH)
 uniform float uAfloat;     // 1: the viewer is out on the water, and no wave shall go over the eye
 ${PROJECT_CHUNK}
@@ -94,17 +96,17 @@ uniform sampler2D uLace;   // foam: how far from the threads of a net, coarse (r
 ${RINGS_CHUNK}${WET_CHUNK}${SEA_CHUNK}${WAVES_CHUNK}
 // How far up the sand (m) the edge of wave n's water stands t seconds after it came; it ends a little under the still water's edge.
 float tongue(vec2 p, float n, float t, out float top) {
-    top = 1.35 * uSeaM.z * uSea.w * sizeOf(p, n) * (0.55 + 0.95 * textureLod(uDetail, p / 150.0 + n * vec2(0.71, 0.29), 1.0).g);
+    top = 1.35 * uSeaM.z * uSea.w * sizeOf(p, n) * (0.55 + 0.95 * textureLod(uDetail, (p + uWalk) / 150.0 + n * vec2(0.71, 0.29), 1.0).g);
     float x = clamp(t / uSeaM.w, 0.0, 1.0), up = 1.0 - x / 0.34, back = (x - 0.34) / 0.66;
     return top * (x < 0.34 ? 1.0 - up * up : 1.0 - 1.25 * back * back);
 }
 // White where c of the water is foam: solid, then a net that opens, then threads. (soft: a pixel's width in it.)
 float laced(float c, float net, float soft) { soft = min(soft, 0.9 * c + 0.01); return smoothstep(0.0, 0.06, c) * (1.0 - smoothstep(1.12 * c - soft, 1.12 * c + soft, net)); }
 // The sky's light there and the lamps'.
-vec3 roundAt(vec2 p) { return (uAmbient * 0.95 + uGlowCol * 0.28 * uGlow.z + skyglowGround() * 4.0 + (uNightK > 0.0 ? LAMP * coverAt(p).a * uNightK * 1.2 : vec3(0.0))) * cool() + uFlash.rgb * 0.30; }
+vec3 roundAt(vec2 p) { return (uAmbient * 0.95 * uSettle + uGlowCol * 0.28 * uGlow.z + skyglowGround() * 4.0 + (uNightK > 0.0 ? LAMP * coverAt(p).a * uNightK * 1.2 : vec3(0.0))) * cool() + uFlash.rgb * 0.30; }
 void main() {
 #ifdef FILM
-    vec3 v = vec3(vP.xy, vP.z - uEyeM), e = normalize(v), dW = uEast * e.x + uNorth * e.y + uUp * e.z;
+    vec3 v = vP - uEye.xyz, e = normalize(v), dW = uEast * e.x + uNorth * e.y + uUp * e.z;
     float r = length(v);
     if (uProbe < 0.5) landLight(dW, clamp(e.z, -1.0, 0.0));
 #else
@@ -128,7 +130,7 @@ ${VIEW_CHUNK}
         if (Y > x) gone = min(gone, t + T - uSeaM.w * (0.34 + 0.66 * sqrt(max((1.0 - x / Y) / 1.25, 0.0))));
         if (X > x && t > 0.34 * uSeaM.w) gone = min(gone, t - uSeaM.w * (0.34 + 0.66 * sqrt(max((1.0 - x / X) / 1.25, 0.0))));
         gloss = 0.25 + 0.75 * exp(-max(gone, 0.0) / 4.0);
-        wet = 1.0 - smoothstep(0.75, 1.25, x / (1.15 * uSeaM.z * uSea.w + 0.01) + 0.5 * (textureLod(uDetail, p / 23.0, 1.0).g - 0.48));
+        wet = 1.0 - smoothstep(0.75, 1.25, x / (1.15 * uSeaM.z * uSea.w + 0.01) + 0.5 * (textureLod(uDetail, (p + uWalk) / 23.0, 1.0).g - 0.48));
         film = smoothstep(-1.5, 1.0, x);
         // It comes up white, some metres deep, and leaves a line where it turned.
         float since = (e1 >= e0 ? t : t + T) / uSeaM.w;
@@ -175,7 +177,7 @@ ${VIEW_CHUNK}
     float rest = max(total - held, 0.3 * total), chop = 1.0 - smoothstep(0.5, 5.0, px);
     if (chop > 0.0) {
         vec2 q = downwind(p), a = q + 0.22 * q.yx, b1 = q - 0.27 * q.yx, t = vec2(uSeaT, 0.0);
-        vec2 ex = downwind(gx), ey = downwind(gy), o1 = vec2(1.0) / vec2(27.0, 59.0), o2 = vec2(1.0) / vec2(13.0, 29.0), o3 = vec2(1.0) / vec2(5.3, 12.1), o4 = vec2(1.0) / vec2(1.41, 2.7);
+        vec2 ex = turned(gx), ey = turned(gy), o1 = vec2(1.0) / vec2(27.0, 59.0), o2 = vec2(1.0) / vec2(13.0, 29.0), o3 = vec2(1.0) / vec2(5.3, 12.1), o4 = vec2(1.0) / vec2(1.41, 2.7);
         vec4 n = vec4(textureGrad(uDetail, (a - 2.2 * t) * o1, ex * o1, ey * o1).g, textureGrad(uDetail, (b1 - 1.6 * t) * o2 + 0.4, ex * o2, ey * o2).g, 0.48, 0.48) - 0.48;
         if (near > 0.0) n.zw = vec2(textureGrad(uDetail, (a - 1.1 * t) * o3 + 0.7, ex * o3, ey * o3).g, textureGrad(uDetail, (b1 - 0.45 * t) * o4 + 0.2, ex * o4, ey * o4).g) - 0.48;
         vec2 s = vec2(2.1 * (n.x + n.y), 1.5 * (n.x - n.y)) * chop + vec2(3.0 * n.z + 4.2 * n.w, 2.3 * n.z - 3.2 * n.w) * near;
@@ -191,7 +193,7 @@ ${VIEW_CHUNK}
     clean = exp(-(fine + held) / 0.0064);
     // (Rain: rings and crowns close by; farther out they only dull it.)
     if (uRain.x > 0.0 && px < 0.08) {
-        vec3 g = rings(p, uRain.x, uRain.y) * (1.0 - smoothstep(0.02, 0.08, px));
+        vec3 g = rings(p + uWalk, uRain.x, uRain.y) * (1.0 - smoothstep(0.02, 0.08, px));
         slope += g.xy * 0.32;
         drop = g.z;
         ring = 1.0 - 0.7 * clamp(dot(g.xy, flat1), -1.0, 1.0);
@@ -213,7 +215,7 @@ ${VIEW_CHUNK}
         // They ride on the crests of the larger waves, so it is the height that says where, not the slope, which the shortest make.
         // (Where the crest was a moment ago a streak is left.)
         if (px < 4.0) {
-            float torn = 1.7 * (textureGrad(uDetail, p / 6.1 + 0.6, gx / 6.1, gy / 6.1).g - 0.48);
+            float torn = 1.7 * (textureGrad(uDetail, (p + uWalk) / 6.1 + 0.6, gx / 6.1, gy / 6.1).g - 0.48);
             vec3 high = wind.xyz / sqrt(max(wind.w, 1e-6)) + torn, z = smoothstep(vec3(t), vec3(t + 1.0), high) * vec3(0.92, 0.55, 0.32);
             tops = max(z.x, max(z.y, z.z));
             z = smoothstep(vec3(t - 0.4), vec3(t + 0.8), high) * vec3(1.0, 0.8, 0.5);
@@ -232,7 +234,7 @@ ${VIEW_CHUNK}
     float white = 0.0;
     vec3 foam = vec3(0.0);
     if (c > 0.03) {
-        vec2 lay = p - out1 * 0.6 * min(hs, 1.0) * exp(-age / 1.6) * smoothstep(0.0, 8.0, d);
+        vec2 lay = p + uWalk - out1 * 0.6 * min(hs, 1.0) * exp(-age / 1.6) * smoothstep(0.0, 8.0, d);
         float lumps = textureGrad(uDetail, lay / 4.7 + 0.2, gx / 4.7, gy / 4.7).g, patches = textureLod(uDetail, lay / 97.0, 1.0).g;
         vec2 fresh = lay;
         lay += 1.6 * vec2(lumps, patches);

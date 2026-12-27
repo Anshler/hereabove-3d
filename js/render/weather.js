@@ -246,7 +246,7 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
         uFar: { value: new THREE.Vector4() }, uSeam: { value: 0 }, uRoll: { value: 0 }, uAir: { value: 0.011 }, uHalo: { value: 0 }, uHaloL: { value: new THREE.Vector4(0, 0, 1, 0.6) }, uCold: { value: 0 }, uFog: { value: 0 }, uCap: { value: 0.8 }, uDisplay: { value: 1 }, uFade: { value: 0 }, uDip: { value: 0 }, uFlash: { value: new THREE.Vector4(0, 0, 0, 1) }, uFlashL: V3(), uBow: { value: new THREE.Vector4(0, 0, -1, 0) }, uBowC: { value: new THREE.Vector4() }, uBowGo: { value: 0 }, ...sg, ...FILM,
     };
     const f = {
-        uSnowV: V3(), uSnowO: V3(), uDust: { value: 0 }, uSunL: u.uSunL, uMap: { value: null }, uMapM: V3(), uFlake: { value: new THREE.Vector4() }, uTime: { value: 0 }, uFlakeM: { value: 0.01 },
+        uSnowV: V3(), uSnowO: V3(), uDust: { value: 0 }, uSunL: u.uSunL, uMap: { value: null }, uMapM: V3(), uEye: { value: new THREE.Vector4(0, 0, 1.7, 0) }, uFlake: { value: new THREE.Vector4() }, uTime: { value: 0 }, uFlakeM: { value: 0.01 },
         uRes: { value: new THREE.Vector2(1, 1) }, uPxPerRad: { value: 900 }, uPx: { value: 1 }, ...FILM,
     };
     let tier = FLAKES[rc?.tier?.name] ? rc.tier.name : 'medium';
@@ -635,6 +635,7 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
         f.uFlake.value.copy(flake);
         if (lit > flake.y) f.uFlake.value.set(0.96 * lit, lit, 1.12 * lit, 0.8);
         f.uMap.value = gm?.ground?.value ?? null;
+        if (gm?.eye) f.uEye.value.copy(gm.eye);
         f.uMapM.value.set(gm?.k > 0.5 && f.uMap.value ? gm.map.value.x : 0, gm?.eyeM ?? 1.7, gm?.night?.value ?? 0);
         fallGeo.instanceCount = n;
         rc.renderer.getDrawingBufferSize(f.uRes.value);

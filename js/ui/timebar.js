@@ -27,11 +27,12 @@
  */
 
 import { BODIES, BODY_INDEX } from '../astro/bodies.js';
-import { h, on, setText, setAttr, clamp, openPopover, segmented, switchRow, tpl } from './dom.js';
+import { h, on, setText, setAttr, clamp, openPopover, segmented, switchRow, tpl, setHidden, setTip } from './dom.js';
 import { icon, swapIcon } from './icons.js';
 import { parseCalendarInput, toCalendar, fromCalendar } from '../core/tz.js';
 import { createMarsTime, marsTimeTT, marsClockText, marsSunAltDeg, marsSiteNear } from '../astro/mars-clock.js';
 import { SKY_LUT, skyLutIndex, smooth, hexRgb, C_DAY, C_NIGHT } from './sky-palette.js';
+import { basePlace } from '../core/store.js';
 import { t, N_, dateText, intl, locale } from '../core/i18n.js';
 
 const MIN_MS = Date.UTC(1000, 0, 1);
@@ -496,12 +497,12 @@ export function mountTimebar(root, ctx) {
         swapIcon(btnPlay, playing ? 'pause' : 'play', 20);
         const play = playing ? t('Pause') : t('Play');
         setAttr(btnPlay, 'aria-label', play);
-        btnPlay.dataset.tip = play;
+        setTip(btnPlay, play);
         const long = t(unit.long);
         setAttr(btnBack, 'aria-label', t('Step back {unit}', { unit: long }));
         setAttr(btnFwd, 'aria-label', t('Step forward {unit}', { unit: long }));
-        btnBack.dataset.tip = t('Back {unit}', { unit: long });
-        btnFwd.dataset.tip = t('Forward {unit}', { unit: long });
+        setTip(btnBack, t('Back {unit}', { unit: long }));
+        setTip(btnFwd, t('Forward {unit}', { unit: long }));
         // In the bar the unit alone ('1 h'); in the phone's popover the whole phrase.
         setText(unitBack, mobile ? btnBack.dataset.tip : t(unit.unit));
         setText(unitFwd, mobile ? btnFwd.dataset.tip : t(unit.unit));
@@ -514,9 +515,9 @@ export function mountTimebar(root, ctx) {
         btnSlower.disabled = !!range || rate <= -RATE_MAX;
         btnFaster.disabled = !!range || rate >= RATE_MAX;
         // The ladder goes from 1× to −1×: the next Slower turns time around.
-        btnSlower.dataset.tip = rate > 0 && rate <= 1 ? t('Slower (then backward)') : t('Slower');
-        livePill.hidden = !live;
-        nowBtn.hidden = live;
+        setTip(btnSlower, rate > 0 && rate <= 1 ? t('Slower (then backward)') : t('Slower'));
+        setHidden(livePill, !live);
+        setHidden(nowBtn, live);
         stampTime.classList.toggle('is-h12', !!store.get().display?.hour12);
         syncStamp(force);
         if (popCtl) syncPop();
@@ -593,7 +594,7 @@ export function mountTimebar(root, ctx) {
         const y = new Date(tm).getUTCFullYear();
         if (y !== lastYear) {
             lastYear = y;
-            badge.hidden = !(y < 1800 || y > 2200);
+            setHidden(badge, !(y < 1800 || y > 2200));
         }
     }
 
@@ -747,7 +748,11 @@ export function mountTimebar(root, ctx) {
         }, () => { if (sr.ctl === ac) sr.ctl = null; if (!ac.signal.aborted) sr.fails += 1; });
     }
     function dropSeries(sr) { sr.ctl?.abort(); sr.ctl = null; sr.last = 0; sr.fails = 0; sr.values = null; }
-    offs.push(store.subscribe((s) => s.observer, () => { dropSeries(series); dropSeries(moonSeries); dropSeries(bodySeries); seriesRev += 1; kick(); }));
+    offs.push(store.subscribe((s) => basePlace(s.observer), (_o, _prev, _st, source) => {
+        // (A walk's next kilometre: far less than a pixel of the strip.)
+        if (source === 'step') { for (const sr of [series, moonSeries, bodySeries]) if (sr.values) sr.key = ui.observerKey(); return; }
+        dropSeries(series); dropSeries(moonSeries); dropSeries(bodySeries); seriesRev += 1; kick();
+    }));
     offs.push(store.subscribe((s) => s.selection, kick));
 
     /** A series' value at t (linear), or NaN outside it. */

@@ -3,7 +3,8 @@
  * map credit and messages fades out, and any movement brings it back at once. It waits while somebody is busy with
  * it: a control with the keyboard's focus, an open menu, dialog, tour or tool, a drag, the pointer resting on a panel.
  * Only opacity and pointer events change (css .is-still), so a screen reader notices nothing. State: `ui.still`;
- * the switch is display.fade. A tap that only wakes it is no tap on the globe (`ui.wokeAt`).
+ * the switch is display.fade. A tap that only wakes it is no tap on the globe (`ui.wokeAt`), and one that only shuts
+ * a menu does not send anybody down the street (`ui.shutAt`).
  *
  * @module ui/still
  */
@@ -65,7 +66,7 @@ export function mountStill(root, ctx) {
     const opts = { capture: true, passive: true };
     const offs = [
         on(window, 'pointermove', move, opts), on(window, 'wheel', wake, opts), on(window, 'keydown', wake, opts), on(window, 'keyup', wake, opts), on(window, 'focusin', wake, opts),
-        on(window, 'pointerdown', (e) => { if (still) ui.wokeAt = performance.now(); held += 1; over = e.pointerType === 'touch' ? null : e.target; x = e.clientX; y = e.clientY; wake(); }, opts),
+        on(window, 'pointerdown', (e) => { if (still) ui.wokeAt = performance.now(); if (document.querySelector('.popover:not([hidden])')) ui.shutAt = performance.now(); held += 1; over = e.pointerType === 'touch' ? null : e.target; x = e.clientX; y = e.clientY; wake(); }, opts),
         ...['pointerup', 'pointercancel'].map((k) => on(window, k, (e) => { held = Math.max(0, held - 1); if (e.pointerType === 'touch') over = null; wake(); }, opts)),
         on(window, 'blur', () => { held = 0; }), on(document.documentElement, 'pointerleave', () => { over = null; }),
         store.subscribe((s) => `${s.view?.mode}|${s.display?.fade}|${s.status?.phase}|${s.status?.introPlaying}|${s.status?.webgl}|${!!s.ui?.tour}|${s.ui?.cinema}|${s.ui?.sheet}|${s.ui?.palette}|${s.ui?.help}|${s.ui?.trip}`, arm),

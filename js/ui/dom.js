@@ -177,6 +177,21 @@ export function setAttr(el, name, value) {
 }
 
 /**
+ * Shows or hides an element only when that changes something: the same `hidden` written again is a style recalculation all the same,
+ * and the panels are written four times a second.
+ * @param {HTMLElement} el
+ * @param {boolean} hidden
+ */
+export function setHidden(el, hidden) {
+    if (el.hidden !== !!hidden) el.hidden = !!hidden;
+}
+
+/** Sets a control's tooltip (`data-tip`) only when it changed. @param {HTMLElement} el @param {string} tip */
+export function setTip(el, tip) {
+    if (el.dataset.tip !== tip) el.dataset.tip = tip;
+}
+
+/**
  * Clamps a number into [lo, hi].
  * @param {number} x
  * @param {number} lo
@@ -240,11 +255,20 @@ export function focusables(root) {
     });
 }
 
+/** The traps that are set, newest last. @type {{within:(n:any)=>boolean, previous:HTMLElement|null, z:number}[]} */
+const traps = [];
+let dialogs = 0;
+/** How many dialogs have opened so far: has another one since (ui/lazy.js)? */
+export const dialogsOpened = () => dialogs;
+/** css/app.css .modal-layer */
+const LAYER_Z = 40;
+
 /**
  * Keeps keyboard focus inside `el` (or several roots, in Tab order: the phone sheet and its tab
  * bar) until released. Tab / Shift+Tab wrap around, and focus that escapes (e.g. a click on the
  * canvas) is pulled back in. An open popover (the Time popover from the phone sheet at full)
- * counts as inside.
+ * counts as inside. Of several, only the newest acts (two would pull the focus to and fro without
+ * end), and its dialog's layer lies over the others, wherever it stands in the page.
  *
  * @param {HTMLElement|HTMLElement[]} roots
  * @param {{initial?: HTMLElement|null, restore?: boolean}} [opts]
@@ -259,8 +283,15 @@ export function trapFocus(roots, { initial = null, restore = true } = {}) {
     const within = (n) => all.some((r) => r.contains(n));
     const list = () => all.flatMap(focusables);
     const inside = (n) => within(n) || !!n?.closest?.('.popover');
+    const layer = /** @type {HTMLElement|null} */ (el.closest?.('.modal-layer') ?? null), below = traps.at(-1);
+    const me = { within, previous, z: Math.max(layer ? LAYER_Z : 0, below ? below.z + 1 : 0) }, top = () => traps.at(-1) === me;
+    traps.push(me);
+    if (layer) {
+        dialogs++;
+        layer.style.zIndex = String(me.z);
+    }
     const onKey = (e) => {
-        if (e.key !== 'Tab') return;
+        if (e.key !== 'Tab' || !top()) return;
         const items = list();
         if (!items.length) { e.preventDefault(); el.focus({ preventScroll: true }); return; }
         const first = items[0], last = items[items.length - 1];
@@ -270,22 +301,27 @@ export function trapFocus(roots, { initial = null, restore = true } = {}) {
         else if (!e.shiftKey && (active === last || !inside(active))) { e.preventDefault(); first.focus(); }
     };
     const onFocusIn = (e) => {
-        if (!inside(/** @type {Element} */ (e.target))) (list()[0] || el).focus({ preventScroll: true });
+        if (top() && !inside(/** @type {Element} */ (e.target))) (list()[0] || el).focus({ preventScroll: true });
     };
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('focusin', onFocusIn, true);
     const target = initial || list()[0] || el;
     if (target === el && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
     // Defer so the opening click/keypress does not immediately steal focus back.
-    requestAnimationFrame(() => { if (el.isConnected) target.focus({ preventScroll: true }); });
+    requestAnimationFrame(() => { if (el.isConnected && top()) target.focus({ preventScroll: true }); });
     let released = false;
     return () => {
         if (released) return;
         released = true;
         document.removeEventListener('keydown', onKey, true);
         document.removeEventListener('focusin', onFocusIn, true);
-        if (restore && previous && previous.isConnected && typeof previous.focus === 'function') {
-            previous.focus({ preventScroll: true });
+        const was = top(), over = traps[traps.indexOf(me) + 1], back = me.previous;
+        traps.splice(traps.indexOf(me), 1);
+        if (layer) layer.style.zIndex = '';
+        // Closed from under another dialog: that one gives the focus back to where this one had it from.
+        if (!was) { if (layer && within(over?.previous)) over.previous = back; return; }
+        if (restore && back && back.isConnected && typeof back.focus === 'function') {
+            back.focus({ preventScroll: true });
         }
     };
 }
@@ -438,8 +474,8 @@ export function switchRow({ label, desc, keys, checked, onChange, note }) {
     el.addEventListener('click', () => { onChange(!state); });
     return {
         el,
-        set(v) { state = !!v; el.setAttribute('aria-checked', String(state)); },
-        setNote(text) { noteEl.textContent = text || ''; noteEl.hidden = !text; },
+        set(v) { state = !!v; setAttr(el, 'aria-checked', state); },
+        setNote(text) { setText(noteEl, text || ''); setHidden(noteEl, !text); },
     };
 }
 

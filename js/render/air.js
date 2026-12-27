@@ -8,7 +8,8 @@
  *    a lit skyline out into long soft columns;
  *  - beams: the mist before the eye lit by the Sun or the Moon where the shadow atlas (render/sunshadow.js)
  *    lets them through, so light stands in the air between houses and leaves. The surfaces' own mist
- *    (ground.glsl.js mistLight) leaves this part out while the pass runs (uBeams).
+ *    (ground.glsl.js mistLight) leaves this part out while the pass runs (uBeams);
+ *  - the lamps' light hanging in the mist by night, once for all that stands behind it, the sky too.
  *
  * The rainbow is laid over it all: it stands wherever there is sunlit rain between the eye and what it sees, before far hills and not before near
  * walls (shaders/bow.glsl.js); in a mirror it is that of the mirrored ray.
@@ -16,8 +17,7 @@
  * One pass works them out into a target of its own (rgb: light to add, a: what is left of the
  * surface). A second lays that over the scene into the composer's plain buffer, and the far sheets of rain over both
  * (shaders/rain.glsl.js; the drops come after the supersampling mean, which would string them like beads: render/rainfall.js).
- * It runs without the air too wherever the scene is multisampled: drawing the later passes back into the multisampled
- * target would resolve all of it again after each (postfx.js).
+ * Loaded with the surroundings: `mood.Air` hands the class to the post chain.
  * @module render/air
  */
 import * as THREE from 'three';
@@ -46,7 +46,8 @@ uniform vec4 uProj;        // P00, P11, P20, P21
 uniform vec2 uRes;
 uniform vec3 uUpV;         // up, in view space
 uniform vec3 uMist;
-uniform float uEyeM;
+uniform vec4 uEye;         // where the eye is (local m); w: how high the ground lies there
+uniform vec2 uWalk;        // shaders/winter.glsl.js
 uniform float uSeed;
 uniform vec3 uEastV;       // the local axes in view space
 uniform vec3 uNorthV;
@@ -55,10 +56,14 @@ uniform highp sampler2DShadow uCastMap;
 uniform vec3 uCastX;
 uniform vec3 uCastY;
 uniform vec3 uCastS;
+uniform vec2 uCastO;
 uniform vec4 uCastE;
 uniform vec4 uRain;
 uniform vec3 uMiss;        // what a mirrored ray is taken to meet where the picture does not show it
 uniform float uWet;        // the film on the streets, 0…1
+uniform vec4 uMapM;        // the ground maps, near and far, whose fourth channel is lamplight: extent and cell (m)
+uniform sampler2D uLampFar;
+uniform float uLampK;      // how much of it the mist shows; 0 by day
 uniform float uSway;       // how far the ripples of the moment's wind lean, at most (slope)
 varying vec2 vUv;
 ${RINGS_CHUNK}${BOW_CHUNK}const float AO_MOST = 0.30;
@@ -72,14 +77,28 @@ float metres(vec2 uv) {
 vec3 viewAt(vec2 uv, float w) { return vec3((uv * 2.0 - 1.0 + uProj.zw) * w / uProj.xy, -w); }
 // Is a place in the air (local metres) in the light? One hard look at the shadow atlas.
 float lit(vec3 p) {
-    vec2 q = vec2(dot(p, uCastX), dot(p, uCastY));
+    vec2 q = vec2(dot(p, uCastX), dot(p, uCastY)) - uCastO;
     float far = max(abs(q.x), abs(q.y));
     int i = far < uCastE.x * 0.95 ? 0 : far < uCastE.y * 0.95 ? 1 : far < uCastE.z * 0.95 ? 2 : 3;
     float E = uCastE[i];
     if (far > E * 0.97) return 1.0;
     return textureGrad(uCastMap, vec3(q / E * 0.25 + vec2(i & 1, i >> 1) * 0.5 + 0.25, 0.5 - dot(p, uCastS) / 6000.0), vec2(0.0), vec2(0.0));
 }
-${BANKS_CHUNK}vec2 uvOf(vec3 p) { return ((p.xy * uProj.xy) / max(-p.z, 1e-4) - uProj.zw) * 0.5 + 0.5; }
+${BANKS_CHUNK}// The lamplight in the mist as far as a surface r metres off along d (local axes), as shaders/scenery.glsl.js lampAir has it.
+float lampHaze(vec3 d, float r, float j) {
+    float far = min(r, 380.0), sum = 0.0, a = 0.0;
+    for (int i = 0; i < LAMP_STEPS; i++) {
+        float b = far * pow((float(i) + 0.35 + 0.65 * j) / float(LAMP_STEPS), 1.6), w = 0.45 * (b - a);
+        vec2 q = uEye.xy + d.xy * b, at = abs(q);
+        // Read as coarse as the step is long: a sharper read turns the jitter into a hatch.
+        float l = max(at.x, at.y) < 0.455 * uMapM.x ? textureLod(uFogLamp, q / uMapM.x + 0.5, max(log2(max(w / uMapM.y, 1.0)), 3.5)).a
+            : textureLod(uLampFar, q / uMapM.z + 0.5, max(log2(max(w / uMapM.w, 1.0)), 0.8)).a;
+        sum += l * exp(-max(uEye.z - uEye.w + d.z * b - 2.0, 0.0) / 7.0 - uMist.x * b) * (b - a);
+        a = b;
+    }
+    return sum;
+}
+vec2 uvOf(vec3 p) { return ((p.xy * uProj.xy) / max(-p.z, 1e-4) - uProj.zw) * 0.5 + 0.5; }
 void main() {
     float w = metres(vUv), n0 = fract(ign(gl_FragCoord.xy) + uSeed);
     vec3 add = vec3(0.0);
@@ -118,7 +137,7 @@ void main() {
             float matte = uWet <= 0.0 ? 0.0 : uWet * (1.0 - smoothstep(0.82, 0.97, short1)), dry = 1.0 - smoothstep(0.15, 0.5, uWet), sway = min(uSway, -0.2 * log(clamp(short1, 0.05, 1.0))) * dry;
             vec3 M = normalize(uUpV + (0.010 + 0.014 * uFogL.a) * vec3(n0 - 0.5, fract(n0 * 7.3) - 0.5, fract(n0 * 13.7) - 0.5));
             if (uRain.x > 0.0 && r < 15.0) {
-                vec3 g = rings(vec2(dot(P, uEastV), dot(P, uNorthV)), uRain.x, uRain.z) * 0.09 * (1.0 - smoothstep(4.0, 15.0, r)) * (1.0 - matte);
+                vec3 g = rings(vec2(dot(P, uEastV), dot(P, uNorthV)) + uEye.xy + uWalk, uRain.x, uRain.z) * 0.09 * (1.0 - smoothstep(4.0, 15.0, r)) * (1.0 - matte);
                 M = normalize(M + uEastV * g.x + uNorthV * g.y);
             }
             vec3 D = reflect(e, M), low = D;
@@ -172,6 +191,10 @@ void main() {
                 }
                 seen = sqrt(sum / all);                      // (a lit window is far brighter than the picture shows it: it counts for more)
             }
+            if (uLampK > 0.0 && hit > 0.0) {                 // (the scene has none of it yet: what it adds before that, the mirror shows too)
+                vec3 s = viewAt(at, min(metres(at), 400.0));
+                seen += vec3(1.0, 0.66, 0.35) * uLampK * lampHaze(normalize(vec3(dot(s, uEastV), dot(s, uNorthV), dot(s, uUpV))), length(s), n0);
+            }
             add += mix(uMiss, seen, hit * edge.x * edge.y) * mirrorK;
             if (uBow.w > 0.0) add += bow(D, uUpV, metres(at) > 9e5 ? 1e5 : t) * mirrorK * (1.0 - 0.6 * matte);
         }
@@ -181,8 +204,8 @@ void main() {
         float far = min(w < 9e5 ? length(viewAt(vUv, w)) : 1e6, 420.0), a = 0.0, sum = 0.0, thick = 0.0;
         for (int i = 0; i < BEAM_STEPS; i++) {
             float k = (float(i) + n0) / float(BEAM_STEPS), t = far * k * k, b = far * (float(i) + 1.0) * (float(i) + 1.0) / float(BEAM_STEPS * BEAM_STEPS);
-            vec3 q = d * t + vec3(0.0, 0.0, uEyeM);
-            float m = uMist.x * exp(-max(q.z, 0.0) / uMist.y) * (b - a);
+            vec3 q = d * t + uEye.xyz;
+            float m = uMist.x * exp(-max(q.z - uEye.w, 0.0) / uMist.y) * (b - a);
             thick += m;
             sum += m * exp(-thick) * lit(q);
             a = b;
@@ -193,9 +216,13 @@ void main() {
         // It levels off well below white: a glow the street still shows through.
         add += b / (1.0 + 2.6 * max(b.r, max(b.g, b.b)));
     }
+    if (uLampK > 0.0) {
+        vec3 ev = normalize(viewAt(vUv, 1.0));
+        add += vec3(1.0, 0.66, 0.35) * uLampK * lampHaze(vec3(dot(ev, uEastV), dot(ev, uNorthV), dot(ev, uUpV)), w < 9e5 ? length(viewAt(vUv, w)) : 380.0, n0);
+    }
     if (uFog.x > 0.0) {
         vec3 ev = normalize(viewAt(vUv, 1.0));
-        vec4 f = banks(vec3(dot(ev, uEastV), dot(ev, uNorthV), dot(ev, uUpV)), uEyeM, w < 9e5 ? length(viewAt(vUv, w)) : 1e6, n0);
+        vec4 f = banks(vec3(dot(ev, uEastV), dot(ev, uNorthV), dot(ev, uUpV)), uEye, w < 9e5 ? length(viewAt(vUv, w)) : 1e6, n0);
         add = add * f.a + f.rgb;
         ao *= f.a;
     }
@@ -210,7 +237,6 @@ uniform sampler2D tScene;
 uniform sampler2D tAir;
 uniform highp sampler2D tDepth;
 uniform vec2 uPx;
-uniform float uOn;
 varying vec2 vUv;
 uniform vec3 uUpV;
 ${SHEETS_CHUNK}${BOW_CHUNK}const float A = (160000.0 + 0.25) / (160000.0 - 0.25), B = 2.0 * 160000.0 * 0.25 / (160000.0 - 0.25);
@@ -220,29 +246,27 @@ float metres(vec2 uv) {
 }
 void main() {
     vec3 c = texture2D(tScene, vUv).rgb;
-    if (uOn > 0.5) {
-        vec4 a = vec4(0.0);
-        #ifdef COARSE
-        vec2 g = vUv / uPx - 0.5, o = (floor(g) + 0.5) * uPx, f = fract(g);
-        float w = metres(vUv), all = 0.0;
-        for (int i = 0; i < 4; i++) {
-            vec2 k = vec2(i & 1, i >> 1), at = o + k * uPx;
-            float n = mix(1.0 - f.x, f.x, k.x) * mix(1.0 - f.y, f.y, k.y) + 0.02;
-            n *= 1.0 / (0.02 + abs(metres(at) - w) / w);
-            a += texture2D(tAir, at) * n;
-            all += n;
-        }
-        a /= all;
-        #else
-        a = 0.25 * (texture2D(tAir, vUv + uPx * vec2(0.5, 1.5)) + texture2D(tAir, vUv + uPx * vec2(-1.5, 0.5))
-            + texture2D(tAir, vUv + uPx * vec2(-0.5, -1.5)) + texture2D(tAir, vUv + uPx * vec2(1.5, -0.5)));
-        #endif
-        c = c * a.a + a.rgb;
-        if (uRain.x > 0.0) c = sheets(c, vUv, metres(vUv));
-        if (uBow.w > 0.0) {
-            vec3 ray = vec3((vUv * 2.0 - 1.0 + uRainP.zw) / uRainP.xy, -1.0), e = normalize(ray);
-            c += bow(e, uUpV, metres(vUv) * length(ray));
-        }
+    vec4 a = vec4(0.0);
+    #ifdef COARSE
+    vec2 g = vUv / uPx - 0.5, o = (floor(g) + 0.5) * uPx, f = fract(g);
+    float w = metres(vUv), all = 0.0;
+    for (int i = 0; i < 4; i++) {
+        vec2 k = vec2(i & 1, i >> 1), at = o + k * uPx;
+        float n = mix(1.0 - f.x, f.x, k.x) * mix(1.0 - f.y, f.y, k.y) + 0.02;
+        n *= 1.0 / (0.02 + abs(metres(at) - w) / w);
+        a += texture2D(tAir, at) * n;
+        all += n;
+    }
+    a /= all;
+    #else
+    a = 0.25 * (texture2D(tAir, vUv + uPx * vec2(0.5, 1.5)) + texture2D(tAir, vUv + uPx * vec2(-1.5, 0.5))
+        + texture2D(tAir, vUv + uPx * vec2(-0.5, -1.5)) + texture2D(tAir, vUv + uPx * vec2(1.5, -0.5)));
+    #endif
+    c = c * a.a + a.rgb;
+    if (uRain.x > 0.0) c = sheets(c, vUv, metres(vUv));
+    if (uBow.w > 0.0) {
+        vec3 ray = vec3((vUv * 2.0 - 1.0 + uRainP.zw) / uRainP.xy, -1.0), e = normalize(ray);
+        c += bow(e, uUpV, metres(vUv) * length(ray));
     }
     gl_FragColor = vec4(c, 1.0);
 }
@@ -250,8 +274,8 @@ void main() {
 
 /** The air's resolution against the picture's. */
 const COARSE = { medium: 0.5 };
-/** Looks a pixel takes: for the soft shade, along a mirrored ray, through the beams, and up and down a film's smear. */
-const TAPS = { medium: [8, 22, 9, 4], high: [14, 34, 16, 10], max: [24, 48, 28, 16] };
+/** Looks a pixel takes: for the soft shade, along a mirrored ray, through the beams, up and down a film's smear, and at the lamps' light in the mist. */
+const TAPS = { medium: [8, 22, 9, 4, 5], high: [14, 34, 16, 10, 7], max: [24, 48, 28, 16, 12] };
 
 export class AirPass extends Pass {
     /** @param {number} type the scene target's texel type @param {string} tier */
@@ -259,31 +283,28 @@ export class AirPass extends Pass {
         super();
         this.needsSwap = true;
         this.enabled = false;
-        /** True: also run without any air, to settle a multisampled scene (postfx.js). */
-        this.settle = false;
-        this._on = false;
         this.type = type;
         this._k = COARSE[tier] ?? 1;
         this._size = new THREE.Vector2();
         this._axis = new THREE.Vector3();
         this._target = null;
         this._frame = 0;
-        const [ao, ssr, beam, smear] = TAPS[tier] ?? TAPS.medium;
+        const [ao, ssr, beam, smear, lamp] = TAPS[tier] ?? TAPS.medium;
         this._airMat = new THREE.ShaderMaterial({
-            name: 'air', defines: { AO_TAPS: ao, SSR_STEPS: ssr, BEAM_STEPS: beam, SMEAR: smear },
+            name: 'air', defines: { AO_TAPS: ao, SSR_STEPS: ssr, BEAM_STEPS: beam, SMEAR: smear, LAMP_STEPS: lamp },
             uniforms: {
                 tScene: { value: null }, tDepth: { value: null }, uProj: { value: new THREE.Vector4(1, 1, 0, 0) },
                 uRes: { value: new THREE.Vector2(1, 1) }, uUpV: { value: new THREE.Vector3(0, 1, 0) }, uMist: { value: new THREE.Vector3() },
-                uEyeM: { value: 1.7 }, uSeed: { value: 0 }, uEastV: { value: new THREE.Vector3(1, 0, 0) }, uNorthV: { value: new THREE.Vector3(0, 0, -1) }, uBeam: { value: new THREE.Vector3() },
-                uCastMap: { value: null }, uCastX: { value: null }, uCastY: { value: null }, uCastS: { value: null }, uCastE: { value: null }, uRain: { value: new THREE.Vector4() }, uMiss: { value: new THREE.Vector3() }, uWet: { value: 0 }, uSway: { value: 0 },
-                uFog: { value: new THREE.Vector4() }, uFogL: { value: new THREE.Vector4() }, uFogGo: { value: new THREE.Vector3() }, uFogMap: { value: null }, uFogBare: { value: null }, uFogLamp: { value: null },
+                uEye: { value: new THREE.Vector4(0, 0, 1.7, 0) }, uWalk: { value: new THREE.Vector2() }, uSeed: { value: 0 }, uEastV: { value: new THREE.Vector3(1, 0, 0) }, uNorthV: { value: new THREE.Vector3(0, 0, -1) }, uBeam: { value: new THREE.Vector3() },
+                uCastMap: { value: null }, uCastX: { value: null }, uCastY: { value: null }, uCastS: { value: null }, uCastO: { value: null }, uCastE: { value: null }, uRain: { value: new THREE.Vector4() }, uMiss: { value: new THREE.Vector3() }, uWet: { value: 0 }, uSway: { value: 0 },
+                uFog: { value: new THREE.Vector4() }, uFogL: { value: new THREE.Vector4() }, uFogGo: { value: new THREE.Vector3() }, uFogMap: { value: null }, uFogBare: { value: null }, uFogLamp: { value: null }, uMapM: { value: null }, uLampFar: { value: null }, uLampK: { value: 0 },
                 uBow: { value: new THREE.Vector4() }, uBowC: { value: new THREE.Vector4() }, uBowGo: { value: 0 },
             },
             vertexShader: VERT, fragmentShader: AIR_FRAG, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
         });
         this._layMat = new THREE.ShaderMaterial({
             name: 'air.lay', defines: this._k < 1 ? { COARSE: 1 } : {},
-            uniforms: { tScene: { value: null }, tAir: { value: null }, tDepth: { value: null }, uPx: { value: new THREE.Vector2() }, uOn: { value: 0 },
+            uniforms: { tScene: { value: null }, tAir: { value: null }, tDepth: { value: null }, uPx: { value: new THREE.Vector2() },
                 uRain: this._airMat.uniforms.uRain, uRainA: { value: new THREE.Vector3() }, uRainB: { value: new THREE.Vector3() }, uRainC: { value: new THREE.Vector3() }, uRainCol: { value: new THREE.Vector3() },
                 uRainP: this._airMat.uniforms.uProj, uUpV: this._airMat.uniforms.uUpV, uBow: this._airMat.uniforms.uBow, uBowC: this._airMat.uniforms.uBowC, uBowGo: this._airMat.uniforms.uBowGo },
             vertexShader: VERT, fragmentShader: LAY_FRAG, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
@@ -308,14 +329,13 @@ export class AirPass extends Pass {
      * every frame may use another noise.
      */
     setMood(mood, camera, still) {
-        this._on = mood.k > 0.02 && mood.opaque;
-        this.enabled = this._on || this.settle;
-        if (!this._on) return;
+        this.enabled = mood.k > 0.02 && mood.opaque;
+        if (!this.enabled) return;
         const u = this._airMat.uniforms, P = camera.projectionMatrix.elements;
         u.uProj.value.set(P[0], P[5], P[8], P[9]);
         u.uUpV.value.copy(mood.up).transformDirection(camera.matrixWorldInverse);
         u.uMist.value.copy(mood.mist);
-        u.uEyeM.value = mood.eyeM;
+        if (mood.eye) { u.uEye.value.copy(mood.eye); u.uWalk.value.copy(mood.walk); }
         this._frame = still ? (this._frame + 1) % 64 : 0;
         u.uSeed.value = (this._frame * 0.61803399) % 1;
         u.uEastV.value.copy(mood.east).transformDirection(camera.matrixWorldInverse);
@@ -332,10 +352,15 @@ export class AirPass extends Pass {
             u.uFog.value.set(fog.thick, fog.lamps, mood.map.value.x, fog.even);
             u.uFogL.value.copy(fog.light);
             u.uFogGo.value.copy(fog.gone);
+            if (mood.walk) { u.uFogGo.value.x -= mood.walk.x; u.uFogGo.value.y -= mood.walk.y; }
             u.uFogMap.value = fog.map.value;
             u.uFogBare.value = fog.bare.value;
-            u.uFogLamp.value = mood.ground.value;
         }
+        // The lamps' (there too, `lampK`).
+        u.uLampK.value = mood.lampK ?? 0;
+        u.uMapM.value = mood.map.value;
+        u.uFogLamp.value = mood.ground.value;
+        u.uLampFar.value = mood.groundFar?.value ?? null;
         // The rain (weather.js `rain`): its fall in view space, with two axes across it.
         const rain = mood.rain, l = this._layMat.uniforms, on = rain && rain.k > 0;
         u.uRain.value.set(on ? rain.k * mood.k : 0, on ? rain.fallen : 0, on ? rain.time : 0, mood.night?.value ?? 0);
@@ -354,28 +379,24 @@ export class AirPass extends Pass {
             u.uBowC.value.copy(bow.col);
             u.uBowGo.value = bow.go;
         }
-        for (const k of ['uCastMap', 'uCastX', 'uCastY', 'uCastS', 'uCastE']) u[k].value = mood.cast[k].value;
+        for (const k of ['uCastMap', 'uCastX', 'uCastY', 'uCastS', 'uCastO', 'uCastE']) u[k].value = mood.cast[k].value;
     }
 
     render(renderer, writeBuffer, readBuffer) {
-        const on = this._on && !!readBuffer.depthTexture, lay = this._layMat.uniforms, autoClear = renderer.autoClear;
+        const u = this._airMat.uniforms, lay = this._layMat.uniforms, autoClear = renderer.autoClear;
         renderer.autoClear = false;
-        if (on) {
-            if (!this._target) {
-                if (this._size.x <= 1) this.setSize(readBuffer.width, readBuffer.height);
-                this._target = new THREE.WebGLRenderTarget(this._size.x, this._size.y, { type: this.type, depthBuffer: false, stencilBuffer: false });
-                this._target.texture.name = 'air';
-            }
-            const u = this._airMat.uniforms;
-            u.tScene.value = readBuffer.texture;
-            u.tDepth.value = lay.tDepth.value = readBuffer.depthTexture;
-            u.uRes.value.copy(this._size);
-            renderer.setRenderTarget(this._target);
-            this._airQuad.render(renderer);
-            lay.tAir.value = this._target.texture;
-            lay.uPx.value.set(1 / this._size.x, 1 / this._size.y);
+        if (!this._target) {
+            if (this._size.x <= 1) this.setSize(readBuffer.width, readBuffer.height);
+            this._target = new THREE.WebGLRenderTarget(this._size.x, this._size.y, { type: this.type, depthBuffer: false, stencilBuffer: false });
+            this._target.texture.name = 'air';
         }
-        lay.uOn.value = on ? 1 : 0;
+        u.tScene.value = readBuffer.texture;
+        u.tDepth.value = lay.tDepth.value = readBuffer.depthTexture;
+        u.uRes.value.copy(this._size);
+        renderer.setRenderTarget(this._target);
+        this._airQuad.render(renderer);
+        lay.tAir.value = this._target.texture;
+        lay.uPx.value.set(1 / this._size.x, 1 / this._size.y);
         lay.tScene.value = readBuffer.texture;
         renderer.setRenderTarget(writeBuffer);
         this._layQuad.render(renderer);

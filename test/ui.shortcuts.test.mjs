@@ -15,12 +15,12 @@ async function rig(state) {
     const calls = [];
     const clock = { playing: true, toggle() { this.playing = !this.playing; calls.push('toggle'); }, goLive() { calls.push('live'); }, step() { calls.push('step'); } };
     let dir = 0;
-    const ui = { flash() {}, act(name, d) { if (name !== 'lift') { calls.push(name); return true; } dir = d; return !!d; } };
+    const ui = { flash() {}, act(name, d) { if (name === 'stayHere') return ui.going ? !(ui.going = false) : false; if (name !== 'lift') { calls.push(name); return true; } dir = d; return !!d; } };
     const off = bindShortcuts({ store, clock, ui, actions: { toggleLayer() {} } });
     const ev = (code, o) => ({ code, key: code.startsWith('Shift') ? 'Shift' : code, repeat: false, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false,
         target: null, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...o });
     return {
-        store, calls, on, get dir() { return dir; },
+        store, calls, on, ui, get dir() { return dir; },
         down(code, o) { const e = ev(code, o); on.keydown(e); return e; },
         up(code, o) { on.keyup(ev(code, o)); },
         end() { off(); delete globalThis.window; },
@@ -159,6 +159,44 @@ test('a blur, a hidden tab and a dialog let go; a focused button and an open dia
     k.end();
 });
 
+test('Esc gives up a dialog that is still on its way, before anything else it does', async () => {
+    const k = await rig({ selection: 'mars' });
+    let waiting = true;
+    k.ui.forget = () => { const was = waiting; waiting = false; return was; };
+    k.down('Escape');
+    assert.deepEqual(k.calls, []);
+    k.down('Escape');
+    assert.deepEqual(k.calls, ['select']);
+    k.end();
+});
+
+test('W goes a step ahead, once a press; Esc first calls off the one that is about to begin', async () => {
+    const k = await rig({ ui: { cinema: true }, selection: 'mars' });
+    k.down('KeyW');
+    k.down('KeyW', { repeat: true });
+    k.down('KeyW', { shiftKey: true });
+    assert.deepEqual(k.calls, ['walkAhead']);
+    k.ui.going = true;
+    k.down('Escape');
+    assert.deepEqual(k.calls, ['walkAhead'], 'neither the interface nor the selection');
+    k.down('Escape');
+    assert.deepEqual(k.calls, ['walkAhead', 'toggleCinema']);
+    k.end();
+});
+
+test('W does nothing behind an open menu, which Esc would close first', async () => {
+    const k = await rig();
+    let open = true;
+    globalThis.document = { querySelector: (q) => (q === '.popover:not([hidden])' && open ? {} : null) };
+    try {
+        k.down('KeyW');
+        assert.deepEqual(k.calls, []);
+        open = false;
+        k.down('KeyW');
+        assert.deepEqual(k.calls, ['walkAhead']);
+    } finally { delete globalThis.document; k.end(); }
+});
+
 test('Help and the README list the keys', async () => {
     const { SHORTCUTS } = await import('../js/ui/help.js');
     const rows = SHORTCUTS.flatMap((g) => g.rows);
@@ -166,7 +204,9 @@ test('Help and the README list the keys', async () => {
     assert.match(row('P')[0][1], /^Play \/ pause/);
     assert.ok(row('Space').some(([, d]) => /rise/.test(d)) && row('PageUp').length === 1);
     assert.match(row('Shift')[0][1], /sink/);
+    assert.match(row('W')[0][1], /^Sky view: go 15 m/);
     const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
     assert.match(readme, /^\| <kbd>P<\/kbd> or <kbd>Space<\/kbd> \| Play \/ pause/m);
     assert.match(readme, /<kbd>Space<\/kbd> · <kbd>Shift<\/kbd>[^|]*\| Sky view: hold to rise/);
+    assert.match(readme, /<kbd>W<\/kbd> \| Sky view: go there · go 15 m the way you look/);
 });

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { scanJs, findImports, lineAt } from '../scripts/lib/jsscan.mjs';
 
@@ -31,6 +32,13 @@ const allApp = jsFiles('js').filter((f) => !V1_LEFTOVERS.has(f));
 
 test('R1: pure modules exist to be checked', () => {
     assert.ok(pureFiles.length >= 10, `found ${pureFiles.length} pure modules`);
+});
+
+test('every module can be read at all (a merge once left an import in twice, and the sky view did not load)', () => {
+    const run = `import vm from 'node:vm'; import fs from 'node:fs';
+        for (const f of process.argv.slice(1)) try { new vm.SourceTextModule(fs.readFileSync(f, 'utf8'), { identifier: f }); } catch (e) { console.log(f + ': ' + e.message); }`;
+    const out = execFileSync(process.execPath, ['--no-warnings', '--experimental-vm-modules', '--input-type=module', '-e', run, '--', ...allApp], { cwd: ROOT, encoding: 'utf8' });
+    assert.equal(out, '');
 });
 
 test('R1: pure modules never import three and only use relative specifiers', () => {

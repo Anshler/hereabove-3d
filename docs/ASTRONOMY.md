@@ -124,9 +124,9 @@ The Sun, the Moon and the seven planets, in the fixed `BODIES` order.
 ### Every frame (`detail: 'frame'`, about 0.15 ms for all nine)
 
 ```
-eq        = AE.Equator(body, time, obs, ofdate=false, aberration=false)
+eq        = AE.GeoVector(body, time, false) − AE.ObserverVector(time, obs, false)   // = AE.Equator(body, time, obs, false, false), bit for bit
 dirS      = S · normalize(eq.vec)        // topocentric, astrometric J2000, light-time corrected → beams, glyphs, labels
-v         = S · normalize(AE.Equator(Sun, time, obs, false, true).vec) − dirS☉   // the Sun's annual aberration
+v         = S · normalize(geo☉ − AE.ObserverVector(…)) − dirS☉   // the Sun's annual aberration
 dirS☾     = normalize(dirS☾ − (v − dirS☾·(dirS☾·v)))       // the Moon made astrometric too (below)
 distAU    = eq.dist;  distER = distAU · 23 454.8;  lightTimeS = distAU · 499.004784
 angDiam   = 2·asin(R / (distAU · AU))                      // the Sun: 2·sunAngularRadius(distAU)
@@ -144,7 +144,7 @@ observer.sunAltDeg = altGeom of the Sun;  twilight class from it
   star in the Moon's direction has, with the Earth's velocity over c taken from the Sun's apparent
   minus astrometric direction (its unknown radial part is ≤ 0.35″). The Sun–Moon and star–Moon
   separations between `dirS` vectors are then the apparent ones: 9.2″ at Luxor's greatest eclipse
-  on 2027-08-02, not 19″. This costs one `Equator` call (≈ 0.007 ms).
+  on 2027-08-02, not 19″.
 
 - **Light time.** `Equator` iterates light-time, so the beam points where the body *was* when the
   light now arriving left it. The panel says this in words: "The light you see from Saturn left
@@ -155,6 +155,13 @@ observer.sunAltDeg = altGeom of the Sun;  twilight class from it
   size, J2000 RA/Dec, elongation (the Sun–body angle from the geocentric vectors), sub-points and
   the eclipse flags. Its alt/az is the geometric value plus refraction (§6), within about 21″ of
   the full value.
+
+- **While time runs fast** (10× and more, `glide`) every frame is another instant. The geocentric vectors, magnitudes and phases
+  are then taken from a cubic through four instants two hours apart, one of which is worked out as the
+  next is reached, in place of some hundred VSOP series a frame (370 → 35 µs, and no garbage). Against the
+  exact values the Moon is off by at most 0.0004″, every other body by 0.00001″, a magnitude by under
+  0.01 (the Moon's, hours from new). The Earth's turning, the observer's place, the parallax and the bodies' own
+  rotation stay exact, and so do live and paused views, the panels' full snapshots, videos, and rates so high that a frame leaps 40 minutes.
 
 ### Four times a second (`detail: 'full'`, drives the panels)
 
@@ -640,7 +647,7 @@ libration = AE.Libration(t)                               // 'full' only: it fee
     already covers 82 % of what was found (it is complete there, and the rest is mostly courts and tents). Their
     outlines are simple boxes, a metre or two off;
   - *heights seen by satellite* (Google Open Buildings 2.5D Temporal, 2023, 4 m; Africa, South and South-East Asia, Latin
-    America; medium tier and up) replace the estimate within about 560 m: the median over the outline. Against 32 000
+    America; medium tier and up) replace the estimate within about 560 m: the median over the outline. (A walk goes on with the heights it has; others only add houses farther off.) Against 32 000
     surveyed buildings of 7 cities: median error 3.7 m; under 25 m about 3 m, one storey, no better than a good guess for
     a single house; 25–80 m right on the whole (35 m reads 34.8, 54 m reads 59); above 80 m too low (the data ends at 100 m);
   - *water, woods, parks, beaches and streets*: OpenStreetMap areas and street lines with a typical width per
@@ -749,7 +756,7 @@ natural-sky units R = B / B_nat, where B_nat ≈ 54 nL is a dark site's moonless
 - **Zodiacal light and gegenschein** (medium tier and up). These are drawn in the Milky Way pass
   from Leinert et al. (1998, A&AS 127, 1) Table 17, in S10 units (1 S10 = 27.78 mag/arcsec², so the
   natural sky is about 205 S10): 19 helio-ecliptic longitudes |Δλ| by 11 latitudes |β|, interpolated
-  bilinearly in log brightness (`skyglow.js` `zodiacalS10`, mirrored in the shader). The eight blank
+  bilinearly in log brightness (`skyglow.js` `zodiacalS10`; the shader reads the same table from a texture). The eight blank
   cells within about 12° of the Sun are extrapolated; they are never seen at night. Only the excess
   over the ecliptic poles' 77 S10 is drawn, since the natural sky already contains that. So the cone
   leans along the ecliptic, about 3–4 times brighter there than at the same distance straight above
@@ -985,7 +992,8 @@ landscape. The ground's cloud shadows use the unmodified density, so they stay r
   - *Where.* Only where the usual waves within 400 m of the viewer, the mean swell and what a wind of 7 m/s raises, all its directions taken together, reach
     0.35 m (Chicago 0.5, Da Nang 0.6, Bondi 1.3; Venice, Bergen, Zurich, Hong Kong and Lake Kawaguchi 0.02 to 0.18). Anywhere else the ground, the houses,
     the plants and the water are as without a sea. In a basin beside an open shore (under 0.15 m) they are so too. A mole stops wind and
-    waves; swell needs more than one gap of 22.5° to come in by.
+    waves; swell needs more than one gap of 22.5° to come in by. Whoever goes on by steps keeps what was found where he arrived for 250 m; then it is asked
+    again, and a sea that is there stays while such waves come to any shore within 900 m.
   - *Data.* The shoreline, beaches, rocks, quays and piers (OpenStreetMap); past the map, land and sea by elevation and satellite colour; the wind. A shore the
     map says nothing of is sand where the satellite sees pale, warm ground less than 3 m high. Sand has the colour the satellite sees on it, the paler half's,
     held to an albedo of about 0.35; the sea the one it has 90 to 700 m out.
