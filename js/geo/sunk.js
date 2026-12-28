@@ -297,15 +297,16 @@ export function sunkSheet(terrain, sunk) {
             if (!on[o] && (kind === 2 || sunk.road(x, y) > 0.15)) on[o] = 1;
         }
         // (Paint lies on the carriageway to a hair; nothing does on the water, so four of the mesh's cells are one.)
-        const at = new Map(), verts = [], index = [], wide = kind === 2 ? 4 : 1;
-        const vert = (p) => { let i = at.get(p); if (i === undefined) { i = verts.length; at.set(p, i); verts.push(p); } return i; };
-        for (let k = 0; k < K - 1 && Math.hypot(pos[3 * k * A], pos[3 * k * A + 1]) < far + 2; k++) for (let a = 0; a < A; a += wide) {
-            const p = k * A + a, q = k * A + (a + wide) % A, c = [p, q, q + A, p + A], X = c.map((i) => pos[3 * i]), Y = c.map((i) => pos[3 * i + 1]);
+        const verts = [], index = [], wide = kind === 2 ? 4 : 1;
+        let last = 1;
+        while (last < K - 1 && pos[3 * last * A + 1] < far + 2) last++;
+        const at = new Int32Array((last + 1) * A).fill(-1), vert = (p) => { if (at[p] < 0) at[p] = verts.push(p) - 1; return at[p]; }, { min, max } = Math;
+        for (let k = 0, p = 0; k < last; k++) for (let a = 0; a < A; a += wide, p += wide) {
+            const q = k * A + (a + wide) % A, r = p + A, t = q + A, x1 = pos[3 * p], x2 = pos[3 * q], x3 = pos[3 * r], x4 = pos[3 * t], y1 = pos[3 * p + 1], y2 = pos[3 * q + 1], y3 = pos[3 * r + 1], y4 = pos[3 * t + 1];
+            const i0 = slot(min(x1, x2, x3, x4) - 0.6), i1 = slot(max(x1, x2, x3, x4) + 0.6), j1 = slot(max(y1, y2, y3, y4) + 0.6);
             let any = 0;
-            for (let j = slot(Math.min(...Y) - 0.6), j1 = slot(Math.max(...Y) + 0.6), i0 = slot(Math.min(...X) - 0.6), i1 = slot(Math.max(...X) + 0.6); j <= j1; j++) for (let i = i0; i <= i1; i++) any |= on[j * M + i];
-            if (!any) continue;
-            const [e, f, g, h] = c.map(vert);
-            index.push(e, f, g, e, g, h);
+            for (let j = slot(min(y1, y2, y3, y4) - 0.6); j <= j1 && !any; j++) for (let i = i0; i <= i1; i++) any |= on[j * M + i];
+            if (any) { const e = vert(p), g = vert(t); index.push(e, vert(q), g, e, g, vert(r)); }
         }
         parts.push({ kind, depth, verts, index });
     }
