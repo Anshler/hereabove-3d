@@ -2,18 +2,15 @@
 
 # 🌍 Hereabove 3D
 
-### Stand on any street on Earth. At any moment in 2,000 years.
+### A real-time 3D digital twin of Earth and its sky. Any street, any moment in 2,000 years.
 
-**A real-time 3D digital twin of the Earth and the solar system, right in your browser.**<br>
-Think street view × planetarium × time machine.
-
-[![Launch the app](https://img.shields.io/badge/%F0%9F%9A%80%20LAUNCH%20THE%20APP-free%2C%20no%20install-2f7fd6?style=for-the-badge)](https://anshler.github.io/hereabove-3d/)
+[![Launch the app](https://img.shields.io/badge/%F0%9F%9A%80%20LAUNCH%20THE%20APP-free%2C%20in%20your%20browser-2f7fd6?style=for-the-badge)](https://anshler.github.io/hereabove-3d/)
 
 [![CI](https://github.com/Anshler/hereabove-3d/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Anshler/hereabove-3d/actions/workflows/ci.yml) [![Website](https://img.shields.io/website?url=https%3A%2F%2Fanshler.github.io%2Fhereabove-3d%2F&label=live)](https://anshler.github.io/hereabove-3d/) [![Version](https://img.shields.io/github/package-json/v/Anshler/hereabove-3d?color=2f7fd6)](package.json) [![MIT licence](https://img.shields.io/github/license/Anshler/hereabove-3d?color=2f7fd6)](LICENSE) [![Stars](https://img.shields.io/github/stars/Anshler/hereabove-3d?style=social)](https://github.com/Anshler/hereabove-3d)
 
 [![three.js r170](https://img.shields.io/badge/three.js-r170-black?logo=threedotjs)](https://threejs.org/) [![WebGL 2](https://img.shields.io/badge/WebGL-2-990000?logo=webgl)](docs/ARCHITECTURE.md) [![Vanilla JavaScript](https://img.shields.io/badge/vanilla-JavaScript-f7df1e?logo=javascript&logoColor=black)](docs/ARCHITECTURE.md) [![Zero dependencies](https://img.shields.io/badge/npm%20dependencies-0-brightgreen)](package.json) [![No build step](https://img.shields.io/badge/build%20step-none-brightgreen)](docs/DEVELOPMENT.md) [![Works offline](https://img.shields.io/badge/PWA-works%20offline-5a0fc8?logo=pwa)](docs/GUIDE.md)
 
-[**Launch**](https://anshler.github.io/hereabove-3d/) · [Any place](#-any-place-at-any-moment) · [Any weather](#-any-weather) · [Solar system](#-and-above-it-the-solar-system) · [Under the hood](#-under-the-hood) · [Run it](#-run-it-yourself) · [Guide](docs/GUIDE.md)
+[Any place](#-any-place-at-any-moment) · [Any weather](#-any-weather) · [Solar system](#-and-above-it-the-solar-system) · [Under the hood](#-under-the-hood) · [Run it](#-run-it-yourself) · [Guide](docs/GUIDE.md)
 
 [![The app in Sky view: an October evening over Onomichi, Japan, with the place at the top, the time bar with the weather below and the list of planets on the right](docs/images/hero.jpg "34.4105, 133.2030")](https://anshler.github.io/hereabove-3d/#loc=34.4105,133.2030&n=Onomichi&cc=JP&tz=Asia/Tokyo&t=2026-10-22T08:09:00Z&view=sky&cam=s:236.5,9,74&up=45)
 
