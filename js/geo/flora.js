@@ -127,7 +127,7 @@ export function climateOf(lat, lon, elevM, dry = false) {
         : box(-10, 44, 30, 44.5) || box(-126, -114, 30, 42) || box(-114, -109, 30, 35) || (lat < 0 && a > 27 && a < 38) ? 'mild' : 'temperate';
     const list = (s) => s.split(' ').flatMap((w) => Array(Number(w.match(/\d+/)[0])).fill(ID[w.match(/[a-z]+/)[0]]));
     const [street, park, wood, garden] = LISTS[box(8, 43, -26, 15) && !box(8, 30, -6, 8) && zone !== 'arid' ? 'savanna' : box(112, 154, -44, -11) && zone !== 'arid' ? 'bush' : zone].split(',').map(list);
-    return { zone, lineM, street, park, wood, garden, low: list('shrub9 maple1'), fruit: list(zone === 'mild' || zone === 'arid' ? 'olive1' : zone === 'tropic' ? 'evergreen2 palm1' : 'cherry3 shrub1'), canes: box(92, 142, -9, 39) && zone !== 'north' && zone !== 'mountain' && zone !== 'arid' };
+    return { zone, lineM, street, park, wood, garden, low: list('shrub9 maple1'), fruit: list(zone === 'mild' || zone === 'arid' ? 'olive3 evergreen1' : zone === 'tropic' ? 'evergreen2 palm1' : 'cherry3 shrub1'), canes: box(92, 142, -9, 39) && zone !== 'north' && zone !== 'mountain' && zone !== 'arid' };
 }
 
 /** Is the land for miles around (hx, hy) bare and sandy, as the satellite sees it? */

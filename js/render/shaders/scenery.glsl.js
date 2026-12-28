@@ -614,7 +614,7 @@ vec4 field(inout vec4 cover, float px, vec3 e, vec3 n) {
         else leaf = share * (1.0 - 0.75 * (1.0 - smoothstep(0.18, 0.34, abs(m - 0.9))) * (1.0 - smoothstep(0.12, 0.5, px)));
     } else {
         // (Seen along the ground, what stands in rows hides what is between them.)
-        float shut = share > 0.3 ? mix(share, 1.0, 0.65 * pow(1.0 - min(abs(e.z), 1.0), 5.0)) : share;
+        float shut = share > 0.3 ? mix(share, 1.0, 0.65 * pow(max(1.0 - abs(e.z), 0.0), 5.0)) : share;
         leaf = mix(shut, 1.0 - smoothstep(shut * 0.5 - 0.09, shut * 0.5 + 0.09, off + 0.10 * (textureLod(uDetail, (vP.xy * uMapO.z + uMapO.xy) * 0.41, log2(max(px * 105.0, 1.0))).r - 0.45)), seen);
         if (share >= 0.99) leaf = 1.0 - 0.35 * smoothstep(0.30, 0.5, off) * seen;
     }

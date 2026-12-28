@@ -40,10 +40,11 @@ export function furnish({ map, fill, plan, st, reach, ground, m, props, green, s
     props.forEach(note);
     const crowded = (x, y, r) => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const p of cells.get(key(x + 4 * i, y + 4 * j)) ?? []) if (hypot(p[0] - x, p[1] - y) < p[2] + r) return true; return false; };
     for (let i = 0; i < map.lamps.length; i += 4) note([map.lamps[i], map.lamps[i + 1], 1.2]);
-    /** Is there room for something r wide: on dry land, off walls and streets (`foot`: footways too), away from him who arrives? */
-    const free = (x, y, r, wet = false) => {
-        if (w.off(x, y) < 2.8 + r || crowded(x, y, r + 0.5)) return false;
-        for (let k = 0; k < 9; k++) { const X = x + (k < 8 ? r * cos(k * TAU / 8) : 0), Y = y + (k < 8 ? r * sin(k * TAU / 8) : 0); if (plan.height(X, Y) || plan.way(X, Y) || !!plan.wet(X, Y) !== wet) return false; }
+    /** Is there room for something r wide: on dry land, off walls and ways, away from him who arrives? */
+    const free = (x, y, r, edge = 0) => {
+        if (w.off(x, y) < 2.8 + r || crowded(x, y, r + 0.4)) return false;
+        const q = max(0, r - edge);                          // (the plan's cells are 1.5 m wide: `edge` forgives what a kerb may lie off by)
+        for (let k = 0; k < 9; k++) { const X = x + (k < 8 ? q * cos(k * TAU / 8) : 0), Y = y + (k < 8 ? q * sin(k * TAU / 8) : 0); if (plan.height(X, Y) || plan.way(X, Y) || plan.wet(X, Y)) return false; }
         return true;
     };
     const take = (x, y, r) => { const p = [x, y, r]; note(p); props.push(p); m.at(x, y, r + 1); return ground(x, y); };
@@ -295,9 +296,9 @@ export function furnish({ map, fill, plan, st, reach, ground, m, props, green, s
             if (hypot((ax + bx) / 2, (ay + by) / 2) > FAR + l / 2) continue;
             for (let s = 4; s < l - 3; s += STEP) {
                 const lot = w.at(ax + u * s, ay + v * s, 164, 1);
-                if (lot > 0.085) continue;
-                const side = w.at(ax + u * s, ay + v * s, 165, 1) < 0.5 ? 1 : -1, nx = -v * side, ny = u * side, kind = pick(kinds, w.at(ax + u * s, ay + v * s, 166, 1)), size = { sort: 2.1, cart: 1.05, papers: 0.75, trough: 1.0, shrine: 0.6, bins: 0.75 }[kind] ?? 0.42, o = q.half + 0.45 + ({ sort: 0.8, cart: 0.6, trough: 0.75, bins: 0.5 }[kind] ?? size), x = ax + u * s + nx * o, y = ay + v * s + ny * o, town = soil.town(x, y);
-                if (hypot(x, y) > FAR || !(/shrine|spirit|pillar|cross/.test(kind) ? town < 0.97 : town > 0.35) || !clear(x, y, size) || !free(x, y, size)) continue;
+                if (lot > 0.16) continue;
+                const side = w.at(ax + u * s, ay + v * s, 165, 1) < 0.5 ? 1 : -1, nx = -v * side, ny = u * side, kind = pick(kinds, w.at(ax + u * s, ay + v * s, 166, 1)), size = { sort: 2.1, cart: 1.05, papers: 0.75, trough: 1.0, shrine: 0.6, bins: 0.75 }[kind] ?? 0.42, o = q.half + 0.6 + ({ sort: 0.8, cart: 0.6, trough: 0.75, bins: 0.5 }[kind] ?? size), x = ax + u * s + nx * o, y = ay + v * s + ny * o, town = soil.town(x, y);
+                if (hypot(x, y) > FAR || !(/shrine|spirit|pillar|cross/.test(kind) ? town < 0.97 : town > 0.35) || !clear(x, y, size) || !free(x, y, size, 0.5)) continue;
                 const z = take(x, y, size), k = w.at(x, y, 167, 1);
                 if (hypot(x, y) < R * 0.9) put(kind, x, y, z, u, v, nx, ny, k);
             }
@@ -313,10 +314,10 @@ export function furnish({ map, fill, plan, st, reach, ground, m, props, green, s
             m.as(tone(STONE, 0.9), MAT.skin, SKIN.stone).box(...P(0, 0), z - 0.15, z + 0.38, u, v, 0.55, 0.42).as([96, 74, 56], MAT.skin, SKIN.boards).box(...P(0, 0.3), z + 0.38, z + 1.12, u, v, 0.42, 0.025);
             for (const s of [-0.42, 0.42]) m.box(...P(s, 0), z + 0.38, z + 1.12, nx, ny, 0.32, 0.025);
             gable(0.60, 0.50, 1.10, 0.30, [74, 78, 80]);
-            m.as([150, 148, 140]).drum(...P(0, 0.05), z + 0.38, z + 0.74, 0.11, 0.02).turned(...P(0, 0.05), z + 0.72, [[0, 0.05, 0.05], [0.06, 0.085, 0.085], [0.13, 0.075, 0.075], [0.18, 0.02, 0.02]], u, v, 7).as([132, 52, 44]).box(...P(0, -0.07), z + 0.58, z + 0.70, u, v, 0.075, 0.012);
+            m.as([150, 148, 140]).drum(...P(0, 0.05), z + 0.38, z + 0.74, 0.11, 0.02).turned(...P(0, 0.05), z + 0.72, [[0, 0.05, 0.05], [0.06, 0.085, 0.085], [0.13, 0.075, 0.075], [0.18, 0.02, 0.02]], u, v, 7).as([122, 66, 58]).box(...P(0, -0.07), z + 0.58, z + 0.70, u, v, 0.075, 0.012);
         } else if (kind === 'spirit') {
             // A spirit house on its post, with a tray for incense.
-            const c = pick([[172, 66, 48], [206, 176, 96], [190, 190, 182]], k);
+            const c = pick([[142, 80, 66], [178, 162, 118], [184, 184, 176]], k);
             m.as([176, 172, 162]).box(...P(0, 0), z - 0.1, z + 0.1, u, v, 0.3, 0.3).rod(...P(0, 0), z + 0.1, z + 1.12, 0.08).as(tone(c, 0.9)).box(...P(0, 0), z + 1.12, z + 1.2, u, v, 0.4, 0.36, true).as([196, 180, 142]).box(...P(0, 0.08), z + 1.2, z + 1.55, u, v, 0.22, 0.18);
             for (const a of [-0.3, 0.3]) m.as(c).rod(...P(a, -0.24), z + 1.2, z + 1.55, 0.02);
             gable(0.42, 0.36, 1.53, 0.26, tone(c, 0.85));
@@ -327,22 +328,22 @@ export function furnish({ map, fill, plan, st, reach, ground, m, props, green, s
             m.as(tone(STONE, 1.05), MAT.skin, SKIN.stone).box(...P(0, 0), z - 0.1, z + 0.35, u, v, 0.36, 0.30).as(c).box(...P(0, 0), z + 0.35, z + 1.75, u, v, 0.30, 0.24).as([58, 52, 48]).box(...P(0, -0.245), z + 1.05, z + 1.55, u, v, 0.16, 0.004).as([150, 146, 136]).box(...P(0, -0.27), z + 0.98, z + 1.04, u, v, 0.2, 0.05);
             gable(0.38, 0.33, 1.74, 0.24, [150, 92, 66]);
         } else if (kind === 'cross') {
-            m.as([92, 74, 58], MAT.skin, SKIN.boards).rod(...P(0, 0), z - 0.2, z + 2.3, 0.06).box(...P(0, 0), z + 1.62, z + 1.72, u, v, 0.42, 0.045, true);
+            m.as([92, 74, 58], MAT.skin, SKIN.boards).rod(...P(0, 0), z - 0.2, z + 2.46, 0.06).box(...P(0, 0), z + 1.62, z + 1.72, u, v, 0.42, 0.045, true);
             gable(0.55, 0.20, 2.26, 0.26, [84, 78, 74]);
         } else if (kind === 'cart') {
             // A stall shut for the night: its cloth over it, its stools on top.
-            const c = pick([[92, 112, 118], [118, 74, 62], [122, 122, 104], [70, 92, 86]], k);
-            m.as([150, 154, 154]).box(...P(0, 0), z + 0.32, z + 0.95, u, v, 0.72, 0.38, true).as(c, MAT.awning, 10).box(...P(0, 0), z + 0.90, z + 1.12, u, v, 0.78, 0.44).as(tone(c, 0.9)).box(...P(0.1, 0), z + 1.12, z + 1.24, u, v, 0.5, 0.3).as([40, 42, 44]);
-            for (const a of [-0.45, 0.45]) for (const o of [-0.36, 0.36]) m.box(...P(a, o), z, z + 0.4, u, v, 0.2, 0.03);
+            const c = pick([[108, 118, 120], [120, 98, 90], [124, 122, 110], [92, 102, 98]], k);
+            m.as([146, 149, 149]).box(...P(0, 0), z + 0.32, z + 0.95, u, v, 0.72, 0.38, true).as(c, MAT.awning, 10).box(...P(0, 0), z + 0.90, z + 1.12, u, v, 0.78, 0.44).as(tone(c, 0.9)).box(...P(0.1, 0), z + 1.12, z + 1.24, u, v, 0.5, 0.3).as([40, 42, 44]);
+            for (const o of [-0.40, 0.40]) { for (let i = 0; i < 8; i++) { const C = (t, r) => [...P(-0.4 + cos(t * TAU / 8) * r, o), z + 0.25 + sin(t * TAU / 8) * r]; m.poly(C(0, 0), C(i, 0.25), C(i + 1, 0.25)); } m.rod(...P(0.6, o * 0.85), z, z + 0.34, 0.025); }
             m.as(IRON).box(...P(0.9, 0), z + 0.82, z + 0.86, u, v, 0.2, 0.02, true);
-            for (let i = 0; i < 2; i++) m.as(pick([[150, 58, 48], [66, 92, 122]], k * 7 % 1)).box(...P(-0.3 + 0.32 * i, 0.02), z + 1.24, z + 1.50, u, v, 0.13, 0.13);
+            for (let i = 0; i < 2; i++) m.as(pick([[128, 84, 74], [92, 102, 114]], k * 7 % 1)).box(...P(-0.3 + 0.32 * i, 0.02), z + 1.24, z + 1.50, u, v, 0.13, 0.13);
         } else if (kind === 'hydrant') {
-            const us = /america|latin|oceania/.test(st.name), c = us ? pick([[176, 142, 52], [148, 54, 44], [168, 168, 160]], k) : [146, 46, 40];
+            const us = /america|latin|oceania/.test(st.name), c = us ? pick([[164, 142, 86], [128, 66, 56], [164, 164, 156]], k) : [124, 62, 54];
             if (us) { m.as(c).drum(...P(0, 0), z - 0.05, z + 0.08, 0.17).drum(...P(0, 0), z + 0.08, z + 0.55, 0.115).turned(...P(0, 0), z + 0.55, [[0, 0.14, 0.14], [0.05, 0.14, 0.14], [0.13, 0.09, 0.09], [0.18, 0.03, 0.03]], u, v, 8).as(tone(c, 0.85)).box(...P(0, 0), z + 0.34, z + 0.46, u, v, 0.18, 0.055, true).box(...P(0, -0.1), z + 0.28, z + 0.42, u, v, 0.07, 0.08, true); } else m.as(c).drum(...P(0, 0), z - 0.05, z + 0.86, 0.10, 0.05).as(tone(c, 0.8)).box(...P(0, -0.09), z + 0.46, z + 0.62, u, v, 0.06, 0.05, true);
         } else if (kind === 'papers') {
-            [[62, 78, 104], [136, 58, 48], [168, 146, 74]].slice(0, k < 0.5 ? 2 : 3).forEach((c, i) => { const a = (i - 0.8) * 0.5; m.as(IRON).rod(...P(a, 0), z, z + 0.42, 0.035).box(...P(a, 0), z - 0.02, z + 0.03, u, v, 0.17, 0.15).as(c).box(...P(a, 0), z + 0.42, z + 1.12, u, v, 0.215, 0.19, true).as([96, 104, 108], MAT.plain, 2).box(...P(a, -0.193), z + 0.74, z + 1.04, u, v, 0.16, 0.004); });
+            [[80, 90, 106], [122, 78, 70], [152, 142, 104]].slice(0, k < 0.5 ? 2 : 3).forEach((c, i) => { const a = (i - 0.8) * 0.5; m.as(IRON).rod(...P(a, 0), z, z + 0.42, 0.035).box(...P(a, 0), z - 0.02, z + 0.03, u, v, 0.17, 0.15).as(c).box(...P(a, 0), z + 0.42, z + 1.12, u, v, 0.215, 0.19, true).as([96, 104, 108], MAT.plain, 2).box(...P(a, -0.193), z + 0.74, z + 1.04, u, v, 0.16, 0.004); });
         } else if (kind === 'sort') {
-            pick([[[74, 92, 78], [156, 140, 74], [82, 100, 122]], [[84, 88, 88], [70, 92, 74], [120, 96, 70]]], k).forEach((c, i) => {
+            pick([[[84, 94, 86], [148, 141, 108], [94, 102, 112]], [[92, 94, 94], [82, 94, 84], [112, 100, 86]]], k).forEach((c, i) => {
                 const a = (i - 1) * 1.36;
                 m.as(tone(c, 0.92)).box(...P(a, 0), z + 0.12, z + 1.16, u, v, 0.6, 0.48, true).as(c).box(...P(a, 0.02), z + 1.16, z + 1.30, u, v, 0.63, 0.52, true).as([44, 46, 48]).box(...P(a, -0.49), z + 0.92, z + 0.98, u, v, 0.4, 0.02);
                 for (const s of [-0.48, 0.48]) for (const o of [-0.36, 0.36]) m.rod(...P(a + s, o), z, z + 0.13, 0.06);
@@ -354,7 +355,7 @@ export function furnish({ map, fill, plan, st, reach, ground, m, props, green, s
             m.as(tone(STONE, 1.08), MAT.skin, SKIN.stone).box(...P(0, 0), z - 0.1, z + 0.55, u, v, 0.95, 0.42).as([46, 58, 60], MAT.mirror).lid(...P(0, 0), z + 0.555, u, v, 0.82, 0.30).as(tone(STONE, 1.0), MAT.skin, SKIN.stone).box(...P(-0.98, 0.1), z - 0.1, z + 1.25, u, v, 0.13, 0.13).as(IRON).box(...P(-0.72, 0.1), z + 0.92, z + 0.95, u, v, 0.18, 0.015, true);
         } else if (kind === 'sign') {
             // A red disc on a post: a hydrant is under the lid.
-            m.as([168, 170, 168]).rod(...P(0, 0), z - 0.1, z + 2.5, 0.032).as([154, 44, 40]);
+            m.as([168, 170, 168]).rod(...P(0, 0), z - 0.1, z + 2.5, 0.032).as([136, 62, 56]);
             for (let i = 0; i < 8; i++) { const a = i * TAU / 8, b = a + TAU / 8, C = (t, r) => [...P(cos(t) * r, -0.04), z + 2.32 + sin(t) * r]; m.poly(C(0, 0), C(a, 0.27), C(b, 0.27)); }
             m.as([120, 122, 120]).box(...P(0.0, -0.045), z + 1.75, z + 1.95, u, v, 0.2, 0.004);
         } else if (kind === 'bins') {
