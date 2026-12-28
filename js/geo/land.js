@@ -43,6 +43,9 @@ export function wayOf(rings) {
     return len[best] ? round(sum[best] / len[best] * WAYS) % WAYS : 0;
 }
 
+/** Which sides of an outline are only the tile's edge (geo/scenery.js clipping): no fence runs there. */
+export const cutsOf = (r) => Uint8Array.from({ length: r.length / 2 }, (_, k) => { const i = 2 * k, j = (i + 2) % r.length, cut = (a, b) => abs(a - b) < 1e-6 && (a <= 0 || a >= 1); return Number(cut(r[i], r[j]) || cut(r[i + 1], r[j + 1])); });
+
 /** What is usual: crops as often as they are common, those of steep land, and a plot's length and width (m). */
 const USE = {
     japan: ['rice10 beds3 fallow1', 'tea4 beds2 hay1 rice2', 74, 27], korea: ['rice10 beds3', 'beds3 tea2 rice2', 80, 30], paddy: ['rice9 rice28 beds2 fallow1', 'rice4 rice24 tea3 beds1', 92, 34],
@@ -52,6 +55,8 @@ const USE = {
     south: ['wheat6 sunflower3 vine3 fallow3 maize1 beds1', 'vine3 fallow1 hay1', 210, 100], prairie: ['maize6 wheat3 hay2 rape1 fallow1', 'hay1', 640, 390], west: ['vine3 beds4 hay2 wheat2 fallow2', 'vine2 hay2', 380, 190], pampa: ['maize5 wheat3 hay3 sunflower2 beds1', 'hay3 beds1', 420, 240],
     dry: ['wheat4 fallow4 beds3 maize1', 'fallow2 hay1', 130, 60], warm: ['maize4 beds3 rice2 hay2 fallow1', 'hay2 tea1 beds1', 150, 70],
 };
+/** Where vegetables grow under foil. */
+const FOIL = new Set(['japan', 'korea', 'southchina', 'northchina', 'south', 'polder', 'north', 'dry']);
 const listOf = (s) => s.split(' ').flatMap((w) => { const [, name, n] = /^(rice2(?=\d)|[a-z]+)(\d+)$/.exec(w); return Array(Number(n)).fill(CROP[name]); });
 /** How a country uses its land. @param {string} region geo/town.js regionOf @param {string} zone geo/flora.js climateOf @returns {{flat:number[], steep:number[], long:number, wide:number, name:string}} */
 export function useOf(lat, lon, region, zone) {
@@ -72,9 +77,9 @@ export function landOf({ fields, use, elev, fill, w = NOWHERE }) {
     /** The plot of this key, made when first met: its crop, its way, where its middle is. */
     const plot = (key, make) => { let i = ids.get(key); if (i === undefined) { i = plots.length + 1; ids.set(key, i); plots.push(make()); } return i; };
     const steepAt = (x, y) => hypot(elev(x + 30, y) - elev(x - 30, y), elev(x, y + 30) - elev(x, y - 30)) / 60;
-    const made = (x, y, lot, way, sub) => {
+    const made = (x, y, lot, way, sub, whole = true) => {
         const steep = steepAt(x, y), list = steep > 0.09 ? use.steep : use.flat, crop = sub === 'vineyard' ? CROP.vine : list[min(list.length - 1, floor(lot * list.length))];
-        return { crop, way: steep > 0.05 && (crop < 2 || crop === CROP.tea) ? CONTOUR : way, steep, lot };
+        return { crop, way: steep > 0.05 && (crop < 2 || crop === CROP.tea) ? CONTOUR : way, steep, lot, mid: whole ? undefined : { x, y }, foil: crop === CROP.beds && !whole && steep < 0.05 && FOIL.has(use.name) && lot * 53 % 1 < 0.42 };
     };
     const cut = fields.map((r) => {
         const way = r.way ?? 0, a = way / WAYS * PI, c = cos(a), s = sin(a), area = abs(ringArea2(r[0])) / 2, { long, wide } = use;
@@ -89,7 +94,7 @@ export function landOf({ fields, use, elev, fill, w = NOWHERE }) {
         if (q.whole) return q.whole;
         const X = w.X(x), Y = w.Y(y), J = floor((Y * q.c - X * q.s) / q.wide), I = floor((X * q.c + Y * q.s) / q.long + hash(J, q.way, 92));
         if (last.q === q && last.I === I && last.J === J) return last.id;
-        const id = plot(`${q.way}/${I}/${J}`, () => { const u = (I + 0.5 - hash(J, q.way, 92)) * q.long, v = (J + 0.5) * q.wide; return made(w.x(u * q.c - v * q.s), w.y(u * q.s + v * q.c), hash(I, J, 93 + q.way), q.way, ''); });
+        const id = plot(`${q.way}/${I}/${J}`, () => { const u = (I + 0.5 - hash(J, q.way, 92)) * q.long, v = (J + 0.5) * q.wide; return made(w.x(u * q.c - v * q.s), w.y(u * q.s + v * q.c), hash(I, J, 93 + q.way), q.way, '', false); });
         Object.assign(last, { q, I, J, id });
         return id;
     };
@@ -100,7 +105,7 @@ export function landOf({ fields, use, elev, fill, w = NOWHERE }) {
         return own;
     };
     return {
-        plots, any: cut.length > 0, use,
+        plots, any: cut.length > 0, use, fields,
         /** The plots in cells that lie on the map, `c` m each: read by at(x, y) → {crop, way, …} or null. */
         near(n, c) { const g = gridOf(w, n, c), own = lay(n, g.cell, g.u, g.v); return (x, y) => { const i = floor(x / g.cell + g.u), j = floor(y / g.cell + g.v); return i < 0 || j < 0 || i >= n || j >= n ? null : plots[own[j * n + i] - 1] ?? null; }; },
         /** Marks the plots in a ground map (geo/scenery.js groundMap: red paved, green, blue water), only where it is all green: a rim of grass stays along ways, water, houses, and (`fine`) from plot to plot. */

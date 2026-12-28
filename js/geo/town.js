@@ -12,6 +12,7 @@
  */
 import { ringArea2 } from './mvt.js';
 import { NOWHERE, cellKey, gridOf, hash as lots } from './anchor.js';
+import { furnish } from './things.js';
 
 const TAU = 2 * Math.PI, SECTORS = 8;
 /** What hangs lower than this (m) nobody walks under. */
@@ -1329,10 +1330,11 @@ const BARE = { town: () => 1, lawn: () => false };
  * (x, y, z, height, a number 0…1): where geo/flora.js lets leaves grow; `hung`: overhangs, as far as one can step.
  * @returns {{solid:object, fine:object, props:Float64Array, walls:number[], hedges:number[], pots:number[], hung:number[]}|null}
  */
-export function buildTown({ map, plan, st, reach, terrain, fill, tri, soil = BARE, clear = () => true, az, side, w: land = NOWHERE }) {
+export function buildTown({ map, plan, st, reach, terrain, fill, tri, soil = BARE, clear = () => true, az, side, w: land = NOWHERE, used = null }) {
     const m = new Sheet(), f = new Sheet(), ground = surfaceOf(terrain), green = { hedges: [], pots: [], walls: [], blink: 0 };
     f.run = f.runs[1];
     const props = reach.street ? streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, az, side, land) : [];
+    if (reach.street) furnish({ map, plan, st, reach, ground, m, props, green, soil, clear, used, w: land });
     lampPosts(m, map.lamps, st, ground, reach);
     for (const b of map.buildings.slice().sort((p, q) => p.near - q.near)) {
         if (b.dist > reach.roofs && b.near > reach.parapet) continue;

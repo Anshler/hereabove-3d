@@ -42,7 +42,7 @@ export function sowFields({ deck, land, tier, w, on, field, ground, C, ID }) {
                 const dt = n * step - t0, d = hypot(off, dt), rnd = hash(m, n, 101 + crop);
                 if (d > R || (d > n0 && rnd > (n0 / d) ** FEW)) continue;
                 const h = (q) => hash(m, n, 110 + q), s = (h(1) - 0.5) * 2 * (wild ? gap / 2 : stray), t = n * step + (h(2) - 0.5) * step * 0.6, X = m * kx / k2 + kx / k * s + ax * t, Y = m * ky / k2 + ky / k * s + ay * t, x = w.x(X), y = w.y(Y), p = at(x, y);
-                if (!p || p.crop !== crop || p.way !== way || on(x, y) !== field || at(x + 0.8, y + 0.8) !== p || at(x - 0.8, y - 0.8) !== p || at(x + 0.8, y - 0.8) !== p || at(x - 0.8, y + 0.8) !== p || w.off(x, y) < 1.1) continue;
+                if (!p || p.foil || p.crop !== crop || p.way !== way || on(x, y) !== field || at(x + 0.8, y + 0.8) !== p || at(x - 0.8, y - 0.8) !== p || at(x + 0.8, y - 0.8) !== p || at(x - 0.8, y + 0.8) !== p || w.off(x, y) < 1.1) continue;
                 if (tram) { const f = X * tram[0] + Y * tram[1] + 0.5, a = abs(f - floor(f) - 0.5) * ROW[crop]; if (abs(a - 0.9) < 0.34) continue; }
                 const l = (crop === CROP.beds ? 84 : 112) + 24 * p.lot + 26 * (h(3) - 0.5), sweet = crop === CROP.lavender ? 0.72 + 0.14 * rnd : rnd;
                 deck.hue[0] = l + 14 * (p.lot - 0.5) + (crop === CROP.beds ? 40 * (p.lot * 7 % 1 - 0.4) : 0); deck.hue[1] = l; deck.hue[2] = l * 0.95;
