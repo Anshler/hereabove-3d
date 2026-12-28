@@ -16,7 +16,8 @@
  */
 import { polygonsOf, ringArea2 } from './mvt.js';
 import { between, chooseSides, hash, armOf, sideOf, isWired, LAMP_M, REACH, regionOf, groundPlan, band, fitStreets, dress, wallOf, areaOf, surfaceOf, buildTown } from './town.js';
-import { barren, buildFlora, kindOf, KIND } from './flora.js';
+import { barren, buildFlora, climateOf, kindOf, KIND } from './flora.js';
+import { landOf, useOf, wayOf } from './land.js';
 import { addFound, measure } from './found.js';
 import { giveShops, poiKind } from './poi.js';
 import { dipDeg } from './horizon.js';
@@ -593,7 +594,7 @@ function coverRings(rings, n, cell, visit) {
  * chain of half floats (the highest surface, m, and canyonDepth). `ground`: the bare ground under it,
  * GROUND_N² pairs of half floats (the second: how leafy the air is over it, leafyAir). `shut`: the canyon the viewer stands in (m). Row 0 = south.
  */
-function groundMap(map, elev, z0, n, cell, soil, w = NOWHERE) {
+function groundMap(map, elev, z0, n, cell, soil, w = NOWHERE, land = null) {
     const N = n * n;
     const cover = new Uint8Array(N * 4), built = new Float32Array(N), top = new Float32Array(N);
     // (The fuller coat counts, not their sum: neighbouring tiles both draw what lies near their border.)
@@ -660,6 +661,7 @@ function groundMap(map, elev, z0, n, cell, soil, w = NOWHERE) {
     const sight = n * cell < 1000 ? lampSight(map.lamps, solid, n * cell / 2 - 2, cell, n) : null;
     // Soften the painted edges: a short ramp the shader sharpens again into clean kerbs at any distance.
     soften(cover, n);
+    land?.till(cover, n, cell, cell < 2);
     const depth = canyonDepth(top, n, cell, cell > 3 ? 2 : 1);
     // The surface's mip chain, between the mean and the highest of each 2×2: a shadow ray that takes
     // long steps far out reads a coarse level and still meets every building.
@@ -1190,7 +1192,7 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
         // Green areas, each with its kind. (The park layer holds reserves the size of a county, towns and all: left out.)
         for (const f of [...(L.landcover ?? []), ...(L.landuse ?? [])]) {
             const kind = f.type === 3 && near(f) ? kindOf(f.tags) : 0;
-            if (kind) map.green.push(Object.assign(projectRings(frame, tile, f.rings), { kind }));
+            if (kind) map.green.push(Object.assign(projectRings(frame, tile, f.rings), { kind }, (kind === KIND.field || kind === KIND.orchard) && { way: wayOf(f.rings), sub: f.tags.subclass }));
             else if (f.type === 3 && /^(sand|rock)$/.test(f.tags.class) && near(f)) (f.tags.class === 'sand' ? map.sand : map.rock).push(projectRings(frame, tile, f.rings));
         }
         for (const f of L.transportation ?? []) {
@@ -1475,16 +1477,17 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     const town = buildTown({ map, plan, st, reach, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w });
     // (What is judged by the country round about is judged once for a whole walk.)
     home = { ...home, z: home.z ?? (w.off(0, 0) ? elev(hx, hy) : z0), dry: home.dry ?? barren(colour, hx, hy), ...(sure && home.shore === !!coast ? {} : { shore: !!coast, judged: [e0, n0] }) };
+    const land = landOf({ fields: map.green.filter((g) => g.kind === KIND.field), use: useOf(home.lat, home.lon, st.name, climateOf(home.lat, home.lon, home.z, home.dry).zone), elev, fill: fillRings, w });      // (what the fields grow)
     const site = {
         lat, lon, at: { lat: atLat, lon: atLon, mpp: frame.mpp }, home, over: [w.x0 % 1e4, w.y0 % 1e4, w.s], tier, groundM: z0, stand, shore: !!coast, tallest,
         maxEyeM: Math.round(clamp(tallest * 1.15 + 30, 90, 320)),
         terrain, buildings,
         town,
         lamps: Float32Array.from(map.lamps),
-        near: groundMap(map, elev, z0, n, 512 / n, soil, w),
-        far: groundMap(map, elev, z0, first ? 256 : n, 4800 / (first ? 256 : n), soil, w),
+        near: groundMap(map, elev, z0, n, 512 / n, soil, w, land),
+        far: groundMap(map, elev, z0, first ? 256 : n, 4800 / (first ? 256 : n), soil, w, land),
         rect, pave: st.pave,
-        flora: lat < -60 ? null : buildFlora({ map, elev, z0, home, tier, colour, fill: fillRings, rect, within: first ? detail.radius : Infinity, soil, town, clear, az, side, w }),
+        flora: lat < -60 ? null : buildFlora({ map, elev, z0, home, tier, colour, fill: fillRings, rect, within: first ? detail.radius : Infinity, soil, town, clear, az, side, w, land }),
         counts: { buildings: map.buildings.length, found: map.buildings.filter((b) => b.found).length, measured, lamps: map.lamps.length / 4 },
     };
     site.waterM = nearestWater(site.near);

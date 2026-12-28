@@ -7,8 +7,9 @@
  * move, and whoever owns the frames decides. With reduced motion everything stands still.
  */
 import * as THREE from 'three';
-import { CELLS, GROWTH, PLANT_IDS, VIEWS, seasonOf } from '../geo/flora.js';
+import { CELLS, GROWTH, PLANT_IDS, VIEWS, climateOf, seasonOf } from '../geo/flora.js';
 import { atlasSteps } from './flora-atlas.js';
+import { cropsOf } from '../geo/land.js';
 import { seenFrom } from './town.js';
 import { CARD_VERT, CARD_FRAG, CARD_CAST_FRAG, WOOD_VERT, WOOD_FRAG, DRIFT_VERT, DRIFT_FRAG } from './shaders/flora.glsl.js';
 
@@ -166,7 +167,8 @@ export function createFlora(kit) {
     const A = new THREE.Color(), look = new THREE.Vector3(), hex = (c, h) => c.set(`#${h}`);
     /** The season's colours; once a day of simulated time. */
     function dress(tMs) {
-        const y = season = seasonOf(tMs, site.lat, site.lon, site.groundM), pink = own.uBloom.value = y.bloom;
+        const y = season = seasonOf(tMs, site.lat, site.lon, site.groundM), crops = cropsOf(tMs, site.lat, climateOf(site.lat, site.lon, site.groundM).zone, site.groundM), pink = own.uBloom.value = y.bloom;
+        crops.forEach((s, i) => kit.uniforms.uCrop?.value[i].set(...s.c, s.share + 2 * s.wet));
         PLANT_IDS.forEach((name, i) => {
             const [dark, light, bark, gloss, turnD = dark, turnL = light, late] = LOOK[name], sheds = late !== undefined, cherry = name === 'cherry', D = hex(own.uDark.value[i], dark), L = hex(own.uLight.value[i], light);
             const blend = (to, k) => { D.lerp(hex(A, to[0]), k); L.lerp(hex(A, to[1]), k); }, under = cherry && y.petals > 0 ? PINK : [turnD, turnL];

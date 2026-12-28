@@ -18,6 +18,7 @@ import { ECLIPSE_RING_CHUNK, LAND_LIGHT_CHUNK } from './ground.glsl.js';
 import { CLOUD_SHADE_CHUNK } from './cloudscape.glsl.js';
 import { RINGS_CHUNK } from './rain.glsl.js';
 import { WINTER_CHUNK } from './winter.glsl.js';
+import { CODE, CONTOUR, RISE, ROW, WAY, WAYS } from '../../geo/land.js';
 
 /**
  * Local metres → clip space. Only the view's rotation applies (the globe's camera sits kilometres up);
@@ -578,6 +579,51 @@ float sparks(vec3 p, vec3 e, vec3 h, vec3 wave, float px, float t) {
 }
 `;
 
+/** A tilled field's ground, read off the ground map (geo/land.js till): its rows run true with it and lie on the map. */
+const FIELD_CHUNK = /* glsl */`
+uniform vec4 uCrop[${ROW.length}];      // from afar: a crop's colour, how much of the ground it hides; + 2: the field stands under water
+const float ROW[${ROW.length}] = float[${ROW.length}](${ROW.map((v) => v.toFixed(2)).join(', ')});
+/** Its colour and how much of it there is (w); − 1 − the water that shows between the rows, where it is flooded. The cover becomes a lawn's. */
+vec4 field(inout vec4 cover, float px, vec3 e, vec3 n) {
+    bool near = nearK(vP.xy) > 0.5;
+    vec2 q = vP.xy / (near ? uMapM.x : uMapM.z) + 0.5;
+    vec2 it = (near ? texelFetch(uCoverN, ivec2(q * vec2(textureSize(uCoverN, 0))), 0) : texelFetch(uCoverF, ivec2(q * vec2(textureSize(uCoverF, 0))), 0)).rg * 255.0;
+    float w = clamp(px * 0.45, 0.06, 0.3), much = smoothstep(0.30 - w, 0.30 + w, cover.r + cover.g - 1.0);
+    cover.rg = vec2(0.0, 1.0);
+    if (it.x < ${CODE - 1}.0 || it.y < ${WAY - 1}.0) return vec4(0.0);      // (the rim)
+    int k = int(it.x - ${CODE}.0 + 0.5) / 4;
+    vec4 c = uCrop[k];
+    float gap = ROW[k], share = c.w > 1.5 ? c.w - 2.0 : c.w, a = (it.y - ${WAY}.0) * ${(Math.PI / WAYS).toFixed(8)}, phase, wide;
+    if (it.y > ${CONTOUR - 1}.0) {                              // along the slope: a terrace, or a hedge, to every so many metres of height
+        gap = k < 2 ? ${RISE.rice.toFixed(2)} : ${RISE.tea.toFixed(2)};
+        phase = (vP.z + dot(vP.xy, vP.xy) / 1.2742e7 - uFrost.w) / gap;
+        wide = px * length(n.xy) / gap;
+    } else {
+        phase = dot(vP.xy * uMapO.z + uMapO.xy, floor(vec2(-sin(a), cos(a)) * 500.0 / gap + 0.5) / 500.0);
+        wide = px / gap;
+    }
+    float off = abs(fract(phase + 0.5) - 0.5), seen = 1.0 - smoothstep(0.18, 0.55, wide), leaf = share;
+    if (it.y > ${CONTOUR - 1}.0 && k < 2) {                      // a rice terrace: its bank, grown with grass, and the level field behind it
+        float bank = smoothstep(0.34, 0.40, off) * seen;
+        if (c.w > 1.5) return vec4(mix(c.rgb * share + vec3(0.06, 0.05, 0.03) * (1.0 - share), vec3(0.085, 0.130, 0.045), bank), 1.0) * vec4(1.0, 1.0, 1.0, bank > 0.5 ? much : -1.0 - much * (1.0 - share));
+        return vec4(mix(c.rgb, vec3(0.085, 0.130, 0.045), bank), much);
+    }
+    if (gap > 5.0) {
+        float m = off * gap;                                 // wheat and rape: two bare tracks every eighteen metres; hay: swathes, one light and one dark
+        if (k == 5) c.rgb *= 1.0 + 0.10 * (step(0.25, off) * 2.0 - 1.0) * seen;
+        else leaf = share * (1.0 - 0.75 * (1.0 - smoothstep(0.18, 0.34, abs(m - 0.9))) * (1.0 - smoothstep(0.12, 0.5, px)));
+    } else {
+        // (Seen along the ground, what stands in rows hides what is between them.)
+        float shut = share > 0.3 ? mix(share, 1.0, 0.65 * pow(1.0 - min(abs(e.z), 1.0), 5.0)) : share;
+        leaf = mix(shut, 1.0 - smoothstep(shut * 0.5 - 0.09, shut * 0.5 + 0.09, off + 0.10 * (textureLod(uDetail, (vP.xy * uMapO.z + uMapO.xy) * 0.41, log2(max(px * 105.0, 1.0))).r - 0.45)), seen);
+        if (share >= 0.99) leaf = 1.0 - 0.35 * smoothstep(0.30, 0.5, off) * seen;
+    }
+    vec3 soil = vec3(0.150, 0.112, 0.072) * (k == 10 ? 1.0 - 0.45 * seen * smoothstep(0.10, 0.36, off) : 1.0);
+    if (k == 7 || k == 9) soil = mix(vec3(0.200, 0.165, 0.110), vec3(0.120, 0.150, 0.060), 0.45);
+    if (c.w > 1.5) return vec4(mix(vec3(0.055, 0.050, 0.034), c.rgb, leaf), -1.0 - much * (1.0 - leaf));
+    return vec4(mix(soil, c.rgb, clamp(leaf, 0.0, 1.0)), much);
+}
+`;
 export const TERRAIN_FRAG = /* glsl */`
 varying vec3 vN;
 varying vec4 vTone;
@@ -591,7 +637,7 @@ uniform vec2 uRain;        // how hard it rains, 0…1, and the time (s)
 ${RINGS_CHUNK}uniform vec3 uWave;        // how far the ripples have run (xy, in tiles), the wind (z, m/s)
 uniform vec2 uOpenSea;     // 1: the ground draws a shore that waves come to (geo/surf.js); the far map's level of 1200 m to a texel
 ${FRAG_HEAD}
-${WET_CHUNK}${SEA_CHUNK}
+${WET_CHUNK}${SEA_CHUNK}${FIELD_CHUNK}
 void main() {
     vec4 tone = clamp(vTone, 0.0, 1.0);                      // (see plaster)
 ${VIEW_CHUNK}
@@ -606,6 +652,8 @@ ${VIEW_CHUNK}
     vec2 relief = onMap > 0.0 ? reliefAt(vP.xy, 0.0) : vec2(0.0);
     float px = max(length(dFdx(vP.xy)), length(dFdy(vP.xy)));
     float fine = 1.0 - smoothstep(0.012, 0.05, px), close = 1.0 - smoothstep(0.15, 0.9, px);
+    vec4 crop = vec4(0.0);
+    if (cover.r + cover.g > 1.1) crop = field(cover, px, e, n);      // (paved and green at once: a tilled field, geo/land.js)
     // The painted edges are ramps about 2 m wide: sharpened to a kerb as fine as the pixels allow.
     float w = clamp(px * 0.45, 0.05, 0.5);
     float road = smoothstep(0.5 - w, 0.5 + w, cover.r), lawn = smoothstep(0.5 - w, 0.5 + w, cover.g);
@@ -613,6 +661,7 @@ ${VIEW_CHUNK}
     float kerb = smoothstep(0.36, 0.46, cover.r) * (1.0 - road) * close;
     float sea = water <= 0.0 ? 0.0 : 1.0 - smoothstep(0.8, 2.5, vP.z + r * r / 1.2742e7 - uFrost.w), frozen = water * mix(uFrost.y, uFrost.z, sea);
     water -= frozen;
+    if (crop.w < 0.0) { water = max(water, min(-crop.w - 1.0, 1.0)); crop.w = 1.0; }
     float green = max(tone.g - max(tone.r, tone.b), 0.0), town = clamp(tone.a * 2.55, 0.0, 1.0);
     // The street's own texture (geo/detail.js), at a few scales so its repeat never shows.
     // (Laid on the map: 193, 52, 8 and 13 tiles to its 500 m, 83 courses, a whole number of slabs.)
@@ -648,6 +697,7 @@ ${VIEW_CHUNK}
             vec3 grass = mix(vec3(0.080, 0.120, 0.044), vec3(0.150, 0.184, 0.072), clamp(d2.g * 0.9 + d3.g * 0.7 - 0.35, 0.0, 1.0)) * (0.82 + 0.5 * d1.r * fine);
             base = mix(base, mix(grass, vec3(0.235, 0.190, 0.092) * (0.7 + 0.5 * d2.g), 0.8 * uStraw), lawn);
         }
+        base = mix(base, crop.rgb * (0.80 + 0.5 * d1.r * fine) * (0.82 + 0.36 * d2.g), crop.w);
     }
     if (road > 0.0) {
         // Asphalt: grit, old repairs a shade darker, open cracks, a polished track where the wheels run.
