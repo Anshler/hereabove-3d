@@ -105,6 +105,7 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/geo/tile-store.js` | The decoded tiles of the last place, for the next one close by; pure. |
 | | `js/geo/found.js`, `poi.js` | Pure, in the worker: buildings the map lacks and heights seen by satellite; the map's shops and street things. |
 | | `js/geo/pmtiles.js`, `cog.js` | Pure readers of parts of big files: a PMTiles archive, a cloud-optimised GeoTIFF; UTM and S2 cells. |
+| | `js/geo/land.js`, `sown.js`, `things.js` | Pure, in the worker: what the map's fields grow (plots, crops by region, climate and slope, rows, a calendar), their plants and those of the water's edge as cards, and the solid things of a region: walls and rails round pasture, tunnels of foil, vine posts, boats, jetties, gravestones, goals, boulders, cacti, wayside shrines. |
 | | `js/geo/town.js`, `flora.js`, `detail.js` | Pure, in the worker: roofs, balconies, wires, road paint, shops and street furniture by region; trees, shrubs, grass and flowers by map, satellite green, climate and season; the street's own texture. All seeded from map coordinates. |
 | | `js/geo/seasons.js` | The mean year's snow and sea ice: the scale of `data/seasons.png`, `yearDay`, `seasonNow(t, out)` (days since the middle of the white season, land and sea, north and south) for `SEASON_CHUNK` in `shaders/earth.glsl.js`. |
 | | `js/geo/waves.js`, `surf.js` | Pure: how high and long waves are for a wind and its fetch, the usual swell, where they break; and, in the worker and only where there is open water, the shore map (how far, which way, sand or not), the fetch grid, the shape of the shore and the water's mesh. |
@@ -1309,6 +1310,9 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
   uploads one texture or mesh a frame into a stage that draws nothing, then changes over in one step. A newer place aborts
   an older one; one that is already being built has its worker replaced. The current site stays on the GPU while the
   globe is shown.
+- *Fields.* The ground map says what is tilled without a texture of its own: paved (red) and green cannot both be full, so where they are, red is `CODE + 4 × crop` and green the way of the rows
+  (`geo/land.js till`); `field()` in TERRAIN_FRAG reads the two bytes unfiltered and hands the rest of the shader a lawn. The rows' wave vector is a whole number to 500 m on the map, in the worker and in the
+  shader alike, so plants and furrows agree and no step moves them. `cropsOf` gives colour, cover, height and flooding for the day; the cards and the ground take the same colour from it.
 - *Parts.* Town detail (`render/town.js`) and plants (`render/flora.js`) are parts: `{object3d, standIns, casters, install,
   clear, setQuality, update, dispose}`, made with the scenery's `kit`. Detail is a function of the distance from the
   site's middle, so it is fixed when the place is built and nothing pops.
