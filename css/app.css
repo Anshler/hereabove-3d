@@ -715,6 +715,8 @@ body.tier-medium:not(.is-coarse) .glass {
 
 /* 7 ─ Top bar --------------------------------------------------------------------- */
 .topbar > * { pointer-events: auto; }
+/* Controls are no text to select (Ctrl+A, a drag that starts on one). */
+:is(.topbar, .viewbar, .timebar, .navbar, .lift) { -webkit-user-select: none; user-select: none; }
 .brand {
     display: flex;
     align-items: center;
