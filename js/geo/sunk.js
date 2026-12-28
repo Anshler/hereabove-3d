@@ -301,10 +301,11 @@ export function sunkSheet(terrain, sunk) {
             row += on;
             sum[(j + 1) * (M + 1) + i + 1] = sum[j * (M + 1) + i + 1] + row;
         }
-        const at = new Map(), verts = [], index = [];
+        // (Paint lies on the carriageway to a hair; nothing does on the water, so four of the mesh's cells are one.)
+        const at = new Map(), verts = [], index = [], wide = kind === 2 ? 4 : 1;
         const vert = (p) => { let i = at.get(p); if (i === undefined) { i = verts.length; at.set(p, i); verts.push(p); } return i; };
-        for (let k = 0; k < K - 1 && Math.hypot(pos[3 * k * A], pos[3 * k * A + 1]) < far + 2; k++) for (let a = 0; a < A; a++) {
-            const p = k * A + a, q = k * A + (a + 1) % A, c = [p, q, q + A, p + A], X = c.map((i) => pos[3 * i]), Y = c.map((i) => pos[3 * i + 1]);
+        for (let k = 0; k < K - 1 && Math.hypot(pos[3 * k * A], pos[3 * k * A + 1]) < far + 2; k++) for (let a = 0; a < A; a += wide) {
+            const p = k * A + a, q = k * A + (a + wide) % A, c = [p, q, q + A, p + A], X = c.map((i) => pos[3 * i]), Y = c.map((i) => pos[3 * i + 1]);
             const i0 = slot(Math.min(...X)), i1 = slot(Math.max(...X)) + 1, j0 = slot(Math.min(...Y)) * (M + 1), j1 = (slot(Math.max(...Y)) + 1) * (M + 1);
             if (sum[j1 + i1] - sum[j0 + i1] - sum[j1 + i0] + sum[j0 + i0] === 0) continue;
             const [e, f, g, h] = c.map(vert);

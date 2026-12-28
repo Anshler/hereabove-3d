@@ -315,10 +315,12 @@ test('a wet street knows its lamps: nearest first, how far their light runs towa
 });
 
 test('the soak map: dry under what hangs over the street, a pair of wheel tracks to a lane', () => {
-    const at = (m, x, y, c) => m[2 * (Math.floor((y / SOAK_M + 0.5) * SOAK_N) * SOAK_N + Math.floor((x / SOAK_M + 0.5) * SOAK_N)) + c];
+    const at = (m, x, y, c) => m[4 * (Math.floor((y / SOAK_M + 0.5) * SOAK_N) * SOAK_N + Math.floor((x / SOAK_M + 0.5) * SOAK_N)) + c];
     const road = { line: [-50, 0, 50, 0, 100], foot: false, half: 3.5, way: { one: 0 } };
     const m = soakMap([[10, 10, 16, 10, 16, 12, 10, 12]], [road, { ...road, line: [-50, 30, 50, 30, 100], foot: true }]);
-    assert.equal(m.length, 2 * SOAK_N * SOAK_N);
+    assert.equal(m.length, 4 * SOAK_N * SOAK_N);
+    assert.equal(at(m, 5, 0, 2), 0, 'no kerbs unless told');
+    assert.equal(at(soakMap([], [road], new Uint8Array(SOAK_N * SOAK_N).fill(9)), 5, 0, 2), 9);
     assert.ok(at(m, 13, 11, 0) > 200 && at(m, 13, 14, 0) === 0, 'under the awning, not beside it');
     for (const y of [-2.53, -0.97, 0.97, 2.53]) assert.ok(at(m, 5, y, 1) > 80, `a track at ${y}`);
     assert.equal(at(m, 5, 1.75, 1), 0, 'none between the wheels');

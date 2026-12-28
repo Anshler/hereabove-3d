@@ -8,7 +8,7 @@ import { groundAt, isOpen, latLonToOffset } from '../../js/geo/stepping.js';
 const mid = (...p) => [0, 1, 2].map((k) => p.reduce((s, q) => s + q[k], 0) / p.length);
 /** Builds a site and notes what is in it. @returns {{site:object, made:object[]}} each: `kind`, place `at` (local m), look `what`, sizes across `flat` and upright `tall` (m) */
 export function noted(build, sheet = Sheet) {
-    const made = [], P = sheet.prototype, old = {}, keep = (s, kind, at, flat = [], tall = [], what = `${s.c.map((v) => Math.floor(v + 0.01)).join('.')}/${s.mat}/${Math.floor(s.par + 0.01)}`) => made.push({ kind, at, what, flat, tall });
+    const made = [], P = sheet.prototype, old = {}, keep = (s, kind, at, flat = [], tall = [], what = `${s.c.map((v) => Math.floor(v + 0.01)).join('.')}/${s.mat}/${Math.floor(s.par + 0.01)}`) => { if (!s.quiet) made.push({ kind, at, what, flat, tall }); };
     // (A box makes faces, a face a polygon: only the first of them is written down.)
     const wrap = (name, note) => { old[name] = P[name]; P[name] = function (...a) { if (!this.deep) note(this, ...a); this.deep = (this.deep ?? 0) + 1; try { return old[name].apply(this, a); } finally { this.deep--; } }; };
     wrap('rod', (s, x, y, z0, z1, r0) => { keep(s, 'rod', [x, y, z0], [r0], [z1 - z0]); if (s.mat === MAT.icicle) made.at(-1).lod = 'icicle'; });
@@ -18,6 +18,8 @@ export function noted(build, sheet = Sheet) {
     wrap('lid', (s, x, y, z, ux, uy, hx, hy) => keep(s, 'lid', [x, y, z], [hx, hy]));
     wrap('face', (s, x, y, x2, y2, z0, z1) => keep(s, 'face', [(x + x2) / 2, (y + y2) / 2, z0], [Math.hypot(x2 - x, y2 - y)], [z1 - z0]));
     wrap('poly', (s, A, B, C, D) => keep(s, 'poly', D ? mid(A, B, C, D) : mid(A, B, C), [Math.hypot(B[0] - A[0], B[1] - A[1])]));
+    // (Kerbs, quays and banks: js/geo/sunk.js. Their line is the ground map's own, true to a hand's breadth; the stones near by are half as long.)
+    wrap('stone', (s, A, B, C, D) => { const l = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1; made.push({ kind: 'stone', at: mid(A, B, C, D), what: '', run: [(B[0] - A[0]) / l, (B[1] - A[1]) / l] }); });
     let from = null;
     wrap('vert', (s, x, y, z, nx, ny, nz, u) => {
         if (s.mat === FINE.glow && nx < 0 && ny < 0) keep(s, 'glow', [x, y, z], [nz]);
@@ -47,7 +49,7 @@ export function noted(build, sheet = Sheet) {
 }
 
 /** Detail goes by how far a whole wall or tree is, not each thing on it: so much nearer (m) one must be to be sure of it. */
-const SLACK = { tuft: 6, wire: 6, litter: 14, icicle: 9 };
+const SLACK = { tuft: 6, wire: 6, litter: 14, icicle: 9, stone: 9 };
 /** (What is on a house goes by the house's nearest corner, and the last of it comes at 85 m on medium: js/geo/town.js REACH.) */
 const slack = (w, here) => SLACK[w.lod ?? w.kind] ?? (here > 72 ? 12 : 0.5);
 /**
@@ -68,6 +70,7 @@ export function compared(a, b, { within = 100, flat = 0.05, up = 0.5 } = {}) {
             for (let i = -1; i < 2 && !found; i++) for (let j = -1; j < 2 && !found; j++) for (const v of cells.get(`${Math.floor(at[0] / C) + i},${Math.floor(at[1] / C) + j}`) ?? []) {
                 if (v.kind !== w.kind || v.what !== w.what) continue;
                 if (w.kind === 'wire') { const [d, h] = seg(at, v); if (d < 0.3 && h < up) { found = true; break; } continue; }
+                if (w.kind === 'stone') { const dx = v.at[0] - at[0], dy = v.at[1] - at[1], [a, b] = v.run; if (Math.abs(dx * b - dy * a) < 0.25 && Math.abs(dx * a + dy * b) < 1.1 && Math.abs(v.at[2] - at[2]) < 0.25) { found = true; break; } continue; }
                 if (Math.hypot(v.at[0] - at[0], v.at[1] - at[1]) > flat || (w.kind !== 'place' && Math.abs(v.at[2] - at[2]) > up)) continue;
                 if ((w.flat ?? []).every((x, k) => Math.abs(x - v.flat[k]) < 0.03) && (w.tall ?? []).every((x, k) => Math.abs(x - v.tall[k]) < up)) { found = true; break; }
             }

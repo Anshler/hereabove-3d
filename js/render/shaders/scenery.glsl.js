@@ -614,7 +614,7 @@ ${VIEW_CHUNK}
         if (uSunk.x > 0.0 && off < 64.0) kerbed = textureLod(uSoak, vP.xy / 128.0 + 0.5, 0.0).b;
         float way = min(on.x, kerbed);
         if (vSink.x < 0.5 ? way > 0.47 || (off < uSunk.y && on.y > 0.47) : vSink.x < 1.5 ? way < 0.38 : on.y < 0.35) discard;
-        kerbed = smoothstep(0.3, 0.5, kerbed) * smoothstep(58.0, 50.0, off);
+        kerbed = smoothstep(0.3, 0.5, kerbed) * (1.0 - smoothstep(50.0, 58.0, off));
     }
     vec3 n = normalize(vN);
     // (Light first, while little else has to be kept: worked out in the middle of all that follows it cost a slow chip a millisecond more.)
