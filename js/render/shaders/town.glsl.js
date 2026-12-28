@@ -165,7 +165,7 @@ ${VIEW_CHUNK}
     if (mat == 0 && vMat.y == 3) {
         // Kerbs and copings belong to the ground: deep snow lies over them as on it, rain leaves its film, and the air pass its mirror.
         if (uFrost.x > 0.0) { vec3 h = carved(vP.xy, px), m = normalize(vec3(-h.xy, 1.0)); c = mix(c, packed(h.z) * (uKeyCol * max(dot(m, uKeyDir), 0.0) * key + sky), uFrost.x * smoothstep(0.2, 0.7, uSnow)); }
-        mirrorK = uWet * smoothstep(0.9, 1.0, n.z) * (1.0 - uSnow) * (0.05 + 0.60 * pow(1.0 - clamp(-e.z, 0.0, 1.0), 5.0));
+        mirrorK = uWet * smoothstep(0.9, 1.0, n.z) * (1.0 - uSnow) * (0.05 + 0.60 * pow(max(1.0 + e.z, 0.0), 5.0));
     }
     if (mir > 0.0) {
         vec3 R = reflect(e, nb);

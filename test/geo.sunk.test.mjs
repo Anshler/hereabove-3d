@@ -28,15 +28,15 @@ const AMSTERDAM = [52.37, 4.88];
 
 test('contours: true to a few centimetres, what is inside on the left, closed where it closes, straight where it is straight', () => {
     // A disc and a slanting edge, painted as the ground map does it: the share of each cell inside.
-    const n = 128, cell = 0.5, soft = (d) => Math.min(1, Math.max(0, 0.5 + d / 2)), disc = contours((i, j) => soft(12 - Math.hypot((i + 0.5 - n / 2) * cell - 3, (j + 0.5 - n / 2) * cell)), n, cell, 30);
+    const n = 128, cell = 0.5, painted = (far) => Uint8Array.from({ length: 4 * n * n }, (_, k) => { const i = (k >> 2) % n, j = Math.floor((k >> 2) / n); return k % 4 === 1 ? 255 * Math.min(1, Math.max(0, 0.5 + far((i + 0.5 - n / 2) * cell, (j + 0.5 - n / 2) * cell) / 2)) : 0; }), disc = contours(painted((x, y) => 12 - Math.hypot(x - 3, y)), n, cell, 30, 1);
     assert.equal(disc.length, 1);
     const [p] = disc;
     let area = 0;
     for (let i = 0; i + 3 < p.length; i += 2) { area += (p[i] * p[i + 3] - p[i + 2] * p[i + 1]) / 2; close(Math.hypot(p[i] - 3, p[i + 1]), 12, 0.04); }
     assert.ok(p[0] === p.at(-2) && p[1] === p.at(-1) && area > 440 && area < 453, `counter-clockwise: ${area}`);
-    const [q, more] = contours((i, j) => soft((j + 0.5 - n / 2) * cell - 0.3 * (i + 0.5 - n / 2) * cell), n, cell, 20);
+    const [q, more] = contours(painted((x, y) => y - 0.3 * x), n, cell, 20, 1);
     assert.ok(!more && q.length === 4, `${q.length / 2} points for a straight line`);
-    assert.equal(contours(() => 0, n, cell, 20).length, 0);
+    assert.equal(contours(painted(() => -9), n, cell, 20, 1).length, 0);
 });
 
 test('every region has a kerb of a sensible height and quays; kerbs and depths run out evenly', () => {

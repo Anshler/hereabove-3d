@@ -67,11 +67,11 @@ export function sunkOf({ map, near, plan, st, soil, coast, fill, blur, soak, w =
     }
     const kerbed = (x, y) => soft(lay, N, x / C + N / 2 - 0.5, y / C + N / 2 - 0.5), read = (c, x, y) => soft(cover, n, x / cell + n / 2 - 0.5, y / cell + n / 2 - 0.5, 4, c) / 255;
     const road = (x, y) => (wide.length && x * x + y * y < 3900 ? Math.min(read(0, x, y), kerbed(x, y)) : 0);
-    const kerbs = wide.length ? contours((i, j) => { const c = cover[4 * (j * n + i)] / 255; return c && Math.min(c, kerbed((i + 0.5 - n / 2) * cell, (j + 0.5 - n / 2) * cell)); }, n, cell, KERB_M + 2) : [];
+    const kerbs = wide.length ? contours(cover, n, cell, KERB_M + 2, 0, (x, y) => kerbed(x, y) * 255) : [];
     // ---- calm water ----
     let shores = [], deep = null;
     if (!coast && map.water.length) {
-        shores = contours((i, j) => cover[4 * (j * n + i) + 2] / 255, n, cell, QUAY_M + 1);
+        shores = contours(cover, n, cell, QUAY_M + 1, 2);
         // How deep, by the kinds of water round about: even from one to the next.
         const M = 64, G = gridOf(w, M, 8), sum = new Float32Array(M * M), of = new Float32Array(M * M);
         if (shores.length) for (const r of map.water) {
@@ -91,7 +91,7 @@ export function sunkOf({ map, near, plan, st, soil, coast, fill, blur, soak, w =
     if (!kerbs.length && !shores.length) return null;
     const drop = (x, y) => K.h * kerbLeft(Math.hypot(x, y));
     return {
-        kerbs, shores, kerb: K, quay: Q, moors: !/japan|korea/.test(st.name), high: kerbs.length ? K.h : 0, far: shores.length ? QUAY_M : 0, drop, deep, road, read,
+        kerbs, shores, kerb: K, quay: Q, moors: !/japan|korea/.test(st.name), high: kerbs.length ? K.h : 0, far: shores.length ? QUAY_M : 0, drop, deep, road, read, near,
         /** How far (m) the carriageway lies under the ground here; 0 beside it. */
         street: (x, y) => (road(x, y) >= 0.5 ? drop(x, y) : 0),
         /** … or whatever is sunk here. */
@@ -122,22 +122,22 @@ function grownBand([ax, ay, bx, by, l], half) {
 }
 
 /**
- * The lines along which a map (`at` (column, row), 0 … 1, of n² cells about the middle) passes a half, as far as `far` m, what is inside on their left: marching squares, as exact as
+ * The lines along which a map (n² cells of four bytes about the middle, the `c`-th of them; `most` (x, y): no more than that) passes 127.5, as far as `far` m, what is inside on their left: marching squares, as exact as
  * the map read smoothly, and as straight as it. @returns {number[][]} x, y, … (m); a closed one ends where it begins
  */
-export function contours(at, n, cell, far, slack = 0.055) {
-    const R = Math.min(n / 2 - 2, Math.ceil(far / cell)), i0 = Math.floor(n / 2) - R, W = 2 * R + 1, v = new Float32Array(W * W), next = new Map(), into = new Set(), out = [];
-    for (let j = 0, o = 0; j < W; j++) for (let i = 0; i < W; i++, o++) v[o] = at(i + i0, j + i0);
+export function contours(map, n, cell, far, c, most = null, slack = 0.055) {
+    const R = Math.min(n / 2 - 2, Math.ceil(far / cell)), i0 = Math.floor(n / 2) - R, W = 2 * R + 1, v = new Float32Array(W * W), half = 127.5, next = new Map(), into = new Set(), out = [];
+    for (let j = 0, o = 0; j < W; j++) for (let i = 0, p = 4 * ((j + i0) * n + i0) + c; i < W; i++, o++, p += 4) if (map[p]) v[o] = most ? Math.min(map[p], most((i + i0 + 0.5 - n / 2) * cell, (j + i0 + 0.5 - n / 2) * cell)) : map[p];
     const E = new Int32Array(4), I = new Uint8Array(4);
     for (let j = 0; j < W - 1; j++) for (let i = 0; i < W - 1; i++) {
-        const o = j * W + i, a = v[o] >= 0.5, b = v[o + 1] >= 0.5, c = v[o + W + 1] >= 0.5, d = v[o + W] >= 0.5;
+        const o = j * W + i, a = v[o] >= half, b = v[o + 1] >= half, c = v[o + W + 1] >= half, d = v[o + W] >= half;
         if (a === b && b === c && c === d) continue;
         // The square's sides, counter-clockwise: the line comes in where one leaves the inside, and goes out where one last entered it.
         E[0] = 2 * o; E[1] = 2 * (o + 1) + 1; E[2] = 2 * (o + W); E[3] = 2 * o + 1;
         I[0] = a; I[1] = b; I[2] = c; I[3] = d;
         for (let k = 0; k < 4; k++) if (I[k] && !I[(k + 1) & 3]) { let q = (k + 3) & 3; while (!(I[(q + 1) & 3] && !I[q])) q = (q + 3) & 3; next.set(E[k], E[q]); into.add(E[q]); }
     }
-    const point = (e, to) => { const o = e >> 1, s = e & 1 ? W : 1, a = v[o], t = (0.5 - a) / (v[o + s] - a), x = o % W, y = (o - x) / W; to.push((x + i0 + 0.5 - n / 2 + (e & 1 ? 0 : t)) * cell, (y + i0 + 0.5 - n / 2 + (e & 1 ? t : 0)) * cell); };
+    const point = (e, to) => { const o = e >> 1, s = e & 1 ? W : 1, a = v[o], t = (half - a) / (v[o + s] - a), x = o % W, y = (o - x) / W; to.push((x + i0 + 0.5 - n / 2 + (e & 1 ? 0 : t)) * cell, (y + i0 + 0.5 - n / 2 + (e & 1 ? t : 0)) * cell); };
     const walk = (from) => { const p = []; let e = from; do { point(e, p); const q = next.get(e); next.delete(e); e = q; } while (e !== undefined && e !== from); if (e === from) point(from, p); if (p.length >= 6) out.push(straight(p, slack)); };
     for (const e of [...next.keys()]) if (!into.has(e)) walk(e);
     for (const e of [...next.keys()]) if (next.has(e)) walk(e);
@@ -286,14 +286,15 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
  * @param {{pos:Float32Array, normal:Int8Array, tone:Uint8Array, A:number, K:number}} terrain
  */
 export function sunkSheet(terrain, sunk) {
-    const { pos, normal, tone, A, K } = terrain, C = 4, M = 2 * Math.ceil((QUAY_M + 40) / C), parts = [];
-    for (const [kind, far, depth, there] of [[1, sunk.high ? KERB_M + 3 : 0, sunk.drop, sunk.road], [2, sunk.far && QUAY_M + 3, sunk.deep, (x, y) => sunk.read(2, x, y)]]) {
+    const { pos, normal, tone, A, K } = terrain, { n: n0, cell, cover } = sunk.near, C = 4, M = 2 * Math.ceil((QUAY_M + 40) / C), parts = [];
+    for (const [kind, far, depth] of [[1, sunk.high && KERB_M + 3, sunk.drop], [2, sunk.far && QUAY_M + 3, sunk.deep]]) {
         if (!far) continue;
         // Which squares of 4 m have any of it.
         const on = new Uint8Array(M * M), slot = (v) => clamp(Math.floor(v / C + M / 2), 0, M - 1);
-        for (let o = 0; o < M * M; o++) {
-            const x = (o % M - M / 2) * C, y = (Math.floor(o / M) - M / 2) * C;
-            if (Math.hypot(x + C / 2, y + C / 2) < far + C) for (let q = 0; q < 25 && !on[o]; q++) if (there(x + (q % 5) * C / 4, y + Math.floor(q / 5) * C / 4) > 0.2) on[o] = 1;
+        for (let j = 0, R = Math.ceil(far / cell), i0 = n0 / 2 - R; j < 2 * R; j++) for (let i = 0, y = (j + 0.5 - R) * cell, row = slot(y) * M, p = 4 * ((j + i0) * n0 + i0) + 2 * (kind - 1); i < 2 * R; i++, p += 4) if (cover[p] > 45) {
+            const x = (i + 0.5 - R) * cell, o = row + slot(x);
+            // (Read smoothly it reaches a cell farther.)
+            if (!on[o] && (kind === 2 || sunk.road(x, y) > 0.15)) on[o] = 1;
         }
         // (Paint lies on the carriageway to a hair; nothing does on the water, so four of the mesh's cells are one.)
         const at = new Map(), verts = [], index = [], wide = kind === 2 ? 4 : 1;
@@ -301,7 +302,7 @@ export function sunkSheet(terrain, sunk) {
         for (let k = 0; k < K - 1 && Math.hypot(pos[3 * k * A], pos[3 * k * A + 1]) < far + 2; k++) for (let a = 0; a < A; a += wide) {
             const p = k * A + a, q = k * A + (a + wide) % A, c = [p, q, q + A, p + A], X = c.map((i) => pos[3 * i]), Y = c.map((i) => pos[3 * i + 1]);
             let any = 0;
-            for (let j = slot(Math.min(...Y)), j1 = slot(Math.max(...Y)), i0 = slot(Math.min(...X)), i1 = slot(Math.max(...X)); j <= j1; j++) for (let i = i0; i <= i1; i++) any |= on[j * M + i];
+            for (let j = slot(Math.min(...Y) - 0.6), j1 = slot(Math.max(...Y) + 0.6), i0 = slot(Math.min(...X) - 0.6), i1 = slot(Math.max(...X) + 0.6); j <= j1; j++) for (let i = i0; i <= i1; i++) any |= on[j * M + i];
             if (!any) continue;
             const [e, f, g, h] = c.map(vert);
             index.push(e, f, g, e, g, h);
