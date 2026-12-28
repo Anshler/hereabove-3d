@@ -262,3 +262,97 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   PHASE 7 DONE. Open: render the goldens once (Actions → CI → Render goldens) and commit them; re-measure the boot and tier
   switch on a real GPU; city names beyond Vietnam's largest stay English data; a native read of the long-form Vietnamese
   (event sentences, tour captions); the deferred items; rebuild the graphify graph (owner's call: once, now).
+- 2026-12-26: v2.2 "living surroundings", on branch `v2.2-living-landscape` (uncommitted when this was written). Owner's
+  request: the sky view's ground was "pretty much empty", but nothing may be invented ("i don't want you to makeup random
+  landscape"); the look should be moody, dreamy, "lonely, liminal"; start at ground level, Space rises, Shift sinks. Built: the
+  real place from OpenStreetMap (OpenFreeMap), Mapterhorn elevation and Sentinel-2 2016 (EOX, CC BY) as 3D meshes with sun and moon
+  shadows, mirror water, low mist, lamplit streets and a few lit windows (the last two are decoration). Rejected after checking:
+  Google Street View / 3D Tiles (billed key, public in a static site), Gaussian splats (the viewer only turns and rises, so they add
+  nothing over geometry), Mapillary (token), street photos from Panoramax (360° photos near 1 of 8 places tried). The invented
+  hills, trees and roofs of `procedural-landscape` are gone. An audit (3 lenses) led to: Sun-safe 'Find it', plain-word
+  visibility, the opening look, a solar filter for the telescope, the city-sky switch, "is this your place?", a bluer day, a proper
+  full Moon, the Mars-link fix, a 0.02° telescope, 4096 maps re-made from the 8192 originals (−246 KB), a calmer LIVE dot (idle CPU),
+  the stylesheet out of the loader's way, and a cheaper service-worker install. Working copies are LF on every platform now
+  (.gitattributes): Windows checkouts failed two tests and the size budgets. Open: audit ideas not done (compile only the first
+  view behind the loader; park the frame loop when idle); landmarks are plain extrusions (the Eiffel Tower is a solid outline).
+- 2026-12-26, later: the look and the weather (same branch, uncommitted when this was written). Owner's requests: "beautiful, moody",
+  Makoto Shinkai's light "but realistic", liminal, nostalgic, lonely; dry roads; occlusion that is soft and barely there (the first two
+  tries read as "an artificial black line"); reflections in screen space; the real weather; far land never brighter than the sky behind it;
+  "for any online data we use, have a fail condition … and an alert on screen". Built: colours keyed to the Sun's altitude (`HOURS`), a
+  sky light probe that the haze, mist, windows and water read, `AirPass`, clouds, rain, snow, fog, wet streets and lying snow from
+  Open-Meteo (amounts are data, cloud shapes are not), lamp posts, backups for the map and the elevation, and one notice per
+  failing source with Retry. Clouds take the Sun's light off the land and hide the flare, the figures and star names. Budgets
+  re-baselined with dated notes: low 5.55 MB, medium 5.99 MB (≈ 1 % left under the 6 MB line), 72 shader programs on medium and high.
+  Not done: lightning, halos, drops hidden by walls nearer than they are.
+- 2026-12-27: another world (same branch, uncommitted when this was written). Owner's request: "it still lack that oomph feeling …
+  global illumination with indirect lighting, some environmental props too … when i open it, i want to feel like i'm in another world".
+  Plants, façades and street furniture are allowed now as decoration that fits the place. Built in two rounds: a shadow atlas, light
+  probes with many bounces (since then with the walls' own colours and the shops' light), marched clouds that shade the land, towns by
+  region, plants by climate and season, wind, a film curve, the depth-first pass and staged loading (a new place: about 2.4 s to the
+  neighbourhood, 4.7 s to the whole on an RTX 4070, no frame over 60 ms); the opening shot, tips without a veil, an interface that
+  steps back, the light of the day, chase the sunset, twelve beautiful places, weather to taste, sound. One review: 16 findings, all fixed.
+  Last pass: the fall through cloud, mist until the place is there, woods dark under snow, spring crowns that thin leaf by leaf, true
+  shores and kerbs, nothing tall within 8 m of the viewer and no lamps in lakes, hedges with ends, no curtains in the mist under a broken sky,
+  bloom without float buffers. Budgets: program counts per view (dated note). Open: never tried on a real phone, Safari or Firefox;
+  the sound was checked by measurement, not by ear; the Vietnamese of the new strings wants a native read; goldens; the graph (on hold).
+  Then the owner on the Sun in sky view: the overlay "make[s] the actual sun look like it has a dark spot". The lens flare is gone from the
+  ground (from space and at the diamond ring it stays), bright light past white gives up its hue, and no reflection outshines the Sun.
+- 2026-12-27, later: the map's gaps (after b817a86). Owner: "can we make it even more accurate, more structures, more fidelity, and also
+  improving performance further?" Measured first: within 800 m of the first visit's place in Ho Chi Minh City the map had 422 of some
+  6 300 buildings. Added: found buildings (VIDA's merge on Source Cooperative), heights seen by satellite (Google, 2.5D Temporal), the
+  map's own shops, bus stops, bins, racks … and narrow canals. Not used, and why: Overture's tiles ("Don't use these tiles in
+  production"), the public Overpass servers (all four tried failed or timed out), GlobalBuildingAtlas heights (non-commercial). Faster:
+  tile decoding ×3–5, building a site about a quarter, no cache lock on range requests, only what the street sees is drawn. An old
+  benchmark had counted two frames as one: the integrated GPU takes about 17 ms at 1280×720 on medium, not 34. Open: aerial photos
+  for roof colours and single trees (open services exist for Japan, France, Switzerland, the Netherlands and the USA). One review: 17
+  findings, all fixed. The weightiest: which found houses are taken depended on how much of the place was being built, so some ten a
+  place came or went after the first glimpse (now decided per tile: none); the heights' index missed cities filed under another cell
+  or UTM zone (some 330 files, now 720 cities of the 944 that lie where the dataset may reach; the rest it does not cover).
+- 2026-12-27, later still: a look for every weather, and a new name. Owner: "i want more art direction, so it's unmistakably ours", then for
+  each weather what it should be: fog dark and scary, rain that refracts light, winter an arctic desolation in blue ice, overcast with an
+  Unreal demo's realism, a low Sun "the most beautiful thing in the world", noon with the strong indirect light of The Garden of Words.
+  Built by five artists, merged by hand: `moods.js` weighs the weathers and grades the picture; drops bend what stands behind them; banks of
+  fog drift with the lamps in them; carved snow, rime, ice and haloes; light thrown up by sunlit ground; far cloud towers; the first look
+  goes down a street. The sky and the mist come out of small cubes, which pays for it on an integrated GPU (medium as before, high +7 %).
+  One review (logic, graphics, a critic who only looked at pictures): 24 findings, all settled. The weightiest: wet streets white wherever
+  a mirrored ray met nothing (light without the exposure), a chase after the sunset that looked away from the Sun, rain out of a blue
+  sky, snow drifts cut off in the air, a hatched pattern on far hills, a measured visibility of 0 m drawn as clear air.
+- 2026-12-27: the app is called Hereabove 3D (before: Planet Location Marker); repository and Pages address `hereabove-3d`. The UIDs of
+  calendar events keep the old name, so that calendars recognise what they have. New README (short, every picture a link to its place and
+  moment), docs/GUIDE.md and docs/DEVELOPMENT.md from the old one, a new share card. Open: real phones, Safari and Firefox untried;
+  aerial photos for roofs and trees; the knowledge graph on hold.
+- 2026-12-27, evening: rain that wets. Owner: "it's light raining, but no wet road … the droplet so slow and so thick, there should be lots of it
+  surrounding the light, very slim and very fast", and then: "a light rain won't flood the street, it will wet the street". The drops had been
+  averaged over five frames by the supersampling mean. Now they are drawn after it, a hair wide, at their real speed, most of them where a lamp
+  shows them; the picture beneath stays while the rain alone goes on (`render/rainfall.js`). How wet a street is comes from the hours before
+  (`wet`: a film that darkens, `pool`: water that stands, only in real rain). Hedges and street furniture rebuilt after a look at every one.
+- 2026-12-27, night: "review every other physical earth phenomenon, do they appear correctly as one would expect". 85 phenomena looked at by three
+  people with a physics book in their hands (`wrong` 39, `right` 29, `missing` 17), then repaired: the light of a solar eclipse falls with the
+  light that is left, the eclipsed Moon is copper, sunsets, first light on peaks rose then gold, one horizon from a mountain, the sea's slope by
+  the wind (Cox and Munk) and its whitecaps, frost, snow line and lake ice from the days before, dry seasons, meteors, a night sky measured on
+  the night map. Kept on purpose, against nature: dark fog, blue deep winter, the glare of noon.
+- 2026-12-27, night, later: five things nature has and the app did not. Owner: "yes, build all five". Thunderstorms (flashes in the cloud, bolts,
+  thunder that takes its time; never more than three flashes a second, none with reduced motion), rainbows where sunlit rain is, the aurora from
+  the ground (the globe's own curtains, seen from below), swell and surf on open shores, snow and sea ice on the globe by season (mean year,
+  `data/seasons.png`). Building a place is 10 to 25 % faster with the same bytes.
+- 2026-12-27, last: the review before the push. Owner: "make sure to review thoroughly for any bug and avenue for performance gain and implement
+  them". Three reviewers (logic, graphics, a critic) proved 33 faults; three repaired them, a skeptic each took the repairs apart and found 14 more,
+  which are repaired too. The weightiest: the first glimpse of a place stood on other ground than the whole of it, metres off on hills (a tile not
+  yet there is no longer part of the mean); a cold week froze the open Atlantic (the winter is now counted from its real days, one request more a
+  winter); quays, houses and jetties sank in Venice and calm lakes lost their mirrors (only shores where waves worth the name come are touched);
+  the old view came back when one turned during a flash; a still picture never came to rest under an aurora nobody could see. Whitecaps were hard
+  white lenses, now torn crests. New README: every scene taken again from its own link, a rainy evening added.
+  Open: phones, Safari and Firefox; thunder and surf by ear; a quay on an open shore is a steep slope, not a wall; the knowledge graph on hold.
+- 2026-12-28: walking, and a faster app. Owner: "i want to at least has googlemap-style navigation, you can click on the ground to teleport to that
+  coordinate from 1-100m away … under us will be a faint circle … something similar to google map where it morphs toward the new scene with motion
+  effect", and: "when you click teleport, it should have a 1-2s "charge"". Built in three parts: a world that stays put (everything made up hangs on
+  the map, not on the viewer: `geo/anchor.js`), what one sees (rings of light in the final pass, the glide through the old place, the change under a
+  dissolve: `render/steps.js`), and the rules (`app/step.js`). A place 50 m on is built from the tiles that are here in 1.5 to 4 s, so on a busy
+  machine the change comes a moment after one has landed. Kept on purpose: browser Back leads to where the walk began, not step by step; no
+  footsteps. Speed, on the integrated GPU at medium: streets 18 to 38 % less time a frame, dark skies half, the globe less than half (a constant
+  table that every pixel rebuilt; programs without what the weather does not have, `render/lean.js`; no resolves and copies for nobody). Opening the
+  page takes 0.6 MB less, a place link is ready in 3.3 s instead of 4.7. A first visit still waits for the street's programs before the film.
+  Walked by two testers before the push, one for the feel, one to break it: 23 findings, repaired. The weightiest: houses behind the first row lost their
+  walls while one arrived; one landed with one's face against a shop window; the grass changed after one had come to rest (the places now change over
+  on the way); a place asked for again after a failure pulled the street away from under the next step. Open: narrow lanes, where every spot is near a
+  wall; piers the map draws as houses; a real phone; the sound of a step by ear.

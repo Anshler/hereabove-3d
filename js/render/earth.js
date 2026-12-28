@@ -26,6 +26,7 @@ import { ATMO_SUN_I, ATMO_EXPOSURE } from './shaders/atmosphere.glsl.js';
 import { dayKeyFor, nightKeyFor, maskKeyFor, cloudsKeyFor, interimKeyFor, previewKeyFor } from './textures.js';
 import { groundCover } from './sky.js';
 import { createAuroraUniforms, createAuroraDriver, auroraShellFor } from './aurora.js';
+import { seasonNow } from '../geo/seasons.js';
 import { BODIES, MOON_RADIUS_ER, SUN_ANG_RADIUS_1AU_RAD, sunAngularRadius } from '../astro/bodies.js';
 
 const CLOUD_RADIUS = 1.006;
@@ -85,14 +86,15 @@ function nullStore() {
 /**
  * Creates the Earth render module.
  * @param {{tier?:object|string, invalidate?:()=>void}} rc RenderContext
- * @param {{textures?:ReturnType<import('./textures.js').createTextureStore>, reducedMotion?:boolean}} [deps]
+ * @param {{textures?:ReturnType<import('./textures.js').createTextureStore>, reducedMotion?:boolean, firstLook?:boolean}} [deps] `firstLook`: open
+ *   with the surface program that shows only what a globe at its usual distance does (shaders/earth.glsl.js FIRST_LOOK), until `complete`
  * @returns {{object3d:THREE.Group, mesh:THREE.Mesh, clouds:THREE.Mesh,
  *   apply:(snap:object)=>void, update:(fi:object)=>void, setLayers:(layers:object)=>void,
  *   setViewMode:(mode:string, skyBlend:number)=>void, setSelection:(id:string|null)=>void,
  *   setQuality:(cfg:object)=>void, setFootprint:(dirS:ArrayLike<number>|null, colorHex?:number|string, opts?:{distER?:number})=>void,
  *   setSubpoints:(on:boolean)=>void, dispose:()=>void}}
  */
-export function createEarth(rc, { textures, reducedMotion = false } = {}) {
+export function createEarth(rc, { textures, reducedMotion = false, firstLook = false } = {}) {
     const store = textures ?? nullStore();
     const isReady = (key) => (store.isReady ? store.isReady(key) : false);
     const invalidate = () => { try { rc?.invalidate?.(); } catch { /* never let a redraw request throw */ } };
@@ -149,19 +151,25 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
         uMapN: { value: new THREE.Vector3(0, 0, 1) },
         uMapLift: { value: 0 },
         uMapClip: { value: 1 / 48 },
+        uSeason: { value: store.get('seasons') },
+        uYear: { value: new THREE.Vector4() },
+        uSeasonK: { value: 0 },
     };
     // The face-on aurora (shaders/aurora.glsl.js), shared with the cloud shell.
     const aur = createAuroraUniforms();
     Object.assign(u, aur);
     const aurora = createAuroraDriver(aur, { reducedMotion });
 
-    const material = new THREE.ShaderMaterial({
+    const surface = (more) => new THREE.ShaderMaterial({
         name: 'earth-surface',
         uniforms: u,
         vertexShader: EARTH_SHADER.vertex,
         fragmentShader: EARTH_SHADER.fragment,
-        defines: definesFor(cfg),
+        defines: { ...definesFor(cfg), ...more },
     });
+    /** Still the first look's program? */
+    let first = firstLook === true;
+    let material = surface(first ? { FIRST_LOOK: '' } : null);
 
     // The clouds draw over the sky-view ground, so they fade with its cover (groundCover), not
     // with the sky blend: gone before the camera descends through their shell.
@@ -362,6 +370,13 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
 
     bindTier();
     refreshVisibility();
+    // Snow and sea ice (geo/seasons.js) come with their map, after the first pictures.
+    let snowing = NaN;
+    const offSeason = store.onReady('seasons', (tex) => {
+        u.uSeason.value = tex;
+        if (reducedMotion) u.uSeasonK.value = 1; else snowing = -1;
+        invalidate();
+    });
 
     // ---- RenderModule -------------------------------------------------------
     return {
@@ -411,6 +426,7 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
                 }
             }
             if (Number.isFinite(snap.tMs)) {
+                seasonNow(snap.tMs, u.uYear.value);
                 const laps = (snap.tMs - CLOUD_DRIFT_EPOCH_MS) / CLOUD_DRIFT_PERIOD_MS;
                 u.uCloudShift.value = laps - Math.floor(laps);
             }
@@ -423,6 +439,11 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
             const now = Number.isFinite(fi?.timeS) ? fi.timeS : 0;
             sharpen(PREV.day, now);
             sharpen(PREV.night, now);
+            if (snowing) {
+                if (snowing < 0 || first) snowing = now;     // (the first look shows no snow: it fades in once the whole program is there)
+                const k = u.uSeasonK.value = Math.min(1, Math.max(0, (now - snowing) * 1000 / SHARPEN_MS));
+                if (k < 1) invalidate(); else snowing = NaN;
+            }
             const sb = Math.min(1, Math.max(0, fi?.skyBlend ?? 0));
             if (sb !== skyBlend) {
                 skyBlend = sb;
@@ -488,6 +509,7 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
             if (Object.keys(d0).join() !== Object.keys(d1).join()) {
                 material.defines = d1;
                 material.needsUpdate = true;
+                first = false;
             }
             const c0 = cloudDefinesFor(prev), c1 = cloudDefinesFor(cfg);
             if (Object.keys(c0).join() !== Object.keys(c1).join()) {
@@ -495,6 +517,22 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
                 cloudMaterial.needsUpdate = true;
             }
             bindTier();
+            invalidate();
+        },
+
+        /**
+         * Puts the whole surface program in the place of the first look's, once `link` (rc.compile `only`) has it ready. Nothing
+         * changes in the picture; from then on it can show the map, the seasons, the way down.
+         * @param {(only:{root:THREE.Object3D})=>Promise<void>} link
+         */
+        async complete(link) {
+            if (!first) return;
+            const whole = surface(null);
+            await link({ root: new THREE.Mesh(mesh.geometry, whole) });
+            if (!first) { whole.dispose(); return; }         // (a tier switch has done it meanwhile)
+            first = false;
+            material.dispose();
+            mesh.material = material = whole;
             invalidate();
         },
 
@@ -519,6 +557,7 @@ export function createEarth(rc, { textures, reducedMotion = false } = {}) {
 
         dispose() {
             for (const p of Object.values(PREV)) { if (p.off) p.off(); p.off = null; }
+            offSeason?.();
             for (const k of Object.keys(pending)) { if (pending[k]) pending[k](); pending[k] = null; }
             for (const k of Object.keys(pendingInterim)) { if (pendingInterim[k]) pendingInterim[k](); pendingInterim[k] = null; }
             mesh.geometry.dispose();

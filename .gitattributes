@@ -1,3 +1,7 @@
+# Text files are LF in the working tree on every platform: the size budgets count bytes, and the
+# repo tests compare generated files (index.html's preload lists, ci.yml) byte for byte.
+* text=auto eol=lf
+
 # Vendored files and generated data must stay byte-identical to their pinned sha256
 # (vendor/VENDOR.json) and to the build-script output (CI freshness check).
 vendor/** -text

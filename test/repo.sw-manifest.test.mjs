@@ -1,7 +1,7 @@
 // The service worker's deploy-time version (sw-atomic-updates-offline-ci): scripts/stage-site.mjs
 // writes sw-manifest.json and stamps its version into the staged sw.js; the repo's sw.js stays the
 // dev worker (its VERSION is js/version.js's: test/repo.assets.test.mjs).
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,7 +14,10 @@ import { bootModules } from '../scripts/lib/modgraph.mjs';
 import { ASSETS } from '../js/core/texture-plan.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const tmpDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pc-swm-'));
+/** Every folder made here goes when the file's tests are over. */
+const made = [];
+const tmpDir = () => { made.push(fs.mkdtempSync(path.join(os.tmpdir(), 'pc-swm-'))); return made.at(-1); };
+after(() => { for (const d of made) fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
 const write = (dir, rel, text) => {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     fs.writeFileSync(path.join(dir, rel), text);

@@ -38,6 +38,7 @@ const ERRORS = Object.freeze({
     unsupported: N_('This browser can’t record video. Chrome, Edge, Firefox 130+ and Safari 16.4+ can.'),
     'no-3d': N_('Videos need the 3D view.'),
     busy: N_('A recording is already running.'),
+    'no-parts': N_("This part of the app couldn't load."),
     'no-night': N_('The Sun doesn’t set far enough here for star trails.'),
     'no-path': N_('The eclipse path could not be computed.'),
     cancelled: N_('Recording cancelled.'),

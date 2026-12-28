@@ -1,5 +1,6 @@
 /**
- * Explore tab (UI-REDESIGN §4.10): guided tours (actions.startTour), the sky you were born under
+ * Explore tab (UI-REDESIGN §4.10): the light that falls somewhere right now (actions.chaseLight), beautiful places
+ * (core/places.js, each under a sky painted for its Sun), guided tours (actions.startTour), the sky you were born under
  * (astro/sky-caption.js), Moments and Famous comets (core/moments.js hash links; a few, then 'Show
  * all'), a second place (actions.compareWith) and Mars (the search's Mars mode). Tours and Mars need
  * the 3D view. A moment or 'Show my sky' lowers the phone sheet, so the sky shows.
@@ -9,6 +10,9 @@
 
 import { TOURS } from '../core/tour-catalog.js';
 import { MOMENTS, FAMOUS_COMETS } from '../core/moments.js';
+import { PLACES } from '../core/places.js';
+import { sunAlt } from '../astro/light.js';
+import { skyCss, outline } from './sky-picture.js';
 import { skyCaption } from '../astro/sky-caption.js';
 import { h, on, setText } from './dom.js';
 import { icon } from './icons.js';
@@ -28,6 +32,18 @@ export function mountExplore(root, ctx) {
         if (u.sheet !== 'peek') store.set({ ui: { ...u, sheet: 'peek' } }, 'explore');
     };
     const group = (title, ...kids) => h('div', { class: 'group' }, h('h3', { class: 'group-title' }, title), ...kids);
+
+    // The light right now, and places worth standing at.
+    const sunBtn = (rising, title, detail) => h('button', { class: 'tour-card', type: 'button', onClick: () => { lower(); ui.act('chaseLight', { rising }); } },
+        h('span', { class: 'tour-card__title' }, icon(rising ? 'rise' : 'set', { size: 16 }), title), h('span', { class: 'tour-card__blurb' }, detail));
+    const chase = group(t('Chase the light'), h('div', { class: 'tours' },
+        sunBtn(false, t('Where is the Sun setting now?'), t('Stand in a city as the day ends there, live')), sunBtn(true, t('Where is the Sun rising now?'), t('Stand in a city as the day begins there, live'))));
+    const spots = group(t('Beautiful places'), h('div', { class: 'spots', role: 'list', 'aria-label': t('Beautiful places') }, PLACES.map((p) => {
+        const alt = sunAlt(Date.parse(p.t), p.lat, p.lon);
+        const pic = h('span', { class: 'pic', 'aria-hidden': 'true', style: `background:${skyCss(alt)}` }, outline(p.shape, alt));
+        return h('div', { role: 'listitem' }, h('button', { class: 'spot', type: 'button', 'data-spot': p.id, onClick: () => { lower(); ui.act('openPlace', p.id); } },
+            pic, h('span', { class: 'spot__title' }, t(p.title)), h('span', { class: 'spot__place' }, t(p.place)), h('span', { class: 'spot__when' }, t(p.when))));
+    })));
 
     const tourBtns = TOURS.map((tour) => h('button', {
         class: 'tour-card', type: 'button', 'data-tour': tour.id, 'aria-pressed': 'false',
@@ -83,7 +99,7 @@ export function mountExplore(root, ctx) {
         else store.set({ ui: { ...s.ui, palette: 'mars' } });
     }));
 
-    root.append(tours, group(t('The sky you were born under'), h('p', { class: 'note' }, t('Your birthday, seen from where you are now.')), bornForm),
+    root.append(chase, spots, tours, group(t('The sky you were born under'), h('p', { class: 'note' }, t('Your birthday, seen from where you are now.')), bornForm),
         history(t('Moments in history'), MOMENTS, 4, t('Show all {n} moments', { n: MOMENTS.length }), 'moments'),
         history(t('Famous comets'), FAMOUS_COMETS, 3, t('Show all {n} comets', { n: FAMOUS_COMETS.length }), 'moments moments--comets'),
         group(t('Other places'), h('div', { class: 'tours' }, two.el, mars.el), twoOn),
@@ -132,7 +148,7 @@ export function mountExplore(root, ctx) {
         const s = store.get();
         const gl = s.status?.webgl !== false;
         // startTour and standOnMars need the 3D view.
-        tours.hidden = mars.el.hidden = !gl;
+        chase.hidden = spots.hidden = tours.hidden = mars.el.hidden = !gl;
         setText(two.d, gl ? t('A second pin and its beams, compared in Up now') : t('The sky from a second place, compared in Up now'));
         const o2 = s.observer2, onMars = s.host?.id === 'mars';
         two.el.hidden = onMars;

@@ -104,7 +104,14 @@ void main() {
     vec2 st = vec2(uv.x - uCloudShift, uv.y);
     vec2 csz = vec2(textureSize(uClouds, 0));
     vec2 cdx = dFdx(st) * csz, cdy = dFdy(st) * csz;
+    // The aurora above the deck (the surface adds the same term, so it is unchanged by cover).
+    vec3 aurora = auroraFace(Ng, V, L);
+    if (mapClipped()) discard;
+    gl_FragColor = vec4(0.0);
+    // (Clear sky, a third of the globe, goes without the rest: nothing of it would show. No derivatives in here, or it could not. And the condition asks
+    // for the lod, always true: NVIDIA takes derivatives that only a branch needs inside it, where a neighbour that skips it has none: bites out of the clouds' edges.)
     float lod = 0.5 * log2(max(max(dot(cdx, cdx), dot(cdy, cdy)), 1e-8));
+    if (cloud > 0.0 && lod < 40.0) {
     float polar = 1.0 - smoothstep(0.84, 0.95, abs(uv.y - 0.5) * 2.0);
 
     // Tangent frame (world), robust at the poles.
@@ -217,8 +224,7 @@ void main() {
         col = mix(col * Tv + Si * sunVis, col, uMapK);
     }
 
-    // The aurora above the deck (the surface adds the same term, so it is unchanged by cover).
-    col += auroraFace(Ng, V, L);
+    col += aurora;
 
     // Thicker along slant paths (capped: the deck is thin).
     float a = clamp(dens * 0.95, 0.0, 0.98);
@@ -231,8 +237,8 @@ void main() {
     float b = dot(cameraPosition, rd);
     a *= b < 0.0 ? mix(1.0 - smoothstep(0.9985, 1.003, miss), 1.0, uMapK) : 1.0;   // no limb on the map
 
-    if (mapClipped()) discard;
     gl_FragColor = vec4(col, a * uFade);
+    }
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 }

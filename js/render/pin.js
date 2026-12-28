@@ -527,7 +527,7 @@ export function createPin(rc, deps = {}) {
     }
 
     function updateVisibility() {
-        const orbitK = 1 - smoothstep(0.0, 0.4, skyBlend);
+        const orbitK = 1 - smoothstep(0.0, 0.2, skyBlend);
         group.visible = orbitK > 0.001 && present;
         body.visible = !primed;
         ripple.visible = !primed || anim !== null;

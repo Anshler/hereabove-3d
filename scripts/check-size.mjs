@@ -2,13 +2,13 @@
 // Transfer-size budgets (SPEC §E.6), enforced in CI:  node scripts/check-size.mjs [--json]
 //
 // Per quality tier, the initial download is: the page shell (index.html, CSS, manifest),
-// the ES-module graph actually reachable from index.html (crawled through the importmap,
-// incl. the astro worker), the data files and that tier's textures (same selection rules
+// the ES modules a boot runs (index.html's own lists, the astro worker's graph and what comes by
+// itself soon after: openingModules), the data files and that tier's textures (same selection rules
 // as keysForTier in js/core/texture-plan.js, driven by TIERS from js/core/quality.js).
 // Raw bytes on disk are budgeted (1 MB = 10⁶ B); gzip "wire" sizes are informational
 // (GitHub Pages compresses JS/CSS/JSON/SVG/HTML).
 //
-//   low ≤ 5.2 MB · medium ≤ 5.975 MB · high ≤ 8 MB · staged site ≤ 32 MB
+//   low ≤ 4.93 MB · medium ≤ 5.45 MB · high ≤ 8 MB · staged site ≤ 32 MB
 //   (Phase 6 historic-skies, Halley and the spacecraft add ≈ 140 KB of shared JS: the extras
 //   selection model, Julian calendar, guest stars, comets and craft, raised by that plus 5 %.)
 //   SPEC §E.6 set 3.0 / 3.6 / 4.8 MB from an estimate of ≈ 1.35 MB of JavaScript. The shipped,
@@ -30,7 +30,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parseHtml, pageEntries, pageModules } from './lib/modgraph.mjs';
+import { parseHtml, pageEntries, pageModules, bootModules, crawlModules } from './lib/modgraph.mjs';
 import { siteFiles } from './stage-site.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -77,7 +77,49 @@ const MB = 1e6, KB = 1e3;
 // 5.83 MB, budgets + ~2.5 % (low and medium stay under 6 MB).
 // Re-measured 2026-11-05 after the UI redesign, the Vietnamese interface and the Phase 7 review fixes: low 5.16 /
 // medium 5.92 MB, so medium has ≈ 0.9 % headroom left: the next feature that adds shared JS or CSS re-baselines first.
-export const TIER_BUDGETS = { low: 5200 * KB, medium: 5975 * KB, high: 8 * MB };
+// 2026-12-26: the real surroundings in the sky view (geo/scenery.js, mvt.js, its worker, render/scenery.js and GLSL, the
+// eye-height control; ≈ 75 KB of JS, most of it loaded only when the sky view opens) and the visibility rules (≈ 13 KB)
+// raise low by 150 KB. Medium drops by 75 KB: its 4096 day and city-lights maps as WebP gave back 246 KB. The map tiles themselves come from
+// other hosts, only in the sky view, and are not counted.
+// Later the same day: the real weather (geo/weather.js, render/weather.js and its GLSL, ui/weather.js) and the
+// screen-space air (render/air.js), ≈ 60 KB, nearly all of it loaded only with the sky view: measured low 5.41 /
+// medium 5.92 MB. Low gets + ~2.5 %; medium keeps its 6 MB line, so ≈ 1 % is left there.
+// 2026-12-27: the living surroundings (geo/town.js, geo/flora.js, their render modules and GLSL, sunshadow.js,
+// irradiance.js) are ≈ 330 KB of source, ≈ 115 KB gzipped, and a visit that never steps down into the sky view needs none
+// of it at once. So the tiers count what opening the page takes, and what the sky view adds has a line and a budget of
+// its own (SKY_ENTRIES: these modules and all that only they lead to; an idle globe fetches them ahead). Together medium
+// is over the owner's 6 MB line, opening it is not: both numbers are printed, so nobody has to take that on trust.
+// 2026-12-27, later: the owner asked for a look of its own for every weather (rain that bends the light, dark fog, an arctic
+// winter, a painted noon). To keep opening the page under 6 MB the clouds and the rain (render/weather.js, cloudscape.js and
+// their GLSL, ≈ 90 KB) no longer load with it but with the sky view: its line goes from 480 to 640 KB, of which 90 only moved
+// (≈ 218 KB gzipped with all of it: noon, low sun, overcast, rain, fog and winter).
+// The same day: rain that falls drop by drop and wets what it falls on (render/rainfall.js, the wet street in scenery.glsl.js),
+// ≈ 25 KB raw, 9 KB gzipped: 660 KB.
+// The same day, last: thunderstorms and rainbows (render/storm.js, bow.glsl.js, ≈ 41 KB), the aurora over the land (render/aurora-sky.js,
+// ≈ 36 KB) and breaking waves (geo/surf.js, waves.js, render/sea.js, ≈ 62 KB), asked for by the owner: measured 801 KB, ≈ 286 KB
+// gzipped, budget + ~2.5 %. The waves load with the first open shore only.
+// 2026-12-27, after the review: which shores are open at all, a mirror that draws lights out long, rain on water, a winter counted from its real
+// days: measured 844 KB (≈ 301 KB gzipped), budget 865 KB.
+// The same day, opening the page faster: what a globe just opened does not show (the orrery, satellites, the ruler, meteors and nine
+// more render modules, the pass for the street's air), the tabs but Up now, the dialogs, the Eclipse Companion and the picture path
+// come in idle moments once the app stands, or with their first use, and the event search left the main thread. The lists in
+// index.html went from 4128 to 3493 KB. So the tiers now count what opening the page takes, and no longer the tours, the recorder,
+// Mars and all else that a click brings; that has a line and a budget of its own (LATER_BUDGET), so nothing hides by becoming lazy: of
+// the 618 KB in it 152 were on demand already. Low goes from 5550 to 4930 KB and medium from 5990 to 5450: measured (4.80 and 5.31
+// MB) + ~2 % and 25 KB for the next feature. The sky view's line took over 86 KB that were counted with the page (air.js and its chunks,
+// sky-cube.js, scenery-source.js, pmtiles.js, cog.js): 929 KB, none of it new, budget + ~2.5 %.
+// 2026-12-28: steps from place to place, asked for by the owner: what makes one place agree with the next and says where one can stand (geo/anchor.js, open-ground.js, stepping.js, tile-store.js)
+// and leaner programs (render/lean.js) had already taken the line to 988 KB; the rings, the way there and the change-over (render/steps.js, shaders/step.glsl.js, a place as one object in scenery.js)
+// add 71 KB, some 24 of them gzipped: measured 1059 KB, budget + ~2 %. Opening the page takes 10 KB more (where the eye is, the last pass).
+// The rules of a step (app/step.js: when one goes, the pointer, the words, who one is afterwards) add 18 KB, 7 of them gzipped: measured 1077 KB, budget 1100.
+export const TIER_BUDGETS = { low: 4930 * KB, medium: 5450 * KB, high: 8 * MB };
+export const SKY_ENTRIES = ['js/render/scenery.js', 'js/render/weather.js', 'js/render/aurora-sky.js', 'js/geo/weather.js', 'js/audio/soundscape.js',
+    'js/render/sky-cube.js', 'js/geo/scenery-source.js', 'js/render/steps.js', 'js/app/step.js'];
+export const SKY_BUDGET = 1100 * KB;
+/** What a visit fetches by itself soon after the start, besides the boot's own lists. */
+export const SOON_ENTRIES = ['js/app/sw-client.js', 'js/astro/satellites.js'];
+/** What comes later, all of it together. */
+export const LATER_BUDGET = 650 * KB;
 /** Tiers that are measured and printed but have no budget (max: a deliberate, manual choice). */
 export const INFO_TIERS = ['max'];
 // The max tier's 8192 px maps (≈ 15.2 MB) ship with the site; 32 MB keeps headroom (Pages allows 1 GB).
@@ -92,6 +134,11 @@ export const FILE_BUDGETS = {
     'data/tle.json': 4 * KB,
     // The deep-sky showpieces (scripts/build-dso.mjs; fetched after boot, precached by sw.js).
     'data/dso.json': 16 * KB,
+    // How long snow and sea ice lie (scripts/build-seasons.mjs; fetched after boot, precached by sw.js).
+    'data/seasons.png': 40 * KB,
+    // Which files hold the building heights of the cities the app knows (scripts/build-heights-index.mjs; fetched in sky view where there are such heights; about 38 KB gzip).
+    'data/heights.json': 96 * KB,
+    'data/footprints-head.bin': 17 * KB,
     // Star designations and parallaxes (scripts/build-sky.mjs; fetched on the first star selection, precached).
     'data/starinfo.json': 160 * KB,
     // The max tier's deeper stars (scripts/build-stars.mjs; fetched on max only, outside every tier budget).
@@ -116,8 +163,8 @@ export const FILE_BUDGETS = {
 /** SPEC §C.5 ASSETS, used only if js/render/textures.js cannot be read. */
 const FALLBACK_ASSETS = {
     dayPreview: 'assets/textures/earth_day_preview.webp', nightPreview: 'assets/textures/earth_night_preview.webp',
-    day4k: 'assets/textures/earth_day_4096.jpg', day2k: 'assets/textures/earth_day_2048.webp',
-    night4k: 'assets/textures/earth_night_4096.jpg', night2k: 'assets/textures/earth_night_2048.webp',
+    day4k: 'assets/textures/earth_day_4096.webp', day2k: 'assets/textures/earth_day_2048.webp',
+    night4k: 'assets/textures/earth_night_4096.webp', night2k: 'assets/textures/earth_night_2048.webp',
     roughness2k: 'assets/textures/earth_roughness_2048.webp', clouds2k: 'assets/textures/earth_clouds_2048.webp',
     brc4k: 'assets/textures/earth_bump_roughness_clouds_4096.jpg', moon: 'assets/textures/moon_1024.jpg',
     milkyway: 'data/milkyway.png',
@@ -191,6 +238,13 @@ export function tierTextureKeys(cfg) {
     return keys;
 }
 
+/** The modules a boot runs: index.html's preload lists, the astro worker's graph, and SOON_ENTRIES with what they import. */
+function openingModules(importMap) {
+    const { core, view3d } = bootModules(ROOT);
+    const worker = crawlModules(ROOT, [{ path: 'js/astro/worker.js', context: 'worker' }], importMap).modules;
+    return new Set([...core, ...view3d, ...worker, ...crawlModules(ROOT, SOON_ENTRIES.map((path) => ({ path })), importMap).modules]);
+}
+
 /** The page shell and module graph; falls back to "all of js/ + vendor JS" without a v2 index.html. */
 export function shellAndModules() {
     const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
@@ -204,11 +258,14 @@ export function shellAndModules() {
     }
     const { entries } = pageEntries(doc);
     if (entries.length && entries.every((e) => size(e.path) !== null)) {
-        const g = pageModules(ROOT);
-        return { shell, modules: g.modules, mode: 'module graph from index.html', missing: g.missing, external: g.external };
+        const all = pageModules(ROOT), g = pageModules(ROOT, SKY_ENTRIES), opening = openingModules(doc.importMap);
+        return {
+            shell, modules: g.modules.filter((m) => opening.has(m)), later: g.modules.filter((m) => !opening.has(m)), sky: all.modules.filter((m) => !g.modules.includes(m)),
+            mode: 'what opening index.html runs', missing: all.missing, external: all.external,
+        };
     }
     const all = siteFiles(ROOT).filter((f) => /\.m?js$/.test(f) && (f.startsWith('js/') || f.startsWith('vendor/')));
-    return { shell, modules: all, mode: 'approximate: all js/ + vendor JS (index.html has no local module entry yet)', missing: [], external: [] };
+    return { shell, modules: all, later: [], sky: [], mode: 'approximate: all js/ + vendor JS (index.html has no local module entry yet)', missing: [], external: [] };
 }
 
 const fmt = (b) => (b >= MB ? `${(b / MB).toFixed(2)} MB` : `${(b / KB).toFixed(0)} KB`);
@@ -217,7 +274,7 @@ async function main() {
     const problems = [];
     const { assets, source: assetSource } = readAssets();
     const { tiers, source: tierSource } = await readTiers();
-    const { shell, modules, mode, missing, external } = shellAndModules();
+    const { shell, modules, later, sky, mode, missing, external } = shellAndModules();
     for (const m of missing) problems.push(`module graph: missing ${m.path} (imported by ${m.from})`);
     if (external.length) {
         console.warn(`warning: ${external.length} module(s) load from the network and are not counted `
@@ -244,6 +301,12 @@ async function main() {
         if (budget !== null && raw > budget) problems.push(`${name} tier: ${fmt(raw)} > budget ${fmt(budget)}`);
     }
 
+    const skyBytes = sum(sky);
+    if (skyBytes > SKY_BUDGET) problems.push(`sky view: ${fmt(skyBytes)} > budget ${fmt(SKY_BUDGET)}`);
+
+    const laterBytes = sum(later);
+    if (laterBytes > LATER_BUDGET) problems.push(`later: ${fmt(laterBytes)} > budget ${fmt(LATER_BUDGET)}`);
+
     const staged = siteFiles(ROOT);
     const stagedBytes = sum(staged);
     if (stagedBytes > STAGING_BUDGET) problems.push(`staged site: ${fmt(stagedBytes)} > ${fmt(STAGING_BUDGET)}`);
@@ -255,7 +318,7 @@ async function main() {
     }
 
     if (process.argv.includes('--json')) {
-        console.log(JSON.stringify({ ok: !problems.length, mode, tiers: rows, staged: { files: staged.length, bytes: stagedBytes },
+        console.log(JSON.stringify({ ok: !problems.length, mode, tiers: rows, sky: { modules: sky, bytes: skyBytes, budget: SKY_BUDGET }, later: { modules: later, bytes: laterBytes, budget: LATER_BUDGET }, staged: { files: staged.length, bytes: stagedBytes },
             files: fileRows, problems }, null, 2));
     } else {
         console.log(`JS: ${modules.length} modules (${mode}); shell ${shell.join(', ')}`);
@@ -267,6 +330,9 @@ async function main() {
             console.log(`  ${verdict}  ${r.name.padEnd(6)} ${fmt(r.raw).padStart(9)} raw / ${limit}`
                 + `   ≈ ${fmt(r.gz)} wire   [${r.keys.join(', ')}]`);
         }
+        const medium = rows.find((r) => r.name === 'medium');
+        console.log(`  ${skyBytes <= SKY_BUDGET ? 'ok  ' : 'FAIL'}  sky view adds ${fmt(skyBytes)} raw / ${fmt(SKY_BUDGET)}   ≈ ${fmt(sumWire(sky))} wire, ${sky.length} modules (medium with it: ${fmt((medium?.raw ?? 0) + skyBytes)})`);
+        console.log(`  ${laterBytes <= LATER_BUDGET ? 'ok  ' : 'FAIL'}  later adds ${fmt(laterBytes)} raw / ${fmt(LATER_BUDGET)}   ≈ ${fmt(sumWire(later))} wire, ${later.length} modules (in idle moments or with a click; medium with it: ${fmt((medium?.raw ?? 0) + laterBytes)})`);
         console.log(`  ${stagedBytes <= STAGING_BUDGET ? 'ok  ' : 'FAIL'}  staged ${fmt(stagedBytes).padStart(9)} / ${fmt(STAGING_BUDGET)} (${staged.length} files)`);
         for (const r of fileRows) {
             if (r.s === null) continue;

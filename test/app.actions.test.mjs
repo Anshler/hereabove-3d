@@ -6,8 +6,9 @@ import {
     telescopeFov, TELESCOPE_FOV_MIN, normalizeObserver,
 } from '../js/app/actions.js';
 import { createSnapshot, computeSnapshot } from '../js/astro/snapshot.js';
-import { localSolarEclipseAt, upcomingEvents } from '../js/astro/events.js';
-import { createStore } from '../js/core/store.js';
+import { upcomingEvents } from '../js/astro/events.js';
+import { localSolarEclipseAt } from '../js/astro/local-eclipse.js';
+import { createStore, isGuessedPlace } from '../js/core/store.js';
 import { distanceKm } from '../js/geo/coords.js';
 
 const LUXOR = { latDeg: 25.7, lonDeg: 32.6, elevM: 0, tz: 'Africa/Cairo', name: 'Luxor', country: 'Egypt', source: 'url' };
@@ -194,7 +195,7 @@ test('standInPath moves the observer onto the centre line and frames the eclipse
     assert.equal(store.get().observer, before);
 });
 
-test('telescopeFov: Jupiter with all four moons, the Moon whole, small planets at the 0.2° floor; portrait fits the width', () => {
+test('telescopeFov: Jupiter with all four moons, the Moon whole, small planets a sixth of the view, never under the floor; portrait fits the width', () => {
     const s = createSnapshot();
     computeSnapshot(Date.parse('2026-11-04T03:00:00Z'), { latDeg: 48.85, lonDeg: 2.35, elevM: 0 }, s);
     const jup = s.bodies[5];
@@ -211,7 +212,9 @@ test('telescopeFov: Jupiter with all four moons, the Moon whole, small planets a
     assert.ok(telescopeFov('jupiter', s, 0.5) > fov * 1.9, 'portrait: the width decides');
     const moon = telescopeFov('moon', s);
     assert.ok(moon > s.bodies[1].angDiamArcsec / 3600 && moon < 1, `the Moon ${moon}`);
-    assert.equal(telescopeFov('mars', s), TELESCOPE_FOV_MIN);
+    const venus = telescopeFov('venus', s);
+    assert.ok(Math.abs(venus / (s.bodies[3].angDiamArcsec / 3600) - 6) < 1e-9 && venus > TELESCOPE_FOV_MIN, `Venus ${venus}`);
+    assert.equal(telescopeFov('neptune', s), TELESCOPE_FOV_MIN);
     assert.equal(telescopeFov('pluto', s), null);
 });
 
@@ -316,11 +319,11 @@ test('copyDiagnostics: the report as JSON on the clipboard, and the text either 
 
 test('shareUrl({event}): a link to the event\'s sky, paused where a jump lands, its selection and view, no camera or intro', async () => {
     const { parseHash } = await import('../js/core/url-state.js');
-    const { store, actions } = makeActions({ win: { location: { origin: 'https://example.test', pathname: '/planet-location-marker/', search: '' } } });
+    const { store, actions } = makeActions({ win: { location: { origin: 'https://example.test', pathname: '/hereabove-3d/', search: '' } } });
     store.set({ selection: 'mars', host: { id: 'mars', latDeg: 0, lonDeg: 0 } });
     const ev = localSolarEclipseAt(LUXOR, Date.parse('2027-08-02T10:05:00Z'));
     const url = actions.shareUrl({ event: ev });
-    assert.ok(url.startsWith('https://example.test/planet-location-marker/#'), url);
+    assert.ok(url.startsWith('https://example.test/hereabove-3d/#'), url);
     const h = parseHash(url.slice(url.indexOf('#')));
     assert.equal(h.tMs, Math.round((ev.c2Ms - 20e3) / 1000) * 1000, 'the jump\'s landing: 20 s before second contact');
     assert.equal(h.playing, false);
@@ -440,4 +443,43 @@ test('normalizeObserver: a link\'s cc= before the city index is in gives no coun
     const late = { countryName: (cc) => (cc === 'VN' ? 'Vietnam' : cc), nearest: () => null };
     assert.equal(normalizeObserver(hanoi, { cities: late }).country, 'Vietnam');
     assert.equal(normalizeObserver({ ...hanoi, country: 'Viet Nam' }, { cities: late }).country, 'Viet Nam', 'a given name is kept');
+});
+
+test('choosing the very place the app guessed settles it: saved, and no longer a guess', () => {
+    const saved = {};
+    const guess = { latDeg: 21.0285, lonDeg: 105.8542, elevM: 0, tz: 'Asia/Ho_Chi_Minh', name: 'Hanoi', country: 'Vietnam', tzApprox: false, source: 'tzguess' };
+    const store = createStore({ observer: guess, status: { webgl: false } });
+    const actions = createActions({
+        store, clock: { pause() {}, setTime() {} }, bus: { emit() {} }, render: {},
+        prefs: { load: (_k, d) => d, save(k, v) { saved[k] = v; }, remove() {} },
+    });
+    assert.equal(isGuessedPlace(store.get().observer), true);
+    actions.setObserver({ ...guess, source: 'saved' });
+    assert.equal(store.get().observer.source, 'tzguess', 'only a choice settles it');
+    actions.setObserver({ ...guess, source: 'city' });
+    assert.equal(store.get().observer.source, 'city');
+    assert.equal(isGuessedPlace(store.get().observer), false);
+    assert.equal(saved.observer.name, 'Hanoi');
+    const before = store.get().observer;
+    actions.setObserver({ ...guess, source: 'geo' });
+    assert.equal(store.get().observer, before, 'the same spot again changes nothing');
+});
+
+test('the very spot (observer.spot): a link or a saved place keeps it, the next place does not, Undo gives it back', () => {
+    const kept = { latDeg: 21.028635, lonDeg: 105.854212, elevM: 0, name: 'Hanoi', country: 'Vietnam', tz: 'Asia/Ho_Chi_Minh', source: 'saved' };
+    assert.equal(normalizeObserver({ ...kept, spot: true, from: { latDeg: 1, lonDeg: 1 } }).spot, true);
+    assert.ok(!('from' in normalizeObserver({ ...kept, spot: true, from: { latDeg: 1, lonDeg: 1 } })), 'after a reload the walk begins where he stands');
+    assert.ok(!('spot' in normalizeObserver({ ...kept, spot: 1 })) && !('spot' in normalizeObserver(kept)));
+    const store = createStore({ observer: kept });
+    const actions = createActions({ store, bus: { emit() {}, on() {} }, clock: {}, prefs: { load: () => [], save() {}, remove() {} }, render: {}, win: null, doc: null, nav: null });
+    actions.setObserver({ ...kept, spot: true, source: 'url' });
+    assert.equal(store.get().observer.spot, true, 'the same coordinates, but exactly there');
+    const from = store.get().observer;
+    store.set({ observer: { latDeg: 21.0288, from } }, 'step');
+    actions.setObserver({ latDeg: 10, lonDeg: 20, name: 'A', country: 'B', tz: 'UTC', source: 'click' }, { undoable: true });
+    assert.deepEqual([store.get().observer.spot, store.get().observer.from], [false, null]);
+    actions.undoObserver();
+    assert.deepEqual([store.get().observer.latDeg, store.get().observer.spot, store.get().observer.from], [21.0288, true, from]);
+    // Nobody there to walk (text mode, no street): the actions say so and do nothing.
+    assert.deepEqual([actions.walkAhead(), actions.stayHere()], [null, false]);
 });

@@ -4,8 +4,8 @@
  *
  *   stack ← max(stack, scene)        (only when `add` is true: a gated frame is shown, not kept;
  *                                     `brightOnly`: after the first frame, only HDR highlights)
- *   scene ← stack                    (the composer's single scene target, so bloom and the final
- *                                     pass see the stacked image)
+ *
+ * The passes after it (`composer`, postfx.js) go on reading the stack itself, so bloom and the final pass see the stacked image.
  *
  * Two RGBA16F targets (8-bit without half-float rendering) at the drawing-buffer size ping-pong,
  * so a frame reads the committed stack and writes the next one. They are allocated when the pass is
@@ -40,7 +40,7 @@ void main() {
 }
 `;
 
-// Both fragments write a render target, where three compiles the tone-mapping and colour-space
+// It writes a render target, where three compiles the tone-mapping and colour-space
 // chunks as no-ops; they are included for the project's shader rule.
 const STACK_FRAG = /* glsl */ `
 ${FINITE_CHUNK}
@@ -64,16 +64,6 @@ void main() {
 }
 `;
 
-const COPY_FRAG = /* glsl */ `
-uniform sampler2D tStack;
-varying vec2 vUv;
-void main() {
-    gl_FragColor = vec4(texture2D(tStack, vUv).rgb, 1.0);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-}
-`;
-
 function makeMaterial(name, fragmentShader, uniforms) {
     return new THREE.ShaderMaterial({
         name, uniforms, vertexShader: VERT, fragmentShader, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
@@ -86,6 +76,8 @@ export class AccumPass extends Pass {
         super();
         this.needsSwap = false;
         this.type = type;
+        /** @type {{readBuffer:THREE.WebGLRenderTarget}|null} */
+        this.composer = null;
         /** False shows the frame (max with the stack) without keeping it: the gate (daylight). */
         this.add = true;
         /**
@@ -106,13 +98,11 @@ export class AccumPass extends Pass {
         this._stackMat = makeMaterial('accum.stack', STACK_FRAG, {
             tScene: { value: null }, tStack: { value: null }, uFresh: { value: 1 }, uBright: { value: 0 },
         });
-        this._copyMat = makeMaterial('accum.copy', COPY_FRAG, { tStack: { value: null } });
         this._stackQuad = new FullScreenQuad(this._stackMat);
-        this._copyQuad = new FullScreenQuad(this._copyMat);
     }
 
-    /** Its materials, both drawn into targets (render/context.js compile). */
-    get materials() { return [this._stackMat, this._copyMat]; }
+    /** Its material, drawn into a target (render/context.js compile). */
+    get materials() { return [this._stackMat]; }
 
     /** Starts a fresh stack: the next frame shows the scene alone. */
     reset() {
@@ -134,7 +124,6 @@ export class AccumPass extends Pass {
         for (let i = 0; i < 2; i++) {
             const rt = new THREE.WebGLRenderTarget(w, h, {
                 type: this.type, depthBuffer: false, stencilBuffer: false,
-                minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter,
             });
             rt.texture.name = `accum.stack${i}`;
             this._targets.push(rt);
@@ -152,9 +141,7 @@ export class AccumPass extends Pass {
         u.uBright.value = this.brightOnly ? 1 : 0;
         renderer.setRenderTarget(next);
         this._stackQuad.render(renderer);
-        this._copyMat.uniforms.tStack.value = next.texture;
-        renderer.setRenderTarget(readBuffer);
-        this._copyQuad.render(renderer);
+        this.composer.readBuffer = next;
         if (this.add) {
             this._cur = 1 - this._cur;
             this._fresh = false;
@@ -171,8 +158,7 @@ export class AccumPass extends Pass {
     dispose() {
         this._disposeTargets();
         this._stackMat.dispose();
-        this._copyMat.dispose();
-        // Not the quads: FullScreenQuad.dispose() releases three's one full-screen triangle, shared by
+        // Not the quad: FullScreenQuad.dispose() releases three's one full-screen triangle, shared by
         // every pass (bloom, the final pass), which the rest of the chain is still drawing.
     }
 }

@@ -97,7 +97,7 @@ export function resolveRequest(root, prefix, reqUrl) {
  *   `.claude*` and `.env*` are never served. Other dot-dirs (e.g. `.scratch/`) are.
  * - `cache: 'no-store'` (default) disables browser caching, which is what a dev server
  *   and the smoke test want; `'default'` sends no Cache-Control.
- * - `prefix` (e.g. '/planet-location-marker/') serves the site under a sub-path, like
+ * - `prefix` (e.g. '/hereabove-3d/') serves the site under a sub-path, like
  *   GitHub Pages does; requests outside it get 404 — handy to catch absolute URLs.
  *
  * @param {string} root directory to serve

@@ -124,6 +124,46 @@ test('light pollution from data/cities.json: big cities are Bortle 9, Atacama an
     assert.equal(out.bortle, 3);
 });
 
+test('the night map is a floor under the cities: towns the list lacks, their domes, a height above them', () => {
+    // A window of the 4096 map (9.8 km a texel) round a place on the equator, with towns painted in: [dx, dy, radius] in texels.
+    const N = 41, seaR = 4, win = (...towns) => {
+        const data = new Uint8ClampedArray(N * N * 4).fill(seaR);
+        for (const [x, y, r] of towns) for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (Math.hypot(i - 20 - x, j - 20 - y) <= r) data[4 * (j * N + i)] = 240;
+        return { rows: 2048, x0: 2048 - 20, y0: 1024 - 20, w: N, h: N, data };
+    };
+    const at = (w, groundM = 0) => S.siteFor({ latDeg: -0.04, lonDeg: 0.04 }, [], 'auto', S.createSite(), w, groundM);
+    assert.equal(at(null).bortle, 1);
+    assert.equal(at(win()).zenith, 0, 'the sea and the desert at night are no light');
+    const city = at(win([0, 0, 1.5]));
+    assert.ok(city.bortle >= 7 && city.sqm > 17.5, `in a conurbation: ${city.sqm.toFixed(2)}`);
+    const east = at(win([6, 0, 1.5]));
+    assert.ok(east.zenith < city.zenith / 20, 'some 60 km off');
+    assert.equal(east.dome.indexOf(Math.max(...east.dome)), 4, 'its dome stands in the east');
+    assert.ok(east.dome[4] > 4 * east.dome[12]);
+    assert.ok(at(win([6, 0, 1.5]), 2400).zenith < 0.5 * east.zenith, 'from a mountain, less');
+    close(at(win([0, 0, 0.1]), 2400).zenith, at(win([0, 0, 0.1])).zenith, 1e-9, 'one’s own town is as high as oneself');
+    // Never below the cities' estimate, and not under a chosen darkness.
+    const paris = { latDeg: 48.86, lonDeg: 2.35 };
+    assert.equal(S.siteFor(paris, PLACES, 'auto', S.createSite(), { ...win(), x0: 0, y0: 0 }).zenith, S.siteFor(paris, PLACES, 'auto').zenith);
+    assert.equal(S.siteFor(paris, PLACES, 'pristine', S.createSite(), win([0, 0, 3])).zenith, 0);
+});
+
+test('nights before electric light were dark', () => {
+    const y = (n) => S.eraLight(Date.UTC(n, 6, 1));
+    assert.equal(y(1066), 0);
+    assert.ok(y(1910) < 0.03 && y(1960) > 0.05 && y(1960) < 0.15 && y(1990) > 0.3 && y(1990) < 0.4);
+    assert.equal(y(2026), 1);
+    assert.equal(y(2999), 1);
+    const snap = createSnapshot(), cairo = { latDeg: 30.04, lonDeg: 31.24, elevM: 0 }, site = S.lightPollution(30.04, 31.24, PLACES);
+    computeSnapshot(Date.parse('2026-05-06T21:00:00Z'), cairo, snap);
+    assert.equal(S.computeSkyglow(snap, site, snap.skyglow).bortle, 9);
+    computeSnapshot(Date.parse('1006-05-06T21:00:00Z'), cairo, snap);
+    const sg = S.computeSkyglow(snap, site, snap.skyglow);
+    assert.equal(sg.bortle, 1);
+    assert.equal(sg.lpZenith, 0);
+    assert.equal(S.computeSkyglow(snap, S.manualSite('8'), snap.skyglow).bortle, 8, 'a chosen darkness holds');
+});
+
 /** The night of the full Moon after `iso`, at the hour the Moon is highest at `o`. */
 function fullMoonNight(iso, o) {
     const t0 = AE.SearchMoonPhase(180, AE.MakeTime(new Date(iso)), 40).date.getTime();
@@ -290,15 +330,24 @@ test('zodiacal light: Leinert Table 17, a cone along the ecliptic (not across it
         close(Z(dl, b - 1e-6), Z(dl, b + 1e-6), 1e-3, `β ${b}`);
     }
     for (let dl = 1; dl <= 135; dl++) assert.ok(Z(dl, 0) < Z(dl - 1, 0), `fades along the ecliptic at ${dl}°`);
-    // MW_FRAG embeds the table (ln S10) and the same interpolation.
+    // MW_FRAG reads the table (ln S10, a texture of render/sky.js) with the same interpolation. No constant array: Direct3D fills one anew for every pixel.
     const { MW_FRAG } = await import('../js/render/shaders/sky.glsl.js');
-    const m = MW_FRAG.match(/const float ZL_LN\[(\d+)\] = float\[\d+\]\(([^)]*)\);/);
-    assert.ok(m, 'ZL_LN array');
-    assert.equal(Number(m[1]), S.ZL_S10.length);
-    const ln = m[2].split(',').map(Number);
-    assert.equal(ln.length, S.ZL_S10.length);
-    ln.forEach((v, i) => close(v, Math.log(S.ZL_S10[i]), 1e-4, `ZL_LN[${i}]`));
+    const skyJs = fs.readFileSync(new URL('../js/render/sky.js', import.meta.url), 'utf8');
+    assert.match(skyJs, /Uint16Array\.from\(ZL_S10, \(v\) => THREE\.DataUtils\.toHalfFloat\(Math\.log\(v\)\)\), ZL_LAT_DEG\.length, ZL_LON_DEG\.length/);
+    assert.match(MW_FRAG, new RegExp(`textureLod\\(uZl, \\(vec2\\(y, x\\) \\+ 0\\.5\\) / vec2\\(${S.ZL_LAT_DEG.length}\\.0, ${S.ZL_LON_DEG.length}\\.0\\), 0\\.0\\)`));
     assert.match(MW_FRAG, /float x = dl < 45\.0 \? dl \/ 5\.0 : 9\.0 \+ \(dl - 45\.0\) \/ 15\.0;/);
     assert.match(MW_FRAG, /float y = b < 30\.0 \? b \/ 5\.0 : 6\.0 \+ \(b - 30\.0\) \/ 15\.0;/);
     assert.match(MW_FRAG, /return max\(exp\(l\) - 77\.0, 0\.0\) \/ 205\.0;/, 'above the ecliptic poles\' level');
+});
+
+test('the glow\'s sixteen bins on the GPU: no direction, not even a hair west of north, reads past their end', () => {
+    const glsl = fs.readFileSync(new URL('../js/render/shaders/skyglow.glsl.js', import.meta.url), 'utf8'), body = /float sgLp\([\s\S]*?\n\}/.exec(glsl)[0];
+    // A min() after fract() is dropped by Direct3D's compiler: the index must be masked, wherever the bins are read.
+    for (const [, i] of body.matchAll(/uSgLp\[([^\]]+)\]/g)) assert.ok(i === 'i' || /& 15$/.test(i), i);
+    assert.match(body, /int i = int\(x\) & 15;/);
+    // The same steps in 32-bit floats, as a graphics card takes them.
+    const f = Math.fround, lp = Array.from({ length: 16 }, (_, k) => 100 + k);
+    const at = (az) => { let x = f(f(az) * f(2.5464791)); x = f(x + (x < 0 ? 16 : 0)); const i = Math.trunc(x) & 15, t = f(x - Math.floor(x)); return lp[i] * (1 - t) + lp[(i + 1) & 15] * t; };
+    for (const e of [0, -0, 1e-9, -1e-9, -1e-7, 1e-20, -1e-20]) assert.ok(Math.abs(at(e) - 100) < 1e-4, `north, ${e}: ${at(e)}`);
+    for (let k = -8; k <= 8; k++) assert.ok(Math.abs(at(k * Math.PI / 8) - (100 + ((k + 16) & 15))) < 2e-4 || Math.abs(k) === 8, `bin ${k}`);
 });

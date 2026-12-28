@@ -40,6 +40,17 @@ export function findChrome() {
     return null;
 }
 
+const PROFILE = 'pc-smoke-', STALE_MS = 864e5;
+/** Removes the profiles of runs that were cut off (a killed run cannot tidy up): ours by name, and a day old, so none is in use. */
+export function sweepProfiles(dir = os.tmpdir(), nowMs = Date.now()) {
+    let names = [];
+    try { names = fs.readdirSync(dir).filter((n) => n.startsWith(PROFILE)); } catch { /* nothing to sweep */ }
+    for (const n of names) {
+        const p = path.join(dir, n);
+        try { if (nowMs - fs.statSync(p).mtimeMs > STALE_MS) fs.rmSync(p, { recursive: true, force: true }); } catch { /* another time */ }
+    }
+}
+
 /**
  * Launches headless Chrome with SwiftShader WebGL and returns its DevTools endpoint.
  * @param {{executable:string, width:number, height:number, hostRules?:string|null, extraArgs?:string[], timeoutMs?:number}} opts
@@ -47,7 +58,8 @@ export function findChrome() {
  */
 export async function launchChrome({ executable, width, height, hostRules = null, extraArgs = [], timeoutMs = 20000,
     gpu = false, headed = false, angle = null }) {
-    const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'pc-smoke-'));
+    sweepProfiles();
+    const profile = fs.mkdtempSync(path.join(os.tmpdir(), PROFILE));
     const args = [
         ...(headed ? [] : ['--headless=new']),
         '--remote-debugging-port=0',

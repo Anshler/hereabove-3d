@@ -18,6 +18,7 @@
 import { BODIES, BODY_INDEX } from '../astro/bodies.js';
 import { PLANNER_BODIES, plannerVisible, plannerSummary } from '../astro/planner.js';
 import { h, on, setText } from './dom.js';
+import { basePlace } from '../core/store.js';
 import { t, N_, locale } from '../core/i18n.js';
 
 const DAY = 86400e3;
@@ -329,7 +330,7 @@ export function createYearPlanner(ctx) {
         jumpTo(year.firstMidnightMs + i * DAY + (year.startMin + j * year.stepMin) * 60e3, shownId);
     }));
     offs.push(on(bestBtn, 'click', () => { if (peak) jumpTo(peak.tMs, shownId); }));
-    offs.push(store.subscribe((s) => s.observer, () => { yearKey = ''; drawKey = ''; sunKey = ''; year = null; }));
+    offs.push(store.subscribe((s) => basePlace(s.observer), () => { yearKey = ''; drawKey = ''; sunKey = ''; year = null; }));
     offs.push(ui.on('events', () => { drawKey = ''; if (ui.snap && shownId) update(ui.snap, shownId); }));
 
     return {

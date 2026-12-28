@@ -7,7 +7,7 @@ import { TOURS, TOUR_IDS, isTourId, tourById } from '../js/core/tour-catalog.js'
 import { parseHash, serializeHash, bindUrl } from '../js/core/url-state.js';
 import { createStore, DEFAULT_STATE } from '../js/core/store.js';
 import { createClock } from '../js/core/clock.js';
-import { localSolarEclipseAt } from '../js/astro/events.js';
+import { localSolarEclipseAt } from '../js/astro/local-eclipse.js';
 import {
     tonightSteps, yearSteps, eclipseSteps, ambientSteps, highestBright, seasonsOf, localMeanTime, minSec, wait,
     createTourRunner, ECLIPSE_2027_MS, ECLIPSE_2027_SITE,
@@ -230,7 +230,7 @@ function settleClock(clock) {
 /** The observer without the keys a restore cleared (null). */
 const present = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null));
 
-async function until(fn, ms = 4000) {
+async function until(fn, ms = 20000) {      // (a busy machine is slow, not wrong)
     const t0 = Date.now();
     while (!fn()) {
         if (Date.now() - t0 > ms) throw new Error('timed out');

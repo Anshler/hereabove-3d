@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createMp4Muxer, mp4Boxes } from '../js/app/mp4.js';
-import { videoPlan, nightSpan, pickEncoder, VIDEO_PRESETS, VIDEO_SIZES, ECLIPSE_2027_MS } from '../js/app/recorder.js';
+import fs from 'node:fs';
+import { videoPlan, nightSpan, pickEncoder, recordVideo, VIDEO_PARTS, VIDEO_PRESETS, VIDEO_SIZES, ECLIPSE_2027_MS } from '../js/app/recorder.js';
 import { createSnapshot } from '../js/astro/snapshot.js';
 import { CHASE_DURATION_S } from '../js/app/eclipse-chase.js';
 
@@ -128,4 +129,23 @@ test('pickEncoder: WebCodecs first, MediaRecorder on a capturable canvas, else n
     assert.equal(pickEncoder({ MediaRecorder: fn, HTMLCanvasElement: { prototype: {} } }), null);
     assert.equal(pickEncoder({}), null);
     assert.deepEqual(VIDEO_SIZES.map((s) => [s.w, s.h]), [[1920, 1080], [1080, 1920]]);
+});
+
+test('a recording waits for the render modules its preset is about, and does without a film rather than one with nothing in it', async () => {
+    const main = fs.readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
+    assert.deepEqual(Object.keys(VIDEO_PARTS).sort(), VIDEO_PRESETS.map((p) => p.id).sort());
+    for (const name of Object.values(VIDEO_PARTS).flat()) assert.ok(main.includes(`add('${name}', () => import(`), `${name} is one of createLaterModules`);
+    const asked = [], touched = [];
+    /** As far as the parts: a clock or a loop that anybody touches would be told of. */
+    const deps = (bring) => {
+        const never = (what) => new Proxy({}, { get: (_, k) => { touched.push(`${what}.${String(k)}`); return undefined; } });
+        return { clock: never('clock'), store: { get: () => ({ quality: { active: 'low' } }) }, eclipsePath: async () => null, env: { VideoEncoder() {}, VideoFrame() {} },
+            render: { rig: {}, capture: { session() {} }, video: { getLoop: () => ({ step() {} }), getRc: () => ({ beginCapture() {} }) }, bring: (...names) => { asked.push(names); return bring; } } };
+    };
+    assert.deepEqual(await recordVideo(deps(Promise.resolve(false)), { preset: 'night' }), { error: 'no-parts' });
+    assert.deepEqual(asked, [['longExposure', 'meteors']]);
+    const stop = new AbortController(), r = recordVideo(deps(new Promise(() => {})), { preset: 'eclipse', signal: stop.signal });
+    stop.abort();
+    assert.deepEqual(await r, { error: 'cancelled' });
+    assert.deepEqual(touched, []);
 });

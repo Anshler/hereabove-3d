@@ -60,7 +60,7 @@ async function fetchText(url, timeoutMs) {
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), timeoutMs);
     try {
-        const res = await fetch(url, { signal: ac.signal, headers: { 'User-Agent': 'planet-location-marker fetch-tle (daily)' } });
+        const res = await fetch(url, { signal: ac.signal, headers: { 'User-Agent': 'hereabove-3d fetch-tle (daily)' } });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return await res.text();
     } finally {

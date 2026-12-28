@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { HORIZON_SAMPLES } from '../js/geo/horizon.js';
+import { liftByRefraction, refractionDeg } from '../js/astro/photometry.js';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -23,10 +24,33 @@ test('REFRACT_CHUNK is photometry.refractionDeg (Saemundsson, clamped at −1°,
     assert.match(g, /float hd = max\(h, -1\.0\);/);
     assert.match(g, /1\.02 \/ \(60\.0 \* tan\(radians\(hd \+ 10\.3 \/ \(hd \+ 5\.11\)\)\)\)/);
     assert.match(g, /h < -1\.0 \? r \* \(h \+ 90\.0\) \/ 89\.0 : r/);
-    assert.match(g, /min\(h \+ uRefrK \* refractionDeg\(h\), 90\.0\)/, 'strength = the view blend');
+    assert.match(g, /float e = radians\(uRefrK \* refractionDeg\(degrees\(atan\(s, l\)\)\)\);/, 'strength = the view blend');
     const js = read('js/astro/photometry.js');
     assert.match(js, /\(1\.02 \/ Math\.tan\(\(hd \+ 10\.3 \/ \(hd \+ 5\.11\)\) \* DEG\)\) \/ 60/);
     assert.match(js, /if \(altDeg < -1\) r \*= \(altDeg \+ 90\) \/ 89;/);
+});
+
+// The telescope (fields down to 0.02°, 0.08″ a pixel): through sin and cos of asin(s) + R, a GPU's
+// asin (good to ~1e-4 rad) drew Venus 14″ below its label. refractLift turns the direction by R itself.
+test('refractLift is liftByRefraction to 0.01″, even when the altitude comes from a rough arctangent', () => {
+    const g = strip(sky.REFRACT_CHUNK);
+    assert.match(g, /float ce = 1\.0 - 0\.5 \* e \* e, se = e \* \(1\.0 - e \* e \/ 6\.0\);/);
+    assert.match(g, /return hz \* \(ce - s \* se \/ l\) \+ uRefrUp \* \(s \* ce \+ l \* se\);/);
+    const DEG = Math.PI / 180, ARCSEC = DEG / 3600;
+    const up = [0, 0, 1], want = new Float64Array(3);
+    for (const [err, tol] of [[0, 0.01], [1e-5, 0.4]]) {   // 1e-5 rad: a shader's atan
+        for (let alt = -89; alt <= 89.9; alt += 0.7) {
+            for (const k of [0.4, 1]) {
+                const s = Math.sin(alt * DEG), l = Math.cos(alt * DEG);
+                const e = k * refractionDeg(alt + err / DEG) * DEG;
+                const ce = 1 - 0.5 * e * e, se = e * (1 - e * e / 6);
+                const x = l * (ce - s * se / l), z = s * ce + l * se;
+                liftByRefraction([l, 0, s], up, k, want);
+                const off = Math.hypot(x - want[0], z - want[2]) / ARCSEC;
+                assert.ok(off < tol, `${alt.toFixed(1)}°, k ${k}, error ${err}: ${off.toFixed(4)}″`);
+            }
+        }
+    }
 });
 
 test('every at-infinity element is lifted in the vertex shader; the Moon per vertex, about the camera', () => {
@@ -77,31 +101,43 @@ test('the profile texture is read exactly like horizonAltDeg (two texels, linear
     assert.ok(HORIZON_SAMPLES <= 2048, 'WebGL2 guarantees 2048-texel textures');
     const groundJs = read('js/render/ground.js');
     assert.match(groundJs, /new THREE\.DataTexture\(hData, HORIZON_SAMPLES, 1, THREE\.RGBAFormat, THREE\.FloatType\)/);
-    assert.match(groundJs, /hData\[i \* 4 \+ 3\] = horizon\.alt\[i\];/, 'alpha = the silhouette every JS test reads');
+    assert.match(groundJs, /hData\[i \* 4 \+ 2\] = horizon\.sea\[i\];\s*hData\[i \* 4 \+ 3\] = horizon\.far\[i\];/, 'sea sectors, and the ridge the plain ground draws');
     assert.match(groundJs, /THREE\.NearestFilter/);
 });
 
-test('the ground draws the silhouette with fwidth AA, keeps the flat horizon with the layer off, and stays cheap on low', () => {
+test('the plain ground: a pixel-wide edge at any field, sea sectors, and mist behind the real surroundings', () => {
     const g = strip(ground.GROUND_FRAG);
-    assert.match(g, /if \(uLandscape > 0\.5\) \{/);
     assert.match(g, /float w = clamp\(0\.75 \* fwidth\(hDeg\), 0\.003, 0\.3\);/);
-    assert.match(g, /a = 1\.0 - smoothstep\(-w, w, hDeg - P\.a\);/);
-    // Trees and roofs reach down to their own foot (0.06° below the horizon), so a telescope field
-    // shows no seam across them at 0°; the far ridge's foot is the horizon.
-    assert.match(g, /float above = smoothstep\(-w, w, hDeg \+ min\(P\.g, 0\.06\)\);/);
-    // Layer off: the mathematical horizon, with the same pixel-wide edge (a fixed width in sin(alt)
-    // filled the telescope's 0.2° field with a see-through gradient).
-    assert.match(g, /\} else \{\s*float hDeg = degrees\(asin\(clamp\(h, -1\.0, 1\.0\)\)\);\s*float w = clamp\(0\.75 \* fwidth\(hDeg\), 0\.003, 0\.3\);\s*a = 1\.0 - smoothstep\(-w, w, hDeg\);/);
-    assert.doesNotMatch(g, /smoothFall\(0\.0025, -0\.0025, h\)/);
-    assert.match(g, /#ifdef LANDSCAPE_DETAIL[\s\S]*seaColor\(/);
+    assert.match(g, /float a = 1\.0 - smoothstep\(-w, w, hDeg - top\);/);
+    assert.match(g, /if \(uLandscape > 0\.5\) \{[\s\S]*#ifdef LANDSCAPE_DETAIL[\s\S]*seaColor\(/);
+    // One air for the land and the sky: haze gives back the very sky behind it, and the same mist lies over both.
+    assert.match(g, /ground = mix\(ground, mix\(skyAt\(d, 1\.6 \+ 2\.6 \* below\(d\)\), mist, low\), uVeil\);/);
+    assert.match(g, /veil = low \* 0\.94 \* uVeil \* \(1\.0 - a\);/);
+    assert.match(g, /return c \* T \+ skyAt\(d, 1\.6 \+ 2\.6 \* below\(d\)\) \* \(1\.0 - T\);/, 'never brighter than the sky it stands before');
+    assert.match(g, /float below\(vec3 d\) \{ return smoothstep\(0\.0, 0\.10, -dot\(d, uUp\)\); \}/, 'the very sky down to the horizon; under it no gap in the clouds hangs as a curtain');
     const groundJs = read('js/render/ground.js');
     assert.match(groundJs, /c && c\.name !== 'low' \? \{ LANDSCAPE_DETAIL: '', LANDSCAPE_GLINT: '' \} : \{\}/);
-    assert.match(groundJs, /horizon\.enabled = l\.landscape !== false;/);
+    assert.match(groundJs, /layerOn = horizon\.enabled = l\.landscape !== false;/);
+});
+
+test('the real surroundings share the ground\'s light, load on demand and only when wanted', async () => {
+    const sc = await shader('scenery.glsl.js');
+    for (const f of [sc.TERRAIN_FRAG, sc.BUILDING_FRAG, ground.GROUND_FRAG]) assert.ok(f.includes(ground.LAND_LIGHT_CHUNK));
+    const groundJs = read('js/render/ground.js');
+    assert.doesNotMatch(groundJs, /^import .*scenery/m, 'no static import: the boot does not pay for it');
+    assert.match(groundJs, /import\('\.\/scenery\.js'\)/);
+    assert.match(groundJs, /const wish = inSky && layerOn && !marsHost && [^;]*, need = wish && online;/);
+    // The tier picks the shader variants, so it is set before they compile in the background (else the first draw links them: 1 s).
+    assert.match(groundJs, /scenery\.setQuality\(cfg\);[^\n]*\n\s*group\.add\(scenery\.object3d\);\s*stepper = walks\.createSteps\([^\n]*\n\s*clouds\?\.\(\)\?\.standIn\(\);\s*[^\n]*createSkyCube[^\n]*standIns\);\s*scenery\.warm\(\);/);
+    // Depth: the scenery fills the front of the range, before anything the sky wrote (z/w in [-1, -0.1]).
+    const n = Number(sc.TERRAIN_VERT.match(/S_NEAR = ([\d.]+)/)[1]), f = Number(sc.TERRAIN_VERT.match(/S_FAR = ([\d.]+)/)[1]);
+    const zw = (w) => (0.45 * ((f + n) * w - 2 * f * n) / (f - n) - 0.55 * w) / w;
+    assert.ok(Math.abs(zw(n) + 1) < 1e-9 && Math.abs(zw(f) + 0.1) < 1e-9 && zw(10) < zw(1000));
 });
 
 test('twilight-lit ground: tied to the dome\'s twilight factor and kept under the brightened haze band', () => {
     const g = strip(ground.GROUND_FRAG);
-    assert.match(g, /float tw = smoothFall\(4\.0, -1\.0, uSunAltDeg\) \* exp\(-max\(-uSunAltDeg, 0\.0\) \/ 5\.5\)/);
+    assert.match(g, /tw = smoothFall\(4\.0, -1\.0, uSunAltDeg\) \* exp\(-max\(-uSunAltDeg, 0\.0\) \/ 5\.5\)/);
     // Display-referred levels: the twilight term at −3°, −6° and −12° (its luminance).
     const smoothFall = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
     const smoothstep = (e0, e1, x) => smoothFall(e0, e1, x);
@@ -123,6 +159,25 @@ test('twilight-lit ground: tied to the dome\'s twilight factor and kept under th
     assert.ok(hl > 1.5 * lum, `haze ${hl} vs land ${lum}`);
 });
 
+test('one air: the mist is held to the sky behind it, and the sky gets the land\'s fog and lamplight', () => {
+    const g = read('js/render/shaders/ground.glsl.js'), s = read('js/render/shaders/scenery.glsl.js'), js = read('js/render/scenery.js');
+    assert.match(g, /back = skyAt\(f, 2\.0 \+ 3\.0 \* below\(d\)\)/);
+    assert.match(g, /return mix\(held, mix\(m, /);
+    assert.match(g, /mist = mistLight\(d\);[\s\S]*mistToSky\(abs\(edge\)\)/);
+    assert.match(s, /vec4\(lampAir\(e, 380\.0\)/);
+    // Once the place stands the air pass has the lamplight for walls and sky alike: nowhere twice, and in the mirrors too.
+    const air = read('js/render/air.js'), loop = (t, n) => new RegExp(`for \\(int i = 0; i < ${n}[\\s\\S]*?a = b;`).exec(t)[0];
+    assert.match(s, /if \(uNightK <= 0\.0 \|\| uFogL\.a >= 1\.0 \|\| uBeams > 0\.5\) return vec3\(0\.0\);/);
+    assert.match(js, /glowMat\.visible = own\.uNightK\.value > 0 && AIR\[tier\] > 0 && !opaque;/);
+    assert.match(js, /mood\.lampK = opaque && tier !== 'low' \? 5 \* Math\.min\(uMist\.value\.x, 0\.006\) \* own\.uNightK\.value/);
+    assert.match(s, /LAMP \* sum \* min\(uMist\.x, 0\.006\) \* 5\.0 \* uNightK/);
+    assert.equal((air.match(/lampHaze\(/g) ?? []).length, 3);
+    for (const k of [/3\.5\)\)\.a/, /0\.8\)\)\.a/, /exp\(-max\([^;]*- 2\.0, 0\.0\) \/ 7\.0 - uMist\.x \* b\) \* \(b - a\)/, /, 1\.6\)/]) for (const t of [loop(s, 'AIR_STEPS'), loop(air, 'LAMP_STEPS')]) assert.match(t, k);
+    assert.match(js, /for \(const m of p\.made\) group\.remove\(m\);/, 'only what is the place\'s own goes with it: the glow survives');
+    // Whole decimetres: a wall on the edge of one more window must not flicker between two layouts.
+    assert.match(s, /L = floor\(vWall\.w \* 10\.0 \+ 0\.5\) \* 0\.1/);
+});
+
 test('one horizon for everything: the flare, picking and labels test the shared profile with the lift', () => {
     assert.match(read('js/render/flare.js'), /clearanceDeg\(horizon, sunA, upA, northA, eastA, skyBlend\)/);
     assert.match(read('js/render/bodies.js'), /clearanceDeg\(horizon, d, upS, northS, eastS, skyBlend\) < -0\.3/);
@@ -131,8 +186,37 @@ test('one horizon for everything: the flare, picking and labels test the shared 
     assert.match(labels, /horizonAltDeg\(landscape, azimuthDeg\(d, northS, eastS\)\)/);
     assert.match(read('js/app/labels-feed.js'), /labelBelow\(snap\.bodies\[i\], sky, view && view\.horizon\)/);
     const main = read('js/main.js');
-    for (const m of ['createBodies(rc, { textures, horizon })', 'createGround(rc, { textures, horizon, cities })', 'createFlare(rc, { horizon })']) {
+    for (const m of ['createBodies(rc, { textures, horizon })', 'textures, horizon, reducedMotion: rm, online: !env.saveData', 'createFlare(rc, { horizon, clouds })']) {
         assert.ok(main.includes(m), m);
     }
     assert.match(main, /getTierCfg: \(\) => currentCfg, horizon,/);
+});
+
+test('the way down leads through cloud, never seen from where the globe can be looked at, and the land waits under mist', async () => {
+    const earth = await shader('earth.glsl.js'), rig = read('js/camera/rig.js'), js = read('js/render/ground.js');
+    const [, full, none] = earth.EARTH_SHADER.fragment.match(/dive = 1\.0 - smoothstep\(([\d.]+), ([\d.]+), alt\)/).map(Number);
+    const least = Number(rig.match(/const MIN_DIST = ([\d.]+);/)[1]) - 1, from = Number(rig.match(/const ABOVE_R = ([\d.]+);/)[1]) - 1, eye = Number(rig.match(/const EYE_R = ([\d.]+);/)[1]) - 1;
+    assert.ok(none < least && full < none, 'not a wisp at the nearest zoom');
+    // All of it is there before the ground has covered the globe (skyBlend 0.5, groundCover).
+    const k = Math.log(full / from) / Math.log(eye / from) / 0.9;
+    assert.ok(k * k * (3 - 2 * k) < 0.5, `whole at skyBlend ${(k * k * (3 - 2 * k)).toFixed(2)}`);
+    assert.match(js, /scenery\.state === 'loading' \|\| \(scenery\.state === 'ready' && scenery\.veil < 0\.999\)/);
+    assert.match(js, /uFall\.value = marsHost \? 0 : Math\.max\(blend >= 1 \? 0 : /);
+});
+
+test('indirect light: walls throw back their own colour, shops light the street, and both reach the probes', () => {
+    const gi = read('js/render/irradiance.js'), sc = read('js/render/scenery.js');
+    assert.match(gi, /own = house\.a > 0\.25 \? plaster\(house\.rgb\)/);
+    assert.match(gi, /shop = smoothstep\(0\.7, 0\.95, house\.a\)[^;]*\* uLit\.z;/);
+    assert.match(sc, /\.\.\.\(site\.walls && \{ uWalls: /);
+    assert.match(sc, /function leave\(p\) \{[\s\S]*?for \(const t of Object\.values\(p\.maps\)\) t\.dispose\(\);/, 'and is let go of with the place');
+    assert.match(read('js/geo/scenery-worker.js'), /s\.walls \? \[s\.walls\.buffer\]/);
+});
+
+test('a try nobody asked for changes nothing on screen until it succeeds', () => {
+    const js = read('js/render/scenery.js');
+    assert.match(js, /if \(wanted && problem\) \{ hushed = true; retry\(\); \}/);
+    assert.match(js, /if \(!hush \|\| state === 'off'\) setState\('loading'\)/);
+    assert.match(js, /if \(news\) \{\s*state = '';[^\n]*\n\s*setState\(now\);\s*rc\.invalidate\(\);/, 'the same bad news again draws no frame');
+    assert.match(js, /else if \(data\.skyline\) \{/, 'word that nothing is being built is no skyline');
 });

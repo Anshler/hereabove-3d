@@ -1,7 +1,7 @@
 /**
  * Top bar: the small wordmark and the location chip ("Hanoi, Vietnam · 21.03° N 105.85° E", pin
  * icon), which is the search: it opens the palette for places and the sky (⌕, and `/` on fine
- * pointers). On Mars, Back to Earth beside it.
+ * pointers), marked 'approximate' while the place is the app's guess. On Mars, Back to Earth beside it.
  *
  * @module ui/topbar
  */
@@ -10,6 +10,7 @@ import { APP_NAME } from '../version.js';
 import { h, s, on, setText, uid } from './dom.js';
 import { icon } from './icons.js';
 import { marsSiteNear } from '../astro/mars-clock.js';
+import { isGuessedPlace } from '../core/store.js';
 import { t } from '../core/i18n.js';
 
 /**
@@ -45,9 +46,10 @@ export function mountTopbar(root, ctx) {
     const brand = h('div', { class: 'brand' }, brandMark(), h('span', { class: 'brand__name' }, APP_NAME));
     const chipName = h('span', { class: 'loc-chip__name' });
     const chipCoords = h('span', { class: 'loc-chip__coords' });
+    const chipGuess = h('span', { class: 'loc-chip__guess', hidden: true }, t('approximate'));
     const chip = h('button', {
         class: 'loc-chip glass', type: 'button', 'aria-haspopup': 'dialog',
-    }, h('span', { class: 'loc-chip__icon' }, icon('pin', { size: 18 })), chipName,
+    }, h('span', { class: 'loc-chip__icon' }, icon('pin', { size: 18 })), chipName, chipGuess,
     h('span', { class: 'loc-chip__sep', 'aria-hidden': 'true' }, '·'), chipCoords,
     h('span', { class: 'loc-chip__find', 'aria-hidden': 'true' }, icon('search', { size: 17 }), h('kbd', { class: 'kbd kbd--ghost for-fine' }, '/')));
 
@@ -63,7 +65,9 @@ export function mountTopbar(root, ctx) {
     const render = () => {
         const host = store.get().host;
         const mars = host?.id === 'mars';
+        const guess = !mars && isGuessedPlace(store.get().observer);
         home.hidden = !mars;
+        chipGuess.hidden = !guess;
         if (mars) {
             const site = marsSiteNear(host.latDeg, host.lonDeg, 0.5);
             const name = host.name || site?.name;
@@ -79,11 +83,12 @@ export function mountTopbar(root, ctx) {
         if (!o) return;
         let label = ui.placeLabel(o);
         label = label.charAt(0).toUpperCase() + label.slice(1);
-        const coords = ui.latLonText(o.latDeg, o.lonDeg, 2);
+        const coords = ui.latLonText(o.latDeg, o.lonDeg, o.spot ? 4 : 2);      // (whoever walks sees his steps in them)
         setText(chipName, label);
         setText(chipCoords, coords);
-        chip.setAttribute('aria-label', t('Location: {place}, {coords}. Search places and the sky', { place: label, coords }));
-        chip.title = `${label} · ${coords}`;
+        chip.setAttribute('aria-label', guess ? t('Approximate location, a guess: {place}, {coords}. Choose your place', { place: label, coords })
+            : t('Location: {place}, {coords}. Search places and the sky', { place: label, coords }));
+        chip.title = guess ? t('A guess from your clock: choose your place') : `${label} · ${coords}`;
     };
     offs.push(store.subscribe((st) => st.observer, render, { immediate: true }));
     offs.push(store.subscribe((st) => st.host, render));

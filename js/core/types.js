@@ -1,4 +1,4 @@
-// Shared type contract for Planet Location Marker v2 (SPEC §C.1).
+// Shared type contract for Hereabove 3D v2 (SPEC §C.1).
 //
 // JSDoc only: this module has no runtime code. Reference the types from other modules with
 // `/** @typedef {import('../core/types.js').AppState} AppState */` or inline
@@ -12,18 +12,22 @@
 
 /** @typedef {'sun'|'moon'|'mercury'|'venus'|'mars'|'jupiter'|'saturn'|'uranus'|'neptune'} BodyId */
 /** @typedef {{latDeg:number, lonDeg:number, elevM:number, name:string, country:string, tz:string|null, tzApprox:boolean,
- *   source:'default'|'url'|'saved'|'tzguess'|'click'|'city'|'search'|'geo'|'manual'}} Observer */
+ *   source:'default'|'url'|'saved'|'tzguess'|'click'|'city'|'search'|'geo'|'manual'|'visit',
+ *   spot?:boolean, from?:object|null, home?:{lat:number, lon:number, az:number|null, side:number|null}|null}} Observer `spot`: one stands at these very coordinates (stepped there, or a link with spot=1); else the sky view picks the finest spot near by;
+ *   `from`: the observer as he was where the walk began (app/step.js), whose name he keeps (core/store.js basePlace); `home`: that spot in the street itself (core/url-state.js homeNear), for the
+ *   address and the next visit: what was made there for him who arrived is found where it was */
 /** @typedef {{beams:boolean, ghostBeams:boolean, sunMoonBeams:boolean, stars:boolean, constellations:boolean,
  *   constellationNames:boolean, starNames:boolean, milkyWay:boolean, clouds:boolean, atmosphere:boolean, ecliptic:boolean,
  *   eqGrid:boolean, altAzGrid:boolean, horizon:boolean, footprint:boolean, subpoints:boolean, trails:boolean, labels:boolean,
  *   landscape:boolean, spacecraft:boolean, deepSky:boolean, precession:boolean, sunPath:boolean,
- *   meteors:boolean, satellites:boolean}} Layers `landscape`: the sky view's illustrative landscape (geo/horizon.js);
+ *   meteors:boolean, satellites:boolean, weather:boolean}} Layers `landscape`: the sky view's real surroundings from open map data (without them, geo/horizon.js's skyline);
  *   `spacecraft`: the radio beams to Voyager 1 and 2, New Horizons and JWST (astro/craft.js), off by default;
  *   `deepSky`: the Messier objects and showpieces (astro/dso.js, render/dso.js), on by default; `precession`: the
  *   pole's precession circle, the pole of date and the equinox points (render/precession.js), off by default;
  *   `sunPath`: Sun paths, the noon analemma and the subsolar figure-8 (render/sunpath.js), off by default; `meteors`:
  *   shower radiants and illustrative meteors in sky view (render/meteors.js), on by default; `satellites`: the ISS,
- *   Tiangong, Hubble and bright rocket bodies from data/tle.json (astro/satellites.js, render/satellites.js), on by default */
+ *   Tiangong, Hubble and bright rocket bodies from data/tle.json (astro/satellites.js, render/satellites.js), on by default;
+ *   `weather`: the sky view's real weather (geo/weather.js, render/weather.js), on by default */
 /** A selection (core/selection.js): one of the nine BodyIds, or an extra object's namespaced id
  * `<kind>:<key>` with kind star | dso | comet | craft | guest | sat (e.g. 'comet:halley', 'craft:voyager1'),
  * resolved by the extras registry (astro/extras.js). BODY_IDS stays the contract for the nine.
@@ -49,16 +53,20 @@
  * the sky view from an areographic site on Mars (planetocentric °N/°E).
  * @typedef {{ observer:Observer, observer2:Observer|null, host:{id:'earth'|'mars', latDeg:number, lonDeg:number, name?:string},
  *   selection:SelectionId|null,
- *   view:{mode:'orbit'|'sky'|'map', earthLock:boolean, track:'none'|'body'|'stars', vantage:'none'|'l1'|'moon', system:boolean},
+ *   view:{mode:'orbit'|'sky'|'map', earthLock:boolean, track:'none'|'body'|'stars', vantage:'none'|'l1'|'moon', system:boolean,
+ *     eyeM:number,     // the sky view's eye height above the ground at rest (app/lift.js)
+ *     wx:string},     // the weather shown: 'real' or one to taste (core/weather-taste.js)
  *   layers:Layers,
  *   display:{tzMode:'observer'|'device'|'utc', hour12:boolean, skyDark:'auto'|'pristine'|'1'|'2'|'3'|'4'|'5'|'6'|'7'|'8'|'9',
- *     aurora:'quiet'|'typical'|'storm', red:boolean},     // red: night vision (a device preference, never in links)
+ *     aurora:'quiet'|'typical'|'storm', red:boolean,     // red: night vision (a device preference, never in links; so are the next ones)
+ *     fade:boolean, lively:boolean, sound:boolean, music:boolean, volume:number},     // (core/store.js)
  *   quality:{setting:'auto'|'low'|'medium'|'high'|'max', active:'low'|'medium'|'high'|'max', ceiling:'low'|'medium'|'high'},
  *   ui:{panel:'sky'|'details'|'events'|'explore'|'display', sheet:'peek'|'half'|'full', cinema:boolean, help:boolean, palette:boolean,
  *       ruler?:RulerState|null, aim?:AimState|null,
- *       eclipse:EclipseFocus|null, tour:TourState|null},
+ *       eclipse:EclipseFocus|null, tour:TourState|null, scope:object|null, chase:{rising:boolean, home:object}|null, trip:boolean, still:boolean},
  *   status:{phase:'boot'|'loading'|'ready'|'error', progress:number, webgl:boolean, onlineSearch:'unknown'|'ok'|'down',
- *           reducedMotion:boolean, coarse:boolean, introPlaying:boolean} }} AppState */
+ *           reducedMotion:boolean, coarse:boolean, introPlaying:boolean,
+ *           scenery:'off'|'loading'|'ready'|'none'} }} AppState */
 /** BodyState: every vector is in SCENE frame (see section D).
  * @typedef {{ id:BodyId,
  *   dirS:Float64Array,      // topocentric (WGS84) astrometric J2000 unit vector (beams, glyphs, labels, sky-view Moon)
@@ -110,10 +118,11 @@
  * supersample: idle supersampling's sample cap (0 = off); streakPx: the fast-time streak cap (device px, 0 = off). */
 /** @typedef {{ dtMs:number, timeS:number, tMs:number, camera:any, viewMode:'orbit'|'sky', skyBlend:number, snap:Snapshot,
  *   pulsesActive:boolean, simRate:number, exposure:{stars:number, planets:number, milkyWay:number, vision:number},
- *   moonFront:boolean, mapK:number, map:object|null, systemBlend:number }} FrameInfo `tMs`: the frame's sim time (UTC ms; snap.tMs lags it by up to 0.5 s). `moonFront`: the camera is in lunar orbit (or flying there), so the Moon
+ *   moonFront:boolean, mapK:number, map:object|null, systemBlend:number, sunFilter:number }} FrameInfo `tMs`: the frame's sim time (UTC ms; snap.tMs lags it by up to 0.5 s). `moonFront`: the camera is in lunar orbit (or flying there), so the Moon
  *   draws in front of everything and the near plane ignores it (camera/rig.js, astro/vantage.js). `mapK`: the globe → flat
  *   map morph, 0 … 1 (rig.mapK); `map`: the map plane's frame (geo/mapview.js createMapFrame) while mapK > 0, else null.
- *   `systemBlend` (0…1): the globe → orrery crossfade of the solar-system zoom (rig.systemBlend; the camera 80 → 150 R out). */
+ *   `systemBlend` (0…1): the globe → orrery crossfade of the solar-system zoom (rig.systemBlend; the camera 80 → 150 R out).
+ *   `sunFilter` (0…1): how much of the telescope's solar filter is on (photometry.solarFilter). */
 /** @typedef {{name:string, admin:string, country:string, cc:string, lat:number, lon:number, tz:string|null, pop:number,
  *   source:'offline'|'open-meteo'|'photon'|'nominatim', score?:number}} Place */
 /** @typedef {{id:string, kind:'moon-phase'|'opposition'|'conjunction'|'max-elongation'|'lunar-eclipse'|'solar-eclipse'|
@@ -166,7 +175,7 @@
 /** Result of `parseHash`. Every key is optional; `invalid` lists keys that were present but rejected or clamped.
  * @typedef {{ observer?:Observer&{cc:string}, observer2?:Observer&{cc:string}, tMs?:number, live?:boolean, rate?:number, playing?:boolean,
  *   view?:'orbit'|'sky'|'map', earthLock?:boolean, selection?:SelectionId|null, layers?:Layers,
- *   quality?:'auto'|'low'|'medium'|'high'|'max', skyDark?:string, aurora?:'quiet'|'typical'|'storm', cam?:CamView, track?:'body'|'stars', vantage?:'l1'|'moon', host?:{id:'mars', latDeg:number, lonDeg:number}, intro?:boolean, debug?:boolean, tour?:string, panel?:string, reveal?:'conditions'|'about', lang?:string, invalid?:string[] }} HashState */
+ *   quality?:'auto'|'low'|'medium'|'high'|'max', skyDark?:string, aurora?:'quiet'|'typical'|'storm', cam?:CamView, track?:'body'|'stars', vantage?:'l1'|'moon', eyeM?:number, host?:{id:'mars', latDeg:number, lonDeg:number}, intro?:boolean, debug?:boolean, tour?:string, panel?:string, reveal?:'conditions'|'about', lang?:string, wx?:string, invalid?:string[] }} HashState */
 
 /** Device probe for `detectTier` (js/core/quality.js).
  * @typedef {{webgl2:boolean, rendererString?:string, maxTextureSize?:number, dpr?:number, deviceMemory?:number, cores?:number,

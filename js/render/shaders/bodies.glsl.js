@@ -193,20 +193,26 @@ void main() {
 #ifdef SUN_ECLIPSE
     ecl = eclipseLight(uv, qt, rt) * win;
 #endif
-    gl_FragColor = vec4(uCoreColor * (disc * limb) + uGlowColor * glow + ecl, uOcclude * disc * limb);
+    float cover = disc * limb;
+#ifdef TONE_MAPPING
+    cover = disc * (1.0 - 0.3 * (1.0 - limb));     // straight to the canvas the sky is added as shown: the rim outshone the middle
+#endif
+    gl_FragColor = vec4(uCoreColor * (disc * limb) + uGlowColor * glow + ecl, uOcclude * cover);
     ${TONE}
 }
 `;
 
 /**
  * Planet glyphs: one instanced quad per planet, sized in pixels from the live magnitude.
- * iParams: x = core radius (CSS px), y = intensity, z = diffraction spikes (0/1), w = visible (0/1).
+ * iParams: x = core radius (CSS px), y = intensity, z = diffraction spikes (0/1), w = 0 hidden, 1 a night's planet … 2 one at the
+ * edge of sight in the daylight or the dusk, no more than a spark, and beyond that gone (render/bodies.js).
  * In fast time the quad stretches along the planet's motion (STREAK_VERT_CHUNK) and the fragment
  * measures from the streak's segment (vSeg, half the streak in px), as the stars do.
  */
 export const GLYPH_VERT = /* glsl */`
 uniform vec2 uViewport;
 uniform float uDpr;
+uniform float uDay;        // how much of that counts: 0 from space, 1 on the ground
 attribute vec3 iDir;
 attribute vec3 iColor;
 attribute vec4 iParams;
@@ -218,7 +224,8 @@ varying vec2 vSeg;
 ${INFINITY_VERT_CHUNK}
 ${STREAK_VERT_CHUNK}
 void main() {
-    float R = iParams.x * uDpr;
+    float day = max(iParams.w - 1.0, 0.0) * uDay;
+    float R = max(iParams.x * (1.0 - 0.85 * min(day, 1.0)), min(iParams.x, 2.6)) * uDpr;
     float ext = R * (iParams.z > 0.5 ? 6.5 : 3.5) + 2.0 * uDpr;
     vec3 dir = normalize(iDir);
     vec4 c = infinityClip(dir);
@@ -246,7 +253,7 @@ void main() {
     vSeg = 0.5 * d;
     vExt = ext;
     vColor = iColor;
-    vParams = vec3(R, iParams.y * spread, iParams.z);
+    vParams = vec3(R, iParams.y * spread * (1.0 - smoothstep(0.98, 1.15, day)), iParams.z * (1.0 - smoothstep(0.0, 0.45, day)));
 }
 `;
 
@@ -376,6 +383,8 @@ uniform float uAlbedo;
 uniform float uEarthshine;
 uniform vec3 uTint;
 uniform float uUmbraGain;
+uniform float uGlare;       // 0…1: the small night Moon, far above the bloom threshold (bodies.js)
+uniform float uVision;      // the night vision the picture is graded with later (postfx.js uScotopic): the Moon is seen with the cones
 uniform float uSunR;        // the Sun's true angular radius (astro/bodies.js sunAngularRadius)
 uniform float uNearZ;       // > 0 in lunar orbit: the close-up relief below
 varying vec2 vUv;
@@ -452,14 +461,14 @@ void main() {
         float depth = clamp((umbra - sep) / max(umbra, 1e-4), 0.0, 1.0);
         // Copper red, brighter toward the umbra's edge. Physically ~1e-4 of the full Moon, but
         // like the eye (or a camera) we expose for it; below ~10 % ACES' toe crushes it to black.
-        vec3 red = vec3(0.62, 0.22, 0.08) * mix(0.55, 0.16, sqrt(depth));
+        vec3 red = vec3(0.98, 0.30, 0.085) * mix(0.55, 0.20, sqrt(depth));
         float zf = (sep - umbra) / 0.0011;
         float fringe = exp(-zf * zf);   // not pow(x, 2.0): undefined for x < 0
-        // The penumbra keeps the neutral light of the Sun's visible part (vis); the refracted
-        // copper only shows where the Sun is (nearly) hidden, and while part of the Moon is still
+        // The penumbra keeps the neutral light of the Sun's visible part (vis), as the eye takes it: the last sliver of
+        // sunlit limb is still hundreds of times the umbra. The refracted copper only shows where the Sun is (nearly) hidden, and while part of the Moon is still
         // sunlit the eye, adapted to that bright cap, sees the umbra far darker (uUmbraGain).
         float redW = (1.0 - smoothstep(0.0, 0.1, vis)) * uUmbraGain;
-        col = col * vis + albedo * ls * uSunE * redW * (red + vec3(0.08, 0.30, 0.42) * 0.05 * fringe);
+        col = col * pow(max(vis, 1e-6), 0.4) * smoothstep(0.0, 0.05, vis) * (1.0 + 2.5 * uUmbraGain) + albedo * ls * uSunE * redW * (red + vec3(0.08, 0.30, 0.42) * 0.05 * fringe);
     }
     // Earthshine: Earth's phase seen from the Moon is full at new Moon.
     vec3 mdir = normalize(uMoonPos);
@@ -467,30 +476,39 @@ void main() {
     col += albedo * vec3(0.80, 0.88, 1.0) * uEarthshine * earthPhase * (0.25 + 0.75 * max(dot(N, -mdir), 0.0));
     col *= uTint;
     // Soft highlight knee (asymptote 0.85): the Moon never crosses the bloom threshold, so the
-    // texture's bright polar smear cannot flare.
+    // texture's bright polar smear cannot flare. A disc too small to show it blooms on purpose.
     float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    vec3 glare = col * 8.0;
     if (lum > 0.55) col *= (0.55 + (lum - 0.55) / (1.0 + (lum - 0.55) / 0.3)) / lum;
+    col = mix(col, glare, uGlare);
+    if (uVision > 0.0) {
+        // (That grade, solved backwards for what is as bright as this.)
+        float s = uVision * (1.0 - smoothstep(0.03, 0.4, dot(col, vec3(0.2126, 0.7152, 0.0722))));
+        col = max((col - vec3(0.86, 1.0, 1.40) * (s * dot(col, vec3(0.06, 0.56, 0.38)) / (1.0 + 0.1436 * s))) / (1.0 - s), 0.0);
+    }
     gl_FragColor = vec4(col, 1.0);
     ${TONE}
 }
 `;
 
 /**
- * Lens flare quads in NDC (SPEC E.5): element 0 is the starburst at the Sun, the rest are ghosts
- * along the Sun→centre axis (three.js Lensflare convention: position = sun·(1 − 2·distance)).
- * aElem: x = element index, y = size (CSS px), z = axis distance (<0: at the Sun), w = ghost hue (1…4).
+ * Lens flare quads in NDC (SPEC E.5): element 0 is the starburst at the Sun, 2 the sky view's long
+ * streak across it, the rest are ghosts along the Sun→centre axis (three.js Lensflare convention:
+ * position = sun·(1 − 2·distance)). aElem: x = kind, y = size (CSS px), z = axis distance (<0: at the
+ * Sun), w = ghost hue (1…4).
  */
 export const FLARE_VERT = /* glsl */`
 uniform vec2 uSunNdc;
 uniform vec2 uViewport;
 uniform float uDpr;
+uniform float uSkyK;       // 0 from space, 1 on the ground: no ghosts there
 attribute vec4 aElem;
 varying vec2 vUv;
 varying float vIdx;
 varying float vTint;
 void main() {
     vec2 centre = aElem.z < 0.0 ? uSunNdc : uSunNdc * (1.0 - 2.0 * aElem.z);
-    vec2 halfNdc = vec2(aElem.y * uDpr) / uViewport;
+    vec2 halfNdc = vec2(aElem.y * uDpr * (aElem.x > 0.5 ? 1.0 - uSkyK : 1.0)) / uViewport;
     gl_Position = vec4(centre + position.xy * halfNdc, 0.0, 1.0);
     vUv = position.xy * 0.5 + 0.5;
     vIdx = aElem.x;
@@ -499,15 +517,15 @@ void main() {
 `;
 
 /**
- * @see FLARE_VERT. Procedural, no textures. The starburst is a bright core and halo, six fine
- * diffraction spikes (a six-blade aperture) with six fainter ones between them, and a faint
- * spectral ring (each channel at a slightly different radius). A ghost is an image of the
- * hexagonal aperture: a faint, evenly lit hexagon with a brighter rim whose red, green and blue
- * edges sit at slightly different sizes (lateral colour), lightly tinted by the coatings.
+ * @see FLARE_VERT. Procedural, no textures. From orbit: a bright core and halo, six fine diffraction
+ * spikes with six fainter ones between them and a faint spectral ring; ghosts are images of the hexagonal
+ * aperture, faint with a brighter rim whose red, green and blue edges sit at slightly different sizes. In the
+ * sky view: hair-thin rays of uneven length, small pale discs and one long level streak, pink to cyan.
  */
 export const FLARE_FRAG = /* glsl */`
 uniform vec3 uTint;
 uniform float uIntensity;
+uniform float uSkyK;       // 1 on the ground: an eye there, no lens and no ring of its own
 varying vec2 vUv;
 varying float vIdx;
 varying float vTint;
@@ -544,7 +562,7 @@ void main() {
         vec3 iris = vec3(exp(-0.5 * (r - 0.372) * (r - 0.372) / 0.0003),
                          exp(-0.5 * (r - 0.360) * (r - 0.360) / 0.0003),
                          exp(-0.5 * (r - 0.348) * (r - 0.348) / 0.0003));
-        c = uTint * ((core + 0.55 * spikes * smoothstep(0.0, 0.03, r)) * (win * win) + 0.035 * iris + 0.004 * ring);
+        c = uTint * ((core + 0.55 * spikes * smoothstep(0.0, 0.03, r)) * (win * win) + (0.035 * iris + 0.004 * ring) * (1.0 - uSkyK));
     } else {
         float d = hexDist(p, 0.2);
         float aa = max(fwidth(d), 0.012);

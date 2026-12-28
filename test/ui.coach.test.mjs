@@ -1,49 +1,50 @@
-// Tests for js/ui/coach.js — which world the first tip points at, and where the spotlight and tip go.
+// Tests for js/ui/coach.js — which tip comes when, its words, and which world it points at.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { featuredWorld, spotRect, placeTip, COACH_STEPS } from '../js/ui/coach.js';
+import { featuredWorld, nextTip, TIPS } from '../js/ui/coach.js';
+import { createStore } from '../js/core/store.js';
 
 const altAz = (b) => ({ alt: b.alt, az: 0 });
-const VIEW = { w: 390, h: 844 };
+const at = (mode, source = 'saved', scenery = 'ready') => createStore({ view: { mode }, observer: { source }, status: { scenery, phase: 'ready' } }).get();
 
-test('three steps, each with a title and a mouse and a touch sentence', () => {
-    assert.deepEqual(COACH_STEPS.map((s) => s[0]), ['world', 'time', 'view']);
-    for (const [, title, fine, touch] of COACH_STEPS) {
-        assert.ok(title && fine && touch);
-        assert.doesNotMatch(touch, /\b(press|click|key)/i, 'touch copy names no keys or clicks');
+test('every tip has a title and a mouse and a touch sentence; touch copy names no keys or clicks', () => {
+    for (const [id, when, title, fine, touch] of TIPS) {
+        assert.ok(id && title && fine && touch && typeof when === 'function', id);
+        assert.doesNotMatch(touch, /\b(press|click|key|mouse|scroll)/i, id);
     }
+    assert.equal(new Set(TIPS.map((x) => x[0])).size, TIPS.length);
 });
 
-test('featuredWorld: the highest body up, the Sun after the others, the Moon as a last resort', () => {
-    const bodies = [{ id: 'sun', alt: 60 }, { id: 'moon', alt: -10 }, { id: 'mars', alt: 20 }, { id: 'jupiter', alt: 45 }, { id: 'venus', alt: -1 }];
-    assert.deepEqual(featuredWorld(bodies, altAz), ['jupiter', 'mars', 'sun', 'moon']);
-    assert.deepEqual(featuredWorld([{ id: 'moon', alt: 3 }, { id: 'saturn', alt: 10 }], altAz), ['saturn', 'moon']);
+test('one at a time, in order, each only where it helps and gone once done', () => {
+    const id = (state, done = [], seen = {}) => nextTip(state, done, seen)?.[0] ?? null;
+    assert.equal(id(at('sky', 'tzguess')), 'place', 'a guessed place first');
+    assert.equal(id(at('sky')), 'look', 'a chosen one is not asked about');
+    assert.equal(id(at('sky'), ['look']), 'walk', 'as soon as there is ground to click');
+    assert.equal(id(at('sky'), ['look', 'walk']), 'rise');
+    assert.equal(id(at('sky', 'saved', 'loading'), ['look']), null, 'neither ground to go to nor rooftops yet: the next tip waits for them');
+    assert.equal(id(at('sky', 'saved', 'none'), ['look']), 'light', 'no street here');
+    // (Without Web Audio, as in Node, there is no word about sound.)
+    assert.equal(id(at('sky'), ['look', 'walk', 'rise', 'light']), null);
+    assert.equal(id(at('sky'), ['look', 'walk', 'rise', 'light'], { woke: true }), 'still', 'once it has stepped back and returned');
+    assert.equal(id(at('orbit')), 'world');
+    assert.equal(id(at('orbit'), ['world']), 'street');
+    assert.equal(id(at('orbit'), ['world', 'street']), null);
+    assert.equal(id(at('map', 'tzguess')), null);
+    assert.equal(id(at('sky', 'tzguess'), TIPS.map((x) => x[0])), null);
+});
+
+test('featuredWorld: the highest that is easy to see, then Venus by day, the Sun, the rest; the Moon as a last resort', () => {
+    const snapOf = (sunAltDeg, list) => ({ observer: { sunAltDeg }, bodies: list.map((b) => ({ ...b, altDeg: b.alt })) });
+    // A dark evening: by altitude, but Neptune (too faint) after what the eye can find.
+    const night = snapOf(-30, [{ id: 'sun', alt: -30 }, { id: 'moon', alt: -10 }, { id: 'mars', alt: 20, elongDeg: 90, mag: 0.5 },
+        { id: 'jupiter', alt: 45, elongDeg: 120, mag: -2.3 }, { id: 'neptune', alt: 60, elongDeg: 120, mag: 7.8 }]);
+    assert.deepEqual(featuredWorld(night, altAz), ['jupiter', 'mars', 'neptune', 'moon']);
+    assert.deepEqual(featuredWorld(snapOf(-30, [{ id: 'moon', alt: 3, elongDeg: 80 }, { id: 'saturn', alt: 10, elongDeg: 90, mag: 0.8 }]), altAz), ['saturn', 'moon']);
     assert.deepEqual(featuredWorld(null, altAz), ['moon']);
-    // Mercury 3° from the Sun is a dark disc in its glare, Neptune too faint: Venus, then the Sun.
-    const dusk = [{ id: 'sun', alt: 2, elongDeg: 0 }, { id: 'mercury', alt: 5, elongDeg: 3, mag: -1 }, { id: 'venus', alt: 45, elongDeg: 46, mag: -4.5 },
-        { id: 'neptune', alt: 60, elongDeg: 120, mag: 7.8 }, { id: 'moon', alt: 30, elongDeg: 10, mag: -6 }];
-    assert.deepEqual(featuredWorld(dusk, altAz), ['venus', 'moon', 'sun', 'neptune', 'mercury']);
-    const onlyMercury = [{ id: 'mercury', alt: 50, elongDeg: 4, mag: 0 }, { id: 'sun', alt: 48 }];
+    // By day a half Moon, then Venus, then the Sun; what daylight or the Sun's glare hides comes last.
+    const day = snapOf(48, [{ id: 'sun', alt: 48 }, { id: 'mercury', alt: 50, elongDeg: 4, mag: -1 }, { id: 'venus', alt: 45, elongDeg: 46, mag: -4.5 },
+        { id: 'jupiter', alt: 60, elongDeg: 120, mag: -2.3 }, { id: 'moon', alt: 30, elongDeg: 90, mag: -10 }]);
+    assert.deepEqual(featuredWorld(day, altAz), ['moon', 'venus', 'sun', 'jupiter', 'mercury']);
+    const onlyMercury = snapOf(48, [{ id: 'mercury', alt: 50, elongDeg: 4, mag: 0 }, { id: 'sun', alt: 48 }]);
     assert.deepEqual(featuredWorld(onlyMercury, altAz), ['sun', 'mercury', 'moon']);
-});
-
-test('spotRect pads the target and stays on screen', () => {
-    assert.deepEqual(spotRect({ left: 100, top: 200, width: 80, height: 30 }, VIEW, 6), { left: 94, top: 194, width: 92, height: 42 });
-    const edge = spotRect({ left: 340, top: 820, width: 60, height: 40 }, VIEW, 6);
-    assert.equal(edge.left + edge.width, VIEW.w - 2);
-    assert.equal(edge.top + edge.height, VIEW.h - 2);
-});
-
-test('placeTip: below when it fits, else above; centred, inside the viewport', () => {
-    const tip = { w: 320, h: 150 };
-    const high = placeTip({ left: 300, top: 60, width: 60, height: 60 }, tip, VIEW);
-    assert.equal(high.side, 'below');
-    assert.equal(high.y, 60 + 60 + 12);
-    assert.equal(high.x, VIEW.w - 12 - tip.w, 'clamped to the right margin');
-    const low = placeTip({ left: 20, top: 760, width: 350, height: 60 }, tip, VIEW);
-    assert.equal(low.side, 'above');
-    assert.equal(low.y, 760 - 12 - tip.h);
-    assert.equal(low.x, Math.round(20 + 175 - 160));
-    const big = placeTip({ left: 0, top: 0, width: 390, height: 844 }, tip, VIEW);
-    assert.ok(big.y >= 12 && big.y + tip.h <= VIEW.h - 12, 'a target filling the screen still leaves the tip on it');
 });

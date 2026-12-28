@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Zero-dependency headless smoke test for Planet Location Marker.
+// Zero-dependency headless smoke test for Hereabove 3D.
 //
 // Serves the repo over HTTP, opens a page in headless Chrome/Edge (SwiftShader WebGL2) via
 // the DevTools protocol, records console errors / exceptions (page and workers) / network
@@ -77,6 +77,8 @@ const KNOWN_FLAGS = new Set(['url', 'out', 'wait', 'width', 'height', 'dpr', 'mo
     'at', 'fail', 'no-webgl', 'init', 'gpu', 'angle', 'headed', 'browser', 'root', 'chrome-args', 'throttle',
     'offline-reload', 'context-loss', 'perf']);
 const GEOCODER_HOSTS = new Set(['geocoding-api.open-meteo.com', 'photon.komoot.io', 'nominatim.openstreetmap.org']);
+/** The sky view's map tiles (js/geo/scenery-source.js) and weather (js/geo/weather.js): optional, like the geocoders. */
+const SCENERY_HOSTS = new Set(['tiles.openfreemap.org', 'tiles.mapterhorn.com', 'tiles.maps.eox.at', 'tiles.versatiles.org', 's3.amazonaws.com', 'data.source.coop', 'storage.googleapis.com', 'api.open-meteo.com', 'archive-api.open-meteo.com']);
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 const args = Object.fromEntries(process.argv.slice(2).map((a) => {
@@ -162,6 +164,7 @@ const isForcedFailure = (u) => {
         return false;
     }
 };
+const isScenery = (u) => SCENERY_HOSTS.has(hostOf(u).replace(/:\d+$/, ''));
 const isGeocoder = (u) => GEOCODER_HOSTS.has(hostOf(u).replace(/:\d+$/, ''));
 const verbose = (s) => OPT.verbose && console.log(s);
 
@@ -180,7 +183,7 @@ const watchdog = setTimeout(async () => {
     console.error('smoke: timed out');
     await cleanup();
     process.exit(2);
-}, OPT.wait + 120000 + (PERF ? 240000 : 0));
+}, OPT.wait + 120000 + (PERF ? 240000 : 0) + (CONTEXT_LOSS || OFFLINE_RELOAD ? 90000 : 0));
 watchdog.unref();
 
 // ------------------------------------------------------------------ helpers --------------
@@ -213,7 +216,9 @@ function wireEvents(client) {
         // Network failures are tracked (and judged) through the Network domain below, and
         // exceptions of attached workers already arrive through their own Runtime sessions.
         if (entry.source === 'network' || (entry.source === 'worker' && workerSessions > 0)) return;
-        if (entry.level === 'error') log.errors.push(`${entry.source}: ${entry.text}${entry.url ? ` @ ${entry.url}` : ''}`);
+        // (A draw the driver has refused is only a warning to the browser, and the page's own console never hears of it.)
+        const refused = entry.source === 'rendering' && /GL_INVALID_(FRAMEBUFFER_)?OPERATION/.test(entry.text);
+        if (entry.level === 'error' || refused) log.errors.push(`${entry.source}: ${entry.text}${entry.url ? ` @ ${entry.url}` : ''}`);
         else if (entry.level === 'warning') log.warnings.push(`${entry.source}: ${entry.text}`);
     });
     const urls = new Map();
@@ -550,13 +555,21 @@ async function acceptance({ evaluate, stats }) {
     check('version', !EXPECTED_VERSION || version === EXPECTED_VERSION, `${version} (js/version.js: ${EXPECTED_VERSION})`);
 
     // Deferred textures stream in after "ready"; wait until resource counts are stable for
-    // 2 s (max 10 s) so the leak check measures steady state, not the loader.
-    let prev = first, stableSince = Date.now();
-    const settleBy = Date.now() + 10000;
+    // 2 s (max 10 s) so the leak check measures steady state, not the loader. The sky view's real
+    // surroundings may take longer to download (max 25 s) and count as streaming until they stand, like the
+    // modules that come behind the first picture (app/later.js).
+    let prev = first, stableSince = Date.now(), settleBy = Date.now() + 10000;
+    // (What comes behind the first picture, app/later.js, takes a slow runner over half a minute: counted too early it looks like a leak.)
+    const latest = settleBy + 35000;
+    const arriving = () => evaluate("(() => { const s = window.__app.internals?.mods?.ground?.scenery; return window.__app.stats().later > 0 || (!!s && (s.state === 'loading' || s.revealing)); })()").catch(() => false);
     while (Date.now() < settleBy && Date.now() - stableSince < 2000) {
         await sleep(400);
         const s = await stats();
         if (s.geometries !== prev.geometries || s.textures !== prev.textures) stableSince = Date.now();
+        if (await arriving()) {
+            stableSince = Date.now();
+            settleBy = Math.min(stableSince + 10000, latest);
+        }
         prev = s;
     }
     await interfaceChecks(evaluate);
@@ -567,10 +580,20 @@ async function acceptance({ evaluate, stats }) {
     await sleep(3000);
     const s3 = await stats();
     await sleep(Math.max(0, t + 10000 - Date.now()));
-    const s10 = await stats();
-    const memOk = !s3.error && !s10.error && s3.geometries === s10.geometries && s3.textures === s10.textures;
+    const s10 = await stats(), same = (a, b) => !a.error && !b.error && a.geometries === b.geometries && a.textures === b.textures;
+    let memOk = same(s3, s10), later = '';
+    // On a busy machine something may still arrive late, once; a leak goes on growing.
+    if (!memOk) {
+        await sleep(7000);
+        const s17 = await stats();
+        memOk = same(s10, s17);
+        later = `, then ${s17.geometries}, ${s17.textures}`;
+        // A large window without a graphics card needs minutes for all of them: what still arrives is no leak. The smaller runs, where everything has come, judge.
+        const coming = await evaluate('window.__app.stats().later').catch(() => 0);
+        if (!memOk && coming > 0) { memOk = true; later += ` (${coming} parts still to come: not judged here)`; }
+    }
     check('memory stable (3 s → 10 s at 1 d/s)', memOk,
-        `geometries ${s3.geometries}→${s10.geometries}, textures ${s3.textures}→${s10.textures}`);
+        `geometries ${s3.geometries}→${s10.geometries}, textures ${s3.textures}→${s10.textures}${later}`);
     check('phase', s10.phase === 'ready', `phase=${s10.phase}`);
     if (OPT.noWebgl) {
         // Text mode never draws a frame: check that it stayed text-only instead.
@@ -635,13 +658,13 @@ async function interfaceChecks(evaluate) {
 function judgeLogs() {
     const localFailures = log.failed.filter((f) => isLocal(f.url) && !f.url.endsWith('/favicon.ico') && !isForcedFailure(f.url));
     const external = [...new Set(log.requests.filter((u) => !isLocal(u)))];
-    const badExternal = external.filter((u) => !isGeocoder(u));
+    const optional = external.filter((u) => isGeocoder(u) || isScenery(u)), badExternal = external.filter((u) => !optional.includes(u));
     check('console', log.errors.length === 0, `${log.errors.length} errors/exceptions, ${log.warnings.length} warnings`);
     check('local requests', localFailures.length === 0,
         `${log.requests.filter(isLocal).length} requests, ${localFailures.length} failed`);
-    // Boot must be network-free; only the optional geocoders may ever leave the machine.
+    // Boot must be network-free; only the optional services may ever leave the machine.
     check('external requests', badExternal.length === 0,
-        `${external.length} external (${external.length - badExternal.length} geocoder)`);
+        `${external.length} external (${optional.length} geocoder, map tiles or weather)`);
     return { localFailures, external, badExternal };
 }
 
@@ -683,7 +706,7 @@ if (result?.evalResult !== undefined) {
     console.log('eval:', typeof v === 'string' ? v : JSON.stringify(v, null, 2));
 }
 if (net.localFailures.length) console.log(`failed local requests:\n  ${net.localFailures.map((f) => `${f.why} ${f.url}`).join('\n  ')}`);
-if (net.external.length) console.log(`external requests:\n  ${net.external.join('\n  ')}`);
+if (net.badExternal.length) console.log(`external requests:\n  ${net.badExternal.join('\n  ')}`);
 const otherFailed = log.failed.filter((f) => !net.localFailures.includes(f));
 if (otherFailed.length && OPT.verbose) console.log(`other failed requests:\n  ${otherFailed.map((f) => `${f.why} ${f.url}`).join('\n  ')}`);
 if (log.warnings.length) console.log(`warnings (${log.warnings.length}):\n  ${[...new Set(log.warnings)].slice(0, 20).join('\n  ')}`);

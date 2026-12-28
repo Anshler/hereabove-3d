@@ -262,10 +262,30 @@ export const TOTALITY_STAR_LIMIT_MAG = 2.0;
 const TOTALITY_SKY_LIGHT = 1e-5;
 const MAG_PER_DECADE = 1.25;
 
+/** What a solar eclipse leaves of the daylight: limb darkening makes the last crescent dimmer than its area. */
+export const eclipseLight = (obscuration) => Math.pow(1 - Math.min(1, Math.max(0, obscuration || 0)), 1.4);
+/**
+ * How far the world has gone over to totality's own light, and the eye with it, 0…1: a half when the Sun gives
+ * no more than that, some eight seconds before second contact. (By the covered area, as it was, night fell two minutes early and
+ * then nothing changed when totality came.)
+ */
+export const totalityShare = (obscuration) => (obscuration > 0 ? 1 / (1 + eclipseLight(obscuration) / TOTALITY_SKY_LIGHT) : 0);
+/** How the eye, adapting, takes the light that is left: totality's 1e-5 reads as a seventh of the day's. */
+const ECL_ADAPT = 0.17;
+/**
+ * The daylight's display gain in a solar eclipse, 1 without one. With totalityShare's part of totality's own light the whole falls
+ * steadily and steepest at the end: 0.4 two minutes before second contact at Luxor, 0.25 at half a minute, 0.14 in totality.
+ */
+export function eclipseDayGain(obscuration) {
+    if (!(obscuration > 0)) return 1;
+    const own = Math.pow(TOTALITY_SKY_LIGHT, ECL_ADAPT);
+    return Math.max(0, Math.pow(eclipseLight(obscuration) + TOTALITY_SKY_LIGHT, ECL_ADAPT) - totalityShare(obscuration) * own);
+}
+
 /**
  * Limiting magnitude for stars during a solar eclipse, from the observer's obscuration. The
  * photosphere left shines (1 − obscuration)^1.4 of full (limb darkening makes the last crescent
- * dimmer than its area; the same light as js/render/ground.js ECL_ADAPT), on top of the totality
+ * dimmer than its area: eclipseLight), on top of the totality
  * sky's own TOTALITY_SKY_LIGHT, and the limit is TOTALITY_STAR_LIMIT_MAG − 1.25·log10 of their
  * sum over the latter. So the stars come out in the last ~20 s before second contact: Sirius-class
  * stars at 1e-4 of the sunlight left (limit ≈ 0.7), the full totality set at second contact.
@@ -274,8 +294,26 @@ const MAG_PER_DECADE = 1.25;
  */
 export function eclipseStarLimitMag(obscuration) {
     if (!(obscuration > 0)) return -Infinity;
-    const light = Math.pow(1 - Math.min(1, obscuration), 1.4);
+    const light = eclipseLight(obscuration);
     return TOTALITY_STAR_LIMIT_MAG - MAG_PER_DECADE * Math.log10(1 + light / TOTALITY_SKY_LIGHT);
+}
+
+// The faintest planet the eye finds at a glance by the Sun's altitude: by day Venus alone, Jupiter soon after sunset, Mercury
+// at the end of civil twilight.
+const DAY_LIMIT = [[-12, 6], [-8, 2.6], [-6, 0.6], [-4, -1.1], [-2, -2.1], [0, -2.9], [4, -3.5], [12, -3.8]];
+/**
+ * Limiting magnitude for the planets in the daylight and twilight sky, 6 at night; in a solar eclipse the
+ * fainter of this and {@link eclipseStarLimitMag}.
+ * @param {number} sunAltDeg
+ * @param {number} [obscuration] 0..1
+ * @returns {number}
+ */
+export function planetLimitMag(sunAltDeg, obscuration = 0) {
+    const a = Number.isFinite(sunAltDeg) ? sunAltDeg : -90, T = DAY_LIMIT, n = T.length - 1;
+    let i = 0;
+    while (i < n - 1 && a > T[i + 1][0]) i++;
+    const u = Math.min(1, Math.max(0, (a - T[i][0]) / (T[i + 1][0] - T[i][0])));
+    return Math.max(T[i][1] + (T[i + 1][1] - T[i][1]) * u, eclipseStarLimitMag(obscuration));
 }
 
 /**
@@ -380,6 +418,25 @@ export function exposureFor(sunAltDeg, skyBlend, out, obscuration = 0, tierMagLi
 }
 
 const clamp01 = (x) => Math.min(1, Math.max(0, Number.isFinite(x) ? x : 0));
+
+/** The telescope's solar filter: the tone-mapping exposure through it, and without bloom's glow (low tier). */
+export const SOLAR_FILTER = 1 / 55;
+export const SOLAR_FILTER_PLAIN = 1 / 28;
+
+/**
+ * How much of the solar filter is on, 0…1: none at a field of 5° or wider (the eclipse framings), all
+ * of it at 2° (a phone's telescope on the Sun is 1.5°), off for totality, and less for a low Sun,
+ * dimmed by the air already (0.1 mag per airmass in the red).
+ * @param {number} fovDeg the view's vertical field
+ * @param {number} [obscuration] solar-eclipse obscuration at the observer, 0…1
+ * @param {number} [sunAltDeg]
+ * @returns {number}
+ */
+export function solarFilter(fovDeg, obscuration = 0, sunAltDeg = 90) {
+    if (!(fovDeg > 0)) return 0;
+    const zoom = smoothstep(Math.log(5), Math.log(2), Math.log(fovDeg)) * (1 - smoothstep(0.995, 1, Number.isFinite(obscuration) ? obscuration : 0));
+    return zoom * clamp01(1 + 0.04 * Math.LN10 * (airmass(sunAltDeg) - 1) / Math.log(SOLAR_FILTER));
+}
 
 /**
  * How visible a star of magnitude `mag` is drawn, 0…1: STAR_VERT's

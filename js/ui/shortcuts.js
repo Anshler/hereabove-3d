@@ -3,22 +3,27 @@
  * physical keys on any layout. Ignored while focus is in an input, textarea or
  * select (except Esc), and while Ctrl/Cmd is held (except Ctrl/Cmd+K), so
  * browser shortcuts keep working. Space on a focused button keeps its native
- * meaning. Arrow keys and +/− belong to the camera rig and are not handled here;
+ * meaning. P plays and pauses everywhere, and Space does except where the eye can rise (store
+ * canLift): there, held, Space and Page Up rise, Shift alone and Page Down sink, and W goes a step ahead. Arrow keys and +/− belong to the camera rig and are not handled here;
  * Backquote calls `actions.toggleDebug()` when the app provides it.
  *
  * Every change also flashes a short visual confirmation ("Beams off"). Esc, after the menus,
- * dialogs and tours that take it first: Search, Help, a text field, the hidden interface, the
+ * dialogs and tours that take it first: Search, Help, a dialog still on its way, a text field, a step about to begin, the hidden interface, the
  * newest mode chip (ui/modes.js exitTop), then the selection.
  *
  * @module ui/shortcuts
  */
 
 import { BODIES } from '../astro/bodies.js';
-import { LAYER_GROUPS } from './layers.js';
+import { LAYER_GROUPS } from './layer-list.js';
+import { canLift } from '../core/store.js';
+import { LIGHTS } from '../astro/light.js';
 import { t, N_ } from '../core/i18n.js';
 
 const LAYER_LABEL = Object.fromEntries(LAYER_GROUPS.flatMap((g) => g.items.map(([k, l]) => [k, l])));
 const bound = new WeakMap();
+/** Shift sinks once held this long alone: Shift+N, Shift+click and the like never move the eye. */
+export const SHIFT_HOLD_MS = 120;
 const STEP_LABEL = { hour: N_('1 hour'), day: N_('1 day'), siderealDay: N_('1 sidereal day') };
 
 /** True when the event target is a text-entry control. */
@@ -59,14 +64,46 @@ export function bindShortcuts(ctx) {
         const st = store.get();
         if (st.ui?.palette) { ui?.closePalette?.(); e.preventDefault(); return; }
         if (st.ui?.help) { ui?.toggleHelp?.(false); e.preventDefault(); return; }
+        if (ui?.forget?.()) { e.preventDefault(); return; }       // a dialog on its way
         if (isTyping(e.target)) { /** @type {HTMLElement} */ (e.target).blur(); return; }
+        if (act('stayHere') === true) { e.preventDefault(); return; }
         if (st.ui?.cinema) { act('toggleCinema'); e.preventDefault(); return; }
+        if (ui?.closeTip?.()) { e.preventDefault(); return; }
         if (ui?.modes?.exitTop()) { e.preventDefault(); return; }
         if (st.selection) { act('select', null); e.preventDefault(); }
     }
 
+    // ---- the eye's height, while a key is held
+    let held = '';        // 'Shift', 'Space', 'PageUp' or 'PageDown': the newest one
+    let shiftTimer = 0;
+    // The last press was a pointer's: a button it left focused (the Sky switch, say) does not keep Space.
+    let pressed = false;
+    const isShift = (e) => e.key === 'Shift';
+    const hold = (key, dir) => { held = act('lift', dir) ? key : ''; };
+    function letGo() {
+        clearTimeout(shiftTimer);
+        shiftTimer = 0;
+        held = '';
+        act('lift', 0);
+    }
+    /** A key or a press beside Shift: a chord, not a hold. */
+    function dropShift() {
+        if (shiftTimer || held === 'Shift') letGo();
+    }
+    const onPress = () => { pressed = true; dropShift(); };
+    function onKeyUp(e) {
+        if (isShift(e) ? !shiftTimer && held !== 'Shift' : !held || e.code !== held) return;
+        e.preventDefault();   // that focused button's click
+        letGo();
+    }
+    const inDialog = (el) => !!el?.closest?.('[aria-modal="true"]');
+    // A dialog takes the focus as it opens.
+    const onFocus = (e) => { if ((held || shiftTimer) && inDialog(e.target)) letGo(); };
+
     /** @param {KeyboardEvent} e */
     function onKey(e) {
+        if (!isShift(e)) dropShift();
+        if (/^(Tab|Arrow|Home|End)/.test(e.code) || e.target?.closest?.('[role="menu"]')) pressed = false;
         if (e.defaultPrevented || e.isComposing) return;
         if (e.key === 'Escape') { onEscape(e); return; }
         if (isTyping(e.target)) return;
@@ -79,15 +116,31 @@ export function bindShortcuts(ctx) {
         if (st.ui?.palette || st.ui?.help) return;
         const target = /** @type {Element} */ (e.target);
         const onControl = !!target?.closest?.('button, a[href], [role="switch"], [role="tab"], [role="slider"], [role="option"], [role="radio"], summary');
-        if ((e.code === 'Space' || e.code === 'Enter') && onControl) return;
+        const lifts = canLift(st) && !e.altKey && !inDialog(target);
+        if ((e.code === 'Space' || e.code === 'Enter') && onControl && !(lifts && pressed && e.code === 'Space')) return;
+        if (lifts) {
+            if (isShift(e)) {
+                if (!e.repeat && !held && !shiftTimer) shiftTimer = setTimeout(() => { shiftTimer = 0; hold('Shift', -1); }, SHIFT_HOLD_MS);
+                return;
+            }
+            // (Focus in a panel: Page Up and Page Down scroll it.)
+            if (e.code === 'Space' || (/^Page(Up|Down)$/.test(e.code) && !target?.closest?.('.panel, .sheet, [role="menu"]'))) {
+                e.preventDefault();
+                if (!e.repeat) hold(e.code, e.code === 'PageDown' ? -1 : 1);
+                return;
+            }
+        }
         // Arrow keys inside composite widgets are theirs.
         if (e.code.startsWith('Arrow') || (e.code === 'Home' && onControl)) return;
 
         let handled = true;
         const code = e.code;
-        if (code === 'Space') {
-            clock.toggle();
-            flash(clock.playing ? t('Playing') : t('Paused'));
+        if (code === 'Space' || code === 'KeyP') {
+            // Once per press: held, it would flicker.
+            if (!e.repeat) {
+                clock.toggle();
+                flash(clock.playing ? t('Playing') : t('Paused'));
+            }
         } else if (code === 'BracketLeft') {
             clock.slower(); flash(t('Speed {rate}', { rate: rateText() }));
         } else if (code === 'BracketRight') {
@@ -140,7 +193,15 @@ export function bindShortcuts(ctx) {
         else if (code === 'KeyO') toggleLayer('footprint');
         else if (code === 'KeyT') toggleLayer('trails');
         else if (code === 'Slash') ui?.openPalette?.();
-        else if (code === 'KeyS') ui?.share ? ui.share() : act('share');
+        else if (code === 'KeyS' && e.shiftKey) {
+            if (st.view?.mode === 'sky') flash(act('setSound') ? t('Sound on') : t('Sound off'));
+        } else if (code === 'KeyD') {
+            const id = st.view?.mode === 'sky' && st.host?.id === 'earth' ? act('goToLight') : null;
+            if (id) { flash(t(LIGHTS.find((l) => l.id === id).name)); ui?.emit?.('light'); }
+        } else if (code === 'KeyW' && !e.shiftKey && !e.altKey) {
+            // (Held, it goes once: one step at a time. Not behind an open menu: that is about the spot one stands on, and Esc would close it and not call the step off.)
+            if (!e.repeat && !globalThis.document?.querySelector?.('.popover:not([hidden])') && act('walkAhead') === 'no') flash(t('No open ground that way.'));
+        } else if (code === 'KeyS') ui?.share ? ui.share() : act('share');
         else if (code === 'KeyF') act('toggleFullscreen');
         else if (code === 'KeyH') act('toggleCinema');
         else if (code === 'Home') act('resetCamera');
@@ -149,10 +210,13 @@ export function bindShortcuts(ctx) {
         if (handled) e.preventDefault();
     }
 
-    window.addEventListener('keydown', onKey);
+    // (visibilitychange bubbles from the document.)
+    const binds = [['keyup', onKeyUp], ['blur', letGo], ['visibilitychange', letGo], ['pointerdown', onPress, true], ['focusin', onFocus], ['keydown', onKey]];
+    for (const [type, fn, capture] of binds) window.addEventListener(type, fn, capture);
     bound.set(store, true);
     return () => {
-        window.removeEventListener('keydown', onKey);
+        letGo();
+        for (const [type, fn, capture] of binds) window.removeEventListener(type, fn, capture);
         bound.delete(store);
     };
 }

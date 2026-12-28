@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
     eclipseContacts, isCentral, pickHudEvent, hudCountdown, trackPos, fmtCountdown, HUD_LEAD_MS, HUD_TRAIL_MS,
 } from '../js/ui/eclipse-hud.js';
-import { localSolarEclipseAt } from '../js/astro/events.js';
+import { localSolarEclipseAt } from '../js/astro/local-eclipse.js';
 
 const PEAK = Date.parse('2027-08-02T10:05:00Z');
 const luxor = localSolarEclipseAt({ latDeg: 25.7, lonDeg: 32.6 }, PEAK);

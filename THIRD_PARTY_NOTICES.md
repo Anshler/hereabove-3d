@@ -1,7 +1,8 @@
 # Third-party notices
 
-Planet Location Marker bundles the software, data and imagery listed below. Everything is served
-from this site; nothing is loaded from a CDN at run time. Exact source URLs, versions and SHA-256
+Hereabove 3D bundles the software, data and imagery listed below, all served from this
+site. Only the map tiles of Sky view's real surroundings are fetched from others at run time (see
+[Map data fetched at run time](#map-data-fetched-at-run-time)). Exact source URLs, versions and SHA-256
 hashes of every vendored file are recorded in [`vendor/VENDOR.json`](vendor/VENDOR.json)
 (regenerate or verify with `node scripts/fetch-vendor.mjs [--check]`). Textures re-encoded from
 those files are recorded, with their source, recipe and hash, in
@@ -19,6 +20,7 @@ those files are recorded, with their source, recipe and hash, in
 | Max-quality textures by [Solar System Scope](https://www.solarsystemscope.com/textures/) (8K Earth day, night and cloud maps, 8K Moon) | downloaded 2026-11, pinned by SHA-256 | CC BY 4.0 | `assets/textures/earth_day_8192.jpg`, `earth_night_8192.jpg`; derived: `earth_clouds_8192.webp`, `moon_4096.webp` |
 | Moon texture from the three.js examples (NASA-derived imagery) | three.js r170 | see below | `assets/textures/moon_1024.jpg` |
 | [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) spacecraft state vectors (Voyager 1, Voyager 2, New Horizons, JWST) | retrieved 2026-11-04 (`scripts/build-craft.mjs`) | public data, see below | `data/craft.json` (derived) |
+| Snow cover (NSIDC Northern Hemisphere EASE-Grid Weekly Snow Cover and Sea Ice Extent, mean months) and sea-ice concentration ([NOAA OI SST V2](https://psl.noaa.gov/data/gridded/data.noaa.oisst.v2.html)), data provided by the NOAA PSL, Boulder, Colorado, USA, from their website at <https://psl.noaa.gov> | retrieved 2026-12-27 (`scripts/build-seasons.mjs`) | public domain (US government) | `data/seasons.png` (derived) |
 | [CelesTrak](https://celestrak.org/) GP element sets (two-line elements) of the ISS, Tiangong, Hubble and three SL-16 rocket bodies | retrieved 2026-11-04 (`scripts/fetch-tle.mjs`), refreshed by each deploy | public data, see below | `data/tle.json` |
 | SGP4 verification files `SGP4-VER.TLE` and `tcppver.out` (Vallado et al. 2006), as distributed with [python-sgp4](https://github.com/brandon-rhodes/python-sgp4) | rev. 3 | MIT (python-sgp4), published test data | `test/fixtures/sgp4-vallado.json` (near-Earth cases, extracted; tests only) |
 | JPL Horizons / DASTCOM orbital elements of 1P/Halley (records 90000018, 90000023, 90000029, 90000030; the old apparitions after Yeomans & Kiang 1981) | retrieved 2026-11-04 | public data, see below | `js/astro/comets.js` (transcribed) |
@@ -205,6 +207,47 @@ subject to copyright in the United States). The
 three.js repository states no separate licence for it beyond its MIT licence above.
 
 Courtesy: NASA Visible Earth / Goddard Space Flight Center — <https://visibleearth.nasa.gov/>.
+
+## Map data fetched at run time
+
+Sky view's real surroundings (the layer "Real surroundings") are drawn from map tiles that the
+browser downloads from the services below for the place shown; none are part of this site. Those
+services can therefore see roughly which place that is. Turning the layer off stops it.
+
+- **OpenStreetMap** (buildings, water, roads): © OpenStreetMap contributors, under the
+  [Open Database License](https://www.openstreetmap.org/copyright) (ODbL), as vector tiles in the
+  OpenMapTiles schema served by [OpenFreeMap](https://openfreemap.org/), or, when it does not answer, in
+  the Shortbread schema served by [VersaTiles](https://versatiles.org/).
+- **Mapterhorn** (terrain heights): elevation models under various open licences, listed at
+  <https://mapterhorn.com/attribution>. When it does not answer: the Terrain Tiles on AWS (Tilezen,
+  Mapzen), whose sources are listed at
+  <https://github.com/tilezen/joerd/blob/master/docs/attribution.md>.
+- **Buildings the map lacks** (in much of Asia, Africa and Latin America, and where OpenStreetMap shows few
+  houses): [Google-Microsoft-OSM Open Buildings](https://source.coop/vida/google-microsoft-osm-open-buildings),
+  combined by VIDA from Google Open Buildings v3, Microsoft's Global ML Building Footprints and OpenStreetMap,
+  under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), read in parts from
+  Source Cooperative (`data.source.coop`). `data/footprints-head.bin` is the first 16 KB of that archive.
+  Changes made here: footprints that overlap mapped buildings, streets or water, or that are unlikely, are left out.
+- **Building heights** (Africa, South and South-East Asia, Latin America): [Open Buildings 2.5D Temporal
+  Dataset](https://sites.research.google/gr/open-buildings/temporal/), 2023, Google Research, used under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), derived from Copernicus Sentinel-2 data, read in
+  parts from `storage.googleapis.com`. `data/heights.json` lists which of its files hold which city. Changes
+  made here: each building takes the median over its outline.
+- **Sentinel-2 cloudless 2016 by EOX** (ground colours): <https://cloudless.eox.at> by EOX IT
+  Services GmbH (contains modified Copernicus Sentinel data 2016), under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+## Weather data fetched at run time
+
+The weather in Sky view (the layer "Weather") is downloaded by the browser from
+[Open-Meteo](https://open-meteo.com/) (`api.open-meteo.com`, `archive-api.open-meteo.com`) under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); none is part of this site. It combines the
+forecasts of national weather services with, for the past back to 1940, the ERA5 reanalysis
+(contains modified Copernicus Climate Change Service information; Hersbach et al., ECMWF). Changes
+made here: values are interpolated between hours, the temperature is adjusted to the ground's
+height where that is known, how wet the streets are is estimated from the rain, the air and
+the wind, and lying snow and ice are counted from the days since the summer before. The service can see the place rounded to 0.1° and the dates asked for. Turning the layer
+off stops it.
 
 ## Satellite element sets and the SGP4 test vectors
 

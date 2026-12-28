@@ -1,8 +1,9 @@
 /**
  * The toolbar (docs/roadmap/UI-REDESIGN.md §4.2), the same four labelled controls in every view:
- * [Globe | Sky | Map] [Tools ▾] [Share ▾] [⋯]. Only Tools follows the view: on the globe, where to
+ * [Globe | Sky | Map] [Sound] [Tools ▾] [Share ▾] [⋯]. Tools follows the view: on the globe, where to
  * look from, Turn with the Earth, Reset the view and Sky view tools…; in Sky view, Follow, the
- * telescope, the ruler and pointing (sky-tools.js) and long exposures (expose.js). Globe stays
+ * telescope, the ruler and pointing (sky-tools.js), the weather (lift.js) and long exposures (expose.js).
+ * Sound is there in Sky view only (app/sound.js). Globe stays
  * checked at L1, Earthrise and the solar system, and returns to the close view. Phones get a
  * captioned floating column; text mode keeps Share and ⋯. It sets the camera's mode chips (the
  * viewpoint, the map, the telescope, following) and owns the share flow (SPEC F.4): actions.share()
@@ -13,12 +14,15 @@
  */
 
 import { h, on, setAttr, trapFocus, menu, rovingKeys } from './dom.js';
-import { icon } from './icons.js';
-import { mountPostcard } from './postcard.js';
-import { mountVideo } from './video.js';
+import { icon, swapIcon } from './icons.js';
+import { lazyPart } from './lazy.js';
 import { mountExpose, EXPOSE_PRESETS } from './expose.js';
-import { mountSkyTools, canPointAtSky } from './sky-tools.js';
+import { mountSkyTools, canPointAtSky, isDarkSite, toggleDarkSky } from './sky-tools.js';
 import { offerNow, install } from './install.js';
+import { TIER_NAME } from './layer-list.js';
+import { solarFilter } from '../astro/photometry.js';
+import { load as loadPref, save as savePref } from '../core/prefs.js';
+import { imaginedWeather } from '../core/store.js';
 import { t, N_, intl } from '../core/i18n.js';
 
 /** The viewpoints' chips: [title, detail, icon] (English; t() where shown). */
@@ -33,7 +37,7 @@ const TOOLS_NAME = { orbit: N_('Tools for the globe'), map: N_('Tools for the ma
  * Mounts the toolbar.
  * @param {HTMLElement} root `.viewbar`
  * @param {any} ctx UiCtx (with ui.modes)
- * @returns {{destroy(): void}}
+ * @returns {{warm(): Promise<void>, destroy(): void}}
  */
 export function mountViewSwitch(root, ctx) {
     const { store, ui, bus } = ctx;
@@ -67,13 +71,21 @@ export function mountViewSwitch(root, ctx) {
 
     // ---------------------------------------------------------------- Tools, Share, ⋯
     const btn = (cls, iconName, label, tip, kbd) => h('button', { class: `vb-btn glass ${cls}`, type: 'button', 'data-tip': tip, 'data-kbd': kbd },
-        icon(iconName, { size: 19 }), h('span', { class: 'vb-btn__label' }, label), cls === 'vb-more' ? null : icon('chevron-down', { size: 14, className: 'vb-btn__chev' }));
+        icon(iconName, { size: 19 }), h('span', { class: 'vb-btn__label' }, label), cls === 'vb-more' || cls === 'vb-sound' ? null : icon('chevron-down', { size: 14, className: 'vb-btn__chev' }));
     const toolsBtn = btn('vb-tools', 'tools', t('Tools'), t('Camera and sky tools'));
     toolsBtn.append(h('span', { class: 'vb-btn__dot', 'aria-hidden': 'true' }));
+    const soundBtn = btn('vb-sound', 'mute', t('Sound'), t('The sound of the place'), 'Shift+S');
+    offs.push(on(soundBtn, 'click', () => {
+        // The first time, a word on where the music and the volume are.
+        if (ui.act('setSound') && !loadPref('skyHint', null)?.sound) {
+            savePref('skyHint', { ...loadPref('skyHint', null), sound: true });
+            bus.emit('toast', { message: t('Wind, weather and a few quiet notes.'), actionLabel: t('Music and volume'), onAction: () => ui.openPanel('display', { reveal: 'sound' }) });
+        }
+    }));
     const shareBtn = btn('vb-share', 'share', t('Share'), t('Share'), 'S');
     const moreBtn = btn('vb-more', 'more', t('More'), t('More'));
     moreBtn.setAttribute('aria-label', t('More'));
-    root.append(seg, toolsBtn, shareBtn, moreBtn);
+    root.append(seg, soundBtn, toolsBtn, shareBtn, moreBtn);
     root.setAttribute('role', 'group');
     root.setAttribute('aria-label', t('View controls'));
     const placement = () => (ui.layout === 'mobile' ? 'bottom' : 'top');
@@ -87,7 +99,7 @@ export function mountViewSwitch(root, ctx) {
     });
     const reset = () => ({ group: 9, icon: 'home', name: t('Reset the view'), detail: t('Back to the starting framing'), kbd: 'Home', run: () => ui.act('resetCamera') });
     const follow = (kind, name, detail) => ({
-        kind: 'radio', group: t('Follow'), icon: kind === 'stars' ? 'star' : kind === 'body' ? 'crosshair' : 'sky', name, detail, kbd: 'K',
+        kind: 'radio', group: t('Keep in view'), icon: kind === 'stars' ? 'star' : kind === 'body' ? 'crosshair' : 'sky', name, detail, kbd: 'K',
         checked: () => (view().track ?? 'none') === kind, run: () => ui.act('setTracking', kind),
         ...(kind === 'body' ? { disabled: () => !sel(), disabledText: t('Select something first') } : null),
     });
@@ -95,17 +107,20 @@ export function mountViewSwitch(root, ctx) {
         const mode = view().mode;
         if (mode === 'sky') {
             const x = st().ui.expose;
-            const lx = t('Long exposure (one image)');
+            const lx = t('A long photograph');
             return [
-                follow('none', t('Look around freely'), t('The view stays where you point it')),
-                follow('body', () => (sel() ? t('Follow {body}', { body: selName() }) : t('Follow the selection')), t('Keep it centred as time runs')),
-                follow('stars', t('Follow the stars'), t('Turn with the sky, as a tracking mount does')),
-                { kind: 'check', group: t('Follow'), icon: 'eye', name: () => (sel() ? t('Telescope on {body}', { body: selName() }) : t('Telescope')),
-                    detail: t('Its true size and orientation, followed'), disabled: () => !sel(), disabledText: t('Select something first'),
+                { group: t('Sky and weather'), icon: 'cloud', name: t('Weather…'), detail: t('The real one, or rain, snow or fog to taste'), hidden: () => st().host?.id === 'mars', run: () => ui.openWeather?.() },
+                { kind: 'check', group: t('Sky and weather'), icon: 'star', name: t('See a dark sky'), detail: t('The stars as from a place without city lights'),
+                    hidden: () => st().host?.id === 'mars' || (!isDarkSite(st()) && ui.snap?.skyglow?.bortle < 4), checked: () => isDarkSite(st()), run: () => toggleDarkSky(ctx) },
+                follow('none', t('Nothing: look around freely'), t('The view stays where you point it')),
+                follow('body', () => (sel() ? t('Follow {body}', { body: selName() }) : t('The world you chose')), t('It stays in the middle as time runs')),
+                follow('stars', t('The stars'), t('The view turns with the sky, and the ground moves past')),
+                { kind: 'check', group: t('Come closer'), icon: 'eye', name: () => (sel() ? t('Telescope on {body}', { body: selName() }) : t('Telescope')),
+                    detail: t('See it at its true size, as through an eyepiece'), disabled: () => !sel(), disabledText: t('Select something first'),
                     checked: () => !!st().ui.scope, run: () => (st().ui.scope ? ui.act('leaveTelescope') : ui.act('telescope', sel())) },
-                { kind: 'check', group: t('Measure and point'), icon: 'ruler', name: t('Angle ruler'), kbd: 'A',
-                    detail: t('Tap two things to measure the angle between them'), checked: () => !!st().ui.ruler, run: () => ui.act('setRuler') },
-                { kind: 'check', group: t('Measure and point'), icon: 'phone', name: t('Point the phone at the sky'), detail: t('The view follows your phone'),
+                { kind: 'check', group: t('Come closer'), icon: 'ruler', name: t('Angle ruler'), kbd: 'A',
+                    detail: t('How far apart are two things in the sky? Tap both'), checked: () => !!st().ui.ruler, run: () => ui.act('setRuler') },
+                { kind: 'check', group: t('Come closer'), icon: 'phone', name: t('Point the phone at the sky'), detail: t('The view follows your phone'),
                     hidden: () => !pointable, checked: () => !!st().ui.aim, run: () => ui.act('pointAtSky') },
                 ...(x ? [{ group: lx, icon: 'aperture', name: t('Stop the exposure'), detail: t('Long exposure: {preset}', { preset: t(EXPOSE_PRESETS.find((p) => p.id === x)?.title ?? x) }), run: () => ui.act('expose', null) }]
                     : EXPOSE_PRESETS.map((p) => ({ id: p.id, group: lx, icon: 'aperture', name: t(p.title), detail: t(p.desc), run: () => ui.act('expose', p.id) }))),
@@ -113,7 +128,7 @@ export function mountViewSwitch(root, ctx) {
                 reset(),
             ];
         }
-        const skyTools = { group: 10, icon: 'sky', name: t('Sky view tools…'), detail: t('Follow, telescope, angle ruler and long exposure'),
+        const skyTools = { group: 10, icon: 'sky', name: t('Sky view tools…'), detail: t('Weather, telescope, following and long photographs'),
             run: () => { ui.act('setViewMode', 'sky'); requestAnimationFrame(() => tools.open()); } };
         if (mode === 'map') return [reset(), skyTools];
         return [
@@ -131,10 +146,11 @@ export function mountViewSwitch(root, ctx) {
     const shareMenu = menu({
         button: shareBtn, label: t('Share'), host, placement, items: () => [
             // Inside the click, so the system share sheet keeps its user activation.
+            { icon: 'link', name: t('Share link with this weather'), detail: t('Whoever opens it sees the imagined weather too'), hidden: () => imaginedWeather(st()) === 'real', run: () => share({ weather: true }) },
             { icon: 'link', name: t('Share link'), detail: () => (gl() ? t('Opens exactly this view: place, time, camera and layers') : t('Opens this place and time')), kbd: 'S', run: () => share() },
-            { icon: 'postcard', name: t('Postcard…'), detail: t('A designed image of this view, ready to post'), run: () => postcard.open() },
+            { icon: 'postcard', name: t('Postcard…'), detail: t('A designed image of this view, ready to post'), run: () => ui.openPostcard() },
             { icon: 'video', name: t('Time-lapse video…'), detail: t('A clip of a day here, a night of turning stars or the 2027 eclipse'),
-                hidden: () => !gl(), run: () => videoDlg.open() },
+                hidden: () => !gl(), run: () => ui.openVideo() },
         ],
     });
 
@@ -142,9 +158,10 @@ export function mountViewSwitch(root, ctx) {
     const coarse = () => document.body.classList.contains('is-coarse');
     const moreMenu = menu({
         button: moreBtn, label: t('More'), host, placement, items: () => [
+            { icon: 'sparkle', name: t('Graphics…'), detail: () => (TIER_NAME[st().quality?.setting] ? t(TIER_NAME[st().quality.setting]) : t('Auto')), hidden: () => !gl(), run: () => ui.openPanel('display', { reveal: 'quality' }) },
             { icon: gl() && coarse() ? 'help' : 'keyboard', name: !gl() ? t('Keyboard shortcuts') : coarse() ? t('Gestures and help') : t('Keyboard shortcuts and mouse'), kbd: '?',
                 detail: !gl() ? t('The keys, and what each one does') : coarse() ? t('Drag, pinch and tap: what each one does') : t('The keys, and what the mouse does'), run: () => ui.toggleHelp(true) },
-            { icon: 'sparkle', name: t('Interface tips'), detail: t('The three tips from the first visit, again'), hidden: () => !gl(), run: () => ui.showTips() },
+            { icon: 'sparkle', name: t('Interface tips'), detail: t('The tips from the first visit, again'), hidden: () => !gl(), run: () => ui.showTips() },
             { kind: 'check', icon: 'eye', name: t('Night vision'), kbd: 'Shift+N', checked: () => !!st().display?.red,
                 // In red the accent is no cue, so the words say it is on.
                 detail: () => (st().display?.red ? t('On: choose again for full colour') : t('A dim red screen for dark-adapted eyes, kept awake')), run: () => ui.act('setNightVision') },
@@ -162,6 +179,18 @@ export function mountViewSwitch(root, ctx) {
     offs.push(store.subscribe((s) => s.view?.mode, () => tools.close()));
 
     // ---------------------------------------------------------------- state → toolbar and chips
+    /** The telescope on the Sun: its solar filter 'on', or 'off' in totality (app/loop.js); else ''. */
+    const sunFilter = () => {
+        const sc = st().ui.scope;
+        if (sc?.id !== 'sun' || !(solarFilter(sc.fovDeg) > 0.5)) return '';
+        return solarFilter(sc.fovDeg, ui.snap?.eclipse?.obscurationAtObserver) > 0.5 ? 'on' : 'off';
+    };
+    let filterSaid = '';
+    offs.push(ui.on('snap', () => {
+        const f = sunFilter();
+        if (f !== filterSaid) { filterSaid = f; sync(); }
+    }));
+
     function sync() {
         const s = st();
         const v = s.view || {};
@@ -173,6 +202,13 @@ export function mountViewSwitch(root, ctx) {
             b.classList.toggle('is-on', on_);
         }
         setAttr(toolsBtn, 'aria-label', t(TOOLS_NAME[mode]));
+        soundBtn.hidden = mode !== 'sky' || s.host?.id === 'mars' || !(globalThis.AudioContext ?? globalThis.webkitAudioContext);
+        const heard = !!s.display?.sound;
+        if (soundBtn.getAttribute('aria-pressed') !== String(heard)) {
+            soundBtn.setAttribute('aria-pressed', String(heard));
+            soundBtn.classList.toggle('is-on', heard);
+            swapIcon(soundBtn, heard ? 'sound' : 'mute', 19);
+        }
         const k = vt();
         const trk = v.track ?? 'none';
         const busy = k !== 'none' || trk !== 'none' || !!(s.ui.scope || s.ui.ruler || s.ui.aim || s.ui.expose);
@@ -194,7 +230,10 @@ export function mountViewSwitch(root, ctx) {
         const sc = s.ui.scope;
         if (sc) {
             const f = intl(Intl.NumberFormat, { maximumSignificantDigits: 2 }).format(sc.fovDeg);
-            m.set('scope', { icon: 'eye', title: t('Telescope on {body}', { body: ui.bodyName(sc.id) }), detail: trk === 'body' ? t('{f}° field, followed', { f }) : t('{f}° field', { f }),
+            const sun = sunFilter();
+            m.set('scope', { icon: 'eye', title: t('Telescope on {body}', { body: ui.bodyName(sc.id) }),
+                detail: sun === 'on' ? t('{f}° field, through a solar filter', { f }) : sun ? t('{f}° field, the filter off for totality', { f })
+                    : trk === 'body' ? t('{f}° field, followed', { f }) : t('{f}° field', { f }),
                 exit: { label: t('Leave the telescope'), done: t('Telescope off'), run: () => ui.act('leaveTelescope') } });
         } else m.clear('scope');
         if (mode === 'sky' && trk !== 'none' && !sc) {
@@ -203,7 +242,7 @@ export function mountViewSwitch(root, ctx) {
                 exit: { label: t('Stop following'), done: t('Not following'), run: () => ui.act('setTracking', 'none') } });
         } else m.clear('follow');
     }
-    for (const sel_ of [(s) => s.view, (s) => s.selection, (s) => s.ui.scope, (s) => s.ui.ruler, (s) => s.ui.aim, (s) => s.ui.expose, (s) => s.status?.webgl]) {
+    for (const sel_ of [(s) => s.view, (s) => s.selection, (s) => s.ui.scope, (s) => s.ui.ruler, (s) => s.ui.aim, (s) => s.ui.expose, (s) => s.status?.webgl, (s) => s.display?.sound, (s) => s.host?.id]) {
         offs.push(store.subscribe(sel_, sync));
     }
 
@@ -220,7 +259,7 @@ export function mountViewSwitch(root, ctx) {
         fadeTimer = setTimeout(() => fade.classList.remove('is-on'), 220);
     };
     offs.push(store.subscribe((s) => s.view?.mode, flashFade));
-    offs.push(store.subscribe((s) => s.observer, flashFade));
+    offs.push(store.subscribe((s) => s.observer, (_o, _prev, _st, source) => { if (source !== 'step') flashFade(); }));      // (a step dissolves by itself)
 
     // ---------------------------------------------------------------- share
     const urlInput = h('input', { class: 'input input--url', type: 'text', readonly: true, 'aria-label': t('Link to this view'), spellcheck: 'false' });
@@ -262,12 +301,12 @@ export function mountViewSwitch(root, ctx) {
     }));
 
     /** Share flow shared by the menu and the S shortcut. */
-    async function share() {
+    async function share(opts) {
         let url = String(globalThis.location?.href || '');
-        try { url = ctx.actions?.shareUrl?.() || url; } catch { /* keep location.href */ }
+        try { url = ctx.actions?.shareUrl?.(opts) || url; } catch { /* keep location.href */ }
         let result;
         if (typeof ctx.actions?.share === 'function') {
-            try { result = await ctx.actions.share(); } catch { result = 'failed'; }
+            try { result = await ctx.actions.share(opts); } catch { result = 'failed'; }
         } else {
             try { await navigator.clipboard.writeText(url); result = 'copied'; } catch { result = 'failed'; }
         }
@@ -275,16 +314,22 @@ export function mountViewSwitch(root, ctx) {
         else if (result === 'failed') openShare(url);
         return result;
     }
-    ui.share = share;
+    ui.share = () => share();
 
-    const postcard = mountPostcard(host, ctx);
-    ui.openPostcard = (opts) => postcard.open(opts);
-    const videoDlg = mountVideo(host, ctx);
-    ui.openVideo = () => videoDlg.open();
-    const subs = [mountExpose(ctx, { savePhoto: (caption) => postcard.open({ mode: 'photo', caption }) }), mountSkyTools(ctx), tools, shareMenu, moreMenu, postcard, videoDlg];
+    // The dialogs come with their first use (ui/lazy.js).
+    const postcard = lazyPart(() => import('./postcard.js').then((m) => m.mountPostcard(host, ctx)), { bus, name: 'the postcard' });
+    ui.openPostcard = (opts) => postcard.use((p) => p.open(opts));
+    const videoDlg = lazyPart(() => import('./video.js').then((m) => m.mountVideo(host, ctx)), { bus, name: 'the video dialog' });
+    ui.openVideo = () => videoDlg.use((p) => p.open());
+    const subs = [mountExpose(ctx, { savePhoto: (caption) => ui.openPostcard({ mode: 'photo', caption }) }), mountSkyTools(ctx), tools, shareMenu, moreMenu, postcard, videoDlg];
     sync();
 
     return {
+        /** Fetches the dialogs ahead of their first use. */
+        async warm() {
+            await postcard.warm();
+            await videoDlg.warm();
+        },
         destroy() {
             offs.forEach((off) => off());
             subs.forEach((x) => x.destroy());

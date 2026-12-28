@@ -1,0 +1,122 @@
+// Lean programs for the moment (js/render/lean.js): the surroundings' shaders without the weathers and hours that are not now.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { register } from 'node:module';
+
+register('./helpers/three-hooks.mjs', import.meta.url);
+const THREE = await import('three');
+const { KINDS, leanOf, createLean } = await import('../js/render/lean.js');
+const [{ TERRAIN_FRAG, BUILDING_FRAG }, { TOWN_FRAG, FINE_FRAG }, { CARD_FRAG, WOOD_FRAG }, { SEA_FRAG }] = await Promise.all(['scenery', 'town', 'flora', 'sea'].map((f) => import(`../js/render/shaders/${f}.glsl.js`)));
+
+const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+const ALL = Object.assign({}, ...KINDS.map((k) => k.is)), FRAGS = { TERRAIN_FRAG, BUILDING_FRAG, TOWN_FRAG, FINE_FRAG, CARD_FRAG, WOOD_FRAG, SEA_FRAG };
+
+/** Uniforms of a clear noon with nothing on the ground. */
+function noon() {
+    const n = (v) => ({ value: v }), v4 = (...a) => ({ value: new THREE.Vector4(...a) });
+    return {
+        uWet: n(0), uPool: n(0), uRain: { value: new THREE.Vector2(0, 12.5) }, uStreaks: n(0), uSnow: n(0), uFrost: v4(0, 0, 0, -35), uHoar: v4(0, 3200, 0, 0), uBlow: v4(1, 0, 40, 0),
+        uFogL: v4(0.3, 0.4, 0.5, 0), uFlash: v4(0, 0, 0, 1), uNightK: n(0), uSgDome: n(0), uNoon: n(1), uGold: { value: new THREE.Vector2(0, 1) }, uOver: n(0), uBeams: n(1),
+    };
+}
+const FAR = 1300, keyOf = (u, flash = false) => KINDS.filter((k) => k.off(u, FAR, flash)).map((k) => k.id).join(' ');
+
+test('a kind is out only while every number its constants stand for is neutral', () => {
+    assert.equal(keyOf(noon()), 'wet winter fog flash night gold over');
+    const change = (f) => { const u = noon(); f(u); return keyOf(u); };
+    for (const f of [(u) => { u.uWet.value = 0.01; }, (u) => { u.uPool.value = 0.01; }, (u) => { u.uRain.value.x = 0.01; }]) assert.doesNotMatch(change(f), /wet/);
+    for (const f of [(u) => { u.uSnow.value = 0.01; }, ...'xyz'.split('').map((c) => (u) => { u.uFrost.value[c] = 0.01; }), (u) => { u.uHoar.value.x = 0.01; }, (u) => { u.uHoar.value.z = 0.01; }, (u) => { u.uHoar.value.y = FAR; }, (u) => { u.uBlow.value.w = 0.01; }]) assert.doesNotMatch(change(f), /winter/);
+    assert.doesNotMatch(change((u) => { u.uFogL.value.w = 0.01; }), /fog/);
+    assert.doesNotMatch(change((u) => { u.uSgDome.value = 0.01; }), /night/);
+    assert.doesNotMatch(keyOf(noon(), true), /flash/);
+    // Snow lies from 260 m under its line on, over the hill's height and the Earth's curve as far as the land is drawn.
+    assert.match(read('js/render/shaders/scenery.glsl.js'), /up = vP\.z \+ r \* r \/ 1\.2742e7 - uHoar\.y, lies = uSnow;\s*if \(uHoar\.y < 9e4 && up > -260\.0\)/, 'and a compiler can tell when none lies');
+    const more = Number(read('js/render/scenery.js').match(/place\.peak \+ (\d+), rc\.rain\?\.flash\?\.on/)[1]);
+    assert.ok(more > 260 + 100000 ** 2 / 1.2742e7, `${more} m over the highest hill`);
+});
+
+test('the shaders take the constants: nothing of those kinds is asked for any more, and what goes on goes on', () => {
+    for (const [name, src] of Object.entries(FRAGS)) {
+        const lean = leanOf(src, ALL);
+        for (const k of Object.keys(ALL)) {
+            if (k.includes('.')) assert.ok(!new RegExp(`\\b${k.replace('.', '\\.')}\\b`).test(lean), `${name}: ${k}`);
+            else assert.ok(!new RegExp(`uniform \\w+ [^;]*\\b${k}\\b`).test(lean), `${name}: ${k} is still a uniform`);
+        }
+        assert.match(lean, /uniform vec4 uFrost;/, 'the sea\'s level is in it');
+        // A vector some of whose numbers are taken for granted is never read whole: its other numbers would come with the wrong ones.
+        for (const v of new Set(Object.keys(ALL).filter((k) => k.includes('.')).map((k) => k.split('.')[0]))) {
+            for (const m of src.matchAll(new RegExp(`(?<!uniform vec[234] )\\b${v}\\b(\\.(\\w+))?`, 'g'))) {
+                assert.ok(m[2], `${name}: ${v} read whole`);
+                if (m[2].length > 1) for (const c of m[2]) assert.ok(!(`${v}.${c}` in ALL) , `${name}: ${m[0]} holds ${v}.${c}`);
+            }
+        }
+    }
+    assert.match(leanOf(TERRAIN_FRAG, ALL), /const float uWet = 0\.0;/);
+    assert.match(leanOf(TERRAIN_FRAG, ALL), /const int uStreaks = 0;/);
+    assert.match(leanOf(TERRAIN_FRAG, ALL), /uRain\.y/, 'the ripples\' sparks go on');
+});
+
+test('twins come beside the drawing, one after the other, and only for a light that stays; anything new puts the full programs back at once', async () => {
+    const u = noon(), standIns = new THREE.Group(), drawn = [], compiled = [];
+    const rc = { renderer: { extensions: { has: (n) => n === 'KHR_parallel_shader_compile' } }, compile: async () => { compiled.push(standIns.children.map((o) => o.material.name)); } };
+    const full = [new THREE.ShaderMaterial({ name: 'a', uniforms: u, fragmentShader: 'uniform float uWet;', side: THREE.DoubleSide, defines: { SUN_TAPS: 6 } }), new THREE.ShaderMaterial({ name: 'b', uniforms: u, fragmentShader: 'uniform float uNoon;' })];
+    const lean = createLean(rc, u, { materials: () => full, standIns, later: (o, wanted, done) => { if (wanted()) drawn.push(o.material.name); done(); } });
+    const rest = async () => { for (let i = 0; i < 12; i++) await null; };
+    assert.equal(lean.pick(true, FAR, false, 0), null);
+    assert.equal(lean.pick(true, FAR, false, 1), null, 'not yet');
+    assert.equal(lean.pick(true, FAR, false, 2), null);
+    await rest();
+    assert.deepEqual(compiled, [['a.lean'], ['b.lean']]);
+    assert.deepEqual(drawn, ['a.lean', 'b.lean'], 'each drawn once before it is used');
+    assert.equal(standIns.children.length, 0);
+    const twins = lean.pick(true, FAR, false, 2.1), t = twins.get(full[0]);
+    assert.ok(t.uniforms === u && t.side === THREE.DoubleSide && t.defines.SUN_TAPS === 6 && t.fragmentShader === 'const float uWet = 0.0;');
+    // Rain: these know nothing of it.
+    u.uWet.value = 1;
+    assert.equal(lean.pick(true, FAR, false, 2.2), null);
+    assert.equal(compiled.length, 2);
+    for (let s = 2.2; s < 4; s += 0.5) lean.pick(true, FAR, false, s);
+    lean.pick(true, FAR, false, 4);
+    await rest();
+    assert.ok(lean.pick(true, FAR, false, 4.1) && !lean.out.includes('wet'));
+    // Dry again: the first set is still there, and of two that would do the leaner is taken.
+    u.uWet.value = 0;
+    assert.equal(lean.pick(true, FAR, false, 4.2), twins);
+    // While the place is still coming, or gone: never.
+    assert.equal(lean.pick(false, FAR, false, 4.3), null);
+    lean.clear();
+    assert.equal(lean.pick(true, FAR, false, 4.4), null);
+});
+
+test('the full programs hang in the scene again before the lean ones go and before another tier\'s are linked', () => {
+    const js = read('js/render/scenery.js');
+    assert.match(js, /function undress\(\) \{ dress\(null\); lean\.clear\(\); \}/);
+    assert.match(js, /m\.needsUpdate = true;\s*\}\s*undress\(\);[\s\S]{0,260}else if \(wanted && !afoot\) want\(wanted\);/);
+    assert.match(js, /onContextLost\?\.\(\(\) => \{\s*shadows\.release\(\);\s*light\.release\(\);\s*undress\(\);/);
+    assert.equal((js.match(/lean\.clear\(\)/g) ?? []).length, 1);
+});
+
+test('who never stops turning gets them too: the wait for a camera at rest is counted in time, and once for a whole set', () => {
+    const js = read('js/render/scenery.js'), [, rest, next] = js.match(/const REST_MS = (\d+), NEXT_MS = (\d+);/).map(Number);
+    assert.match(js, /waited = still \? 0 : waited \+ Math\.min\(fi\.dtMs \|\| 16, 100\);/);
+    assert.match(js, /if \(!waited \|\| waited >= REST_MS\) tide\.shift\(\)\(\);/);
+    assert.match(js, /later\(o, wanted, done\) \{[\s\S]{0,200}waited = Math\.min\(waited, REST_MS - NEXT_MS\);/);
+    assert.ok(rest + 8 * next < 8000 && next >= 300, 'eight programs in some seconds, and never two hitches in a row');
+});
+
+test('a browser that would link them in the way of the drawing has none', () => {
+    const lean = createLean({ renderer: { extensions: { has: () => false } }, compile: () => assert.fail() }, noon(), { materials: () => [], standIns: new THREE.Group(), later() {} });
+    for (let s = 0; s < 9; s++) assert.equal(lean.pick(true, FAR, false, s), null);
+});
+
+test('whole numbers go to the shaders normalized: plain ones make Direct3D compile the vertex shader again in the first frame that has them', () => {
+    const js = read('js/render/scenery.js') + read('js/render/town.js') + read('js/render/flora.js');
+    assert.match(js, /aWall: attribute\(b\.wall, 4, true\), aTone: attribute\(b\.tone, 4, true\), aFace: attribute\(b\.face, 4, true\)/);
+    assert.match(js, /part\('aPos', 3, false\); part\('aAxis', 4, true\); part\('aCrown', 4, true\); part\('aLook', 4, true\); part\('aTint', 4, true\);/);
+    assert.match(js, /aUv: new THREE\.BufferAttribute\(part\.uv, 2, true\)/);
+    // … and come out as they went in: Int16 decimetres and centimetres, bytes.
+    const f = Math.fround;
+    for (const v of [-10, 0, 7, 1234, 32767]) assert.ok(Math.abs(f(f(v / 32767) * f(3276.7)) - v / 10) < 2e-4 && Math.abs(f(f(v / 32767) * f(327.67)) - v / 100) < 2e-5);
+    for (let v = 0; v < 256; v++) assert.equal(Math.trunc(f(f(v / 255) * 255) + 0.5), v);
+});

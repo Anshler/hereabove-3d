@@ -51,10 +51,10 @@ export const SW_MANIFEST = 'sw-manifest.json';
 export const FRESH_FILES = ['data/tle.json'];
 /**
  * Data the app fetches at boot (sky.json, cities.json) or soon after (the spacecraft, deep-sky
- * objects, star details and satellites), precached with the shell. data/stars8.json (the max tier's
+ * objects, star details, the seasons' map and satellites), precached with the shell. data/stars8.json (the max tier's
  * deeper stars, ≈ 1.1 MB) is not: like the textures, it is cached on first use.
  */
-export const PRECACHE_DATA = ['data/sky.json', 'data/cities.json', 'data/craft.json', 'data/dso.json', 'data/starinfo.json', 'data/tle.json'];
+export const PRECACHE_DATA = ['data/sky.json', 'data/cities.json', 'data/craft.json', 'data/dso.json', 'data/starinfo.json', 'data/seasons.png', 'data/tle.json'];
 
 /**
  * Site-relative paths (forward slashes, sorted) of every file that ships.

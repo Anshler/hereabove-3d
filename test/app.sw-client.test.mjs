@@ -52,7 +52,7 @@ function fakeEnv({ hash = '', protocol = 'https:', hostname = 'example.github.io
     let reloads = 0;
     const client = createSwClient({
         nav: { serviceWorker: sw }, win, bus: { emit: (t, p) => { if (t === 'toast') toasts.push(p); } },
-        urls: () => ['https://example.github.io/planet-location-marker/assets/textures/earth_day_4096.jpg'],
+        urls: () => ['https://example.github.io/hereabove-3d/assets/textures/earth_day_4096.jpg'],
         reload: () => { reloads++; },
     });
     return { client, sw, reg, active, toasts, timers, deleted, win, reloads: () => reloads };

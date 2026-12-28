@@ -30,7 +30,7 @@ test('aurora: the shell module is registered in main.js and draws between the cl
     assert.match(main, /aurora: import\('\.\/render\/aurora\.js'\)/, 'importRenderStack');
     // (In the Earth-only group that standing on Mars hides: app/mars-host.js.)
     assert.match(main, /create\('aurora', m\.aurora && \(\(\) => m\.aurora\.createAurora\(rc, \{ reducedMotion: rm \}\)\)(, earthScene)?\)/);
-    assert.match(main, /m\.earth\.createEarth\(rc, \{ textures, reducedMotion: rm \}\)/, 'the face-on term honours reduced motion too');
+    assert.match(main, /m\.earth\.createEarth\(rc, \{ textures, reducedMotion: rm\b/, 'the face-on term honours reduced motion too');
     const src = stripComments(read('js/render/aurora.js'));
     assert.match(src, /mesh\.renderOrder = 15;/);
     assert.match(src, /side: THREE\.FrontSide/, 'FrontSide: the camera never enters r = 1.05 in orbit view');
@@ -74,8 +74,15 @@ test('aurora: one column model, face-on in the surface and cloud shaders, handed
     for (const f of ['earth.glsl.js', 'clouds.glsl.js']) {
         const mod = await shader(f);
         const src = stripComments((mod.EARTH_SHADER ?? mod.CLOUDS_SHADER).fragment);
-        assert.match(src, /col \+= auroraFace\(Ng, V, L\);/, f);
+        // (The deck asks for it before it leaves clear sky out: its fwidth may not stand behind a branch.)
+        assert.match(src, f === 'clouds.glsl.js' ? /vec3 aurora = auroraFace\(Ng, V, L\);[\s\S]*if \(cloud > 0\.0 && lod < 40\.0\) \{[\s\S]*col \+= aurora;/ : /col \+= auroraFace\(Ng, V, L\);/, f);
         assert.ok(src.indexOf('auroraFace(Ng, V, L)') < src.indexOf('#include <tonemapping_fragment>'), f);
+        if (f === 'clouds.glsl.js') {
+            // NVIDIA takes a derivative that only the branch needs inside it, where half of its pixels are missing: the condition has to need it too (no lod here comes near 40).
+            const [before, inside] = src.split('if (cloud > 0.0 && lod < 40.0) {');
+            assert.match(before, /cdx = dFdx\(st\)[\s\S]*float lod = 0\.5 \* log2\([^;]*cdx[^;]*cdy[^;]*;\s*$/);
+            assert.doesNotMatch(inside, /dFdx|dFdy|fwidth|\btexture\(|cdx|cdy/, 'no derivatives in the branch');
+        }
     }
     const earth = stripComments(read('js/render/earth.js'));
     assert.match(earth, /if \(auroraShellFor\(cfg\)\) d\.AURORA_SHELL = '';/);
@@ -87,6 +94,8 @@ test('moonlight: a phase-scaled term toward the Moon replaces the constant night
     assert.doesNotMatch(frag, /vec3\(0\.55, 0\.75, 1\.3\) \* 0\.008;/, 'the old constant is gone');
     assert.match(frag, /\(NIGHT_FLOOR \+ MOON_E \* uMoonK \* NoM\)/);
     assert.match(frag, /#ifdef MOON_GLINT[\s\S]*uMoonK \* 0\.6 \* ocean \* nightW \* \(1\.0 - cloud\)[\s\S]*#endif/);
+    // Bounded by how steeply one looks down on it: at the limb it stays below what the Sun does to snow.
+    assert.match(frag, /mx = mg \/ \(0\.5 \* NoV\);\s*mx \*= mx;\s*mg \*= inversesqrt\(max\(sqrt\(max\(1\.0 \+ mx \* mx, 1\.0\)\), 1\.0\)\);/);
     const { CLOUDS_SHADER } = await shader('clouds.glsl.js');
     assert.match(stripComments(CLOUDS_SHADER.fragment), /uMoonK \* wrapM/);
     const earth = stripComments(read('js/render/earth.js'));
@@ -101,9 +110,26 @@ test('close-zoom lights: B-spline when magnified, lod-gated grain, jittered swit
     const fn = frag.split('vec3 nightLights(')[1].split('\nvoid main()')[0];
     assert.match(fn, /pcTextureBSpline\(uNight, uv\)/);
     assert.match(fn, /1\.0 - smoothstep\(-3\.0, -1\.5, nLod\)/, 'grain only below lod -1.5');
-    assert.match(frag, /col \+= nightLights\(uv\) \* nightW/);
+    assert.match(frag, /vec2 nightX = dFdx\(uv\), nightY = dFdy\(uv\);\s*if \(nightW > 0\.0\) col \+= nightLights\(uv, nightX, nightY\) \* nightW/, 'none by day, and the derivatives taken before it is asked');
+    assert.doesNotMatch(fn.split('\n}\n')[0], /\btexture\(|dFdx|dFdy/, 'no implicit derivatives behind the branch');
     const { CLOUDS_SHADER } = await shader('clouds.glsl.js');
     assert.match(stripComments(CLOUDS_SHADER.fragment), /textureLod\(uNight, uv, blurLod\)/, 'clouds.glsl night lookup unchanged');
+});
+
+test('close-zoom land: the day map goes through the B-spline, its grain is faint, land only and gone by lod -1', async () => {
+    const { EARTH_SHADER } = await shader('earth.glsl.js');
+    const frag = stripComments(EARTH_SHADER.fragment);
+    const fn = frag.split('vec4 dayMap(')[1].split('\nvoid main()')[0];
+    assert.match(fn, /if \(lod >= 0\.5\) return vec4\(c, 0\.0\);/, 'the globe seen whole pays only the plain fetch');
+    assert.match(fn, /pcTextureBSpline\(uDay, uv\)/);
+    assert.doesNotMatch(fn.split('return vec4(c, 0.0);')[1], /\btexture\(/, 'no implicit derivatives behind the branch');
+    assert.match(fn, /float near = 1\.0 - smoothstep\(-2\.5, -1\.0, lod\);/);
+    assert.match(fn, /step\(2048\.0, sz\.x\)/, 'never on the preview');
+    // Luminance and the water mask come from the map itself; the grain is applied after them, off water.
+    const main = frag.split('\nvoid main()')[1];
+    const at = (s) => { const i = main.indexOf(s); assert.ok(i >= 0, s); return i; };
+    assert.ok(at('float derived =') < at('albedo *= 1.0 + day.a * (1.0 - max(ocean, derived));'));
+    assert.ok(at('float lum =') < at('albedo *= 1.0 + day.a'));
 });
 
 test('sculpted clouds: cloudAt untouched (ground shadows stay registered); self-shadow on high and max', async () => {

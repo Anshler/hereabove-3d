@@ -7,7 +7,8 @@
  *   Moon.' from the target's apparent altitude and azimuth and its nearest bright neighbour, the
  *   offset measured in the neighbour's own upright frame (left and right as you face it).
  * - `guideRefs(snap, targetId)`: the neighbours a sentence may lean on: the Moon and the bright
- *   planets, and by night the brightest stars (`BRIGHT_STARS`, J2000; Polaris too).
+ *   planets, and by night the brightest stars (`BRIGHT_STARS`, J2000; Polaris too). Whether to look
+ *   for something at all is astro/visibility.js's call (`seeNow`).
  * - `separationDeg`, `fmtAngle`, `rulerText`: the angle ruler's numbers.
  * - `edgeHit`: where a ray from the view centre leaves a rectangle (the off-screen pointers).
  *
@@ -18,6 +19,7 @@
  */
 
 import { hostBodies } from './bodies.js';
+import { seeNow, NEAR_SUN_DEG } from './visibility.js';
 import { t, N_, dec } from '../core/i18n.js';
 
 const DEG = Math.PI / 180;
@@ -170,11 +172,13 @@ export function relativeOffset(ref, target) {
  *   with `mag`, neighbours more than REF_FAINTER_MAG fainter are a last resort
  * @param {Array<{name:string, azDeg:number, altDeg:number, mag?:number}>} [refs] candidate neighbours
  *   (guideRefs); `name` as it reads in a sentence ('the Moon', 'Jupiter', 'Vega')
+ * @param {{azDeg:number, altDeg:number}|null} [sun] the Sun while looking near it is a risk
  * @returns {{face:string, up:string, overhead:boolean, ref:{name:string, span:string, words:string, sepDeg:number}|null,
- *   text:string}|null}
+ *   text:string}|null} null too when counting up from the horizon would lead the eye past the Sun (sunInTheWay)
  */
-export function findIt(target, refs = []) {
+export function findIt(target, refs = [], sun = null) {
     if (!target || !Number.isFinite(target.altDeg) || !Number.isFinite(target.azDeg) || target.altDeg < -0.5) return null;
+    if (sunInTheWay(target, sun)) return null;
     const alt = target.altDeg;
     const face = compassWords16(target.azDeg);
     const overhead = alt >= 80;
@@ -203,6 +207,20 @@ export function findIt(target, refs = []) {
         }
     }
     return { face, up, overhead, ref: refOut, text };
+}
+
+/**
+ * True when the way up from the horizon to the target, which 'Find it' has people measure with their fists,
+ * passes within NEAR_SUN_DEG of the Sun.
+ * @param {{azDeg:number, altDeg:number}} target
+ * @param {{azDeg:number, altDeg:number}|null|undefined} sun
+ */
+export function sunInTheWay(target, sun) {
+    if (!sun || !Number.isFinite(sun.altDeg) || !Number.isFinite(sun.azDeg)) return false;
+    for (let alt = 0; ; alt = Math.min(alt + 2, target.altDeg)) {
+        if (separationDeg(target.azDeg, alt, sun.azDeg, sun.altDeg) < NEAR_SUN_DEG + 1) return true;
+        if (alt >= target.altDeg) return false;
+    }
 }
 
 /** The neighbour nearest the target within MAX_REF_SEP_DEG and no fainter than magLimit, or null. */
@@ -235,8 +253,8 @@ export function refMagLimit(sunAltDeg) {
 
 /**
  * The neighbours findIt may use, from a snapshot: the Moon and planets bright enough to see now
- * (apparent positions; the Sun never), and below −8° of Sun the BRIGHT_STARS, all at least
- * REF_MIN_ALT_DEG up. Names read in a sentence ('the Moon').
+ * (apparent positions; never the Sun or a body near it), and below −8° of Sun the BRIGHT_STARS, all
+ * at least REF_MIN_ALT_DEG up. Names read in a sentence ('the Moon').
  * @param {{bodies:Array<{altDeg?:number, azDeg?:number, altGeomDeg:number, azGeomDeg:number, mag?:number}>,
  *   observer:{upS:ArrayLike<number>, northS:ArrayLike<number>, eastS:ArrayLike<number>, sunAltDeg?:number}}} snap
  * @param {string|null} [targetId] left out of the list
@@ -259,6 +277,9 @@ export function guideRefs(snap, targetId = null) {
         const alt = full ? b.altDeg : b.altGeomDeg, az = full ? b.azDeg : b.azGeomDeg;
         const mag = id === 'moon' && !mars ? -10 : Number.isFinite(b.mag) ? b.mag : 99;
         if (!(alt >= REF_MIN_ALT_DEG) || mag > lim) continue;
+        const see = seeNow(b, snap);
+        // By day only the Moon is a signpost: hunting for Venus first would sweep the eye past the Sun.
+        if (see === 'glare' || see === 'daylight' || (see === 'day' && id !== 'moon')) continue;
         const name = id === 'moon' ? N_('the Moon') : mars && id === 'mars' ? N_('the Earth') : names[i].name;
         out.push({ id, name, azDeg: az, altDeg: alt, mag });
     }

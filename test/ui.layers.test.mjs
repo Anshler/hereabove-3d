@@ -3,7 +3,8 @@
 // announcements and the help table.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LAYER_GROUPS, layersFor, BORTLE_NAMES } from '../js/ui/layers.js';
+import fs from 'node:fs';
+import { LAYER_GROUPS, layersFor, BORTLE_NAMES, TIER_NAME } from '../js/ui/layer-list.js';
 import { LAYER_CODES } from '../js/core/url-state.js';
 import { LAYER_LABELS } from '../js/app/actions.js';
 import { DEFAULT_STATE } from '../js/core/store.js';
@@ -24,7 +25,7 @@ test('every layer in the links and the defaults has a switch, and only those', (
     const codes = LAYER_CODES.map(([, key]) => key);
     assert.deepEqual([...keys].sort(), [...codes].sort());
     assert.deepEqual([...keys].sort(), Object.keys(DEFAULT_STATE.layers).sort());
-    assert.equal(keys.length, 25);
+    assert.equal(keys.length, 26);
 });
 
 test('layersFor: a view lists its own layers and puts the other view\'s in one group, each once', () => {
@@ -38,7 +39,7 @@ test('layersFor: a view lists its own layers and puts the other view\'s in one g
         assert.deepEqual(groups.map(([t]) => t), LAYER_GROUPS.map((g) => g.title), 'groups keep their order');
     }
     assert.deepEqual(layersFor('sky').other, ['beams', 'ghostBeams', 'sunMoonBeams', 'clouds', 'atmosphere', 'horizon', 'footprint', 'subpoints']);
-    assert.deepEqual(layersFor('globe').other, ['altAzGrid', 'landscape', 'meteors']);
+    assert.deepEqual(layersFor('globe').other, ['altAzGrid', 'landscape', 'weather', 'meteors']);
 });
 
 test('Display\'s groups: a unique id each, and none empty in either view (mountDisplay never hides one)', () => {
@@ -63,4 +64,11 @@ test('one name per layer: Display, the announcements and the help table agree', 
 test('Bortle names: classes 1 to 9', () => {
     assert.equal(BORTLE_NAMES.length, 9);
     assert.equal(BORTLE_NAMES[7], 'City sky');
+});
+
+test('Graphics is the first thing in Display and is no fold: nobody has to look for it', () => {
+    const js = fs.readFileSync(new URL('../js/ui/layers.js', import.meta.url), 'utf8');
+    assert.match(js, /root\.append\(qualityBox, layersEl,/);
+    assert.match(js, /const qualityBox = h\('section', \{ class: 'graphics', 'data-reveal': 'quality'/);
+    for (const k of ['auto', ...Object.keys(TIER_NAME)]) assert.ok(new RegExp(`\\n    ${k}: N_\\('`).test(js), `${k} says what it gives`);
 });

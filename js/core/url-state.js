@@ -1,14 +1,15 @@
 // Deep links in the URL hash (SPEC §C.3, §F.4).
 //
 //   #loc=21.0285,105.8542&n=Hanoi&cc=VN&tz=Asia/Ho_Chi_Minh&el=15&t=2027-08-02T10:07:00Z&r=3600&p=1
-//    &view=orbit&lock=1&sel=moon&ly=bgoscCnmkazhldxwi&q=auto&sky=auto&cam=o:21.0,105.8,3.2|s:142.3,25.0,60&intro=0&debug=1
+//    &view=orbit&lock=1&sel=moon&ly=bgoscCnmkazhldxwiW&q=auto&sky=auto&cam=o:21.0,105.8,3.2|s:142.3,25.0,60&intro=0&debug=1
 //
 // `sky` is the Sky darkness setting: auto (light pollution estimated from nearby cities), pristine,
 // or a Bortle class 1–9. `au` is the Aurora activity setting: quiet, typical (default) or storm.
 // `trk` is sky-view tracking: b (the selected body) or s (the stars); absent = none. `vt` is a
 // vantage point of the globe view: l1 (the sunlit Earth from L1) or moon (Earthrise from lunar
 // orbit); it implies the globe view, and its `cam` is the orbit pose it returns to. A sky `cam`
-// keeps its field to 0.2° (the telescope zoom) with three significant digits. An orbit `cam` past
+// keeps its field down to 0.02° (the telescope zoom) with three significant digits, and its direction
+// to 0.0001° in a field under 1°. An orbit `cam` past
 // 150 Earth radii is the solar-system zoom (camera/rig.js; up to 80 AU, ≈ 1.88 million R, written
 // in whole radii from 1000 R). `tour` starts a
 // guided tour (core/tour-catalog.js) once the app is ready; it is read, never written back.
@@ -21,7 +22,13 @@
 // PANEL_ALIASES: `settings` and `about` also give `reveal`, the section to open); like `tour`, it is
 // read, never written. `lang` (en, vi: core/i18n.js LOCALES) picks the interface's language for
 // this visit without saving it (Display's Language saves a choice); like `debug=1`, the address bar
-// keeps it.
+// keeps it. `up` is the sky view's eye height in metres (1.7–400), written in sky view above 2.2 m.
+// `wx` is imagined weather (core/weather-taste.js TASTES): in the address bar while it is on screen, so that a reload keeps it;
+// the Share menu's plain link leaves it out, 'Share link with this weather' has it.
+// `spot=1`: somebody has stepped to this very spot (geo/stepping.js), and `loc` has six decimals (0.1 m): the sky view opens exactly
+// there (observer.spot), not at the finest spot near by, as it does without it. In its stead stands where his walk began (observer.home:
+// `lat,lon`, or `lat,lon,az,side` where that was a street): the tree, the lamp and the open view that were made for him there are found
+// where he left them, and none is made for whoever opens the link.
 //
 // parseHash never throws: values are validated, clamped (time, elevation, camera) or dropped, and
 // every key that was present but not usable as written is listed in `invalid` (for the
@@ -30,36 +37,39 @@
 // short; `t` is omitted while Live.
 
 import { MIN_MS, MAX_MS, snapRate } from './clock.js';
-import { DEFAULT_STATE, SKY_DARK_SETTINGS, AURORA_SETTINGS, VANTAGE_SETTINGS, VIEW_MODES, HOST_DEFAULT, PANELS, PANEL_ALIASES } from './store.js';
+import { DEFAULT_STATE, imaginedWeather, SKY_DARK_SETTINGS, AURORA_SETTINGS, VANTAGE_SETTINGS, VIEW_MODES, HOST_DEFAULT, PANELS, PANEL_ALIASES, EYE_M } from './store.js';
 import { canonTz, daysInMonth } from './tz.js';
 import { isTourId } from './tour-catalog.js';
 import { normalizeSelectionId, isSelectionId } from './selection.js';
 import { LOCALES } from './i18n.js';
+import { isTaste } from './weather-taste.js';
 
 const QUALITY_SETTINGS = Object.freeze(['auto', 'low', 'medium', 'high', 'max']);
-/** `ly` letters in canonical order (SPEC §F.4). Case-sensitive: c = lines, C = names. */
+/** `ly` letters in canonical order (SPEC §F.4). Case-sensitive: c = lines, C = names; w = meteors, W = weather. */
 export const LAYER_CODES = Object.freeze([
     ['b', 'beams'], ['g', 'ghostBeams'], ['o', 'sunMoonBeams'], ['s', 'stars'], ['c', 'constellations'],
     ['C', 'constellationNames'], ['n', 'starNames'], ['m', 'milkyWay'], ['k', 'clouds'], ['a', 'atmosphere'],
     ['e', 'ecliptic'], ['q', 'eqGrid'], ['z', 'altAzGrid'], ['h', 'horizon'], ['f', 'footprint'],
     ['p', 'subpoints'], ['t', 'trails'], ['l', 'labels'], ['d', 'landscape'], ['v', 'spacecraft'], ['x', 'deepSky'],
-    ['r', 'precession'], ['y', 'sunPath'], ['w', 'meteors'], ['i', 'satellites'],
+    ['r', 'precession'], ['y', 'sunPath'], ['w', 'meteors'], ['i', 'satellites'], ['W', 'weather'],
 ].map((pair) => Object.freeze(pair)));
 const LAYER_BY_CODE = new Map(LAYER_CODES);
 const KNOWN_KEYS = new Set(['loc', 'n', 'cc', 'tz', 'el', 't', 'r', 'p', 'view', 'lock', 'sel', 'ly', 'q', 'sky', 'au', 'cam', 'trk', 'vt', 'intro', 'debug', 'tour', 'tab',
-    'loc2', 'n2', 'tz2', 'host', 'hloc', 'lang']);
+    'spot', 'loc2', 'n2', 'tz2', 'host', 'hloc', 'lang', 'up', 'wx']);
 const MAX_HASH_LEN = 4096;
 const NAME_MAX = 80;
 const ELEV_MIN = -500, ELEV_MAX = 9000;
+/** An eye at or under this height (m) is standing: `up` is left out. */
+const UP_FROM = 2.2;
 // distMax: the solar-system zoom's 80 AU (astro/orrery.js SYSTEM_MAX_R ≈ 1.876e6 R) rounded up; the rig clamps.
-const CAM = Object.freeze({ distMin: 1.08, distMax: 2e6, altMin: -10, altMax: 89, fovMin: 0.2, fovMax: 100, mapMin: 0.05, mapMax: 20 });
+const CAM = Object.freeze({ distMin: 1.08, distMax: 2e6, altMin: -60, altMax: 89, fovMin: 0.02, fovMax: 100, mapMin: 0.05, mapMax: 20 });
 const TRACK_CODES = Object.freeze({ b: 'body', s: 'stars' });
 // Unambiguous (the dot must be present to reach the fraction), so matching is linear even on
 // pathological 4 KB digit runs.
 const NUM_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d{1,3})?$/;
 const ISO_RE = /^(\d{4})(?:-(\d{2})(?:-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?)?)?)?(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
 
-/** The `ly` value for DEFAULT_STATE.layers ('bgoscCnmkazhldxwi'). */
+/** The `ly` value for DEFAULT_STATE.layers ('bgoscCnmkazhldxwiW'). */
 export const DEFAULT_LAYER_CODE = layersToCode(DEFAULT_STATE.layers);
 
 /** @param {string} s */
@@ -239,7 +249,8 @@ export function camToCode(cam) {
         if (![az, alt, fov].every(Number.isFinite)) return '';
         const a = ((az % 360) + 360) % 360;
         const f = clamp(fov, CAM.fovMin, CAM.fovMax);
-        return `s:${fmtNum(a, 2)},${fmtNum(clamp(alt, CAM.altMin, CAM.altMax), 2)},${fmtNum(f, f < 1 ? 3 : f < 10 ? 2 : 1)}`;
+        const dir = f < 1 ? 4 : 2;
+        return `s:${fmtNum(a, dir)},${fmtNum(clamp(alt, CAM.altMin, CAM.altMax), dir)},${fmtNum(f, f < 0.1 ? 4 : f < 1 ? 3 : f < 10 ? 2 : 1)}`;
     }
     return '';
 }
@@ -272,7 +283,21 @@ function readParams(hash, invalid) {
     return params;
 }
 
-/** loc + n/cc/tz/el → Observer-shaped object (source 'url'), or undefined. */
+/** So far (degrees) from where it began a walk is still one. */
+const WALK_DEG = 0.3;
+/**
+ * Where a walk began (geo/scenery.js site.home) as an observer and an address keep it: the spot, and where it was in a street the way that runs (degrees) and on which side of it one stood.
+ * @param {any} home @param {number} latDeg @param {number} lonDeg where he is now
+ * @returns {{lat:number, lon:number, az:number|null, side:number|null}|null} null: nowhere near
+ */
+export function homeNear(home, latDeg, lonDeg) {
+    const lat = Number(home?.lat ?? NaN), lon = Number(home?.lon ?? NaN), round = (v, d) => Math.round(v * d) / d;
+    if (!(Math.abs(lat - latDeg) < WALK_DEG && Math.abs(wrapLon(lon - lonDeg)) < WALK_DEG)) return null;
+    const street = Number.isFinite(home.az) && Math.abs(home.side) === 1;
+    return { lat: round(lat, 1e6), lon: round(wrapLon(lon), 1e6), az: street ? round(home.az, 100) : null, side: street ? home.side : null };
+}
+
+/** loc + n/cc/tz/el/spot → Observer-shaped object (source 'url'), or undefined. */
 function parseObserver(params, invalid) {
     if (!params.has('loc')) return undefined;
     const parts = params.get('loc').split(',');
@@ -305,9 +330,12 @@ function parseObserver(params, invalid) {
             invalid.push('el');
         }
     }
+    const spot = params.get('spot'), began = spot?.includes(',') ? spot.split(',').map((v) => strictNum(v)) : [], exact = spot === '1' || ((began.length === 2 || began.length === 4) && began.every(Number.isFinite));
+    const home = exact ? homeNear({ lat: began[0], lon: began[1], az: began[2], side: began[3] }, lat, lon) : null;
+    if (params.has('spot') && !exact && spot !== '0') invalid.push('spot');
     return {
         latDeg: lat, lonDeg: wrapLon(lon), elevM, name, country: '', cc, tz,
-        tzApprox: tz ? /^Etc\//i.test(tz) : false, source: 'url',
+        tzApprox: tz ? /^Etc\//i.test(tz) : false, source: 'url', ...(exact && { spot: true }), ...(home && { home }),
     };
 }
 
@@ -373,7 +401,7 @@ function parseFlag(v, emptyMeans) {
     return undefined;
 }
 
-/** view, lock, sel, ly, q, sky, au, cam, trk, vt, intro, debug, tour, tab, lang. */
+/** view, lock, sel, ly, q, sky, au, cam, trk, vt, up, intro, debug, tour, tab, lang. */
 function parseViewKeys(params, out, invalid) {
     if (params.has('view')) {
         const v = params.get('view').trim().toLowerCase();
@@ -434,6 +462,16 @@ function parseViewKeys(params, out, invalid) {
         const v = params.get('vt').trim().toLowerCase();
         if (v !== 'none' && VANTAGE_SETTINGS.includes(v)) out.vantage = v;
         else if (v !== '' && v !== '0' && v !== 'none') invalid.push('vt');
+    }
+    if (params.has('up')) {
+        const v = strictNum(params.get('up'));
+        if (Number.isFinite(v)) out.eyeM = clamp(v, EYE_M.min, EYE_M.max);
+        if (out.eyeM !== v) invalid.push('up');
+    }
+    if (params.has('wx')) {
+        const v = params.get('wx').trim().toLowerCase();
+        if (isTaste(v)) out.wx = v;
+        else if (v !== '') invalid.push('wx');
     }
     if (params.has('host')) {
         const v = params.get('host').trim().toLowerCase();
@@ -508,7 +546,7 @@ function isoSeconds(ms) {
  * Builds the hash for the current state: `'#loc=…&…'` ('' when there is nothing to say).
  * Keys at their default are omitted; `t` only appears off-Live.
  * @param {{state?:Partial<import('./types.js').AppState>, clock?:{tMs:number, rate:number, playing:boolean, live:boolean}|null,
- *          cam?:unknown, extra?:{intro?:boolean, debug?:boolean, lang?:string}}} [args]
+ *          cam?:unknown, extra?:{intro?:boolean, debug?:boolean, lang?:string, wx?:string}}} [args]
  * @returns {string}
  */
 export function serializeHash({ state, clock, cam, extra } = {}) {
@@ -517,7 +555,11 @@ export function serializeHash({ state, clock, cam, extra } = {}) {
         const s = state ?? {};
         const o = s.observer;
         if (o && Number.isFinite(o.latDeg) && Number.isFinite(o.lonDeg) && Math.abs(o.latDeg) <= 90) {
-            parts.push(`loc=${fmtNum(o.latDeg, 4)},${fmtNum(wrapLon(o.lonDeg), 4)}`);
+            const spot = /** @type {any} */ (o).spot === true, digits = spot ? 6 : 4;
+            parts.push(`loc=${fmtNum(o.latDeg, digits)},${fmtNum(wrapLon(o.lonDeg), digits)}`);
+            const home = spot ? homeNear(/** @type {any} */ (o).home, o.latDeg, o.lonDeg) : null;
+            if (home) parts.push(`spot=${fmtNum(home.lat, 6)},${fmtNum(home.lon, 6)}${home.az === null ? '' : `,${fmtNum(home.az, 2)},${home.side}`}`);
+            else if (spot) parts.push('spot=1');
             const name = typeof o.name === 'string' ? cleanName(o.name) : '';
             if (name) parts.push(`n=${enc(name)}`);
             const cc = /** @type {any} */ (o).cc;
@@ -545,6 +587,8 @@ export function serializeHash({ state, clock, cam, extra } = {}) {
         const vt = s.view?.vantage;
         if (s.view?.mode === 'orbit' && vt !== 'none' && VANTAGE_SETTINGS.includes(vt)) parts.push(`vt=${vt}`);
         const h = s.host;
+        const up = s.view?.eyeM;
+        if (s.view?.mode === 'sky' && up > UP_FROM && h?.id !== 'mars') parts.push(`up=${fmtNum(Math.min(up, EYE_M.max), 1)}`);
         if (h?.id === 'mars') {
             parts.push('host=mars');
             if (Number.isFinite(h.latDeg) && Number.isFinite(h.lonDeg) && Math.abs(h.latDeg) <= 90
@@ -563,6 +607,7 @@ export function serializeHash({ state, clock, cam, extra } = {}) {
         if (typeof au === 'string' && au !== 'typical' && AURORA_SETTINGS.includes(au)) parts.push(`au=${au}`);
         const c = camToCode(cam);
         if (c) parts.push(`cam=${c}`);
+        if (extra?.wx && extra.wx !== 'real' && isTaste(extra.wx)) parts.push(`wx=${extra.wx}`);
         if (extra?.intro === false) parts.push('intro=0');
         if (extra?.debug) parts.push('debug=1');
         if (extra?.lang && Object.hasOwn(LOCALES, extra.lang)) parts.push(`lang=${extra.lang}`);
@@ -590,6 +635,9 @@ function readLocationHash(loc) {
  * from the original link is preserved. When the user edits the hash by hand (hashchange),
  * `onExternalChange(parseHash(hash))` is called so the integrator can apply it.
  *
+ * On a walk (the observer's source 'step', app/step.js) the browser's Back leads to where it began, with the time and look
+ * it was left with there: one entry for all its steps (for each kilometre of them), however many.
+ *
  * While `suspended()` is true (a guided tour plays) nothing is written; the first write after it
  * compares against the address bar itself, so a `tour=` link is replaced by the restored state.
  *
@@ -615,7 +663,10 @@ export function bindUrl({ win, store, clock, getCam, onExternalChange, minInterv
             return null;
         }
     };
-    const build = () => serializeHash({ state: store?.get?.(), clock, cam: readCam(), extra });
+    const build = (state = store?.get?.()) => {
+        extra.wx = state ? imaginedWeather(state) : undefined;
+        return serializeHash({ state, clock, cam: readCam(), extra });
+    };
 
     let last = build();
     let lastWriteAt = -Infinity;
@@ -668,8 +719,24 @@ export function bindUrl({ win, store, clock, getCam, onExternalChange, minInterv
         timer = setTimeout(write, wait);
     }
 
+    /** A walk has begun: what is written so far stays behind as the place `prev`, and its steps are written over a new entry. */
+    function setOut(prev) {
+        if (disposed || isSuspended() || typeof hist.pushState !== 'function') return;
+        const from = build({ ...store.get(), observer: prev }), to = build();
+        try {
+            hist.replaceState(hist.state ?? null, '', from);
+            last = from;
+            hist.pushState(null, '', to);
+            last = to;
+            lastWriteAt = Date.now();
+        } catch {
+            // Rate-limited: this walk goes without; its place is written as any other.
+        }
+    }
+
     const offs = [];
     if (store?.subscribe) {
+        offs.push(store.subscribe((s) => s.observer, (o, prev, _st, source) => { if (source === 'step' && o.from === prev) setOut(prev); }));
         for (const sel of [(s) => s.observer, (s) => s.observer2, (s) => s.host, (s) => s.selection, (s) => s.view, (s) => s.layers, (s) => s.quality?.setting,
             (s) => s.display?.skyDark, (s) => s.display?.aurora]) {
             offs.push(store.subscribe(sel, schedule));

@@ -35,16 +35,20 @@ export const ASSETS = {
     night8k: { url: 'assets/textures/earth_night_8192.jpg', bytes: 3144e3, cs: 'srgb' },
     clouds8k: { url: 'assets/textures/earth_clouds_8192.webp', bytes: 4816e3, cs: 'linear' },
     moon4k: { url: 'assets/textures/moon_4096.webp', bytes: 2693e3, cs: 'srgb' },
-    day4k: { url: 'assets/textures/earth_day_4096.jpg', bytes: 473e3, cs: 'srgb' },
+    day4k: { url: 'assets/textures/earth_day_4096.webp', bytes: 310e3, cs: 'srgb' },
     day2k: { url: 'assets/textures/earth_day_2048.webp', bytes: 144e3, cs: 'srgb' },
-    night4k: { url: 'assets/textures/earth_night_4096.jpg', bytes: 267e3, cs: 'srgb' },
+    night4k: { url: 'assets/textures/earth_night_4096.webp', bytes: 184e3, cs: 'srgb' },
     night2k: { url: 'assets/textures/earth_night_2048.webp', bytes: 75e3, cs: 'srgb' },
     roughness2k: { url: 'assets/textures/earth_roughness_2048.webp', bytes: 56e3, cs: 'linear', keep: true },
     clouds2k: { url: 'assets/textures/earth_clouds_2048.webp', bytes: 235e3, cs: 'linear' },
     brc4k: { url: 'assets/textures/earth_bump_roughness_clouds_4096.jpg', bytes: 1508e3, cs: 'linear', keep: true },
     moon: { url: 'assets/textures/moon_1024.jpg', bytes: 238e3, cs: 'srgb' },
     milkyway: { url: 'data/milkyway.png', bytes: 200e3, cs: 'linear', mipmaps: false },
+    seasons: { url: 'data/seasons.png', bytes: 35e3, cs: 'linear', mipmaps: false },
 };
+
+/** Fetched on every tier when all the rest is in: how long snow and sea ice lie (geo/seasons.js; no part of opening the page). */
+export const LATE_KEYS = Object.freeze(['seasons']);
 
 /**
  * The map a slot shows while its max-tier map loads: the same imagery at 4096 px (clouds8k's is

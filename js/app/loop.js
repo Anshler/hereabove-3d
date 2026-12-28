@@ -8,11 +8,12 @@
 //         and snap.aurora (the auroral ovals for the activity setting) → every module.apply(snap)
 //     readout ('full' detail) at most every 250 ms when sim time or the observer changed → bus 'readout'
 //     extras.advance(snap, t): the fast movers (satellites) refilled for this frame's own instant
-//     moving = rig.update(dt, snap)
+//     moving = rig.update(dt, snap), or attach's lift.update(dt) (the sky view's eye rising or sinking)
 //     render when something is dirty or in motion (camera motion, tweens, time-lapse, intro,
 //     pointer held, running time in a telescope-narrow sky view, running time with a satellite up
 //     in sky view: attach's liveMotion): module.update(fi) → rc.render() → labels
 //     star twinkle alone (sky view, stars actually visible) renders at most at ~30 Hz
+//     rain goes on between two such frames: rc.renderRain draws its drops alone over the picture that stands
 //     idle supersampling (tiers with `supersample`, core/sampling.js): once nothing moves, extra
 //     frames each jittered by a Halton sub-pixel offset blend into a running mean until the cap,
 //     then the loop idles again; a frame that only moved sim time a sub-pixel (Live 1Ã—) keeps the
@@ -24,6 +25,10 @@
 //
 // Live 1× therefore redraws about twice a second; a paused, idle app draws nothing. The loop stops
 // on visibilitychange:hidden and resumes dirty.
+//
+// A look at whether there is anything to do costs little, but the browser prepares a whole frame round each: a machine at
+// rest would work a third of its time for nothing. After REST_TICKS of them in a row the loop naps, NAP_MS at most and never
+// past the next readout; whatever may matter (invalidate, the store, the clock, a pointer, a key) wakes it at once.
 //
 // `step(now, dt, io)` runs one whole frame synchronously, whatever is dirty, for a video
 // session (app/recorder.js): the caller supplies the (virtual) time base and brackets the draw.
@@ -40,7 +45,7 @@
 // and indexed loops (R5).
 
 import { createSnapshot, computeSnapshot } from '../astro/snapshot.js';
-import { exposureFor, skyBrightness } from '../astro/photometry.js';
+import { exposureFor, skyBrightness, solarFilter, SOLAR_FILTER, SOLAR_FILTER_PLAIN } from '../astro/photometry.js';
 import { computeSkyglow } from '../astro/skyglow.js';
 import { computeAurora } from '../astro/geomag.js';
 import { createSupersampler, viewMotionPx } from '../core/sampling.js';
@@ -61,6 +66,8 @@ export const MAX_DT_MS = 100;
 export const STRIKES_TO_DISABLE = 3;
 /** Orbit view keeps the globe uncluttered: at most this many labels, whatever the tier allows. */
 export const ORBIT_LABEL_CAP = 18;
+/** The telescope's solar filter goes on or comes off in at least this long. */
+const FILTER_MS = 400;
 /**
  * Star exposure below which twinkle no longer keeps frames flowing. At 0.005 the star shader
  * shows only Sirius and Canopus, as faint dots whose scintillation cannot be seen. In daylight
@@ -72,12 +79,29 @@ export const TWINKLE_MIN_STARS = 0.005;
  * a 60 Hz display draws every second frame and a 120/144 Hz display every fourth/fifth.
  */
 export const TWINKLE_FRAME_MS = 1000 / 30 - 4;
+/**
+ * Rain falls at the display's rate, its drops alone drawn over the picture that stands (rc.renderRain): at least this far
+ * apart (ms), so every frame of a 60 or 75 Hz display and every second one of a faster.
+ */
+export const RAIN_FRAME_MS = 12.5;
+/** A frame after one of those later than this (ms) counts against them. */
+const RAIN_LATE_MS = 28;
+/** A frame of the living surroundings later than this counts against them. */
+const ALIVE_LATE_MS = 58;
+
+/** Looks in a row that found nothing to do before the loop naps between them, and how long at most (ms): a tween nobody announced starts that late. */
+const REST_TICKS = 4;
+export const NAP_MS = 45;
+/** Input that may matter to the next frame. */
+const WAKERS = ['pointerdown', 'pointermove', 'wheel', 'keydown', 'touchstart'];
 
 /** The flat map's morph (rig.mapK) past which the scene's space objects are hidden (attach mapHidden). */
 export const MAP_HIDE_K = 0.02;
 
 const OPT_FRAME = Object.freeze({ detail: 'frame' });
 const OPT_FULL = Object.freeze({ detail: 'full' });
+/** Time runs fast: every frame is another instant, and what hardly bends is taken from a curve (astro/snapshot.js `glide`). */
+const OPT_GLIDE = Object.freeze({ detail: 'frame', glide: true }), GLIDE_RATE = 10;
 
 /**
  * The label feed's mode for a frame: 'map' as soon as the globe starts to unroll (the labels ride
@@ -96,7 +120,7 @@ export function labelMode(skyBlend, mapK, systemBlend = 0) {
 }
 
 /** Human names for strike toasts. */
-const FEATURE_NAMES = Object.freeze({
+export const FEATURE_NAMES = Object.freeze({
     earth: N_('The Earth surface'),
     atmosphere: N_('The atmosphere glow'),
     aurora: N_('The aurora curtains'),
@@ -114,6 +138,10 @@ const FEATURE_NAMES = Object.freeze({
     orrery: N_('The solar-system view'),
     longExposure: N_('Long exposure'),
     satellites: N_('The satellites'),
+    ruler: N_('Angle ruler'),
+    meteors: N_('Meteors'),
+    sunPath: N_('Sun paths and the analemma'),
+    craft: N_('Spacecraft'),
     labels: N_('Sky labels'),
     rig: N_('Camera motion'),
     debug: N_('The debug overlay'),
@@ -180,6 +208,17 @@ export function createLoop(deps) {
     let getTierCfg = () => null;
     // True while something drawn moves at 1× by itself (render/satellites.js: a satellite up in sky view).
     let liveMotion = null;
+    /** attach's predicate: rain or snow is falling in view (render/weather.js `animating`). */
+    let falling = null;
+    /** attach's predicate: leaves or water near the viewer move in the wind (render/scenery.js `alive`). */
+    let alive = null;
+    /** Late frames in a row of that motion; a machine that cannot keep the pace lets the world stand still. */
+    let aliveLate = 0, aliveOff = false, aliveTier = '', wasLively = false;
+    /** The rain's own frames: when the last was drawn, was it just now, how many, how often in a row the next came late; too often, and there are none. */
+    let rainAt = -Infinity, rainLast = false, rainFrames = 0, rainLate = 0;
+    /** attach's reading: how much of the sky view's sky is behind cloud, 0…1. */
+    let overcast = null;
+    let lift = null;
     // The sim time the fast movers (extras.advance) were last moved to.
     let advancedT = NaN;
     let debug = null;
@@ -192,6 +231,38 @@ export function createLoop(deps) {
     // Loop state.
     let running = false;
     let handle = 0;
+    /** One animation frame. Whatever goes wrong in it, the next one is asked for: a dead loop is a frozen app. */
+    function tick(now) {
+        try { frame(now); } catch (err) {
+            reportOnce('frame', err);
+            if (!handle && !nap) handle = raf(tick);
+        }
+    }
+    /** Looks in a row that found nothing to do, and the nap between two of them (a timer). */
+    let restTicks = 0, nap = 0;
+    const canNap = typeof win?.setTimeout === 'function';
+    /** Asks for the next frame, or after enough idle ones for a look a little later. */
+    function next(now, idle) {
+        restTicks = idle && !dirty ? restTicks + 1 : 0;
+        // (One that is overdue was not wanted: nothing has moved.)
+        const due = lastFull + FULL_INTERVAL_MS - now, ms = due > 0 ? Math.min(NAP_MS, due) : NAP_MS;
+        if (!canNap || restTicks < REST_TICKS || ms < 12) { handle = raf(tick); return; }
+        nap = win.setTimeout(rouse, ms - 6);
+    }
+    function rouse() {
+        nap = 0;
+        // (The time slept is no frame's: neither a step for the camera nor the display's cadence.)
+        last = 0;
+        idleLastFrame = false;
+        if (running) handle = raf(tick);
+    }
+    function wake() {
+        restTicks = 0;
+        if (!nap) return;
+        win.clearTimeout(nap);
+        rouse();
+    }
+    const soil = () => { dirty = true; wake(); };
     let last = 0;
     let dirty = true;
     let observerDirty = true;
@@ -241,10 +312,13 @@ export function createLoop(deps) {
     let expBlend = NaN;
     let expObsc = NaN;
     let expLimit = NaN;
+    // The telescope's solar filter: how much of it is on (0…1), and armed.
+    let filterK = 0;
+    let filterOn = false;
     /** @type {FrameInfo} */
     const fi = {
         dtMs: 0, timeS: 0, tMs: 0, camera: null, viewMode: 'orbit', skyBlend: 0, snap,
-        pulsesActive: false, simRate: 0, exposure, moonFront: false, mapK: 0, map: null, systemBlend: 0,
+        pulsesActive: false, simRate: 0, exposure, moonFront: false, mapK: 0, map: null, systemBlend: 0, sunFilter: 0,
     };
     // upS is the snapshot's live zenith: the label pool derives is-below for direction anchors from it,
     // and in sky view (horizon) hides star and constellation names that the ground covers — the
@@ -270,17 +344,19 @@ export function createLoop(deps) {
     let ssSettle = false;
 
     const offs = [];
-    offs.push(store.subscribe((s) => s.observer, () => { observerDirty = true; dirty = true; }));
-    offs.push(store.subscribe((s) => s.observer2, () => { observerDirty = true; dirty = true; }));
+    offs.push(store.subscribe((s) => s.observer, () => { observerDirty = true; soil(); }));
+    offs.push(store.subscribe((s) => s.observer2, () => { observerDirty = true; soil(); }));
     // A provider registering (its data arrived) recomputes both snapshots, so its objects appear.
-    if (extras && typeof extras.onChange === 'function') offs.push(extras.onChange(() => { observerDirty = true; dirty = true; }));
-    offs.push(store.subscribe((s) => s.status.introPlaying, (v) => { introPlaying = !!v; dirty = true; }));
-    offs.push(store.subscribe((s) => s.status.reducedMotion, (v) => { reducedMotion = !!v; dirty = true; }));
+    if (extras && typeof extras.onChange === 'function') offs.push(extras.onChange(() => { observerDirty = true; soil(); }));
+    offs.push(store.subscribe((s) => s.status.introPlaying, (v) => { introPlaying = !!v; soil(); }));
+    offs.push(store.subscribe((s) => s.status.reducedMotion, (v) => { reducedMotion = !!v; soil(); }));
     // Any other state change may alter what is drawn (layers, selection, view, quality, ui).
-    offs.push(store.subscribe(null, () => { dirty = true; }));
+    // (status.scenery changes nothing by itself: the ground asks for the frames that show it. Nor does the interface stepping back
+    // or returning, but in the sky view, which then goes without its charts: main.js gazing.)
+    offs.push(store.subscribe(null, (_s, _p, _st, source) => { if (source !== 'scenery' && !(source === 'still' && store.get().view?.mode !== 'sky')) soil(); }));
     offs.push(clock.onChange((ev) => {
         if (ev && ev.type !== 'play' && ev.type !== 'pause' && ev.type !== 'rate') jumped = true;
-        dirty = true;
+        soil();
     }));
 
     /** Logs a non-module failure once per key (keeps the console readable under a persistent fault). */
@@ -334,7 +410,7 @@ export function createLoop(deps) {
 
     function broadcast(method, a, b) {
         for (let i = 0; i < modules.length; i++) callModule(modules[i], method, a, b);
-        dirty = true;
+        soil();
     }
 
     /**
@@ -358,6 +434,24 @@ export function createLoop(deps) {
             exposure.milkyWay = r.milkyWay;
             exposure.vision = r.vision ?? 0;
         }
+    }
+
+    /**
+     * The telescope on the Sun looks through a solar filter (rc.setExposure). It outlives the
+     * telescope's chip (a drag ends that) while the narrow field on the Sun does: no white flash.
+     */
+    function updateFilter(dt, camera, cfg) {
+        const st = store.get(), sc = st.ui?.scope;
+        if (sc) filterOn = sc.id === 'sun';
+        else if (st.selection !== 'sun' || st.view?.mode !== 'sky') filterOn = false;
+        if (!filterOn && filterK === 0) return;
+        const want = filterOn && camera ? solarFilter(camera.fov, snap.eclipse ? snap.eclipse.obscurationAtObserver : 0, snap.observer.sunAltDeg) : 0;
+        const step = dt / FILTER_MS;
+        filterK = Math.abs(want - filterK) <= step ? want : filterK + Math.sign(want - filterK) * step;
+        if (!sc && want === 0) filterOn = false;
+        if (filterK !== want) dirty = true;
+        fi.sunFilter = filterK;
+        rc.setExposure?.(Math.pow(cfg && !cfg.bloom ? SOLAR_FILTER_PLAIN : SOLAR_FILTER, filterK));
     }
 
     /** A snapshot for the observer's host world: the Earth's place, or the host's own (setHost). */
@@ -431,6 +525,7 @@ export function createLoop(deps) {
         if (!running) return;
         const dt = last > 0 ? Math.min(Math.max(now - last, 0), MAX_DT_MS) : 1000 / 60;
         last = now;
+        if (rainLast) { rainLate = dt > RAIN_LATE_MS ? rainLate + 1 : Math.max(0, rainLate - 0.25); rainLast = false; }
         // What was dirty before this frame's own snapshot step (supersampling: drift vs a change).
         const dirtyIn = dirty || observerDirty || jumped || !snapValid;
 
@@ -444,6 +539,8 @@ export function createLoop(deps) {
         const obs = store.get().observer;
         const obs2 = store.get().observer2 ?? null;
         const rendering = rc !== null && !renderPaused && !renderFailed;
+        /** Nothing was drawn, and nothing moves by itself: the loop may nap. */
+        let rest = !rendering;
 
         // 1. Frame-detail snapshot for the renderers. A telescope-narrow sky view and lunar orbit
         // (the Earthrise vantage: in 0.5 s the orbiter covers 0.8 km and the Earth climbs 1.5 px of
@@ -453,9 +550,10 @@ export function createLoop(deps) {
         if (rendering && (observerDirty || jumped || !snapValid
             || (fine ? simMs !== snap.tMs : Math.abs(simMs - snap.tMs) >= SNAP_STALE_MS))) {
             try {
-                snapAt(simMs, obs, snap, OPT_FRAME);
+                const opt = clock.playing && Math.abs(clock.rate) >= GLIDE_RATE ? OPT_GLIDE : OPT_FRAME;
+                snapAt(simMs, obs, snap, opt);
                 fillSkyglow(snap);
-                snap.second = computeSecond(simMs, obs2, snap2, OPT_FRAME);
+                snap.second = computeSecond(simMs, obs2, snap2, opt);
                 snapValid = true;
                 for (let i = 0; i < modules.length; i++) callModule(modules[i], 'apply', snap);
                 if (hooks.onApply) hooks.onApply(snap);
@@ -527,6 +625,15 @@ export function createLoop(deps) {
                 for (let i = 0; i < mapHidden.length; i++) mapHidden[i].visible = !hideForMap;
                 dirty = true;
             }
+            // The eye's height moves like the camera does: before the modules draw from it.
+            if (lift !== null) {
+                try {
+                    if (lift.update(dt / 1000)) moving = true;
+                } catch (err) {
+                    reportOnce('lift', err);
+                    lift = null;
+                }
+            }
             let viewChanged = false;
             if (mode !== lastMode || skyBlend !== lastSkyBlend) {
                 lastMode = mode;
@@ -549,7 +656,15 @@ export function createLoop(deps) {
                 dirty = true;
             }
             // Twinkle alone: only while stars are actually shown, and at most ~30 Hz.
-            const twinkleDue = !motion && !dirty && now - lastRenderAt >= TWINKLE_FRAME_MS && twinkling(cfg, skyBlend);
+            if (cfg && cfg.name !== aliveTier) { aliveTier = cfg.name; aliveOff = false; aliveLate = rainLate = 0; }
+            const lively = !motion && living(skyBlend);
+            const twinkleDue = !motion && !dirty && now - lastRenderAt >= TWINKLE_FRAME_MS && (lively || twinkling(cfg, skyBlend));
+            // (Late is only a frame that was wanted before: what looks again every few seconds is at rest between, not slow.)
+            if (lively && wasLively && twinkleDue) {
+                aliveLate = now - lastRenderAt > ALIVE_LATE_MS ? aliveLate + 1 : Math.max(0, aliveLate - 2);
+                if (aliveLate > 40) aliveOff = true;
+            }
+            wasLively = lively;
             // Before a step with no fresh cadence, the governor holds a few frames back to measure it.
             const held = governor !== null && probeCadence();
             // Another jittered frame while the history wants one.
@@ -560,6 +675,7 @@ export function createLoop(deps) {
                 if (ssIdle) {
                     // Nothing changed but the jitter: no module updates, labels or governor sample.
                     try {
+                        rc.rain?.step(now / 1000);       // (or its drops would hang still in it)
                         rc.render(ssFor('idle', camera, skyBlend));
                         renderStrikes = 0;
                     } catch (err) {
@@ -571,7 +687,7 @@ export function createLoop(deps) {
                     renderedLastFrame = false;
                     idleLastFrame = false;
                     lastRenderAt = now;
-                    handle = raf(frame);
+                    next(now, false);
                     return;
                 }
                 // Only sim time moved (the frame snapshot), the camera held: drift, not a change.
@@ -592,12 +708,13 @@ export function createLoop(deps) {
                 fi.mapK = mapK;
                 fi.map = mapK > 0 && rig ? rig.mapFrame ?? null : null;
                 fi.systemBlend = rig && Number.isFinite(rig.systemBlend) ? rig.systemBlend : 0;
+                updateFilter(dt, camera, cfg);
 
                 for (let i = 0; i < modules.length; i++) callModule(modules[i], 'update', fi);
 
                 // Twinkle frames keep a short history (scintillation must stay visible).
                 const ssKind = motion ? 'motion' : !drift && !twinkleDue ? 'fresh'
-                    : twinkling(cfg, skyBlend) ? 'twinkle' : 'drift';
+                    : twinkling(cfg, skyBlend) ? 'twinkle' : living(skyBlend) ? 'alive' : 'drift';
                 if (ss && motion) ssSettle = true;
                 const r0 = performance.now();
                 try {
@@ -648,6 +765,9 @@ export function createLoop(deps) {
                 renderedLastFrame = true;
                 idleLastFrame = false;
                 lastRenderAt = now;
+            } else if (!held && now - Math.max(lastRenderAt, rainAt) >= RAIN_FRAME_MS && rainDraws(now)) {
+                renderedLastFrame = false;
+                idleLastFrame = false;
             } else {
                 renderedLastFrame = false;
                 if (fpsWindowStart !== 0 && now - fpsWindowStart >= 1000) {
@@ -656,18 +776,28 @@ export function createLoop(deps) {
                     fpsWindowFrames = 0;
                 }
                 feedCadence(dt);
+                rest = !held && !motion && !lively && debug === null && !twinkling(cfg, skyBlend) && !store.get().ui?.aim;
             }
         } else {
             feedCadence(dt);
         }
 
-        handle = raf(frame);
+        next(now, rest);
+    }
+
+    /** Between two frames of the scene: the falling rain alone, where the chain can and the machine keeps up. */
+    function rainDraws(now) {
+        if (rainLate > 20 || reducedMotion || typeof rc.renderRain !== 'function') return false;
+        try { rainLast = rc.renderRain(now / 1000) === true; } catch (err) { reportOnce('rain', err); }
+        if (rainLast) { rainAt = now; rainFrames++; }
+        return rainLast;
     }
 
     /** The label feed's live points and the label pool's options for this frame's camera and view. */
     function syncLabels(camera, cfg, skyBlend, mapK = 0, map = null, systemBlend = 0) {
         if (labelsFeed) {
-            labelView.starExposure = exposure.stars;
+            // Star names go with their stars behind the cloud.
+            labelView.starExposure = exposure.stars * (1 - 0.95 * skyBlend * (overcast ? overcast() : 0));
             labelView.magLimit = cfg && Number.isFinite(cfg.starMagLimit) ? cfg.starMagLimit : 6;
             labelView.viewportH = rc.size && rc.size.h > 0 ? rc.size.h : 0;
             labelView.mapK = mapK;
@@ -679,7 +809,7 @@ export function createLoop(deps) {
         labelOpts.cap = skyBlend >= 0.5 || mapK > 0 ? tierCap : Math.min(tierCap, ORBIT_LABEL_CAP);
         labelOpts.horizon = skyBlend >= 0.5;
         labelOpts.refrK = skyBlend;
-        labelOpts.skyLum = skyBrightness(snap.observer.sunAltDeg, obsc, skyBlend);
+        labelOpts.skyLum = skyBrightness(snap.observer.sunAltDeg, obsc, skyBlend) * (1 - filterK);
     }
 
     /**
@@ -779,6 +909,7 @@ export function createLoop(deps) {
         fi.map = mapK > 0 && rig ? rig.mapFrame ?? null : null;
         // The orrery's update() shows its scene from this, so rc.render() draws it in the video too.
         fi.systemBlend = rig && Number.isFinite(rig.systemBlend) ? rig.systemBlend : 0;
+        updateFilter(dt, camera, cfg);
         for (let i = 0; i < modules.length; i++) callModule(modules[i], 'update', fi);
         if (labels && !disabled.has(labels)) {
             try {
@@ -852,16 +983,28 @@ export function createLoop(deps) {
     }
 
     function twinkling(cfg, skyBlend) {
-        if (!(cfg && cfg.twinkle) || skyBlend <= 0.5 || reducedMotion) return false;
+        if (skyBlend <= 0.5 || reducedMotion) return false;
+        if (falling !== null && falling() === true) return true;      // rain or snow, on every tier
+        if (!(cfg && cfg.twinkle)) return false;
         if (!store.get().layers?.stars) return false;
-        return exposure.stars > TWINKLE_MIN_STARS;
+        return exposure.stars * (1 - (overcast ? overcast() : 0)) > TWINKLE_MIN_STARS;       // (none is seen through a closed deck)
+    }
+
+    /** Do the surroundings move by themselves now (and may they)? */
+    function living(skyBlend) {
+        if (alive === null || aliveOff || reducedMotion || skyBlend <= 0.98 || store.get().display?.lively === false) return false;
+        try { return alive() === true; } catch (err) {
+            reportOnce('alive', err);
+            alive = null;
+            return false;
+        }
     }
 
     // Pointer tracking: a held pointer keeps frames flowing (OrbitControls damping, drags).
     let canvas = null;
-    const onPointerDown = (e) => { pointers.add(e.pointerId); dirty = true; };
-    const onPointerUp = (e) => { pointers.delete(e.pointerId); dirty = true; };
-    const onWheel = () => { dirty = true; };
+    const onPointerDown = (e) => { pointers.add(e.pointerId); soil(); };
+    const onPointerUp = (e) => { pointers.delete(e.pointerId); soil(); };
+    const onWheel = soil;
     const clearPointers = () => { pointers.clear(); };
     const onVisibility = () => {
         if (!doc) return;
@@ -882,31 +1025,38 @@ export function createLoop(deps) {
         jumped = true;
         renderedLastFrame = false;
         idleLastFrame = false;
-        handle = raf(frame);
+        handle = raf(tick);
     }
 
     function pause() {
         running = false;
         if (handle) caf(handle);
         handle = 0;
+        if (nap) win.clearTimeout(nap);
+        nap = 0;
         pointers.clear();
     }
 
     if (doc) doc.addEventListener('visibilitychange', onVisibility);
     if (win) win.addEventListener('blur', clearPointers);
+    if (canNap) for (const type of WAKERS) win.addEventListener(type, wake, { capture: true, passive: true });
 
     /**
      * Supplies (or replaces) the render stack.
      * @param {{rc:any, rig?:any, modules?:RenderModule[], moduleNames?:Map<RenderModule,string>, labels?:any,
-     *          labelsFeed?:any, governor?:any, getTierCfg?:()=>any, horizon?:object|null, mapHidden?:object[]}} r `horizon`: the
+     *          labelsFeed?:any, governor?:any, getTierCfg?:()=>any, horizon?:object|null, mapHidden?:object[], lift?:any}} r `horizon`: the
      *          shared landscape profile (geo/horizon.js) for the labels; `mapHidden`, scene groups hidden
-     *          while the globe is (being) unrolled into the flat map (rig.mapK)
+     *          while the globe is (being) unrolled into the flat map (rig.mapK); `lift`, app/lift.js
      */
     function attach(r) {
         labelOpts.landscape = labelView.horizon = r.horizon ?? null;
+        // Modules added before the first stack (a host=mars link loads its sky while the globe is
+        // still booting) join it.
+        const early = rc ? [] : modules;
         rc = r.rc ?? null;
         rig = r.rig ?? null;
         modules = Array.isArray(r.modules) ? r.modules.slice() : [];
+        for (const m of early) if (!modules.includes(m)) modules.push(m);
         if (r.moduleNames) for (const [m, n] of r.moduleNames) names.set(m, n);
         if (rig) names.set(rig, 'rig');
         labels = r.labels ?? null;
@@ -917,6 +1067,10 @@ export function createLoop(deps) {
         governor = r.governor ?? null;
         if (typeof r.getTierCfg === 'function') getTierCfg = r.getTierCfg;
         liveMotion = typeof r.liveMotion === 'function' ? r.liveMotion : null;
+        falling = typeof r.falling === 'function' ? r.falling : null;
+        overcast = typeof r.overcast === 'function' ? r.overcast : null;
+        alive = typeof r.alive === 'function' ? r.alive : null;
+        lift = r.lift ?? null;
         if (canvas) {
             canvas.removeEventListener('pointerdown', onPointerDown);
             canvas.removeEventListener('wheel', onWheel);
@@ -953,9 +1107,7 @@ export function createLoop(deps) {
             pause();
         },
         /** Requests a redraw on the next animation frame. */
-        invalidate() {
-            dirty = true;
-        },
+        invalidate: soil,
         /**
          * Draws one frame now, outside the frame cadence (rc.capture: postcards, Save image): the
          * label feed's live points, every module's update() with the current camera and the last
@@ -996,15 +1148,16 @@ export function createLoop(deps) {
         },
         /**
          * Swaps one module for another in place (same update order), e.g. a rebuilt module.
-         * The caller handles scene membership.
+         * The caller handles scene membership. A module that comes while the app runs hears which view is on.
          */
         replaceModule(prev, next, name) {
             const i = prev ? modules.indexOf(prev) : -1;
             if (i >= 0) modules[i] = next;
             else modules.push(next);
             if (name) names.set(next, name);
+            if (lastMode) callModule(next, 'setViewMode', lastMode, lastSkyBlend);
             snapValid = false;
-            dirty = true;
+            soil();
         },
         /**
          * The world the observer stands on: null for the Earth, or `{compute(t, out, opt)}` (the Mars
@@ -1015,14 +1168,14 @@ export function createLoop(deps) {
             host = h && typeof h.compute === 'function' ? h : null;
             observerDirty = true;
             fullStale = true;
-            dirty = true;
+            soil();
         },
         get host() { return host; },
         /** Installs or removes the debug overlay (`{update(dtMs)}`). */
         setDebug(overlay) {
             debug = overlay ?? null;
             if (debug) names.set(debug, 'debug');
-            dirty = true;
+            soil();
         },
         /**
          * Keep ticking the clock and readouts, but stop drawing: context loss or text mode (the
@@ -1036,11 +1189,11 @@ export function createLoop(deps) {
             else pauses.delete(reason);
             renderPaused = pauses.size > 0;
             renderedLastFrame = false;
-            dirty = true;
             if (!renderPaused) {
                 snapValid = false;
                 observerDirty = true;
             }
+            soil();
         },
         /**
          * The observer's light pollution (astro/skyglow.js SkySite; null = pristine). Both snapshots'
@@ -1052,7 +1205,7 @@ export function createLoop(deps) {
             snapValid = false;
             fullValid = false;
             lastFull = -Infinity;
-            dirty = true;
+            soil();
         },
         /**
          * Aurora activity ('quiet' | 'typical' | 'storm'; astro/geomag.js). Both snapshots' aurora is
@@ -1065,17 +1218,19 @@ export function createLoop(deps) {
             snapValid = false;
             fullValid = false;
             lastFull = -Infinity;
-            dirty = true;
+            soil();
         },
         /** Forces a full readout on the next frame (e.g. right after the UI mounts). */
         refreshReadout() {
             fullValid = false;
             lastFull = -Infinity;
+            wake();
         },
         stats() {
             return {
                 fps: Math.round(fps * 10) / 10,
                 frames,
+                rainFrames,
                 renderMs: Math.round(lastRenderMs * 100) / 100,
                 cadenceMs: governor?.cadenceMs ?? null,
                 rendering: rc !== null && !renderPaused && !renderFailed,
@@ -1091,6 +1246,7 @@ export function createLoop(deps) {
             if (doc) doc.removeEventListener('visibilitychange', onVisibility);
             if (win) {
                 win.removeEventListener('blur', clearPointers);
+                if (canNap) for (const type of WAKERS) win.removeEventListener(type, wake, { capture: true });
                 win.removeEventListener('pointerup', onPointerUp);
                 win.removeEventListener('pointercancel', onPointerUp);
             }

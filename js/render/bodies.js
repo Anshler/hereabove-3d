@@ -23,11 +23,11 @@ import { BODIES, BODY_INDEX, EARTH_TARGET, MOON_RADIUS_ER, SUN_ANG_RADIUS_1AU_RA
 import {
     DISC_VERT, DISC_FRAG, GLYPH_VERT, GLYPH_FRAG, RETICLE_VERT, RETICLE_FRAG, MOON_VERT, MOON_FRAG,
 } from './shaders/bodies.glsl.js';
-import { skyViewExposure } from './sky.js';
+import { skyViewExposure, VISION_GAIN } from './sky.js';
 import { STREAK_UNIFORMS } from './streaks.js';
 import { moonKeyFor } from './textures.js';
 import { discVisibleFraction } from '../astro/shadow.js';
-import { liftByRefraction, refractionDeg } from '../astro/photometry.js';
+import { eclipseLight, liftByRefraction, planetLimitMag, refractionDeg } from '../astro/photometry.js';
 import { clearanceDeg } from '../geo/horizon.js';
 import { scopeBlend, eqAngRadius, RING_OUTER } from '../astro/disc.js';
 import { sunHandover } from '../astro/orrery.js';
@@ -67,6 +67,14 @@ const THIN_TO_PX = 0.7;
 /** Relative radiance of the photosphere at the extreme limb (linear limb darkening, u = 0.6). */
 const LIMB_LD = 0.45;
 const SUN_QUAD_RAD = 6 * DEG;
+/**
+ * Sky view: the least the Sun's disc shows, in display light, from 2.5° of altitude and on the horizon (where more would take
+ * its orange away); with its glow some two to three times the brightest low sky (ground.glsl.js skyKnee). Its own extinction left it
+ * darker than that, a dark spot, from about 1.3° down.
+ */
+const SUN_LEAST = 1.0, SUN_LAST = 0.72;
+/** … and how much its glow grows by 5° of altitude, when the dome's own glare has gone (ground.glsl.js goldenHour). */
+const LOW_GLOW = 1.4;
 const MOON_AUREOLE_RAD = 9 * DEG;
 const SUN_E = 1.6;
 /**
@@ -142,6 +150,7 @@ export function limbTransmittance(h, out) {
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const lum = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
 /** Glyph size (CSS px, disc diameter) from magnitude (SPEC E.5). */
 export function glyphSizePx(mag) { return clamp(3.0 + (1.5 - mag) * 1.4, 3, 12); }
@@ -185,6 +194,7 @@ export function createBodies(rc, deps = {}) {
     const moonDrawPos = new THREE.Vector3(60, 0, 0);    // where the mesh is drawn this frame
     const moonDirCam = new Float64Array([1, 0, 0]);
     const linColors = BODIES.map(b => new THREE.Color(b.color));
+    const lights = BODIES.map((b, i) => (b.light ? new THREE.Color(b.light) : linColors[i]));
     const slotColors = { earth: linColors[EARTH_SLOT].clone(), mars: new THREE.Color(EARTH_TARGET.color) };
     // Standing on Mars (setHost): the Earth in slot 4, the Moon as a glyph, Mars's dust extinction.
     let marsHost = false;
@@ -292,7 +302,7 @@ export function createBodies(rc, deps = {}) {
     const glyphUniforms = {
         uViewport: { value: new THREE.Vector2(1, 1) },
         uDpr: { value: 1 },
-        uExposure: { value: 1 },
+        uExposure: { value: 1 }, uDay: { value: 0 },
         ...refr,
         ...STREAK_UNIFORMS,
     };
@@ -352,6 +362,8 @@ export function createBodies(rc, deps = {}) {
         uTint: { value: new THREE.Vector3(1, 1, 1) },
         // Umbra exposure during a lunar eclipse: 1 in totality, dimmer while a sunlit cap remains.
         uUmbraGain: { value: 1 },
+        uVision: { value: 0 },
+        uGlare: { value: 0 },   // the small night Moon dazzles (MOON_FRAG); 0 once its face can be seen
         // The Sun's angular radius seen from the Moon (sunAngularRadius; within 0.3 % of Earth's).
         uSunR: { value: SUN_ANG_RADIUS_1AU_RAD },
         uNearZ: moonNearZ,
@@ -442,7 +454,7 @@ export function createBodies(rc, deps = {}) {
 
     function writeGlyphParams() {
         const spikesOn = !!cfg && (cfg.name === 'high' || cfg.name === 'max');
-        const p = iParams.array;
+        const p = iParams.array, limit = planetLimitMag(sunAltDeg, obscuration);
         for (let k = 0; k < N_GLYPHS; k++) {
             const i = k < N_PLANETS ? FIRST_PLANET + k : MOON;
             const m = mags[i];
@@ -450,7 +462,8 @@ export function createBodies(rc, deps = {}) {
             p[k * 4] = glyphSizePx(m);
             p[k * 4 + 1] = glyphIntensity(m) * (1 - w);
             p[k * 4 + 2] = spikesOn && m < -1.5 ? 1 : 0;
-            p[k * 4 + 3] = haveSnap && w < 0.998 ? 1 : 0;
+            // 1 at night; the nearer the daylight or the dusk brings it to the edge of sight, the more (GLYPH_VERT): 2 there, then gone.
+            p[k * 4 + 3] = haveSnap && w < 0.998 ? 1 + clamp(1 - (limit - m) / clamp(6 - m, 1, 7), 0, 1.2) : 0;
         }
         iParams.needsUpdate = true;
     }
@@ -588,9 +601,13 @@ export function createBodies(rc, deps = {}) {
         sunUniforms.uOcclude.value = skyBlend;
         writeFlattening(cam);
         extinctionRGB(sinAlt[SUN], tint, extK);
+        // Through the telescope's solar filter (app/loop.js) the Sun is yellow-orange.
+        const sf = fi.sunFilter || 0;
+        const cold = marsHost ? 0 : (rc.cold ?? 0) * skyBlend;      // a winter's Sun is a coin: white, or it were a warm spot in its own pale glow
+        for (let k = 1; k < 3; k++) tint[k] += (tint[0] - tint[k]) * 0.95 * cold;
         const tr = (1 + (tint[0] - 1) * skyBlend) * display;
-        const tg = (1 + (tint[1] - 1) * skyBlend) * display;
-        const tb = (1 + (tint[2] - 1) * skyBlend) * display;
+        const tg = (1 + (tint[1] - 1) * skyBlend) * display * (1 - 0.4 * sf);
+        const tb = (1 + (tint[2] - 1) * skyBlend) * display * (1 - 0.85 * sf);
         // Orbit view: glare belongs to the visible part of the disc (the glow quad is only depth-
         // clipped by the Earth, which left a large beige disc hanging off the limb when the Sun was
         // behind it), and sunlight grazing the limb crosses the whole atmosphere, so an orbital
@@ -622,13 +639,13 @@ export function createBodies(rc, deps = {}) {
             corona *= visM * o;
             for (let k = 0; k < 3; k++) limbT[k] = 1 + (limbT[k] - 1) * o;
         }
-        // Sky view: the glare belongs to the part of the disc the Moon leaves (adapted like the
-        // daylight, ground.js ECL_ADAPT); it used to stay at full strength through totality, a
-        // bright haze filling a narrow view. The corona takes over as the last of it goes.
+        // Sky view: the Sun's face is as bright as ever however little of it is left: the glare holds down to some thousandth
+        // of the light and goes in the last quarter of a minute, when the diamond ring's starburst takes over (flare.js) and
+        // then the corona. None is left in totality, where it filled a narrow view with a bright haze.
         let coronaSky = 0;
         let adapt = 1;
         if (skyBlend > 0 && obscuration > 0) {
-            const skyVis = Math.pow(Math.max(1 - obscuration, 0), 1.4 * 0.4);
+            const left = eclipseLight(obscuration), skyVis = left / (left + 2e-4);
             occl *= 1 + (skyVis - 1) * skyBlend;
             coronaSky = coronaVisibility(obscuration) * skyBlend;
             // The eye, adapted to the darkening sky, sees the last of the photosphere dazzle.
@@ -644,7 +661,7 @@ export function createBodies(rc, deps = {}) {
         // Out in the solar-system zoom the orrery's Sun takes over, faded across (sunHandover).
         const keep = 1 - sunHandover(fi && Number.isFinite(fi.systemBlend) ? fi.systemBlend : 0);
         const photo = (obscuration >= 1 ? 1 - skyBlend : 1) * adapt * keep;
-        const core = SUN_INTENSITY * photo * (1 - thin);
+        const core = SUN_INTENSITY * photo * (1 - thin) * Math.max(1, 1 + ((SUN_LAST + (SUN_LEAST - SUN_LAST) * smooth(-0.5, 2.5, sunAltDeg)) / Math.max(SUN_INTENSITY * lum(tr, tg, tb), 1e-6) - 1) * skyBlend);
         sunUniforms.uCoreColor.value.setRGB(
             SUN_CORE[0] * core * tr * limbT[0],
             SUN_CORE[1] * core * tg * limbT[1],
@@ -657,17 +674,25 @@ export function createBodies(rc, deps = {}) {
         sunUniforms.uChromo.value = chromosphereFlash(gapArcsec) * skyBlend;
         sunUniforms.uCorStretch.value = coronaStretch(sunR * pxPerRad, CORONA_MIN_PX * dpr);
         // Warmth: how much of the green the limb took out, or the hidden-Sun limb glow's share.
-        const glare = 1.5 * occl * (0.35 + 0.65 * Math.sqrt(limbT[1]));
+        const glare = 1.5 * occl * (0.35 + 0.65 * Math.sqrt(limbT[1])) * (1 - 0.75 * cold);
         const cg = SUN_CORONA_GAIN * corona;
-        const gain = glare + cg;
+        const sink = marsHost ? 0 : skyBlend * (1 - smooth(5, 22, sunAltDeg));
+        // (Gone with the disc; and on the low tier, where it is laid over the finished sky, a large one were a ball with an edge.)
+        const gain = glare * (1 + LOW_GLOW * sink * (1 - 0.8 * cold) * (cfg?.bloom ? 1 : 0.3)) * (1 - sink * smooth(0.2, -1.4, sunAltDeg + Math.asin(rc.dip ?? 0) / DEG)) + cg;
         const cw = Math.max(1 - limbT[1], gain > 1e-6 ? cg / gain : 0);
         sunUniforms.uGlowGain.value = gain * keep;
-        sunUniforms.uGlowScale.value = SUN_GLOW_SCALE + (SUN_CORONA_SCALE - SUN_GLOW_SCALE) * cw;
+        sunUniforms.uGlowScale.value = (SUN_GLOW_SCALE + (SUN_CORONA_SCALE - SUN_GLOW_SCALE) * cw) * (1 + (cfg?.bloom ? 0.6 : 0) * sink);
         const glow = marsHost ? SUN_GLOW_MARS : SUN_GLOW;
+        // On the ground by day the glare is white: a warm one drew a dull ring into the white sky round the Sun.
+        const pale = marsHost ? 0 : skyBlend * smooth(8, 25, sunAltDeg);
+        const gl = (i) => glow[i] + (1 - glow[i]) * pale;
+        // The eye is dazzled by the logarithm of the light rather than by the light, so the glow shrinks steadily as the Sun
+        // sinks; and it is light scattered on a shorter way through the air than the disc's own: gold where that is red.
+        const dz = (t) => (sink > 0 && t > 0 ? t * (1 + (Math.pow(t / display, -0.5) - 1) * sink) : t);
         sunUniforms.uGlowColor.value.setRGB(
-            (glow[0] + (SUN_CORONA[0] - glow[0]) * cw) * tr,
-            (glow[1] + (SUN_CORONA[1] - glow[1]) * cw) * tg,
-            (glow[2] + (SUN_CORONA[2] - glow[2]) * cw) * tb);
+            (gl(0) + (SUN_CORONA[0] - gl(0)) * cw) * dz(tr),
+            (gl(1) + (SUN_CORONA[1] - gl(1)) * cw) * dz(tg),
+            (gl(2) + (SUN_CORONA[2] - gl(2)) * cw) * dz(tb));
         // Out in the solar-system zoom the orrery draws the Sun and planets where they are, not at
         // infinity (render/orrery.js); the Moon stays, a real mesh 60 R out.
         const atInfinity = !(fi.systemBlend >= 0.5);
@@ -677,7 +702,7 @@ export function createBodies(rc, deps = {}) {
         const col = iColor.array;
         for (let k = 0; k < N_GLYPHS; k++) {
             const i = k < N_PLANETS ? FIRST_PLANET + k : MOON;
-            const c = linColors[i];
+            const c = lights[i];
             if (skyBlend > 0) {
                 extinctionRGB(sinAlt[i], tint, extK);
                 const g = Math.max(tint[1], 1e-4);
@@ -692,6 +717,7 @@ export function createBodies(rc, deps = {}) {
         glyphUniforms.uViewport.value.set(w, h);
         glyphUniforms.uDpr.value = dpr;
         glyphUniforms.uExposure.value = planetsExp * display;
+        glyphUniforms.uDay.value = skyBlend;
         glyphs.visible = haveSnap && atInfinity;
 
         // Moon: extinction tint, and its direction/size as seen from the camera (parallax matters
@@ -743,11 +769,20 @@ export function createBodies(rc, deps = {}) {
         }
 
         // Aureole: a faint halo of scattered moonlight, only under a dark-ish sky in sky view. It
-        // scales with the sunlight actually on the disc, so it goes out in a total lunar eclipse.
+        // shrinks with the sunlight on the disc and goes out in a total lunar eclipse.
+        // While the disc is only a few px across it is the brightest thing in the night, as to the
+        // eye: a dazzling disc in a close halo. From 8 to 30 CSS px of radius (binoculars, the
+        // telescope) both hand over to the toned-down disc that shows its craters.
         const night = 1 - smooth(-8, 2, sunAltDeg);
-        const aure = skyBlend * night * Math.pow(clamp(moonPhaseFrac * moonLit, 0, 1), 1.5) * smooth(-0.02, 0.05, sinAlt[MOON]);
+        const aure = skyBlend * night * Math.pow(clamp(moonPhaseFrac, 0, 1), 1.5) * Math.sqrt(moonLit) * smooth(-0.02, 0.05, sinAlt[MOON]);
         aureoleUniforms.uDir.value.set(moonDirCam[0], moonDirCam[1], moonDirCam[2]);
-        aureoleUniforms.uGlowGain.value = 0.012 * aure;
+        const small = 1 - smooth(8, 30, moonAngR * pxPerRad / dpr);
+        // (In an eclipse the eye follows the logarithm of the light left: half covered it still outshines every star, and the copper Moon
+        // is among the brightest things in the sky.)
+        moonUniforms.uVision.value = cfg?.bloom ? VISION_GAIN * (fi.exposure?.vision || 0) : 0;
+        moonUniforms.uGlare.value = small * skyBlend * night * Math.max(0.6, 1 + 0.2 * Math.log10(Math.max(moonLit, 1e-4))) * (1 - (rc.moonVeil ?? 0)) * smooth(-0.02, 0.05, sinAlt[MOON]);
+        aureoleUniforms.uGlowGain.value = (0.012 + 0.338 * small) * aure;
+        aureoleUniforms.uGlowScale.value = (2.2 - 1.7 * small) * DEG;
         aureoleUniforms.uGlowColor.value.set(0.80 * moonUniforms.uTint.value.x, 0.86 * moonUniforms.uTint.value.y, 1.0 * moonUniforms.uTint.value.z);
         aureole.visible = aure > 0.002 && !marsHost;
 

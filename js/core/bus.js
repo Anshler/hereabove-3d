@@ -7,12 +7,16 @@
 //   'almanac'  {riseSet, twilight, tonight, sunSeries:{fromMs, toMs, values}}
 //   'events'   AstroEvent[]
 //   'intro'    'start'|'launch'|'done' ('launch': the intro's beams leave, js/app/intro.js)
+//   'scenery'  {state:'off'|'loading'|'ready'|'none', maxEyeM} (the ground module's real surroundings)
+//   'eye'      the lift ({eyeM, moving}, js/app/lift.js) on every frame it moves, and at rest
+//   'weather'  the sky view's weather (js/geo/weather.js sample, the same object every time) or null, when it changes visibly
+//   'flash'    lightning has just struck ({km, bolt, seed, …}, js/core/storm.js; its thunder: js/app/sound.js)
 // Other type strings are accepted (so a typo never crashes the app) but are not part of the contract.
 //
 // Handler lists are copy-on-write, so `emit` allocates nothing: the 4 Hz 'readout' stays free.
 
 /** The event types defined by the spec. */
-export const BUS_EVENTS = Object.freeze(['readout', 'toast', 'announce', 'almanac', 'events', 'intro']);
+export const BUS_EVENTS = Object.freeze(['readout', 'toast', 'announce', 'almanac', 'events', 'intro', 'scenery', 'eye', 'weather', 'flash']);
 
 /**
  * Creates an event bus.

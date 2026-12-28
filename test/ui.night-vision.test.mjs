@@ -74,8 +74,18 @@ test('night vision: index.html applies the saved setting before the first paint'
     const head = html.slice(0, html.indexOf('</head>'));
     assert.match(head, /localStorage\.getItem\('pc2\.display'\)/);
     assert.match(head, /classList\.add\('is-red'\)/);
-    // Before the stylesheet's first paint, and before any module (the import map stays first among those).
-    assert.ok(head.indexOf("classList.add('is-red')") < head.indexOf('<link rel="stylesheet"'));
+    // The loader paints before css/app.css arrives, so its own styles carry the same filter.
+    const filter = (text) => text.match(/html\.is-red\s*\{\s*filter:\s*([^;}]+)/)?.[1].replace(/\b0\./g, '.').trim();
+    assert.equal(filter(head), filter(css));
+    assert.ok(head.indexOf("classList.add('is-red')") < head.indexOf('html.is-red{'));
+});
+
+test('index.html: the stylesheet never holds up the loader, and is in place before the interface mounts', () => {
+    const head = html.slice(0, html.indexOf('</head>')), at = (t) => html.indexOf(t);
+    assert.doesNotMatch(head, /<link rel="stylesheet"/, 'nothing in the head blocks the first paint');
+    assert.match(head, /<link rel="preload" href="css\/app\.css" as="style">/, 'but it starts early');
+    assert.ok(at('id="pc-ld-status"') < at('<link rel="stylesheet" href="css/app.css">'));
+    assert.ok(at('<link rel="stylesheet" href="css/app.css">') < at('<script type="module" src="js/main.js">'));
 });
 
 test('night vision: Shift+N toggles it; plain N still goes live', async () => {

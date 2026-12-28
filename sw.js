@@ -1,4 +1,4 @@
-// Planet Location Marker service worker (classic script). js/main.js registers it on https hosts,
+// Hereabove 3D service worker (classic script). js/main.js registers it on https hosts,
 // or with #sw=1 on any secure origin (localhost included, which is how the smoke test runs it);
 // #sw=0 unregisters it. SPEC §C.4; docs/ARCHITECTURE.md §9 'The service worker'.
 //
@@ -34,7 +34,7 @@
 // {type:'skip-waiting'} activates a waiting version.
 // Other origins (the optional geocoders), sw.js and sw-manifest.json are left to the browser.
 
-const VERSION = '2.1.0';
+const VERSION = '2.2.0';
 const STAGED = false;
 const PREFIX = 'pc2-';
 const CACHE = `${PREFIX}${VERSION}`;
@@ -46,7 +46,7 @@ const DATA_TIMEOUT_MS = 3000;
 const FRESH_DEFAULT = ['data/tle.json'];
 /** Dev install: the shell and the data fetched soon after boot (staged: the manifest's `precache`). */
 const DEV_PRECACHE = ['index.html', 'manifest.webmanifest', 'assets/icons/favicon.svg', 'assets/icons/icon-192.png',
-    'data/sky.json', 'data/cities.json', 'data/craft.json', 'data/dso.json', 'data/starinfo.json', 'data/tle.json'];
+    'data/sky.json', 'data/cities.json', 'data/craft.json', 'data/dso.json', 'data/starinfo.json', 'data/seasons.png', 'data/tle.json'];
 const SITE_PATH = /^(?:(?:js|css|vendor|assets|data)\/|manifest\.webmanifest$)/;
 const PARALLEL = 6;
 
@@ -133,7 +133,9 @@ function manifest() {
 
 /** Fetches one file into this version's cache; with a hash, only bytes that match it. */
 async function fetchInto(cache, rel, sha) {
-    for (const mode of ['no-cache', 'reload']) {
+    // With a hash the bytes prove themselves, so the HTTP cache may answer: the page has just downloaded most
+    // of these, and asking again costs a round trip per file.
+    for (const mode of [sha ? 'default' : 'no-cache', 'reload']) {
         const res = await fetch(keyOf(rel), { cache: mode });
         if (!cacheable(res)) throw new Error(`${rel}: HTTP ${res.status}`);
         if (!sha || await sha256Hex(res.clone()) === sha) {
@@ -221,9 +223,9 @@ self.addEventListener('activate', (event) => {
 // ------------------------------------------------------------------ fetch -------------------
 
 function offlinePage() {
-    return new Response('<!doctype html><meta charset="utf-8"><title>Planet Location Marker</title>'
+    return new Response('<!doctype html><meta charset="utf-8"><title>Hereabove 3D</title>'
         + '<body style="background:#03060d;color:#e8edf6;font:16px system-ui;display:grid;place-items:center;height:100vh;margin:0">'
-        + '<p>You are offline and Planet Location Marker has not been cached yet. Reconnect and reload.</p>',
+        + '<p>You are offline and Hereabove 3D has not been cached yet. Reconnect and reload.</p>',
     { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
 }
 

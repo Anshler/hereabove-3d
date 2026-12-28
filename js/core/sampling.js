@@ -24,6 +24,8 @@ export const SS_DRIFT_PX = 1.5;
 export const SS_DRIFT_WEIGHT = 0.5;
 /** The weight floor of a twinkle frame (star scintillation must not be averaged away). */
 export const SS_TWINKLE_WEIGHT = 0.5;
+/** … and of one drawn because leaves or water move: a soft trail of a few frames, which also calms their edges. */
+export const SS_ALIVE_WEIGHT = 0.24;
 /** The jitter sequence index wraps here (Halton(2,3) stays well spread over 64 samples). */
 const JITTER_PERIOD = 64;
 
@@ -51,7 +53,8 @@ export function halton(i, base) {
  * - 'fresh'   anything else changed (layers, selection, a texture, a time jump…): a new history
  * - 'idle'    an extra frame drawn only to refine the history (the loop asks while `wants`)
  * - 'drift'   only sim time moved (the frame snapshot, camera still); `movedPx` decides
- * - 'twinkle' a frame drawn for star twinkle
+ * - 'twinkle' a frame drawn for star twinkle, rain or snow
+ * - 'alive'   a frame drawn because the surroundings move (leaves, water)
  * It returns `out` filled with {x, y} (the jitter, device px in −½…½, 0 for a fresh sample) and
  * {weight} (the blend of this frame into the history, 1 = replace), or null for no accumulation.
  * @param {{samples?:number}} [opts] samples: the cap (0 turns it off)
@@ -98,7 +101,7 @@ export function createSupersampler({ samples = 0 } = {}) {
             idx = 0;
         },
         /**
-         * @param {'motion'|'fresh'|'idle'|'drift'|'twinkle'} kind
+         * @param {'motion'|'fresh'|'idle'|'drift'|'twinkle'|'alive'} kind
          * @param {number} movedPx view motion since the last accumulated frame (device px)
          * @param {{x:number, y:number, weight:number}} out
          * @returns {{x:number, y:number, weight:number}|null}
@@ -120,6 +123,7 @@ export function createSupersampler({ samples = 0 } = {}) {
             } else {
                 w = 1 / (Math.min(n, K - 1) + 1);
                 if (kind === 'twinkle') w = Math.max(w, SS_TWINKLE_WEIGHT);
+                else if (kind === 'alive') w = Math.max(w, SS_ALIVE_WEIGHT);
             }
             n = Math.min(n + 1, K);
             out.weight = w;

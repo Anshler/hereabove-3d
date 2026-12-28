@@ -125,7 +125,7 @@ const fmt = (n) => (Math.round(n * 100) / 100).toString();
  * @param {{title?:string}} [opts]
  * @returns {string}
  */
-export function toSvg(shapes, { title = 'Planet Location Marker' } = {}) {
+export function toSvg(shapes, { title = 'Hereabove 3D' } = {}) {
     const defs = [];
     let gid = 0;
     const paintRef = (pt) => {

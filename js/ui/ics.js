@@ -145,7 +145,7 @@ export function veventLines(ev, { nowMs, url = '', place = '', placeKey = '', al
  * @returns {string}
  */
 export function buildCalendar(events, { nowMs, name = '', urlFor, place = '', placeKey = '', alarmMin = 30 }) {
-    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Planet Location Marker//Sky events//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Hereabove 3D//Sky events//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
     if (name) lines.push(`X-WR-CALNAME:${escapeText(name)}`);
     for (const ev of events) {
         if (!finite(ev?.tMs)) continue;

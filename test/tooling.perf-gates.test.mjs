@@ -24,7 +24,7 @@ const failing = (checks) => checks.filter((c) => !c.ok).map((c) => c.name);
 test('perf gates: every automatic tier has a budget; the CI scene is paused and skips the intro', () => {
     for (const t of TIER_ORDER) {
         const b = PERF_BUDGETS[t];
-        assert.ok(b && b.programs > 0 && b.drawCalls.globe > 0 && b.drawCalls.sky > 0, t);
+        assert.ok(b && b.programs.globe > 0 && b.programs.sky >= b.programs.globe && b.drawCalls.globe > 0 && b.drawCalls.sky > 0, t);
     }
     const url = perfScene('high');
     assert.match(url, /^\/#/);
@@ -37,10 +37,10 @@ test('perf gates: a healthy run passes; each regression fails its own gate', () 
     assert.deepEqual(failing(judgePerf(good('low'))), []);
     assert.deepEqual(failing(judgePerf(good('high'))), []);
     const over = (o) => failing(judgePerf(good('low', o)));
-    assert.deepEqual(over({ globe: { programs: 99, drawCalls: 10, pausedFrames: 0 } }), ['perf: programs (low)']);
+    assert.deepEqual(over({ globe: { programs: 99, drawCalls: 10, pausedFrames: 0 } }), ['perf: programs, globe (low)']);
     assert.deepEqual(over({ globe: { programs: 40, drawCalls: 99, pausedFrames: 0 } }), ['perf: draw calls, globe (low)']);
     assert.deepEqual(over({ sky: { programs: 99, drawCalls: 99, pausedFrames: 0, shortIntervals: 0 } }),
-        ['perf: programs (low)', 'perf: draw calls, sky (low)']);
+        ['perf: programs, sky (low)', 'perf: draw calls, sky (low)']);
     assert.deepEqual(over({ globe: { programs: 40, drawCalls: 10, pausedFrames: 2 } }), ['perf: paused globe: no frames']);
     assert.deepEqual(over({ timelapse: { frames: 6, layoutReadsInFrame: 3, stacks: ['getBoundingClientRect at x'] } }),
         ['perf: time-lapse layout reads in rAF']);

@@ -121,7 +121,8 @@ test('golden scenes: unique file-safe names, paused, no intro, no labels or sate
         const ly = new URLSearchParams(s.url.slice(2)).get('ly');
         assert.ok(ly, `${s.name}: explicit layers`);
         assert.ok(!ly.includes('l') && !ly.includes('i'), `${s.name}: labels and satellites off`);
-        assert.equal(ly, DEFAULT_LAYER_CODE.replace('l', '').replace('i', ''), 'the defaults otherwise');
+        // (Nor weather, W: the goldens ask no one for data.)
+        assert.equal(ly, DEFAULT_LAYER_CODE.replace(/[liW]/g, ''), 'the defaults otherwise');
         assert.match(s.url, /[#&]q=(low|medium|high)(&|$)/, `${s.name}: an explicit tier (SwiftShader would pick low)`);
     }
     const has = (f) => GOLDEN_SCENES.some(f);

@@ -27,7 +27,7 @@
 import { BODIES, BODY_INDEX, isBodyId } from '../astro/bodies.js';
 import { createSnapshot, computeSnapshot } from '../astro/snapshot.js';
 import { tonight as tonightReport } from '../astro/almanac.js';
-import { localSolarEclipseAt } from '../astro/events.js';
+import { localSolarEclipseAt } from '../astro/local-eclipse.js';
 import { AE } from '../astro/ae.js';
 import { GLOBE_MAX_R } from '../astro/orrery.js';
 import { fmtTime, compassWord, placeName } from '../core/format.js';

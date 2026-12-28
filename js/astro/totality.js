@@ -245,7 +245,7 @@ export function bailysBeads(sunDir, moonDir, sunR, moonR, moonPole, out) {
 /**
  * Display adaptation of the photosphere left near totality (sky view): the eye, adapted to the
  * darkening sky, sees the last crescent and the beads as dazzling. The light left is
- * L = (1 − obscuration)^1.4 (as js/render/ground.js ECL_ADAPT and eclipseStarLimitMag); the drawn
+ * L = (1 − obscuration)^1.4 (photometry.js eclipseLight); the drawn
  * crescent then totals ∝ L^0.4 instead of L, i.e. a gain (L / 0.02)^−0.6, 1 until L = 2 % and
  * capped at 40 (from just before second contact to just after third).
  * @param {number} obscuration 0…1

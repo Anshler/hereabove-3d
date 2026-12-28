@@ -1,4 +1,4 @@
-# The astronomy behind Planet Location Marker
+# The astronomy behind Hereabove 3D
 
 Every position in the app is computed in the browser by
 [Astronomy Engine](https://github.com/cosinekitty/astronomy) 2.1.19, vendored as
@@ -124,9 +124,9 @@ The Sun, the Moon and the seven planets, in the fixed `BODIES` order.
 ### Every frame (`detail: 'frame'`, about 0.15 ms for all nine)
 
 ```
-eq        = AE.Equator(body, time, obs, ofdate=false, aberration=false)
+eq        = AE.GeoVector(body, time, false) − AE.ObserverVector(time, obs, false)   // = AE.Equator(body, time, obs, false, false), bit for bit
 dirS      = S · normalize(eq.vec)        // topocentric, astrometric J2000, light-time corrected → beams, glyphs, labels
-v         = S · normalize(AE.Equator(Sun, time, obs, false, true).vec) − dirS☉   // the Sun's annual aberration
+v         = S · normalize(geo☉ − AE.ObserverVector(…)) − dirS☉   // the Sun's annual aberration
 dirS☾     = normalize(dirS☾ − (v − dirS☾·(dirS☾·v)))       // the Moon made astrometric too (below)
 distAU    = eq.dist;  distER = distAU · 23 454.8;  lightTimeS = distAU · 499.004784
 angDiam   = 2·asin(R / (distAU · AU))                      // the Sun: 2·sunAngularRadius(distAU)
@@ -144,7 +144,7 @@ observer.sunAltDeg = altGeom of the Sun;  twilight class from it
   star in the Moon's direction has, with the Earth's velocity over c taken from the Sun's apparent
   minus astrometric direction (its unknown radial part is ≤ 0.35″). The Sun–Moon and star–Moon
   separations between `dirS` vectors are then the apparent ones: 9.2″ at Luxor's greatest eclipse
-  on 2027-08-02, not 19″. This costs one `Equator` call (≈ 0.007 ms).
+  on 2027-08-02, not 19″.
 
 - **Light time.** `Equator` iterates light-time, so the beam points where the body *was* when the
   light now arriving left it. The panel says this in words: "The light you see from Saturn left
@@ -155,6 +155,13 @@ observer.sunAltDeg = altGeom of the Sun;  twilight class from it
   size, J2000 RA/Dec, elongation (the Sun–body angle from the geocentric vectors), sub-points and
   the eclipse flags. Its alt/az is the geometric value plus refraction (§6), within about 21″ of
   the full value.
+
+- **While time runs fast** (10× and more, `glide`) every frame is another instant. The geocentric vectors, magnitudes and phases
+  are then taken from a cubic through four instants two hours apart, one of which is worked out as the
+  next is reached, in place of some hundred VSOP series a frame (370 → 35 µs, and no garbage). Against the
+  exact values the Moon is off by at most 0.0004″, every other body by 0.00001″, a magnitude by under
+  0.01 (the Moon's, hours from new). The Earth's turning, the observer's place, the parallax and the bodies' own
+  rotation stay exact, and so do live and paused views, the panels' full snapshots, videos, and rates so high that a frame leaps 40 minutes.
 
 ### Four times a second (`detail: 'full'`, drives the panels)
 
@@ -172,9 +179,9 @@ moonPhaseDeg  = AE.MoonPhase(time)
 - **Up.** The Sun and Moon count as up while their upper limb clears the horizon: refracted
   altitude plus the semi-diameter, above 0. The beams, the Sky panel and the labels in both views
   use this flag. The sky view draws bodies refracted (§6), so at the almanac's sunset the drawn
-  Sun's upper limb touches the horizon while the panel still says "up". With the illustrative
-  landscape on, sky-view labels test the same apparent altitude against the silhouette instead of
-  0 (§6, *Illustrative landscape*).
+  Sun's upper limb touches the horizon while the panel still says "up". In the real
+  surroundings, sky-view labels test the same apparent altitude against the skyline instead of 0
+  (§6, *Real surroundings*).
 
 ### Why the drawing uses astrometric J2000 and the tables use apparent of-date
 
@@ -496,10 +503,14 @@ libration = AE.Libration(t)                               // 'full' only: it fee
   line says 'about'.
 - **Visibility (illustrative).** An object counts as fainter than its total magnitude by
   0.8·log10(major axis in ′) (M31 3.4 → 5.2, M13 5.8 → 6.8, the LMC 0.9 → 3.2) and is compared with
-  the stars' own limit at its place (twilight, moonlight, light pollution, the aperture gain). Real
-  detection depends on surface-brightness contrast; this keeps naked-eye showpieces right (M31,
-  M42, ω Cen, the Clouds under a dark sky; not under a city's) and makes most Messier objects
-  telescope-only.
+  the stars' own limit at its place (twilight, moonlight, light pollution, the aperture gain), which
+  makes most Messier objects telescope-only. It must also stand out from the sky behind it: its mean
+  surface brightness in natural-sky units (×3.5 for galaxies and globulars, whose light crowds toward the
+  middle; at most 1.5, the Milky Way's, for objects over 30′, whose catalogue magnitudes count the stars
+  in them), over the sky's excess there plus the twilight's light, is the contrast c, and the object is
+  drawn by `smoothstep(0.05, 0.30, c·2^(1.5·gain))` (`dsoContrast`). So the Carina Nebula comes with
+  the Milky Way, some 12–14° of Sun after sunset, and is gone by Bortle 7; the Clouds end at Bortle 5–6;
+  the telescope brings the bright ones back. The thresholds are fitted to common experience.
 - **Drawing (illustrative).** True size and position angle; per-type profiles (exponential disc and
   bulge, King profile, ring, fbm noise) kept to faint grey smudges, with structure (arms, resolved
   stars, noise octaves) fading in only as an object grows past ~20 px. Asterisms are not drawn.
@@ -522,6 +533,9 @@ libration = AE.Libration(t)                               // 'full' only: it fee
   planets, Baily's beads, the selection reticle) is lifted toward the zenith by `k·R(h)`, keeping its
   azimuth: `refractLift` in `REFRACT_CHUNK` (`shaders/sky.glsl.js`), with `k` the view blend (0 in
   orbit view), and `liftByRefraction` in JS for picking, labels and the flare, the same formula.
+  The shader turns the direction by `k·R` itself instead of going through the sine and cosine of an
+  altitude: GPU inverse trigonometry is good to about 10⁻⁴ rad, which drew low planets some 14″ (17
+  pixels in a 0.2° telescope field) off their labels.
   The alt-az grid is not lifted: it is drawn in apparent coordinates already. The Moon, a 3D mesh,
   is lifted vertex by vertex about the camera, which also flattens it near the horizon. The Sun's
   disc is flattened per fragment: each fragment's apparent altitude goes back to true altitude
@@ -552,7 +566,10 @@ libration = AE.Libration(t)                               // 'full' only: it fee
   - planets: `max(0.15, 1 − 0.85·smoothstep(−8°, 4°, h☉))`;
   - Milky Way: `1 − smoothstep(−20°, −10°, h☉)`.
 
-  Stars fade with the dawn, and Venus and Jupiter stay visible in twilight. The sky term is the
+  Stars fade with the dawn. A planet also has to be brighter than the daylight's limit, a table by the Sun's altitude
+  (`planetLimitMag`: −3.8 at 12°, −2.9 at 0°, −2.1 at −2°, 0.6 at −6°, 6 at −12°; in an eclipse the stars' limit below, if that is
+  fainter): at the limit it is the smallest of sparks, and it grows to its night size as the limit passes it. So by day Venus alone
+  is there, Jupiter comes out some ten minutes after sunset and Mercury in civil twilight's last. The sky term is the
   exposure that puts the star limit at the night sky's own zenith limit (§6a: the Moon and light
   pollution). The daylight dome is the Preetham–Shirley–Smits analytic sky driven by the true Sun.
 - **Star limit.** The star shader shows stars to `lim = −1 + (m_tier + 1)·√e` for star exposure
@@ -572,17 +589,36 @@ libration = AE.Libration(t)                               // 'full' only: it fee
   (dark only at night). The frame loop uses the same star exposure to decide whether twinkle
   needs frames.
 
+- **Daylight colour** (display grade). Preetham's clear sky lands high on ACES's curve, which
+  bleached it to a grey-blue of about 30 % saturation. `skyGrade` (`TWILIGHT_CHUNK`) takes the
+  daylight term to 0.72/0.72/0.80 of its light with 35 % more chroma, fading in from a Sun 4° up to
+  16°. Lower Suns, twilight and totality (where the daylight term is 0) are untouched.
 - **Low Sun.** Preetham keeps the forward-scattered (Mie) glow of a setting Sun nearly white,
   and on screen that glow washed the reddened disc out to cream. The sky view corrects it:
-  - below 12°, the Mie lobe is tinted with the Sun's own extinction colour (`extinctionRGB` in
-    `render/bodies.js`, k = 0.10/0.17/0.30 mag per airmass in R/G/B, normalised to red);
+  - below 12°, the Mie lobe and the glare are tinted with the Sun's own extinction colour (`extinctionRGB` in
+    `render/bodies.js`, k = 0.10/0.17/0.30 mag per airmass in R/G/B, normalised to red) to the power 0.6: scattered
+    light has come through less air than the disc's;
   - below 12°, the sky's highlight knee drops toward luminance 0.4, so the aureole keeps its hue
-    under ACES. It lets go again between 0° and −3°, where the twilight model takes over;
+    under ACES. It lets go again between −4° and −9°, when the glow in the west has become weak: let go at sunset, the
+    afterglow grew twice as bright and paler for ten minutes, where it should only sink and redden;
+  - the sky's own glare falls to a third from a Sun at 38° down to 12°, and the disc's glow (`bodies.js`) takes over. The eye is
+    dazzled by the logarithm of the light, so that glow follows the square root of the Sun's extinction: it shrinks steadily to the
+    horizon, gold where the disc is red;
+  - the disc is never drawn dimmer than 1.0 in display light at 2.5° and 0.7 on the horizon, with its glow two to three times the
+    brightest low sky, in its own hue: its extinction alone left it darker than that sky below about 1.3°;
   - the Sun's disc covers the sky behind it, as the real disc outshines the air in front of it;
-  - the lens flare dims with the Sun's green transmission, at 3× by day easing to 1× below 6°,
-    with no floor.
+  - there is no lens flare on the ground (from space only; the diamond ring keeps its starburst): nothing
+    lies over the Sun there. Light far past white gives up its hue (`filmOf`, render/film.js), so the Sun is
+    never shown darker than the glare round it.
 
-  The disc then reads amber at +1.5°, orange at +1° and deep orange to red below +0.5°.
+  The disc then reads pale gold at +1.5° and orange below +0.5°.
+- **Twilight.** The dome's blue falls as `e^−(s/7°)^1.5` with the Sun's depression s: a real zenith loses a factor of a hundred from
+  sunset to −6°, which the eye takes as a slow fading. City light and moonlight are there all along and join it as a root of
+  squares, so nothing grows lighter again after sunset.
+- **Height** (`uThin`, `uDip`). From a place m metres up the air above is less by `1 − e^(−m/8000)`: the zenith is darker by about that share,
+  least in the blue, and the horizon clearer. The horizon lies `2·√(m / (2·7/6·R))` below eye level (1.8° from 3700 m), refraction
+  included: the sky, the mist, the clouds and the sea's edge end there, the skyline goes down to it, and the Sun sets and leaves the
+  summit that much later. A plain at that height hides it again.
 
 - **The ground in twilight and moonlight** (`GROUND_FRAG`, display-referred, illustrative). The
   land's skylight follows the dome's own twilight factor, `smoothFall(4°, −1°, h☉)·e^(h☉/5.5°)`, in
@@ -594,26 +630,67 @@ libration = AE.Libration(t)                               // 'full' only: it fee
   measured. On a portrait screen the sky view's default look is 25° up (15° otherwise) when the
   link carries no camera, so the ground takes less of the screen.
 
-- **Illustrative landscape** (`js/geo/horizon.js`, layer "Illustrative landscape", on by default).
-  The sky view's horizon is a made-up silhouette for each place, not surveyed terrain:
-  - a far ridge from periodic value noise, at most 0.5° (a 1.5° ridge would move sunset by
-    minutes against the panel);
-  - a near band of tree crowns, or of rooftops (flat or gabled, chimneys, the odd tower or dome)
-    where the cities within 30 km (data/cities.json, weighted by `e^(−d/6 km)`) add up to a town,
-    at most 1.2°. Trees thin out past the Arctic tree line (66–72° N) and stop south of 60° S, where
-    the far ridge of ice or rock is the horizon. Deserts still get trees: there is no land-cover
-    data;
-  - flat sea in the azimuths whose far ground (6–30 km out) is water on the ocean mask the globe
-    already loads, with a Fresnel sky reflection and an analytic glitter path under the Sun and the
-    Moon (Cox–Munk slopes, variance 0.02: one calm wind).
+- **Real surroundings** (`js/geo/scenery.js`, `js/render/scenery.js`; layer "Real surroundings", on by
+  default). The ground is the place itself, from open map data fetched when the sky view opens there:
+  - *terrain*: Mapterhorn elevation. At 45° latitude it has 27 m per sample to at least 14 km (7 km on
+    the low tier), then 220 m per sample to at least 55 km; the mesh ends at 105 km and holds the last
+    known height past the data. Heights drop by `d² / (2·(7/6)·R)` for the Earth's curvature with
+    standard refraction;
+  - *buildings*: OpenStreetMap outlines extruded to their mapped heights within 0.9–2.4 km (per
+    tier); a roof's shape is invented and stays within the mapped height. Where nobody mapped a height the tiles say 5 m for all; those get an **estimate**
+    from the footprint and from how much of the ground around is built on (a shed one storey, a dense
+    old quarter four or five);
+  - *buildings the map lacks*: volunteers have drawn every house in Paris and one in ten in Ho Chi Minh City. In
+    Africa, South and South-East Asia and Latin America, and elsewhere where the map shows streets but few houses,
+    footprints found by machine in satellite pictures (Google and Microsoft, merged by VIDA, 2023–24) are added within
+    0.5–1.6 km (per tier): not over a mapped building, street or water, not below a confidence of 0.68, and not where the map
+    already covers 82 % of what was found (it is complete there, and the rest is mostly courts and tents). Their
+    outlines are simple boxes, a metre or two off;
+  - *heights seen by satellite* (Google Open Buildings 2.5D Temporal, 2023, 4 m; Africa, South and South-East Asia, Latin
+    America; medium tier and up) replace the estimate within about 560 m: the median over the outline. (A walk goes on with the heights it has; others only add houses farther off.) Against 32 000
+    surveyed buildings of 7 cities: median error 3.7 m; under 25 m about 3 m, one storey, no better than a good guess for
+    a single house; 25–80 m right on the whole (35 m reads 34.8, 54 m reads 59); above 80 m too low (the data ends at 100 m);
+  - *water, woods, parks, beaches and streets*: OpenStreetMap areas and street lines with a typical width per
+    street class (at an open shore the ground's last metres down to the water have the slope of a beach or a bank: §6b, "Sea and surf"); farther out, the colour of the Sentinel-2 cloudless 2016 mosaic
+    (where it never saw an island and is blank, `dropBlanks`, the ground stays plain; from 53° of latitude on such white is taken for the ice it mostly is);
+  - *shops, cafés and banks* stand in the houses the map has them in; bus stops, bins, bollards, bicycle racks, post boxes,
+    telephones, shelters and statues where it has those. Only in districts whose shops nobody has mapped are some made up;
+  - *weather*: §6b, "Weather in the sky view".
 
-  Everything random is seeded by the place rounded to 0.1°, so a place keeps its horizon. The
-  profile has 2048 azimuth samples, linear in between, uploaded as a float texture; the flare,
-  picking and the labels read the same array, so nothing is drawn behind a hill and still clickable
-  or flaring. The almanac, the rise and set times, the Sky panel's up/down and the beams keep the
-  mathematical horizon: with the landscape on, the Sun disappears behind a 0.3° ridge about two
-  minutes before the printed sunset at mid-latitudes. Turn the layer off to see the flat horizon
-  (the old look).
+  **Decoration, not data**, made plausible by region, climate and season and placed only where map or satellite leave
+  room: façades, roof shapes, balconies, the look of shops and their (wordless) signs, which windows are lit, street lamps, poles and
+  wires, road paint, fences and other street furniture; every single tree, shrub, blade of grass and flower (mapped woods,
+  parks and lawns and Sentinel-2's greenness say where green is, not which plants); petals, leaves, dust, fireflies and
+  birds; when leaves turn and grass withers (from latitude, height and the usual rains, not from this year's weather); the everyday mist; how each weather is lit and tinted (`js/render/moods.js`), far cloud towers, the drift of fog banks, frost, icicles and
+  snow drifts (from the measured cold, snow and wind); the plaster colours (leaning toward a mapped building colour). The real air's fog and haze
+  (§6b) veil the land and the sky behind it alike.
+
+  The viewer stands 1.7 m above the ground at the nearest open spot (at most about 155 m from the given
+  coordinates, never inside a building) and can rise. The sky stays computed for the given coordinates:
+  the difference is at most 5″. Key light is the Sun or, after dusk, the Moon, at its true direction,
+  with shadows of buildings and trees to 2.6 km whose edges soften with the caster's distance (about 1.7 times
+  as wide as the Sun's own disc makes them, for the look), and of the mountains everywhere: a spot is in shade while the light stands below the terrain's
+  horizon as seen from there, 16 directions, about ±0.4° soft. Higher ground sees farther round the Earth: 0.032°·√h (m),
+  so peaks catch the Sun first and keep it longest; their rose is a palette, not computed extinction: weak and deep at first, gold by 8°.
+  What water mirrors is the disc: none of the Sun behind a cloud (and shadows fade with it), and of the Moon no more than its disc
+  as drawn, in its own extinction colour, and only as the twilight goes (−5° to −10°). On the medium tier and up light
+  probes carry sky light and light off sunlit ground, walls (in their drawn colours), lamps and open shops into the shade (one height per place, so nothing passes
+  under bridges or through windows), and a screen-space pass adds soft ambient occlusion where surfaces meet (at most
+  30 %, less in sunlight), reflections in water and in streets the real rain has wetted, and beams of light in the mist. The colours of each hour (sky
+  light, mist, the grade of the picture) are artistic, keyed to the Sun's altitude. So is the cloud one falls through
+  between the globe and the street: it stands for no weather, and is lit by that place's Sun, Moon and city.
+
+  The skyline (terrain and roofs from the current eye height, 2048 azimuths, linear in between)
+  replaces the flat horizon for the labels, picking and the flare, so nothing behind a building is still
+  clickable or flaring. **The almanac, the rise and set times, the Sky panel's up/down and the beams
+  keep the mathematical horizon**: in Zermatt the Sun goes behind the mountains long before the
+  printed sunset. Turn the layer off for the flat horizon.
+
+- **Plain ground** (`js/geo/horizon.js`). Without data, network or the layer, and past ±85° latitude,
+  the ground is flat and unadorned. The one shape in it is open water in the azimuths whose
+  far ground (6–30 km out) is water on the ocean mask the globe already loads, with a Fresnel sky
+  reflection and an analytic glitter path under the Sun and the Moon (Cox–Munk slopes, variance 0.02:
+  one calm wind).
 
 ## 6a. Night-sky brightness, light pollution and night vision (`js/astro/skyglow.js`)
 
@@ -642,10 +719,23 @@ natural-sky units R = B / B_nat, where B_nat ≈ 54 nL is a dark site's moonless
   `W·(1.6·n + (1 − n)·(0.3 + 3.1·lobe))` at the horizon in each of 16 azimuth bins, with
   `lobe = ((1 + cos Δaz)/2)^(2 + 10·(1 − n))`. Between them the dome falls from the horizon to the
   zenith value as `(e^(−h/34°) − e^(−90°/34°)) / (1 − e^(−90°/34°))`, which puts a distant city's
-  45° value back on Walker's law. The shape is Garstang-like but fitted, not modelled. Only large
-  cities are listed, so small-town glow is missing. Calibration: Ho Chi Minh City, Paris and New York
-  come out Bortle 9 (SQM 16.6–17.7); Paranal and Mauna Kea come out Bortle 1.
-- **Sky darkness setting.** 'Auto' uses that estimate. A Bortle class 1…9 uses a uniform dome at the
+  45° value back on Walker's law. The shape is Garstang-like but fitted, not modelled. Calibration: Ho
+  Chi Minh City, Paris and New York come out Bortle 9 (SQM 16.6–17.7); Paranal and Mauna Kea Bortle 1.
+- **… and the night map as a floor** (`raiseByMap`). The list holds large cities only, by the people
+  inside their limits: Miami, Tampa or Bordeaux are not in it. So the light around the place is measured
+  on the globe's own night map (the 4096 or 2048 one, re-read once a place by `readNightMap`): a texel of
+  linear red L more than 0.012 (moonlit desert, snow and sea stay under that) and of A km² adds
+  `0.10·A·(L − 0.012) / (1 + (d/10 km)^3.5)` at the zenith, out to 150 km, and to the horizon like a small
+  city in its direction; the brighter of the two estimates counts. The constants are a fit to zenith
+  readings commonly quoted for some forty places between Paris and the Atacama (approximate figures, no cited
+  catalogue), with a scatter of about ±0.5 mag (±0.6 on the 2048 map); the map saturates over the largest centres, where the cities' law takes over. Miami Beach
+  comes out Bortle 8 (18.3), Bordeaux 8, Zermatt 4. A place H above the sea sees light from more than
+  about 12 km away weakened by e^(−H/2.5 km), since much of it is scattered below: Teide still comes out too
+  bright by about a magnitude.
+- **Past centuries** (`eraLight`). The estimate is scaled by the light there was: none before 1880, then
+  growing by 4 % a year (0.13 of today's in 1965, 0.35 in 1990) up to 2016, and today's ever after. A chosen
+  Bortle class holds in every year.
+- **Sky darkness setting.** 'Auto' uses these estimates. A Bortle class 1…9 uses a uniform dome at the
   class's representative SQM (21.995, 21.94, 21.79, 21.09, 20.0, 19.22, 18.66, 18.09, 17.4), with the
   horizon 1.6× the zenith. 'Pristine' has no artificial light. The setting is persisted, and a link
   carries it as `sky=`.
@@ -657,6 +747,8 @@ natural-sky units R = B / B_nat, where B_nat ≈ 54 nL is a dark site's moonless
   star's limit by its own sky's limit minus the zenith's. So stars near the Moon and under a light
   dome go first. The Sky panel says 'Bortle 8 · limiting mag 4.1' once the Sun is 15° down, text
   mode included.
+- From space the band is drawn at a gain of its own, and not at all in fields under 6° (the view from L1), which are filled by the
+  sunlit Earth.
 - **Milky Way and zodiacal light** fade with the local excess over the natural sky,
   `Δm = 2.5·log10(R / R_nat)`. The Milky Way is scaled by `1 − smoothstep(0.1, 3.4, Δm)`, so it is gone
   by about Bortle 6–7 or under a full Moon. The zodiacal light uses `1 − smoothstep(0.1, 1.5, Δm)`,
@@ -664,7 +756,7 @@ natural-sky units R = B / B_nat, where B_nat ≈ 54 nL is a dark site's moonless
 - **Zodiacal light and gegenschein** (medium tier and up). These are drawn in the Milky Way pass
   from Leinert et al. (1998, A&AS 127, 1) Table 17, in S10 units (1 S10 = 27.78 mag/arcsec², so the
   natural sky is about 205 S10): 19 helio-ecliptic longitudes |Δλ| by 11 latitudes |β|, interpolated
-  bilinearly in log brightness (`skyglow.js` `zodiacalS10`, mirrored in the shader). The eight blank
+  bilinearly in log brightness (`skyglow.js` `zodiacalS10`; the shader reads the same table from a texture). The eight blank
   cells within about 12° of the Sun are extrapolated; they are never seen at night. Only the excess
   over the ecliptic poles' 77 S10 is drawn, since the natural sky already contains that. So the cone
   leans along the ecliptic, about 3–4 times brighter there than at the same distance straight above
@@ -678,7 +770,15 @@ natural-sky units R = B / B_nat, where B_nat ≈ 54 nL is a dark site's moonless
   the moonlit sky (blue Rayleigh light, a white Mie aureole round the Moon) and the light dome
   (sodium/LED orange) as `0.0029·R^0.6` in display units. A city's R ≈ 100 reads as a dim orange sky;
   a full Moon's R ≈ 40 reads as a deep slate blue; R ≲ 5 vanishes in ACES's toe. The ground takes
-  the Moon's and the cities' light at the same scale. Both fade out between h☉ = −12° and −4°.
+  the Moon's and the cities' light at the same scale. The ground's fades out between h☉ = −12° and −4°; the dome's is hidden by the twilight (§6). Overhead city light leans to blue, less the
+  greater the city: a choice of mood; real ones are greyer. A closed deck gives the lamps back about twice as bright, and warm.
+  Under them lies the darkest sky's own light, (0.0065, 0.0085, 0.0140) or about sRGB (10, 11, 16),
+  so a moonless sky stays lighter than the land; it joins as a root of squares, so it adds nothing
+  visible to a city's or a full Moon's sky, and dusk fades into it without brightening again.
+- **The Moon's glare** (illustrative). While its disc is under 8 CSS pixels in radius, the night Moon
+  is drawn at 8× without the highlight knee, inside a close halo (0.5° e-folding), so it outshines
+  the planets as it does to the eye. Both ease out by 30 pixels, where its face shows, by day and
+  behind cloud. In a lunar eclipse the gain follows the logarithm of the sunlight left and keeps 60 % in totality.
 - **Night vision** (illustrative). `adaptingLuminance` adds three parts:
   - the twilight sky's zenith luminance, interpolated in log10 cd/m² through −4.6, −2.6, 0 and 2.2
     at h☉ = −18°, −12°, −6° and 0° (dimmed by a solar eclipse);
@@ -688,7 +788,7 @@ natural-sky units R = B / B_nat, where B_nat ≈ 54 nL is a dark site's moonless
   `scotopicWeight` falls from 1 to 0 across the mesopic range 0.005–3 cd/m² (smoothstep in log L).
   In sky view the final pass (medium tier and up) mixes dim pixels toward their rod luminance
   `0.06·R + 0.56·G + 0.38·B`, tinted blue (0.86, 1.0, 1.40), by up to 50 % of that weight. Bright
-  stars, planets and the Moon keep their colour. A dark site is fully scotopic; a city centre stays
+  stars and planets keep their colour, and so does the Moon, eclipsed or not: its shader solves the grade backwards. A dark site is fully scotopic; a city centre stays
   mesopic. There is no dark-adaptation timer.
 - **Chromatic scintillation** (illustrative, high and max tiers). Dispersion splits each colour's
   path through the turbulence, so bright low stars flash colours. The star shader adds per-channel
@@ -699,7 +799,7 @@ natural-sky units R = B / B_nat, where B_nat ≈ 54 nL is a dark site's moonless
 
 ---
 
-## 6b. The globe's night side and clouds: moonlight, city lights, aurora (`js/astro/geomag.js`, `render/earth.js`, `render/aurora.js`)
+## 6b. The globe's night side, seasons and clouds: moonlight, city lights, snow, aurora (`js/astro/geomag.js`, `js/geo/seasons.js`, `render/earth.js`, `render/aurora.js`, `render/aurora-sky.js`)
 
 ### Moonlight and moonglint (perceptual)
 
@@ -712,7 +812,8 @@ natural-sky units R = B / B_nat, where B_nat ≈ 54 nL is a dark site's moonless
   clearer-than-life haze. The cloud deck gets the same term (wrapped, as clouds are volumes).
 - **Moonglint** (Medium and up). The ocean's GGX sheen lobe (α 0.2) plus a soft core (α 0.09),
   evaluated with M instead of the Sun, times `0.6·K`, on open water outside clouds on the night
-  side: the silver path of astronaut photos. Only its core can reach the bloom threshold.
+  side: the silver path of astronaut photos. Only its core can reach the bloom threshold. Toward the limb, where such
+  lobes grow without end, it is held to half the cosine of the angle one looks down at: never brighter than sunlit snow.
 
 ### City lights at close zoom (illustrative below a texel)
 
@@ -722,7 +823,36 @@ point each, normalised so each cell keeps its energy, radius never under a pixel
 into grain: invented detail, faint, and gone before the texels shrink to a couple of pixels.
 Texels whose brightest channel is near 1 (clipped cores, about 4.6 % of the lit texels) get up to
 2.5× more light, so city centres bloom harder than suburbs. A per-cell jitter of ±0.015 in the Sun's
-cosine (about ±0.9°) switches lights on progressively across the terminator.
+cosine (about ±0.9°) switches lights on progressively across the terminator. In a solar eclipse they
+answer to the daylight that is left, in powers of ten: with the fraction f of the Sun's face, f^1.4 of the light
+(§6). Under a high Sun the first show below about 4 %, half of them near 0.4 %: in and close around the umbra, never
+in the penumbra or under an annular eclipse; near sunset sooner.
+
+### Land at close zoom (illustrative below a texel)
+
+Magnified, the day map is read with the same B-spline, mixed with up to 35 % of mip 1.5, which
+dissolves the JPEG's 8-pixel blocks. From lod −1 to −2.5 the land gets value-noise grain (four
+octaves on high and max, two below, each gone before it is finer than a pixel): invented detail, faint,
+and never on water, on the smeared polar rows or in the luminance and water masks.
+
+### Snow and sea ice (`js/geo/seasons.js`, `data/seasons.png`): a mean year, no weather and no trend
+
+- **Data.** For every degree of the globe, how long more than half of it is white in the mean year: snow on the northern lands
+  from NSIDC's EASE-Grid weekly snow cover (its mean months, 1971 to 1995, so a little more than today's), sea ice from the
+  concentration in NOAA's OI SST V2 (mean of 1991 to 2020, above 45 %). `scripts/build-seasons.mjs` turns the twelve months into
+  half the season's length and its middle, both in days.
+- **Rule.** A place is white while that half length exceeds the days to, or since, the middle of its season: 28 January on the
+  northern lands, some six weeks behind the shortest day; early March on the northern sea, mid September on the southern, for
+  water cools and warms more slowly; each texel knows how far it is off that. The day is that of the tropical year, the same in 1500
+  as in 2500. In the map alone: ice of 16 million km² in the north in March and 5 in September, 3 in the south in February and
+  18 in September; 41 million km² of northern land in February.
+- **Not in the record.** Nobody keeps one of the southern lands: the Andes south of 29° S and New Zealand's Alps are given a season
+  by latitude along their crest. Lakes take the season of the land or the sea next to them.
+- **Illustrative.** The edge below a degree: noise as seen from over the pole (so nothing is drawn out along a parallel), and on High
+  and Max the relief, five days or so to a hundred metres. Snow in a forest is grey, for the crowns stand out of it; on tundra
+  and steppe it is white. Ice is grey and loose at its edge, white and old further in. The day map was put together from summers and
+  springs: where it is white between 53° N and the Pole and the season says bare, tundra or open sea take its place; ice sheets and
+  high mountains stay as they are.
 
 ### Sculpted clouds (illustrative relief)
 
@@ -756,9 +886,11 @@ landscape. The ground's cloud shadows use the unmodified density, so they stay r
   same oval is mirrored into the south.
 - **Activity is a setting, not data.** Settings → Aurora activity: quiet, typical, storm (Kp 1, 3,
   7). The app fetches no space-weather feed (offline-first; no external URLs), so the Settings hint
-  and the Sky panel say "modelled … not a forecast". The Sky panel line ("Under the aurora oval",
-  "Aurora oval low in the north") appears once the Sun is 12° down and the oval is within about 8° of
-  latitude (≈ 900 km, where an aurora at 110 km is still above the horizon).
+  and the Sky panel say "modelled … not a forecast". The Sky panel's line ("Under the aurora oval",
+  "Aurora oval low in the north") and the sky view's picture ask the same question (`auroraSeen`): the Sun more than
+  8° down, and the oval within 8° of latitude (≈ 900 km, where an aurora at 110 km is still above the
+  horizon), or 13° in a storm, whose red tops stand at 300 km. Where the Moon, a town or the evening leaves nothing of it
+  the line says that it is too faint, and under a deck that clouds hide it.
 - **Drawn emission (illustrative).** Inside the band: three folded arcs that fade in and out along
   the oval, fine rays, a faint diffuse glow just equatorward, brightest before magnetic midnight and
   faint at the dayside cusp; green 557.7 nm, with red 630.0 nm toward the poleward edge, on the
@@ -771,6 +903,116 @@ landscape. The ground's cloud shadows use the unmodified density, so they stay r
   limb; it takes over from the face-on term as n·V falls from 0.45 to 0.15. Only on the night side
   (Sun more than about 2° below the point's horizon). Brightness is perceptual and stays under the
   bloom threshold except in the storm setting and at the limb.
+
+### Aurora from the ground (`js/astro/aurora-ground.js`, `render/aurora-sky.js`)
+
+- **Where: the same model.** The arcs are the globe's, by the same functions at the same moment, so what stands over a place is
+  what the globe shows there. A ray from the eye climbs through 95 to 330 km over a round Earth. Checked over Edinburgh in a storm:
+  an arc 545 km to the north must have its foot at 7.9° and its red at 21°; drawn, 7.6° and 21 to 26°.
+- **Which way: physics.** The rays follow the field of the dipole (tan I = 2 tan λ): over Tromsø they lean 12° to the south and
+  all run toward that point of the sky, the corona; in the south they lean north.
+- **Heights and colours: physics, simplified.** Green (557.7 nm) from a sharp foot at 99 to 105 km, most of it within 15 km, a tail of 25
+  to 95 km that the rays draw out; red (630.0 nm) round 245 km, only in storms bright enough for the eye, broad and without
+  rays, because it takes two minutes to glow; a violet hem (N₂) under the strongest rays.
+- **How bright: physics, then the eye.** 1 on the globe's scale is 10, 22 or 75 kR (quiet, typical, storm); a kilorayleigh is about
+  one natural night sky (190 against 170 µcd/m²). To the sky that is there (night, Moon, town, twilight: §6) an aurora of A adds
+  (R + A)^0.6 − R^0.6, as everywhere in the night view. So a quiet arc is as bright as the Milky Way, a full Moon leaves a typical one a
+  half, a city a third, the evening nothing above −8°. Low over the horizon the air takes the violet and then the green.
+- **On the land.** The mean of what stands in the sky lights land and snow, its colour deepened (a storm greens the snow plainly, as
+  photographs show it; to the eye it is fainter). Water, wet streets and windows mirror the sky as drawn; clouds stand before it.
+- **Form and motion: illustrative.** Each arc is one to three thin curtains (2 to 5 km) with folds of 110, 38 and 14 km, rays 1 to 4 km
+  wide that run along it at 0.7, 2.2 or 5.5 km/s, and slow breathing. At Live 1× they keep to simulated time like the globe's; while the
+  clock stands they live on at 0.7 of the real pace; run fast, they hurry with the logarithm of the rate, as far as an eye can follow.
+  With reduced motion they stand still.
+
+### Weather in the sky view (`js/geo/weather.js`, `render/weather.js`, `render/cloudscape.js`): real amounts, invented shapes
+
+- **Data.** Hourly values from Open-Meteo: forecasts of national weather services to 15 days ahead, and the ERA5 reanalysis back
+  to 1940; none outside that, and none is invented: without data the sky is clear and says so. Linear between hours. The
+  temperature is moved to the ground's real height with 6.5 °C/km, and what falls with it: snow only below 3 °C, in a real frost
+  no rain but freezing rain (`settle()`). A grid cell is 9 to 25 km wide, so a shower on one side of a town shows over all of it.
+- **Clouds.** The cover of the low, middle and high layer, the wind, rain, snowfall, lying snow and visibility are data. The clouds'
+  forms and places are not: noise, seeded by place and hour, its threshold fitted so that the drawn low cover matches the
+  number (within about 5 points in tests). The base of heaps is the lifting condensation level, 125 m per degree between the air and its dew
+  point (Magnus formula, from the humidity), between 0.45 and 3 km. Towers appear only for weather codes 80–86 and 95 and up, or heavy rain.
+  They drift with the wind at 10 m, sped up for height by a rule of thumb. The sheets' opacities are made for the day; with the Sun
+  below −6 to −12° what shines behind them passes three times as deep a cloud (T³), so no star comes through a low deck, hardly one
+  through closed middle cloud, and the Milky Way not through a sky full of ice cloud, but bright planets do.
+- **Rain.** Drops of 0.6 to 2 mm fall at 7.4 to 9.2 m/s (large drops' terminal speed; the lightest rain's real 3 to 4 m/s would look
+  like snow), slanted by the wind, drawn at their own place in space and never averaged over frames. How many there are follows the
+  rate. They are seen where they are lit: most of them hang about the lamps, bright toward the light (drops scatter forward).
+- **Wet ground.** Two numbers from the hours' rain. The *film* (`wet`) is there within minutes of any rain and dries, by Penman's rate in
+  that air and wind, in three or four hours; hardly at all while it rains. It darkens by porosity: paving to 0.42 of its dry albedo, asphalt 0.45, walls 0.58,
+  metal and glaze hardly; and it smooths, so lamps, Moon and Sun leave long broken streaks (GGX). *Standing water* (`pool`) is what runs
+  off a full film, or a downpour at once: light rain wets a street and floods nothing. Where the puddles lie (gutters, wheel tracks, sunken stones) is decoration.
+- **On the ground.** Lying snow is the service's, unless that speaks for a glacier (over 3 m, or the same through mild days) or for ground
+  more than 200 m higher or lower: there it is counted from the hours' snowfall and 4.5 mm of water melting a degree and day.
+- **The days before.** Each request reaches ten days back, enough for wet streets (in the forecast's last days as far as yesterday, so that no day is missing between it and the count). Snow and ice are older: where it is cold a second request, once for a place
+  and its winter, brings the daily extremes and what fell since midsummer (1 August, in the south 1 February), and they are counted day by day
+  (`settle()`), a day's temperature being a sine between its extremes, fallen snow settled to 250 kg/m³. From midnight to midnight they go as those days
+  say, in between with the hours, so nothing jumps where one request's days end. The same count at other heights gives the **snow line**, from where the
+  mountains are white above a green valley: 1000 m up twice as much falls as in the valley and the days swing four tenths as far. Against the service's own depths round 22 mountain towns on 35
+  days the line is some 410 m off on average, more round Kathmandu and Yerevan. Against its depth in eight snowy cities the count shows about seven tenths of the snow.
+  Where the service has more than some 2.4 to 3 m it speaks for a glacier (its archive has 33 m there), and the counted snow is shown.
+  When that request fails the winter is an estimate and the screen says so (`winterOf()` in `js/core/weather-taste.js`): the fortnight says how cold the
+  place is, the latitude how the year swings, 1.5 mm fall a day. A cold spell makes that winter too hard, so by a guess the sea freezes only where even a very mild winter of the
+  latitude freezes it: no ocean south of about 58°.
+- **Visibility.** Fog and haze follow the service's number. The archive (everything more than about 80 days ago) has none: there still air of over
+  95 % humidity under low cloud or a clear sky is *guessed* to be mist and fog. Against 80 days of the service's own numbers
+  in seven cities it finds four foggy hours in ten, and of those it names seven in ten are foggy. In air of under about 50 % humidity poor sight is dust or smoke, and drawn so.
+- **Frost.** Lakes and the sea freeze by days of frost, counted through the hours: a pond after some 12 °C days (the water has to cool first),
+  the sea from 90 to 220 in the Baltic, the Gulf of St Lawrence, Vladivostok's bays, off Hokkaido's Okhotsk coast (where the ice drifts in) and in the shallow north of the Caspian, Liaodong Bay and Taganrog Bay, the ocean from 350 to 700, never where the Gulf Stream goes; the ice is 2.5 √(°C days) cm thick (Stefan) and lasts
+  accordingly. Rivers count as lakes. White frost grows in clear, still nights of damp air below freezing and stays where the Sun has not been;
+  puddles have a lid of ice below about −2 °C. In calm or thin ice cloud under about −5 °C the Sun has its 22° ring, and side suns at its
+  own height, their distance after Bravais: 21.8° at the horizon, 28° with the Sun at 30°. That the ice is there is a guess.
+  High cloud (cover above about a third, with little below it) shows a fainter one at any temperature on the ground, by night round
+  the Moon. Middle cloud before the Moon has a corona: white, brown-red at its rim 2 to 3° out (one size of drops, assumed).
+- **Thunderstorms** (`js/core/storm.js`, `render/storm.js`). *Data:* that there is one (codes 95 to 99, and nothing else), its rain, its wind, its hail
+  (96 and 99). *Made up*, by the hour and the place, so that the same moment has the same storm: every single flash. The service knows no
+  flashes, and these stand for none that was seen. *As in nature:* three to six flashes a minute, unevenly; one in four sends a
+  bolt from the cloud's base (taken as 1 km) to the ground; two to five strokes within 0.2 to 0.6 s down one channel, whose branches only the first
+  one lights; cells that come with the wind at some 40 km/h, pass at 1 to 4.5 km and go, so flashes are 1 to 12 km off; thunder
+  after distance / 340 m/s, a crack near by, far off only its low tones; a channel that turns by about 15° at every scale. Hail falls for some six minutes while
+  the cell is nearest. *Tamed:* real lightning is far brighter than any of this. By day a flash about doubles the picture's light (one stop on the land, two in the cloud), by night it shows the land as a dark dusk does;
+  the glow in the cloud stays below half of white. No more than three times in any second does the light rise by a tenth of a flash after a
+  fall, however many strokes there are and however time is stepped (WCAG 2.3.1 allows three; a new hour's storm waits until 1.9 s after the last flash). There are none with reduced motion, with "Leaves and water move" off, or while the clock runs faster than life.
+- **Rainbow** (`shaders/bow.glsl.js`, `bowAt` in `render/weather.js`). Geometry: round the point opposite the Sun, the first bow from 40.6° (violet) to 42.4° (red, outside), the second from 50.4°
+  (red, inside) to 53.5° at 0.4 of its strength, nothing between them (Alexander's band), within the first a little of every
+  colour; each colour as wide as the Sun's half degree and the band of wavelengths it stands for. So its top is at 42° less the Sun's altitude, and from the street there is none under a higher Sun. Measured in the picture: red strongest at 42.0°, half of it at 42.5°,
+  blue strongest at 40.9°; second bow 51.0° and 53.0°. *When:* it rains here, or there are showers (80 to 82, 95), and the Sun is not behind the drawn clouds. *How
+  strong* is a matter of taste: about half the sky's own light in its red. Its light is the Sun's after the air has reddened it. It stands in the rain between the eye and
+  what is behind: 63 % of it before something 350 m off, nothing to speak of before near walls. The curtains that wander through it are decoration. The Moon makes one too: faint and nearly white.
+- **Snowfall.** Flakes of 3 to 6 mm in the cold, up to 20 mm round freezing, at 1 m/s; near the viewer about as many as there are in light snow,
+  far fewer in heavy.
+- **Water.** Its mean square slope is the sea's after Cox and Munk (0.003 + 0.00512 U); sheltered water, which no swell reaches and which mostly
+  carries a film, is taken to have a fifth of that, less the smaller it is, and to be nearly a mirror until about 1.5 m/s. Ripples too fine to be drawn
+  draw what stands behind the water out into columns, by twice their slope up and down. The Sun's and the Moon's path are as wide as the slope makes them.
+  Whitecaps cover what Monahan counted (3.84·10⁻⁶ U^3.41). Ponds, canals, rivers and harbours, and every water on the low tier, stay level.
+- **Sea and surf** (`js/geo/waves.js`, `surf.js`; medium tier up).
+  - *Where.* Only where the usual waves within 400 m of the viewer, the mean swell and what a wind of 7 m/s raises, all its directions taken together, reach
+    0.35 m (Chicago 0.5, Da Nang 0.6, Bondi 1.3; Venice, Bergen, Zurich, Hong Kong and Lake Kawaguchi 0.02 to 0.18). Anywhere else the ground, the houses,
+    the plants and the water are as without a sea. In a basin beside an open shore (under 0.15 m) they are so too. A mole stops wind and
+    waves; swell needs more than one gap of 22.5° to come in by. Whoever goes on by steps keeps what was found where he arrived for 250 m; then it is asked
+    again, and a sea that is there stays while such waves come to any shore within 900 m.
+  - *Data.* The shoreline, beaches, rocks, quays and piers (OpenStreetMap); past the map, land and sea by elevation and satellite colour; the wind. A shore the
+    map says nothing of is sand where the satellite sees pale, warm ground less than 3 m high. Sand has the colour the satellite sees on it, the paler half's,
+    held to an albedo of about 0.35; the sea the one it has 90 to 700 m out.
+  - *Physics.* A wind of U m/s raises waves by how far it came over the water, measured in 16 directions for every 75 m and averaged over
+    ±45°: H = 0.0016 √x · U²/g and T = 0.286 ∛x · U/g with x = gF/U² (JONSWAP), blowing for 12 hours at most; full grown they are
+    0.0246 U² m high. 10 m/s over 100 km make 1.6 m and 6 s, over a harbour's 800 m 0.15 m; off a shore it blows away from there are none.
+    Out at sea waves are 1.56 T² m long and run at 1.56 T m/s: three trains of swell and up to nine of the wind's, with these heights together.
+    Off a beach the depth is taken as 0.10 m · d^⅔, d metres out (Dean's profile of fine sand). There a wave runs at √(g·depth), its own height counted in (3.9 m/s 60 m out,
+    2.3 m/s at 10 m, 1.4 at the brink), so it turns to the shore, steepens, and breaks where the water is 1.3 times as deep as it is high: 1 m high 47 m out,
+    2.5 m high 185 m. Single waves are 0.2 to 1.5 times the significant height, about every seventh a larger one. They run up the sand as far as
+    Stockdon (2006) has it for a beach of 1 in 14: 1 m and 9 s about 11 m, in some twelve seconds up and back. What they leave is dark, mirrors the
+    sky, and is dull again within some ten seconds; no snow lies as far as they run. Rocks and walls have no run-up, only foam about their foot; the
+    ground there comes down to the water over a few metres (a cliff higher than 7 m stands to the line).
+  - *Made up.* The swell, which no weather service here knows: 1 to 1.7 m by latitude, a third more or less from day to day, 8 to 12 s,
+    much less in enclosed seas (`ENCLOSED`), from the open side, by preference where the westerlies or the trades send it. The slope of every beach,
+    the depth off it, and so where exactly it breaks; reefs and sandbanks are unknown. Which wave is how high, the pattern of the foam. There is no
+    tide: the sea stands at its mean level.
+  - The waves run in real time, whatever the clock does (reduced motion: they stand), and an ice cover ends them.
+- **Decoration.** An occasional contrail; the city's glow on clouds is the modelled one of §6a.
 
 ## 6c. The world map and two places (`js/geo/mapview.js`, `js/astro/parallax.js`)
 
@@ -870,9 +1112,10 @@ The true-scale Sun, Moon and Earth geometry gives eclipses without special cases
 - **Lunar eclipse.** Each Moon fragment dims by Earth's disc as seen from the Moon, with a red
   "all the sunsets" term where the Sun is (nearly) hidden. That term is exposed for totality and
   scaled by `1 / (1 + lit / 0.015)` (`lit` = `eclipse.moonLitFraction`), so during the partial
-  phases the sunlit cap stays grey-white and the umbra reads dark, as the eye sees it.
+  phases the sunlit cap stays grey-white and the umbra reads dark, as the eye sees it. The penumbra's light is shown to
+  the power 0.4, and the last sliver exposed with the umbra: a dazzling rim beside a copper ball.
 - **One geometry at the observer.** The obscuration at the observer, the discs drawn in sky view,
-  the lens flare and the Sky panel all use the same two discs:
+  the beads and the Sky panel all use the same two discs:
   - the Sun's and the Moon's `dirS` (WGS84 topocentric; their separation is the apparent one, §4);
   - the radii `asin(R / d)` at the topocentric distances.
 
@@ -885,8 +1128,11 @@ The true-scale Sun, Moon and Earth geometry gives eclipses without special cases
   35 s late at Luxor, the sky darkened 17.5 s early, and the panel could read "Partial solar
   eclipse, 100.0 % of the Sun covered". The panel now says *Total* exactly while the obscuration
   is 1.
-- **Sky view in a solar eclipse.** The Sun's glare scales with the part of the disc left visible
-  (adapted as `(1 − obscuration)^0.56`, like the daylight), and the ground darkens with the sky.
+- **Sky view in a solar eclipse.** With `L = (1 − obscuration)^1.4` of the light left and totality's own 10⁻⁵ of daylight, everything
+  shown falls as `(L + 10⁻⁵)^0.17`: to 0.4 two minutes before second contact at Luxor, 0.25 at half a minute, 0.14 in totality, never
+  brighter again on the way. The look goes over to totality's (its sky, ring and exposure) by `1 / (1 + L / 10⁻⁵)`, in the last
+  quarter of a minute (`eclipseDayGain`, `totalityShare`). The Sun's glare holds, for its face is as bright as ever however little
+  is left, as `L / (L + 2·10⁻⁴)`, until the diamond ring's starburst takes over.
   In totality (obscuration exactly 1) the photosphere is not drawn at all. Otherwise the disc's
   1 px anti-aliased rim, and its 3 px minimum size in a wide view, left a ring of sunlight around
   the Moon. The stars follow §6. Totality has its own subsection below.
@@ -1033,6 +1279,17 @@ and AE's contacts to 0.1 s; the shapes are illustrative.
   right is the horizontal direction 90° clockwise of its azimuth, up is toward the zenith, and the
   direction words come from the 45° sector of `atan2(up, right)`, the count from the true
   separation.
+- **When not to look** (`js/astro/visibility.js` `seeNow`, the one rule behind 'Find it', Up now's
+  words, the first tip and the opening Sky look). Within 15° of the Sun nothing is pointed at, nor
+  used as a neighbour, while the Sun is up, in civil dawn (it is about to rise: down to −6°) and at
+  dusk until it is 3° down (past the dip of a 5 km mountain); an unknown Sun or separation counts as
+  near. Beyond that, 7° (Moon, Venus) or 12° is the glare limit in twilight, as for tonight's verdicts.
+  In daylight only the Moon and bodies of mag ≤ −3.7 show, from 20° (hard to see; the Moon is easy
+  from 40°). Else a body is easy when its magnitude plus the haze at its altitude (0.2 mag per
+  airmass above the zenith's) is 0.5 brighter than the eye's limit: −3.5 at sunset, 1.5 with the
+  Sun at −6°, 5 at −12°, 6.5 at −18° (interpolated, illustrative), never fainter than the night
+  sky's own `limitMag`, and `eclipseStarLimitMag` in a solar eclipse. Otherwise it needs
+  binoculars (Uranus, fainter than 5.5) or a telescope (Neptune, fainter than 9).
 - **The ruler** measures between the drawn, refraction-lifted places, the angle a hand held up to
   the real sky would span; it differs from the astrometric separation by at most ~0.5° near the
   horizon. Ends on bodies follow their topocentric direction; ends on stars or empty sky are
@@ -1100,8 +1357,11 @@ paths the horizon cut removes), and each meteor's start (3–100° from the radi
 sphere), length (∝ sin ψ, foreshortened near the radiant), duration (0.3–0.8 s, slower meteors
 longer) and magnitude (P(m) ∝ r^m) are hashes of (bucket, source, index). Meteors move along great
 circles away from their radiant. Live, they play for wall-clock time with launches capped at 2.5 a
-second; paused, an hour's meteors are composited, star-aligned. The sporadic background is 8 an
-hour under a perfect sky, with random radiants.
+second. A stopped clock is an instant, and at an instant there is no meteor in the sky, so none is drawn;
+but on a shower's night (`pictured`: a ZHR of 10 or more, or half the maximum of a shower that reaches 10,
+and at least 3 an hour here) and in a long exposure the last hour's meteors come up in one star-aligned
+picture, and the radiant's label and a notice say so. The sporadic background is 8 an hour under a
+perfect sky, with random radiants.
 
 **The year planner** (`js/astro/planner.js`). 365 nights from the first of the month, sampled every
 20 minutes from 15:00 to 09:00 local standard time. One RA/Dec of date per body per night
@@ -1171,8 +1431,8 @@ over three sols is at azimuth 180–360°) and crosses the sky in ~4.5 h, twice 
 brightening toward the horizon and the Sun, a narrow blue forward-scattering lobe around a low Sun,
 and a long blue-then-brown twilight, tuned by eye to rover images, not a radiative-transfer model.
 The dust extinction of the Sun and planets (0.20–0.23 mag per airmass, nearly grey) is chosen so the
-setting Sun stays a disc as in rover sunsets. The landscape is the procedural ridge without trees or
-roofs, in Mars colours. The light-time beam is a guide, not a ray.
+setting Sun stays a disc as in rover sunsets. The landscape is an invented low ridge (at most
+0.5°, periodic value noise seeded by the site) in Mars colours. The light-time beam is a guide, not a ray.
 
 ---
 
@@ -1199,10 +1459,13 @@ roofs, in Mars colours. The light-time beam is a guide, not a ray.
 | Deep-sky objects | position ≤ 0.05°; distance 10–30 %; drawing illustrative | §5f. |
 | Precession circle beyond 1000–3000 | 1–7° | Fixed obliquity and rate; labelled illustrative (§5d). Within 1000–3000 the track is Astronomy Engine's. |
 | Refraction model | several ′ near the horizon | Real refraction depends on temperature and pressure. Rise and set times are good to about a minute. The sky view draws the same model (§6). |
+| Light of the day buttons, "Where is the Sun setting now" (`js/astro/light.js`) | about 0.02° in the Sun's altitude, refraction left out: a minute or two | A low-precision Sun, quick enough to ask hundreds of cities. The almanac's times are computed separately. |
+| Weather in the sky view | as good as the service: an hour, 9–25 km | Amounts are data, shapes of clouds are not (§6b). |
 | Aurora oval | a few degrees of latitude | Starkov's statistical oval for a chosen Kp, not live activity; centred dipole instead of corrected geomagnetic coordinates; the dipole held at 1900 or 2030 outside those years. Arcs, rays and their motion are illustrative (§6b). |
+| Snow and sea ice on the globe | about a degree, a week or two | The mean year of the records, not the weather of the day (§6b); the southern mountains' season is an estimate. |
 | 'Point at the sky' heading | 5–15° until aligned | Phone compasses are magnetic and easily disturbed; 'Align' on a body removes the offset for that place and phone. The UI says 'approximate'. |
 | Hand units ('fists') | ±20 % | Hands and arms differ; the wording says 'about'. |
-| Illustrative landscape | up to 0.5° (ridge), 1.2° (trees, roofs) | Invented per place. Bodies set behind it minutes before the almanac's (mathematical-horizon) times; the layer can be turned off. |
+| Skyline of the real surroundings | about 0.1° for mapped heights nearby; larger where a height is a default | Bodies set behind it before the almanac's (mathematical-horizon) times; the layer can be turned off. |
 | Float32 on the GPU | ≈ 0.01″ | Unit vectors in single precision. |
 | Solar-system zoom: Earth→body line against the beam | ≤ 25″ (planets), ≤ 1° (Moon) | Geocentric against topocentric direction; distances to scale, bodies enlarged (§4). In AU on the GPU the orrery's points are good to ~10⁻⁷ AU (≈ 15 km) near the Earth. |
 | Sub-points, footprint | geocentric | The footprint is the hemisphere where the body's geocentric direction is above the horizon. Parallax and refraction are not applied. It is a guide, not a contact time. |
@@ -1331,6 +1594,10 @@ roofs, in Mars colours. The light-time beam is a guide, not a ray.
   G. V. Starkov (1994), "Mathematical model of the auroral boundaries", *Geomagn. Aeron.* 34, 331;
   F. Sigernes et al. (2011), "Auroral oval nowcasting", *Opt. Pura Apl.* 44, 599 (Table 1 and the
   Kp–AL relation).
+- **Snow cover.** R. L. Armstrong & M. J. Brodzik, *Northern Hemisphere EASE-Grid Weekly Snow Cover and Sea Ice Extent*, NSIDC;
+  mean months by the NOAA Physical Sciences Laboratory.
+- **Sea ice.** R. W. Reynolds et al. (2002), "An improved in situ and satellite SST analysis for climate", *J. Climate* 15, 1609
+  (NOAA OI SST V2).
 - **Cloud rendering.** M. Mikkelsen (2010), "Bump Mapping Unparametrized Surfaces on the GPU" (tried
   and not used, §6b); A. Schneider (2015), "The real-time volumetric cloudscapes of Horizon Zero
   Dawn" (Beer-powder), SIGGRAPH Advances in Real-Time Rendering.

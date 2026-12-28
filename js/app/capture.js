@@ -262,11 +262,28 @@ export function paintLabels(ctx, placed, { daySky = false } = {}) {
     }
 }
 
+/** The credit the map data asks for on every picture of the real surroundings (names, not translated). */
+export const MAP_CREDIT = '© OpenStreetMap contributors · Mapterhorn · EOX';
+
+/** Small print in the top right corner, clear of captions and bands. */
+function drawCredit(ctx, scale, text) {
+    ctx.save();
+    ctx.font = `500 ${11 * scale}px system-ui, sans-serif`;
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.fillStyle = 'rgba(255, 255, 255, .62)';
+    ctx.shadowColor = 'rgba(0, 0, 0, .6)';
+    ctx.shadowBlur = 3 * scale;
+    ctx.fillText(text, ctx.canvas.width - 10 * scale, 9 * scale);
+    ctx.restore();
+}
+
 /**
- * @param {{getRc:()=>any, getLoop:()=>any, getFeed:()=>any, doc?:Document}} deps
- *   getters, because the render stack arrives after the actions exist
+ * @param {{getRc:()=>any, getLoop:()=>any, getFeed:()=>any, credit?:()=>string, doc?:Document}} deps
+ *   getters, because the render stack arrives after the actions exist; `credit`: whose data the picture
+ *   shows right now (MAP_CREDIT, the weather's), '' for none
  */
-export function createCapture({ getRc, getLoop, getFeed, doc = typeof document !== 'undefined' ? document : null }) {
+export function createCapture({ getRc, getLoop, getFeed, credit = () => '', doc = typeof document !== 'undefined' ? document : null }) {
     /**
      * Paints the label feed's labels for `camera` over a capture (device px canvas, CSS px layout).
      * @param {CanvasRenderingContext2D} ctx
@@ -330,6 +347,7 @@ export function createCapture({ getRc, getLoop, getFeed, doc = typeof document !
                 ctx.drawImage(src, 0, 0);
                 ok = true;
                 if (labels) drawLabels(ctx, info.camera, info.scale, insetBottom);
+                if (credit()) drawCredit(ctx, info.scale, credit());
             }, { insetBottom });
         } catch (err) {
             console.error('[capture] frame failed', err);
@@ -375,6 +393,7 @@ export function createCapture({ getRc, getLoop, getFeed, doc = typeof document !
                             ctx.drawImage(src, 0, 0);
                             ok = true;
                             if (labels) drawLabels(ctx, camera, s, insetBottom);
+                            if (credit()) drawCredit(ctx, s, credit());
                         },
                     });
                 } finally {

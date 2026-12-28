@@ -9,9 +9,10 @@
  *
  * @module astro/almanac
  */
-import { AE } from './ae.js';
+import { AE, aeObserverOf } from './ae.js';
 import { BODIES, bodyById, AU_KM } from './bodies.js';
 import { SUNRISE_ALT_DEG } from './photometry.js';
+import { glareLimitDeg, daytimeCapable, equipmentFor, DAYTIME_MIN_ELONG_DEG } from './visibility.js';
 import { t, locale, tag } from '../core/i18n.js';
 import { fmtMag, compass16 as compassText } from '../core/format.js';
 
@@ -32,35 +33,6 @@ const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', '
  * @typedef {{sunsetMs:number|null, civilDuskMs:number|null, nauticalDuskMs:number|null, astroDuskMs:number|null,
  *            astroDawnMs:number|null, nauticalDawnMs:number|null, civilDawnMs:number|null, sunriseMs:number|null}} Twilight
  */
-
-// Numbers pass through, numeric strings convert; null, booleans and blanks do
-// not silently become 0 (Number(null) === 0 would put the observer at 0°N 0°E).
-function toNumber(v) {
-    if (typeof v === 'number') return v;
-    if (typeof v === 'string' && v.trim() !== '') return Number(v);
-    return Number.NaN;
-}
-
-/**
- * Builds a validated AE.Observer from an app observer. Latitude is clamped to
- * ±90°, elevation to astronomy-engine's atmosphere model range.
- * @param {ObserverLike} observer
- * @returns {object} AE.Observer
- * @throws {TypeError} When latitude or longitude is not a finite number.
- */
-export function aeObserverOf(observer) {
-    const lat = toNumber(observer?.latDeg);
-    const lon = toNumber(observer?.lonDeg);
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-        throw new TypeError('observer.latDeg and observer.lonDeg must be finite numbers');
-    }
-    const elev = toNumber(observer.elevM);
-    return new AE.Observer(
-        Math.min(90, Math.max(-90, lat)),
-        lon,
-        Number.isFinite(elev) ? Math.min(100000, Math.max(-500, elev)) : 0,
-    );
-}
 
 /**
  * 16-point compass label for an azimuth in degrees ('N', 'NNE', …).
@@ -307,14 +279,6 @@ function runAround(flags, k) {
     return [a, b];
 }
 
-// Closest elongation at which each body can still be seen at all: the Danjon
-// limit (~7°) for the lunar crescent, a similar figure for brilliant Venus,
-// 12° for everything else (SPEC). Daylight sightings need a wider gap.
-const GLARE_LIMIT_DEG = { moon: 7, venus: 7 };
-const DEFAULT_GLARE_LIMIT_DEG = 12;
-const DAYTIME_MIN_ELONG_DEG = 20;
-const DAYTIME_CAPABLE = new Set(['moon', 'venus']);
-
 /**
  * @typedef {{id:string, name:string,
  *   verdict:'excellent'|'good'|'low'|'twilight'|'daytime'|'not-visible',
@@ -378,7 +342,7 @@ function classifySamples(grid, w, darkLimit) {
 }
 
 function decideVerdict(id, elongDeg, c, w) {
-    if (elongDeg < (GLARE_LIMIT_DEG[id] ?? DEFAULT_GLARE_LIMIT_DEG)) {
+    if (elongDeg < glareLimitDeg(id)) {
         return { verdict: 'not-visible', best: -1, flags: null, reason: 'near' };
     }
     if (c.vis >= 0) {
@@ -388,7 +352,7 @@ function decideVerdict(id, elongDeg, c, w) {
         return { verdict, best: c.vis, flags: w.visible, reason: null };
     }
     if (c.tw >= 0) return { verdict: 'twilight', best: c.tw, flags: w.twilit, reason: null };
-    const daytimeOk = DAYTIME_CAPABLE.has(id);
+    const daytimeOk = daytimeCapable(id);
     if (c.day >= 0 && daytimeOk && elongDeg >= DAYTIME_MIN_ELONG_DEG) {
         return { verdict: 'daytime', best: c.day, flags: w.daylit, reason: null };
     }
@@ -396,12 +360,6 @@ function decideVerdict(id, elongDeg, c, w) {
     let reason = 'dark';
     if (c.day >= 0) reason = daytimeOk ? 'glare' : 'day';
     return { verdict: 'not-visible', best: -1, flags: null, reason };
-}
-
-function equipmentFor(id, mag) {
-    if (id === 'neptune') return 'telescope';
-    if (id === 'uranus' || mag > 5.5) return 'binoculars';
-    return 'naked-eye';
 }
 
 function reportFor(b, obs, mid, grid, w, fmt) {

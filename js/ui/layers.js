@@ -1,8 +1,8 @@
 /**
- * Display tab (UI-REDESIGN §4.11): a switch per layer (actions.toggleLayer), the current view's
- * first (`where`: 'globe', which counts the map and the solar system, 'sky' or 'both'), then the
- * other view's; Quality, Sky conditions, Comfort, About this app (ui/about.js), Replay intro and
- * Reset all settings. Each group is a <details data-reveal> whose summary gives its state; pref
+ * Display tab (UI-REDESIGN §4.11): Graphics first, always open, with what each choice gives and what runs; a switch
+ * per layer (actions.toggleLayer), the current view's first (`where`: 'globe', which counts the map and the solar
+ * system, 'sky' or 'both'), then the other view's; Sky conditions, Comfort, About this app (ui/about.js), Replay intro and
+ * Reset all settings. Each other group is a <details data-reveal> whose summary gives its state; pref
  * `displayOpen` keeps the open ones. Language · Ngôn ngữ (titled in both, so it is found in either)
  * saves the choice and reloads (actions.setLanguage; core/i18n.js). Text mode keeps Sky conditions,
  * Comfort, Language, About and the App row. Tables are English (N_), translated where shown.
@@ -17,81 +17,17 @@ import { VERSION } from '../version.js';
 import { h, on, setText, segmented, switchRow, tpl } from './dom.js';
 import { icon } from './icons.js';
 import { mountAbout } from './about.js';
+import { LAYER_GROUPS, layersFor, BORTLE_NAMES, TIER_NAME } from './layer-list.js';
 import { t, N_, LOCALES, locale } from '../core/i18n.js';
 
-/** Layer switches by meaning: [key, label, keys?, description?, where ('globe' | 'sky' | 'both')]. */
-export const LAYER_GROUPS = [
-    {
-        id: 'beams', title: N_('Beams and labels'),
-        items: [
-            ['beams', N_('Beams'), ['B'], N_('A line of sight from you to every body'), 'globe'],
-            ['ghostBeams', N_('Beams through the Earth'), null, N_('Dashed where a beam passes through the planet'), 'globe'],
-            ['sunMoonBeams', N_('Sun and Moon beams'), null, null, 'globe'],
-            ['labels', N_('Labels'), null, null, 'both'],
-        ],
-    },
-    {
-        id: 'stars', title: N_('Stars'),
-        items: [
-            ['stars', N_('Stars'), null, null, 'both'],
-            ['constellations', N_('Constellation lines'), ['C'], null, 'both'],
-            ['constellationNames', N_('Constellation names'), ['Shift', 'C'], null, 'both'],
-            ['starNames', N_('Star names'), null, null, 'both'],
-            ['milkyWay', N_('Milky Way'), ['Shift', 'M'], null, 'both'],
-            ['deepSky', N_('Deep-sky objects'), null, N_('Galaxies, clusters and nebulae as faint smudges at their true size; zoom in to see them'), 'both'],
-        ],
-    },
-    {
-        id: 'guides', title: N_('Guides'),
-        items: [
-            ['ecliptic', N_('Ecliptic'), ['E'], N_('The Sun’s yearly path; planets stay close to it'), 'both'],
-            ['eqGrid', N_('Equatorial grid (RA/Dec)'), ['G'], N_('Right ascension and declination of date: the true pole and equinox'), 'both'],
-            ['precession', N_('The pole’s 26,000-year circle (precession)'), null, N_('The pole’s 26,000-year circle, the pole of date and the equinox points among the stars'), 'both'],
-            ['sunPath', N_('Sun paths and the analemma'), null, N_('Today’s and the solstices’ paths and the noon figure-8 in Sky view; the subsolar figure-8 on the globe'), 'both'],
-            ['trails', N_('Path ±6 months'), ['T'], N_('Six months either side, with retrograde loops'), 'both'],
-            ['altAzGrid', N_('Horizon grid'), null, N_('Altitude and azimuth when standing on the ground'), 'sky'],
-        ],
-    },
-    {
-        id: 'earth', title: N_('Earth'),
-        items: [
-            ['clouds', N_('Clouds'), null, N_('Illustrative, not live weather'), 'globe'],
-            ['atmosphere', N_('Atmosphere'), null, null, 'globe'],
-            ['horizon', N_('Horizon disc'), null, N_('Your local horizon with compass ticks'), 'globe'],
-            ['footprint', N_('Where it’s up on Earth'), ['O'], N_('Where on Earth the selected body is up'), 'globe'],
-            ['subpoints', N_('Overhead points'), null, N_('The spot on Earth directly below each body (always shown on the world map)'), 'globe'],
-            ['landscape', N_('Illustrative landscape'), null, N_('Invented hills, trees and sea for your place; rise and set times use the flat horizon'), 'sky'],
-        ],
-    },
-    {
-        id: 'orbit', title: N_('In orbit'),
-        items: [
-            ['satellites', N_('Satellites'), null, N_('The ISS, Tiangong, Hubble and bright rocket bodies moving in real time, with their next visible passes'), 'both'],
-            ['spacecraft', N_('Spacecraft'), null, N_('Faint radio beams to Voyager 1 and 2, New Horizons and JWST, with the one-way radio time'), 'both'],
-            ['meteors', N_('Meteors'), null, N_('Shower radiants near their peak and illustrative meteors; pause for an hour’s composite'), 'sky'],
-        ],
-    },
-];
-
-/**
- * A view's layers by group, and the other view's, in group order. Pure.
- * @param {'globe'|'sky'} view
- * @returns {{groups: [string, string[]][], other: string[]}}
- */
-export function layersFor(view) {
-    const other = [];
-    const groups = LAYER_GROUPS.map((g) => [g.title, g.items.filter((it) => {
-        const here = it[4] === 'both' || it[4] === view;
-        if (!here) other.push(it[0]);
-        return here;
-    }).map((it) => it[0])]);
-    return { groups, other };
-}
-
-/** Bortle's names for classes 1…9. */
-export const BORTLE_NAMES = [N_('Excellent dark site'), N_('Typical dark site'), N_('Rural sky'), N_('Rural/suburban transition'), N_('Suburban sky'),
-    N_('Bright suburban sky'), N_('Suburban/urban transition'), N_('City sky'), N_('Inner-city sky')];
-const TIER_NAME = { low: N_('Low'), medium: N_('Medium'), high: N_('High'), max: N_('Max') };
+/** What each graphics choice gives, in one line under the row. */
+const TIER_NOTE = {
+    auto: N_('Picks what this device draws smoothly, and steps down if it falls behind.'),
+    low: N_('For slow devices: plain light, fewer plants and things, no glow.'),
+    medium: N_('Soft light and glow, real clouds and shadows. For most laptops and phones.'),
+    high: N_('Finer clouds, shadows and plants, light between the houses. For a graphics card.'),
+    max: N_('Everything at full detail: 8K Earth maps, full screen resolution, every effect at its finest.'),
+};
 const AURORA_STATE = { quiet: N_('Quiet aurora'), typical: N_('Typical aurora'), storm: N_('Aurora storm') };
 
 /**
@@ -160,14 +96,14 @@ export function mountDisplay(root, ctx) {
 
     // ---------------------------------------------------------------- quality
     const quality = segmented({
-        label: t('Quality'),
+        label: t('Graphics'), className: 'seg--tiers',
         options: ['auto', 'low', 'medium', 'high', 'max'].map((v) => ({ value: v, label: v === 'auto' ? t('Auto') : t(TIER_NAME[v]) })),
         value: st0.quality?.setting || 'auto', onChange: (v) => ui.act('setQuality', v),
     });
     // Max is never chosen automatically, so its cost is spelled out next to the choice.
-    const maxNote = h('p', { class: 'note' }, [t('Everything at full detail: 8K Earth maps, full screen resolution, every effect at its finest.'),
-        t('Large download (about 15 MB more); for fast GPUs.')].join(' '));
-    const qualityBox = fold('quality', t('Quality'), quality.el, maxNote);
+    const tierNote = h('p', { class: 'note' }), running = h('span', { class: 'graphics__now' });
+    const qualityBox = h('section', { class: 'graphics', 'data-reveal': 'quality', 'aria-label': t('Graphics') },
+        h('div', { class: 'graphics__head' }, icon('sparkle', { size: 17 }), h('h3', null, t('Graphics')), running), quality.el, tierNote);
 
     // ---------------------------------------------------------------- sky conditions
     // Light pollution in the Sky view (js/astro/skyglow.js), focused by a reveal.
@@ -197,8 +133,19 @@ export function mountDisplay(root, ctx) {
         checked: !!st0.display?.red, onChange: (v) => ui.act('setNightVision', v),
         note: globalThis.navigator && !('wakeLock' in navigator) ? t('This browser cannot keep the screen awake') : '',
     });
+    const prefer = (key, label, desc) => switchRow({ label, desc, checked: !!st0.display?.[key], onChange: (v) => ui.act('prefer', key, v) });
+    const fade = prefer('fade', t('Fade the interface while I look'), t('After a few seconds without a touch only the picture is left. Any movement brings the interface back'));
+    const lively = prefer('lively', t('Leaves and water move'), t('Off, the Sky view stands still and saves power'));
     const motion = h('p', { class: 'note' });
-    const comfort = fold('comfort', t('Comfort'), red.el, motion);
+    const comfort = fold('comfort', t('Comfort'), fade.el, lively.el, red.el, motion);
+
+    // ---------------------------------------------------------------- sound
+    const sound = switchRow({ label: t('The sound of the place'), keys: ['Shift', 'S'], desc: t('Wind, rain, birds and crickets in the Sky view, made from the hour and the weather. Nothing is recorded or downloaded'),
+        checked: !!st0.display?.sound, onChange: (v) => ui.act('setSound', v) });
+    const music = prefer('music', t('Music'), t('A few slow piano notes that follow the light'));
+    const volume = h('input', { type: 'range', class: 'range', min: '0', max: '100', step: '5' });
+    offs.push(on(volume, 'input', () => ui.act('prefer', 'volume', volume.value)));
+    const soundBox = fold('sound', t('Sound'), sound.el, music.el, h('label', { class: 'field' }, h('span', { class: 'field__label' }, t('Volume')), volume));
 
     // ---------------------------------------------------------------- language
     // Titled in both languages, each choice in its own: findable whatever the page speaks.
@@ -219,11 +166,11 @@ export function mountDisplay(root, ctx) {
     const confirmYes = h('button', { class: 'btn btn--danger', type: 'button' }, t('Reset'));
     const confirmNo = h('button', { class: 'btn btn--ghost', type: 'button' }, t('Cancel'));
     const confirm = h('div', { class: 'confirm', role: 'group', 'aria-label': t('Confirm reset'), hidden: true },
-        h('p', { class: 'confirm__text' }, t('Reset layers, quality and time display to their defaults? Your location is kept.')),
+        h('p', { class: 'confirm__text' }, t('Reset layers, graphics and time display to their defaults? Your location is kept.')),
         h('div', { class: 'confirm__actions' }, confirmNo, confirmYes));
     const noGl = h('p', { class: 'note' }, t('Layers are drawn in the 3D view, which this device can’t show.'));
 
-    root.append(layersEl, noGl, qualityBox.el, conditions.el, comfort.el, langBox.el, aboutBox.el,
+    root.append(qualityBox, layersEl, noGl, conditions.el, comfort.el, soundBox.el, langBox.el, aboutBox.el,
         h('div', { class: 'group group--actions' }, h('div', { class: 'btn-row' }, replay, reset), confirm));
 
     offs.push(on(replay, 'click', () => ui.act('replayIntro')));
@@ -244,7 +191,7 @@ export function mountDisplay(root, ctx) {
     const sync = () => {
         const st = store.get();
         const gl = st.status?.webgl !== false;
-        layersEl.hidden = qualityBox.el.hidden = replay.hidden = !gl;
+        layersEl.hidden = qualityBox.hidden = replay.hidden = soundBox.el.hidden = fade.el.hidden = lively.el.hidden = !gl;
         noGl.hidden = gl;
         placeLayers();
         const ly = st.layers || {};
@@ -256,8 +203,8 @@ export function mountDisplay(root, ctx) {
         const chosen = TIER_NAME[qs] ? t(TIER_NAME[qs]) : t('Auto');
         quality.set(qs);
         // Auto, or Max held lower (repeated GPU context losses), says what runs.
-        qualityBox.set(chosen === tier ? tier : t('{setting} (running {tier})', { setting: chosen, tier }));
-        maxNote.hidden = qs !== 'max';
+        setText(running, chosen === tier ? '' : t('Now running: {tier}', { tier }));
+        setText(tierNote, qs === 'max' ? [t(TIER_NOTE.max), t('Large download (about 15 MB more); for fast GPUs.')].join(' ') : t(TIER_NOTE[qs] ?? TIER_NOTE.auto));
         const sd = st.display?.skyDark || 'auto';
         if (skyDark.value !== sd) skyDark.value = sd;
         const sg = ui.snap?.skyglow;
@@ -274,7 +221,13 @@ export function mountDisplay(root, ctx) {
             sky: bortle ? fill('Bortle {n}', { n: bortle }) : sd === 'auto' ? t('Auto') : t('No light pollution'), aurora: t(AURORA_STATE[au]),
         }));
         red.set(!!st.display?.red);
+        fade.set(!!st.display?.fade);
+        lively.set(!!st.display?.lively);
+        sound.set(!!st.display?.sound);
+        music.set(!!st.display?.music);
+        if (volume !== document.activeElement) volume.value = String(st.display?.volume ?? 70);
         comfort.set(st.display?.red ? t('Night vision on') : t('Night vision off'));
+        soundBox.set(st.display?.sound ? t('On') : t('Off'));
         setText(motion, st.status?.reducedMotion || ui.reducedMotion()
             ? t('Reduced motion is on (system setting): transitions are cuts and the intro is skipped.')
             : t('Animations follow your system’s motion setting.'));

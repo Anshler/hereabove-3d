@@ -215,7 +215,7 @@ export function createBeams(rc, deps = {}) {
     let skyBlend = 0;
     // The solar-system zoom's crossfade (FrameInfo.systemBlend): the beams give way to the orrery's lines.
     let systemBlend = 0;
-    const fadeNow = () => (1 - smoothstep(0.2, 0.5, skyBlend)) * (1 - systemBlend);
+    const fadeNow = () => (1 - smoothstep(0.03, 0.22, skyBlend)) * (1 - systemBlend);
     let glowPx = 12;
     let pulsesTarget = 0;
     let launching = false;
@@ -413,6 +413,8 @@ export function createBeams(rc, deps = {}) {
             const xa = (2 * ax0) / w - 1;
             const instanceShown = beamsShown && st[i * 4 + 2] > 0.5;
             const xb = (2 * (w - insR - LABEL_PAD - rightExtent(i))) / w - 1;
+            // The selected body's name can go on its marker's left (labels.js).
+            const xm = i === selected ? (2 * (w - insR - LABEL_PAD - Math.max(LABEL_LEFT, footprint[i * 2]))) / w - 1 : xb;
             if (!instanceShown || !(xb > xa) || !(yTop > yBot)) {
                 // At infinity: far along the direction from the camera.
                 out[0] = cx + dx * 1e3; out[1] = cy + dy * 1e3; out[2] = cz + dz * 1e3;
@@ -434,26 +436,31 @@ export function createBeams(rc, deps = {}) {
             const x1 = _pm[0] * vdx + _pm[4] * vdy + _pm[8] * vdz;
             const y1 = _pm[1] * vdx + _pm[5] * vdy + _pm[9] * vdz;
             const w1 = _pm[3] * vdx + _pm[7] * vdy + _pm[11] * vdz;
-            _iv.lo = LABEL_MIN_D;
-            _iv.hi = len;
-            // Each constraint a + b*d >= 0 (free-area sides in NDC, in front of the near plane) narrows [lo, hi].
-            narrow(_iv, x0 - xa * w0, x1 - xa * w1);
-            narrow(_iv, xb * w0 - x0, xb * w1 - x1);
-            narrow(_iv, y0 - yBot * w0, y1 - yBot * w1);
-            narrow(_iv, yTop * w0 - y0, yTop * w1 - y1);
-            narrow(_iv, -voz - near, -vdz);
-            const lo = _iv.lo, hi = _iv.hi;
+            let lo = 1, hi = 0, d = 0;
+            let found = false;
+            for (let xr = xb; !found; xr = xm) {
+                _iv.lo = LABEL_MIN_D;
+                _iv.hi = len;
+                // Each constraint a + b*d >= 0 (free-area sides in NDC, in front of the near plane) narrows [lo, hi].
+                narrow(_iv, x0 - xa * w0, x1 - xa * w1);
+                narrow(_iv, xr * w0 - x0, xr * w1 - x1);
+                narrow(_iv, y0 - yBot * w0, y1 - yBot * w1);
+                narrow(_iv, yTop * w0 - y0, yTop * w1 - y1);
+                narrow(_iv, -voz - near, -vdz);
+                lo = _iv.lo;
+                hi = _iv.hi;
+                // Walk back from the far end (log-spaced) to the first point not hidden by the Earth.
+                d = hi;
+                const ratio = Math.pow(lo / hi, 1 / 15);
+                for (let s = 0; hi >= lo && s < 16; s++) {
+                    if (!occludedBySphere(cx, cy, cz, ox + dx * d, oy + dy * d, oz + dz * d)) { found = true; break; }
+                    d *= ratio;
+                }
+                if (xr === xm) break;
+            }
             if (!(hi >= lo)) {
                 out[0] = cx + dx * 1e3; out[1] = cy + dy * 1e3; out[2] = cz + dz * 1e3;
                 continue;
-            }
-            // Walk back from the far end (log-spaced) to the first point not hidden by the Earth.
-            let d = hi;
-            const ratio = Math.pow(lo / hi, 1 / 15);
-            let found = false;
-            for (let s = 0; s < 16; s++) {
-                if (!occludedBySphere(cx, cy, cz, ox + dx * d, oy + dy * d, oz + dz * d)) { found = true; break; }
-                d *= ratio;
             }
             if (!found) d = hi;
             _d[i] = d;

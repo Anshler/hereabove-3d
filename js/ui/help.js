@@ -8,7 +8,7 @@
 
 import { h, on, kbd, trapFocus } from './dom.js';
 import { icon } from './icons.js';
-import { LAYER_GROUPS } from './layers.js';
+import { LAYER_GROUPS } from './layer-list.js';
 import { t, N_ } from '../core/i18n.js';
 
 const MOD = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '') ? '⌘' : 'Ctrl';
@@ -16,7 +16,7 @@ const MOD = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '') ? '⌘'
 /** Shortcut groups: [keys (alternatives separated by '|', chords by '+'), description]; English, t() where shown. */
 export const SHORTCUTS = [
     { title: N_('Time'), rows: [
-        ['Space', N_('Play / pause')],
+        ['P|Space', N_('Play / pause (Space rises instead in Sky view, over the real surroundings)')],
         ['[|]', N_('Slower / faster')],
         ['R', N_('Reverse direction')],
         [',|.', N_('Step back / forward 1 hour')],
@@ -33,7 +33,12 @@ export const SHORTCUTS = [
         ['M', N_('World map (the globe unrolled) and back')],
         ['Esc', N_('Close a menu or dialog, then leave the newest mode shown at the top of the view, then clear the selection')],
         ['L', N_('Turn with the Earth, or hold the view still')],
+        ['Space|PageUp', N_('Sky view: hold to rise above the rooftops')],
+        ['Shift|PageDown', N_('Sky view: hold to sink back to the ground')],
+        ['W', N_('Sky view: go 15 m the way you look')],
         ['K', N_('Sky view: follow the selection, then the stars, then look freely')],
+        ['D', N_('Sky view: on to the next light of the day')],
+        ['Shift+S', N_('Sky view: the sound of the place, on or off')],
         ['A', N_('Sky view: measure the angle between two things (ruler)')],
         ['←|→|↑|↓', N_('Rotate the globe / look around')],
         ['+|−', N_('Zoom')],
@@ -59,6 +64,8 @@ export const GESTURES = [
     [N_('Tap a world'), N_('Meet it: the end of its beam or a row in Up now')],
     [N_('Tap the Earth'), N_('Stand there instead (Undo in the message)')],
     [N_('Double-tap'), N_('Fly closer; in Sky view, glide there and zoom in')],
+    [N_('Tap the ground in Sky view'), N_('Go there, up to 100 m at a time; tap the light to stay')],
+    [N_('Hold ↑ or ↓ in Sky view'), N_('Rise above the rooftops, or sink back to the ground')],
     [N_('Drag the time bar'), N_('Travel through hours and days; ▶ plays time, Now comes back')],
     [N_('Drag the panel’s handle'), N_('Raise or lower the panel (phones)')],
     [N_('Tap the place name'), N_('Search for somewhere else')],
@@ -68,6 +75,7 @@ export const GESTURES = [
 export const MOUSE = [
     [N_('Click a world, its label or a row'), N_('Select it')],
     [N_('Click the Earth'), N_('Stand there (Undo in the message)')],
+    [N_('Click the ground in Sky view'), N_('Go there, up to 100 m at a time; click the light, or Esc, to stay')],
     [N_('Double-click'), N_('Fly closer; in Sky view, glide there and zoom in')],
     [N_('Drag'), N_('Turn the globe; in Sky view, look around')],
     [N_('Scroll'), N_('Zoom, from a telescope’s field out to the whole solar system')],

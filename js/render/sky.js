@@ -13,6 +13,8 @@
  */
 import * as THREE from 'three';
 import { AE } from '../astro/ae.js';
+import { totalityShare } from '../astro/photometry.js';
+import { ZL_S10, ZL_LAT_DEG, ZL_LON_DEG } from '../astro/skyglow.js';
 import { STAR_VERT, STAR_FRAG, MW_VERT, MW_FRAG, LINE_VERT, LINE_FRAG } from './shaders/sky.glsl.js';
 import { createSkyglowUniforms, applySkyglow } from './skyglow.js';
 import { STREAK_UNIFORMS, streakState } from './streaks.js';
@@ -23,6 +25,8 @@ const OBLIQUITY_DEG = 23.4392911;
 /** Milky Way brightness: kept subtle from orbit, fuller from a dark site in sky view. */
 const MW_GAIN_ORBIT = 0.18;
 const MW_GAIN_SKY = 0.27;
+/** From space a narrow field (degrees) looks at the sunlit Earth, beside which the band is black: gone below the first. */
+const MW_ORBIT_FOV = [6, 16];
 /**
  * Zodiacal light's display gain per natural-sky unit (MW_FRAG zodiacal()): the band 90° from the
  * Sun stays at the edge of visibility, the cone 30° from it reaches the Milky Way's brightness, as
@@ -30,7 +34,7 @@ const MW_GAIN_SKY = 0.27;
  */
 const ZODI_GAIN = 0.009;
 /** Strength of the night-vision grade at full rod vision (postfx uScotopic): subtle by design. */
-const VISION_GAIN = 0.5;
+export const VISION_GAIN = 0.5;
 // Constellation figures: full strength in sky view; from orbit quieter, behind the beams, and
 // receding as the camera pulls back (×clamp(REF / distance, MIN, 1)). The highlighted figure keeps
 // the sky-view strength. The twilight floor goes with the last stars (e < 0.1).
@@ -52,7 +56,7 @@ const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t
 
 /**
  * Sky-view exposure (SPEC E.5): mix(1, 0.35, smoothstep(−6°, 10°, sunAlt)), crossfaded by the view
- * blend; totality adapts back toward night. G5 applies it inside its own shaders (display-referred)
+ * blend; totality adapts back toward night (photometry.js totalityShare). G5 applies it inside its own shaders (display-referred)
  * instead of through rc.setExposure, because the bloom pass runs before tone-mapping exposure and a
  * 0.35 exposure would leave the whole daytime sky above the bloom threshold.
  * @param {number} sunAltDeg
@@ -63,7 +67,7 @@ const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t
 export function skyViewExposure(sunAltDeg, skyBlend, obscuration = 0) {
     const a = Number.isFinite(sunAltDeg) ? sunAltDeg : -90;
     let day = 1 + (0.35 - 1) * smooth(-6, 10, a);
-    day += (1 - day) * smooth(0.9, 1.0, Number.isFinite(obscuration) ? obscuration : 0);
+    day += (1 - day) * totalityShare(obscuration);
     return 1 + (day - 1) * clamp01(Number.isFinite(skyBlend) ? skyBlend : 0);
 }
 
@@ -227,7 +231,8 @@ export function scopeGainMag(fovDeg) {
 /**
  * Creates the celestial sphere.
  * @param {object} rc RenderContext (SPEC C.6)
- * @param {{catalog?:object|null, textures?:object|null, reducedMotion?:boolean}} [deps]
+ * @param {{catalog?:object|null, textures?:object|null, reducedMotion?:boolean, clouds?:(() => {veil:number}|null)|null}} [deps]
+ *   `clouds`: the weather module; constellation figures fade behind an overcast sky
  * @returns {object} RenderModule & {setExposure({stars, milkyWay}), setCatalog(catalog), setReducedMotion(on)}
  */
 export function createSky(rc, deps = {}) {
@@ -272,11 +277,16 @@ export function createSky(rc, deps = {}) {
     let sgMilkyWay = 1;
     const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
     blank.needsUpdate = true;
+    // Leinert's table as ln S10, for MW_FRAG zodiacal().
+    const zl = new THREE.DataTexture(Uint16Array.from(ZL_S10, (v) => THREE.DataUtils.toHalfFloat(Math.log(v))), ZL_LAT_DEG.length, ZL_LON_DEG.length, THREE.RedFormat, THREE.HalfFloatType);
+    zl.minFilter = zl.magFilter = THREE.LinearFilter;
+    zl.unpackAlignment = 2;
+    zl.needsUpdate = true;
     const mwUniforms = {
         ...sg,
         uToEcl: { value: toEcl },
         uSunEcl: { value: sunEcl },
-        uZodi: { value: 0 },
+        uZodi: { value: 0 }, uZl: { value: zl },
         uMW: { value: blank },
         uMWSize: { value: new THREE.Vector2(1, 1) },
         uDetail: { value: 0 },
@@ -700,7 +710,8 @@ export function createSky(rc, deps = {}) {
         mwUniforms.uDpr.value = Math.max(0.5, dpr);
         // Fast time: a band jumping degrees a frame strobes; it fades instead (render/streaks.js).
         const strobe = streakState.dim;
-        mwUniforms.uGain.value = (MW_GAIN_ORBIT + (MW_GAIN_SKY - MW_GAIN_ORBIT) * skyBlend) * strobe;
+        const mwOrbit = MW_GAIN_ORBIT * smooth(MW_ORBIT_FOV[0], MW_ORBIT_FOV[1], fov);
+        mwUniforms.uGain.value = (mwOrbit + (MW_GAIN_SKY - mwOrbit) * skyBlend) * strobe;
         mwUniforms.uSkyBlend.value = skyBlend;
         // Zodiacal light (sky view, medium and up): only under a dark sky, which MW_FRAG checks per
         // direction; skipped outright when even the darkest part of this site's sky is too bright.
@@ -713,20 +724,22 @@ export function createSky(rc, deps = {}) {
         // In sky view a bright enough sky (a city's) hides the band everywhere.
         const mwSky = 1 - skyBlend * (1 - sgMilkyWay);
         mwMaterial.visible = layers.milkyWay && exposure.milkyWay > 0.001
-            && ((mwReady && mwSky > 0.001) || zodi);
+            && ((mwReady && mwSky > 0.001 && mwUniforms.uGain.value > 0) || zodi);
         const e = Math.max(0, Math.min(1, starExp));
         // No figure floats on a blue daytime sky.
         const consE = Math.max(e, CONS_FLOOR * smooth(0.02, 0.1, e));
         const camDist = cam && cam.position ? cam.position.length() : CONS_ORBIT_REF;
         const orbitA = CONS_ALPHA_ORBIT * Math.min(1, Math.max(CONS_ORBIT_MIN, CONS_ORBIT_REF / Math.max(camDist, 1e-6)));
-        cons.uniforms.uAlpha.value = (orbitA + (CONS_ALPHA_SKY - orbitA) * skyBlend) * consE * strobe;
-        cons.uniforms.uHighlightAlpha.value = CONS_ALPHA_SKY * consE;
+        const overcast = 1 - 0.92 * skyBlend * (deps.clouds?.()?.veil ?? 0);        // no figures drawn on cloud
+        cons.uniforms.uAlpha.value = (orbitA + (CONS_ALPHA_SKY - orbitA) * skyBlend) * consE * strobe * overcast;
+        cons.uniforms.uHighlightAlpha.value = CONS_ALPHA_SKY * consE * overcast;
         cons.mesh.visible = layers.constellations && consCount > 0;
         eqGrid.uniforms.uAlpha.value = 0.18 * (0.5 + 0.5 * e);
         eqGrid.mesh.visible = layers.eqGrid;
         ecliptic.uniforms.uAlpha.value = 0.35 * (0.5 + 0.5 * e);
         ecliptic.mesh.visible = layers.ecliptic;
-        altAz.uniforms.uAlpha.value = 0.16 * skyBlend;
+        // Quiet over the real surroundings, and by day, on the plain blue, hardly there.
+        altAz.uniforms.uAlpha.value = 0.16 * skyBlend * (1 - (0.72 + 0.20 * smooth(4, 14, sunAltDeg)) * (rc.mood?.k ?? 0));
         altAz.mesh.visible = layers.altAzGrid && skyBlend > 0.001;
     }
 
@@ -768,7 +781,7 @@ export function createSky(rc, deps = {}) {
         starGeometry.dispose(); starMaterial.dispose();
         mwGeometry.dispose(); mwMaterial.dispose();
         cons.dispose(); eqGrid.dispose(); ecliptic.dispose(); altAz.dispose();
-        blank.dispose();
+        blank.dispose(); zl.dispose();
     }
 
     return {

@@ -2,7 +2,7 @@
 // js/app/expose.js (long-exposure presets) and loop.redraw (the capture's one-off draw).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { projectAnchor, projectLabels, labelText } from '../js/app/capture.js';
+import { projectAnchor, projectLabels, labelText, createCapture, MAP_CREDIT } from '../js/app/capture.js';
 import {
     photoLayers, trailsLook, meanNoonMs, analemmaPlan, nextDarkMs, EXPOSE_HIDDEN_LAYERS, ANALEMMA_DAYS, DARK_SUN_DEG,
 } from '../js/app/expose.js';
@@ -160,4 +160,21 @@ test('loop.redraw draws one frame now: module updates, label-feed sync, render',
     assert.equal(loop.redraw(), false, 'not while the context is lost');
     loop.dispose();
     headless.dispose();
+});
+
+test('pictures of the real surroundings carry the map credit, others do not', () => {
+    const drawn = [];
+    const ctx = { save() {}, restore() {}, drawImage() {}, fillText(s) { drawn.push(s); } };
+    const doc = { createElement: () => { const c = { width: 0, height: 0, getContext: () => ctx }; ctx.canvas = c; return c; } };
+    const rc = { capture(w, h, scale, draw, read) { draw(); read({ width: w, height: h }, { camera: null, scale }); } };
+    const shoot = (credit) => {
+        drawn.length = 0;
+        const cap = createCapture({ getRc: () => rc, getLoop: () => ({ redraw() {} }), getFeed: () => null, credit, doc });
+        assert.ok(cap.frame({ width: 800, height: 600, scale: 2 }));
+        return [...drawn];
+    };
+    assert.deepEqual(shoot(() => MAP_CREDIT), [MAP_CREDIT]);
+    assert.match(MAP_CREDIT, /© OpenStreetMap contributors/);
+    assert.deepEqual(shoot(() => ''), []);
+    assert.deepEqual(shoot(undefined), []);
 });

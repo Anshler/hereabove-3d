@@ -60,6 +60,17 @@ export const RECIPES = [
         path: 'assets/textures/earth_night_2048.webp', from: 'assets/textures/earth_night_4096.jpg',
         recipe: { size: [2048, 1024], colour: 'srgb', channel: 'rgb', type: 'image/webp', quality: 0.8 },
     },
+    // Day and city lights on medium and high, from the 8192 originals: smaller than the vendored 4096
+    // JPEGs (310 + 184 KB for 473 + 267) and closer to the originals (luma PSNR 39.9 and 42.9 dB
+    // against 37.4 and 35.7).
+    {
+        path: 'assets/textures/earth_day_4096.webp', from: 'assets/textures/earth_day_8192.jpg',
+        recipe: { size: [4096, 2048], colour: 'srgb', channel: 'rgb', type: 'image/webp', quality: 0.7 },
+    },
+    {
+        path: 'assets/textures/earth_night_4096.webp', from: 'assets/textures/earth_night_8192.jpg',
+        recipe: { size: [4096, 2048], colour: 'srgb', channel: 'rgb', type: 'image/webp', quality: 0.6 },
+    },
     // Medium-tier clouds: the high tier's own cloud field (brc4k blue), so both show the same
     // weather. Density is smoothstep(0.2, 1, v), so everything under 0.2 is clear sky either
     // way (about half the map); flattening it there saves about a fifth of the bytes.

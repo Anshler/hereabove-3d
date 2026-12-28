@@ -107,7 +107,7 @@ test('the final pass runs FXAA (behind PC_FXAA) on scrubbed taps, before the vig
     assert.match(chunk[1], /c \/ \(1\.0 \+ max\(c\.r, max\(c\.g, c\.b\)\)\)/, 'taps are tone-mapped before the luma');
     const body = stripComments(chunk[1]).split(/vec3 pcFxaa\([^)]*\)\s*\{/)[1];
     assert.match(body, /^\s*if \(!fxaaSilhouette\(uv, px\)\) return hdrM;/, 'depth silhouettes only: stars and lines are left alone');
-    assert.match(postfx, /depthTexture: s === 0 \? new THREE\.DepthTexture/, 'the MSAA-free scene target keeps its depth');
+    assert.match(postfx, /depthTexture: s === 0 \|\| tierName !== 'low' \? new THREE\.DepthTexture/, 'the MSAA-free scene target keeps its depth');
     const main = stripComments(postfx.match(/const FINAL_FRAG = \/\* glsl \*\/ `([\s\S]*?)`;/)[1]).split('void main()')[1];
     const at = (s) => main.indexOf(s);
     assert.ok(at('pcFxaa(') > at('pcFinite(texture2D(tDiffuse, vUv)'), 'FXAA after the scrub');
@@ -275,13 +275,69 @@ test('low Sun: the Mie lobe takes the Sun\'s extinction tint, the knee drops, an
     // ground.js feeds both, white tint and day knee above 12° (the daytime sky is unchanged).
     const groundJs = read('js/render/ground.js');
     assert.match(groundJs, /const low = 1 - smooth\(0, 12, sunAltDeg\);/);
-    assert.match(groundJs, /su\.uSunTint\.value\.set\(1, 1 \+ \(ext\[1\] \/ ext\[0\] - 1\) \* low, 1 \+ \(ext\[2\] \/ ext\[0\] - 1\) \* low\);/);
-    assert.match(groundJs, /su\.uLowSun\.value = low \* smooth\(-3, 0, sunAltDeg\);/);
+    assert.match(groundJs, /su\.uSunTint\.value\.set\(1, 1 \+ \(Math\.pow\(ext\[1\] \/ ext\[0\], 0\.6\) - 1\) \* low, 1 \+ \(Math\.pow\(ext\[2\] \/ ext\[0\], 0\.6\) - 1\) \* low\);/);
+    // The knee holds until the glow in the west is weak: let go at sunset, the afterglow grew twice as bright and paler.
+    assert.match(groundJs, /su\.uLowSun\.value = low \* smooth\(-9, -4, sunAltDeg\);/);
     // The Sun billboard: premultiplied, alpha = uOcclude · disc · limb (0 in orbit view = additive).
     const bodiesGlsl = await import(pathToFileURL(path.join(SHADER_DIR, 'bodies.glsl.js')).href);
-    assert.match(stripComments(bodiesGlsl.DISC_FRAG), /gl_FragColor = vec4\([^;]*, uOcclude \* disc \* limb\);/);
+    assert.match(stripComments(bodiesGlsl.DISC_FRAG), /float cover = disc \* limb;[\s\S]*#ifdef TONE_MAPPING\s+cover = disc \* \(1\.0 - 0\.3 \* \(1\.0 - limb\)\);\s+#endif\s+gl_FragColor = vec4\([^;]*, uOcclude \* cover\);/);
     const bodiesJs = read('js/render/bodies.js');
     assert.match(bodiesJs, /blendSrc: THREE\.OneFactor, blendDst: THREE\.OneMinusSrcAlphaFactor/);
     assert.match(bodiesJs, /sunUniforms\.uOcclude\.value = skyBlend;/);
     assert.equal((bodiesJs.match(/uOcclude: \{ value: 0 \}/g) || []).length, 2, 'Sun and aureole start additive');
+});
+
+// The daytime sky was grey-blue (ACES bleaches Preetham's bright output) and the darkest night pure
+// black; both corrections must leave sunrise, sunset and totality alone.
+test('sky grade: daylight only, nothing under a 4° Sun; the night floor is a soft maximum', () => {
+    const g = stripComments(ground.TWILIGHT_CHUNK);
+    assert.match(g, /float dk = smoothstep\(4\.0, 16\.0, uSunAltDeg\);/);
+    const out = ground.SKY_PATCHES.find(([from]) => from.startsWith('gl_FragColor'))[1];
+    // On Preetham's daylight, which uDayGain takes to 0 in totality; never on twilightSky.
+    assert.match(out, /skyGrade\( goldenHour\( retColor, direction \) \) \* uDayGain \+ twilightSky\( direction \)/);
+    const tw = g.split('vec3 twilightSky(')[1];
+    const floor = tw.indexOf('col = sqrt(max(col * col + dark * dark, 0.0));');
+    assert.ok(floor > tw.indexOf('col = sqrt(max(col * col + glow * glow, 0.0));') && tw.includes('vec3 glow = skyglowSky(dir, smoothFall(1.0, -4.0, uSunAltDeg));') && floor < tw.indexOf('float tot ='), 'after the night, before the eclipse');
+    assert.match(tw, /vec3 dark = vec3\(0\.0070, 0\.0115, 0\.0260\) \* smoothFall\(-4\.0, -10\.0, uSunAltDeg\);/);
+    // The dome at a dark site only ever fades as the Sun sinks from −2° to −20° (luminance, 30° up,
+    // across the Sun): twilight's k, the night's own floor and the soft maximum together.
+    const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    let prev = Infinity;
+    for (let s = 2; s <= 20; s += 0.25) {
+        const k = Math.exp(-((s / 7) ** 1.5));
+        const dark = 1 - sm(-10, -4, -s), night = 1 - sm(-16, -8, -s);
+        const lum = [[0.2126, 0.066, 0.0010, 0.0070], [0.7152, 0.128, 0.0014, 0.0115], [0.0722, 0.315, 0.0026, 0.0260]]
+            .reduce((sum, [w, tw0, n0, d0]) => sum + w * Math.hypot(tw0 * 0.775 * 0.825 * k + n0 * night, d0 * dark), 0);
+        assert.ok(lum < prev * 1.001, `brighter again at −${s}°: ${lum} after ${prev}`);
+        prev = lum;
+    }
+});
+
+// The clear sky's own colours (goldenHour): the owner's reference is a cobalt day, a teal-to-peach
+// golden hour and dusk in bands.
+test('the clear sky: cobalt over pale cyan by day, teal over peach toward a low Sun, and it is gone when twilight takes over', () => {
+    const g = stripComments(ground.TWILIGHT_CHUNK).split('vec3 goldenHour(')[1].split('vec3 skyGrade(')[0];
+    const ramps = [...g.matchAll(/skyRamp\(((?:vec3\([^)]*\),? ?){4})/g)].map((m) => [...m[1].matchAll(/vec3\(([^)]*)\)/g)].map((v) => v[1].split(',').map(Number)));
+    assert.equal(ramps.length, 5, 'day; golden and setting, each away from the Sun and toward it');
+    const [day, goldAway, goldTo, setAway, setTo] = ramps, warm = ([r, , b]) => r / b;
+    for (const r of ramps) {
+        // (Across from a setting Sun the pink Belt of Venus stands above a greyer horizon.)
+        for (let i = r === setAway ? 2 : 1; i < 4; i++) assert.ok(warm(r[i]) < warm(r[i - 1]) + 1e-9, 'bluer with every step up');
+        assert.ok(warm(r[3]) < 0.25, 'blue overhead');
+    }
+    assert.ok(warm(day[0]) > 0.5 && day[0][1] > 0.8 * day[0][2], 'a pale cyan horizon');
+    assert.ok(warm(goldTo[0]) > 3 && warm(goldAway[0]) > 1 && warm(goldAway[0]) < 1.5 && warm(setTo[0]) > warm(goldTo[0]) && warm(setAway[0]) < 1);
+    assert.ok(goldTo[2][1] > goldTo[2][0] && goldTo[2][2] >= goldTo[2][1], 'teal between');
+    assert.match(g, /smoothstep\(-4\.0, 2\.5, uSunAltDeg\);\s*\}\s*$/);
+});
+
+test('the small night Moon dazzles; its face, the telescope, and daylight keep the knee', async () => {
+    const b = await import(pathToFileURL(path.join(SHADER_DIR, 'bodies.glsl.js')).href);
+    const moon = stripComments(b.MOON_FRAG);
+    assert.ok(moon.indexOf('vec3 glare = col * 8.0;') < moon.indexOf('if (lum > 0.55)'), 'the glare is taken before the knee');
+    assert.match(moon, /col = mix\(col, glare, uGlare\);\s*if \(uVision > 0\.0\)/);
+    const js = read('js/render/bodies.js');
+    assert.match(js, /const small = 1 - smooth\(8, 30, moonAngR \* pxPerRad \/ dpr\);/);
+    // The eclipsed Moon's dazzle follows the logarithm of its light and never goes out: the copper Moon is a red ball, not a gap.
+    assert.match(js, /uGlare\.value = small \* skyBlend \* night \* Math\.max\(0\.6, 1 \+ 0\.2 \* Math\.log10\(Math\.max\(moonLit, 1e-4\)\)\) \*/);
 });

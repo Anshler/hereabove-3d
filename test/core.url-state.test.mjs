@@ -45,6 +45,7 @@ function assertValid(out, label) {
         assert.deepEqual(Object.keys(out.layers).sort(), [...LAYER_KEYS].sort());
         for (const v of Object.values(out.layers)) assert.equal(typeof v, 'boolean');
     }
+    if ('eyeM' in out) assert.ok(out.eyeM >= 1.7 && out.eyeM <= 400, `${label}: up`);
     if ('quality' in out) assert.ok(['auto', 'low', 'medium', 'high', 'max'].includes(out.quality));
     if ('skyDark' in out) assert.ok(['auto', 'pristine', '1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(out.skyDark));
     if (out.cam) {
@@ -55,7 +56,7 @@ function assertValid(out, label) {
             assert.ok(Math.abs(c.latDeg) <= 90 && c.lonDeg > -180 && c.lonDeg <= 180 && c.distance >= 0.05 && c.distance <= 20, `${label}: map cam`);
         } else {
             assert.equal(c.mode, 'sky');
-            assert.ok(c.azDeg >= 0 && c.azDeg < 360 && c.altDeg >= -10 && c.altDeg <= 89 && c.fovDeg >= 0.2 && c.fovDeg <= 100, `${label}: cam`);
+            assert.ok(c.azDeg >= 0 && c.azDeg < 360 && c.altDeg >= -60 && c.altDeg <= 89 && c.fovDeg >= 0.02 && c.fovDeg <= 100, `${label}: cam`);
         }
     }
     if (out.invalid) {
@@ -85,8 +86,8 @@ test('parses the SPEC §F.4 example completely', () => {
     assert.equal(p.view, 'orbit');
     assert.equal(p.earthLock, true);
     assert.equal(p.selection, 'moon');
-    // The example predates the deep-sky ('x') and satellite ('i') layers, both on by default: a link without them turns them off.
-    assert.deepEqual(p.layers, { ...DEFAULT_STATE.layers, deepSky: false, satellites: false });
+    // The example predates the deep-sky ('x'), satellite ('i') and weather ('W') layers, all on by default: a link without them turns them off.
+    assert.deepEqual(p.layers, { ...DEFAULT_STATE.layers, deepSky: false, satellites: false, weather: false });
     assert.equal(p.quality, 'auto');
     assert.deepEqual(p.cam, { mode: 'orbit', latDeg: 21, lonDeg: 105.8, distance: 3.2 }, 'the part matching view');
     assert.equal(p.intro, false);
@@ -96,9 +97,9 @@ test('parses the SPEC §F.4 example completely', () => {
 });
 
 test('the default layer code matches DEFAULT_STATE', () => {
-    assert.equal(DEFAULT_LAYER_CODE, 'bgoscCnmkazhldxwi');
+    assert.equal(DEFAULT_LAYER_CODE, 'bgoscCnmkazhldxwiW');
     assert.equal(LAYER_CODES.length, LAYER_KEYS.length);
-    assert.deepEqual(codeToLayers('bgoscCnmkazhldxwi'), { layers: { ...DEFAULT_STATE.layers }, unknown: false });
+    assert.deepEqual(codeToLayers('bgoscCnmkazhldxwiW'), { layers: { ...DEFAULT_STATE.layers }, unknown: false });
     assert.equal(layersToCode(null), null);
 });
 
@@ -154,10 +155,13 @@ test('round trip of the orbit camera and of an {orbit, sky} pair', () => {
     assert.deepEqual(parseHash(`#view=sky&cam=${code}`).cam, pair.sky);
     assert.deepEqual(parseHash(`#cam=${code}`).cam, orbit);
     assert.equal(camToCode({ kind: 'o', lat: 1, lon: 2, dist: 3 }), 'o:1,2,3', 'aliases accepted');
-    assert.equal(camToCode({ type: 's', yaw: -30, pitch: 95, fov: 0.05 }), 's:330,89,0.2', 'clamped and wrapped');
+    assert.equal(camToCode({ type: 's', yaw: -30, pitch: 95, fov: 0.005 }), 's:330,89,0.02', 'clamped and wrapped');
     // The telescope zoom keeps three significant digits of a narrow field.
     assert.equal(camToCode({ mode: 'sky', az: 10, alt: 20, fov: 0.31234 }), 's:10,20,0.312');
     assert.equal(camToCode({ mode: 'sky', az: 10, alt: 20, fov: 2.4567 }), 's:10,20,2.46');
+    // At its floor, its direction too: 0.01° would be half the view.
+    assert.equal(camToCode({ mode: 'sky', az: 123.45678, alt: 20.98768, fov: 0.023456 }), 's:123.4568,20.9877,0.0235');
+    assert.equal(camToCode({ mode: 'sky', az: 123.45678, alt: 20.98765, fov: 5 }), 's:123.46,20.99,5');
     assert.equal(camToCode({ mode: 'sky', az: 10, alt: 20, fov: 45.67 }), 's:10,20,45.7');
     assert.equal(camToCode('o:1,2,3|garbage'), 'o:1,2,3');
     assert.equal(camToCode({ mode: 'orbit', latDeg: 1 }), '');
@@ -231,7 +235,7 @@ test('clamping and snapping', () => {
     // Past 150 R is the solar-system zoom: kept, and written in whole radii from 1000 R.
     assert.deepEqual(parseHash('#cam=o:30,10,500').cam, { mode: 'orbit', latDeg: 30, lonDeg: 10, distance: 500 });
     assert.equal(camToCode({ mode: 'orbit', latDeg: 30, lonDeg: 10, distance: 140733.4 }), 'o:30,10,140733');
-    assert.deepEqual(parseHash('#cam=s:-30,120,0.1').cam, { mode: 'sky', azDeg: 330, altDeg: 89, fovDeg: 0.2 });
+    assert.deepEqual(parseHash('#cam=s:-30,120,0.01').cam, { mode: 'sky', azDeg: 330, altDeg: 89, fovDeg: 0.02 });
     assert.deepEqual(parseHash('#cam=s:-30,120,0.5').cam, { mode: 'sky', azDeg: 330, altDeg: 89, fovDeg: 0.5 });
 });
 
@@ -290,7 +294,7 @@ test('names: decoded, + as space, control characters stripped, capped at 80', ()
 test('accepts "#…", "…", "?…" and whole URLs; first occurrence of a key wins', () => {
     assert.equal(parseHash('sel=mars').selection, 'mars');
     assert.equal(parseHash('?sel=mars').selection, 'mars');
-    assert.equal(parseHash('https://anshler.github.io/planet-location-marker/?x=1#sel=mars&q=low').quality, 'low');
+    assert.equal(parseHash('https://anshler.github.io/hereabove-3d/?x=1#sel=mars&q=low').quality, 'low');
     assert.equal(parseHash('#q=max').quality, 'max', 'max is a deep-linkable choice');
     const maxState = { ...DEFAULT_STATE, quality: { setting: 'max', active: 'max', ceiling: 'high' } };
     assert.match(serializeHash({ state: maxState, clock: { tMs: 0, rate: 1, playing: true, live: true } }), /(^#|&)q=max(&|$)/);
@@ -352,7 +356,7 @@ function fakeWin(hash = '') {
     const listeners = new Map();
     const win = {
         calls: [],
-        location: { hash, pathname: '/planet-location-marker/', search: '' },
+        location: { hash, pathname: '/hereabove-3d/', search: '' },
         history: {
             state: null,
             replaceState(state, title, url) {
@@ -417,6 +421,39 @@ test('bindUrl: running time and camera moves are picked up by the poll', (t) => 
     t.mock.timers.tick(1100);
     assert.equal(win.calls.length, 1);
     assert.match(win.calls[0], /cam=o:11,20,3$/);
+    off();
+});
+
+test('bindUrl: a walk is one entry of the browser\'s history: Back leads to where it began, however many steps it had', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 7_000_000 });
+    const win = fakeWin(''), pushed = [];
+    win.history.pushState = (state, title, url) => { pushed.push(url); win.location.hash = url; };
+    const began = { latDeg: 21.0285, lonDeg: 105.8542, name: 'Hanoi', cc: 'VN', tz: 'Asia/Ho_Chi_Minh', source: 'city' };
+    const store = createStore({ observer: began, view: { mode: 'sky' } });
+    let held = false;
+    const off = bindUrl({ win, store, clock: null, suspended: () => held });
+    const step = (lat, from) => store.set({ observer: { latDeg: lat, spot: true, from } }, 'step');
+    const home = store.get().observer;
+    step(21.028635, home);
+    assert.equal(win.calls.length, 1, 'the clean address of a fresh visit now says where he stood');
+    assert.match(win.calls[0], /^#loc=21\.0285,105\.8542&n=Hanoi/);
+    assert.equal(pushed.length, 1);
+    assert.match(pushed[0], /^#loc=21\.028635,105\.8542&spot=1&n=Hanoi/);
+    for (let i = 2; i < 9; i++) { step(21.0285 + i * 1e-4, home); t.mock.timers.tick(600); }
+    assert.equal(pushed.length, 1, 'no flood');
+    assert.match(win.calls.at(-1), /^#loc=21\.0293,/);
+    // Another place, and a walk from there.
+    store.set({ observer: { ...began, latDeg: 48.8584, lonDeg: 2.2945, spot: false, from: null } }, 'actions');
+    t.mock.timers.tick(600);
+    assert.equal(pushed.length, 1, 'choosing a place writes over it, as before');
+    held = true;
+    step(48.8585, store.get().observer);
+    assert.equal(pushed.length, 1);
+    held = false;
+    step(48.8584, null);
+    step(48.8586, store.get().observer);
+    assert.equal(pushed.length, 2);
+    assert.match(win.calls.at(-1), /^#loc=48\.8584,2\.2945&spot=1/, 'back to the very spot');
     off();
 });
 
@@ -533,6 +570,38 @@ test('vt: vantage points round-trip in globe view (l1, moon); none and sky view 
     assert.deepEqual(parseHash(h).cam, { mode: 'orbit', latDeg: 10, lonDeg: 20, distance: 3.4 });
 });
 
+test('up: the sky view\'s eye height, clamped and reported; written in sky view above 2.2 m only', () => {
+    assert.equal(parseHash('#view=sky&up=120').eyeM, 120);
+    assert.equal(parseHash('#view=sky&up=120').invalid, undefined);
+    assert.equal(parseHash('#view=sky').eyeM, undefined);
+    for (const [v, eyeM] of [['0', 1.7], ['-5', 1.7], ['5000', 400]]) {
+        const p = parseHash(`#up=${v}`);
+        assert.equal(p.eyeM, eyeM);
+        assert.deepEqual(p.invalid, ['up'], v);
+    }
+    for (const v of ['', 'high', '12m']) {
+        const p = parseHash(`#up=${v}`);
+        assert.equal(p.eyeM, undefined);
+        assert.deepEqual(p.invalid, ['up'], v);
+    }
+    const st = (eyeM, mode = 'sky', host = undefined) => serializeHash({ state: { view: { mode, earthLock: true, track: 'none', eyeM }, host } });
+    assert.equal(st(1.7), '#view=sky');
+    assert.equal(st(2.2), '#view=sky');
+    assert.equal(st(2.31), '#view=sky&up=2.3');
+    assert.equal(st(120), '#view=sky&up=120');
+    assert.equal(st(47.26), '#view=sky&up=47.3');
+    assert.equal(st(120, 'orbit'), '');
+    assert.equal(st(120, 'map'), '#view=map');
+    assert.equal(st(120, 'sky', { id: 'mars' }), '#view=sky&host=mars');
+    for (const m of [2.3, 47.3, 400]) assert.equal(parseHash(st(m)).eyeM, m);
+});
+
+test('a sky camera may look down to 60° below the horizon', () => {
+    assert.equal(parseHash('#cam=s:10,-45,70').cam.altDeg, -45);
+    assert.equal(parseHash('#cam=s:10,-80,70').cam.altDeg, -60);
+    assert.equal(camToCode({ mode: 'sky', az: 10, alt: -80, fov: 70 }), 's:10,-60,70');
+});
+
 test('view=map: the flat world map round-trips with its m: camera; a vantage is never written with it', () => {
     assert.equal(parseHash('#view=map').view, 'map');
     assert.equal(parseHash('#view=MAP').view, 'map');
@@ -637,4 +706,68 @@ test('lang: en or vi for this visit, kept like debug, never invented', () => {
     assert.equal(serializeHash({ state: {}, extra: { lang: 'vi' } }), '#lang=vi');
     assert.equal(serializeHash({ state: {}, extra: { lang: 'xx' } }), '');
     assert.equal(serializeHash({ state: {} }), '');
+});
+
+test('wx: imagined weather is read from a link, and a plain shared link leaves it out', () => {
+    assert.equal(parseHash('#view=sky&wx=snow').wx, 'snow');
+    assert.equal(parseHash('#wx=hail').wx, undefined);
+    assert.deepEqual(parseHash('#wx=hail').invalid, ['wx']);
+    const state = createStore({ view: { mode: 'sky', wx: 'snow' } }).get();
+    assert.doesNotMatch(serializeHash({ state }), /wx=/, 'a plain link shows the real weather');
+    assert.match(serializeHash({ state, extra: { wx: 'snow' } }), /&wx=snow$/);
+    assert.doesNotMatch(serializeHash({ state, extra: { wx: 'real' } }), /wx=/);
+});
+
+test('bindUrl: the weather one chose stays in the address bar, and goes with it', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+    const store = createStore({ view: { mode: 'sky', wx: 'real' } }), win = fakeWin('#view=sky'), seen = [];
+    const off = bindUrl({ win, store, clock: null, onExternalChange: (p) => seen.push(p) });
+    store.set({ view: { wx: 'rain' } });
+    t.mock.timers.tick(600);
+    assert.match(win.location.hash, /&wx=rain$/);
+    win.location.hash = '#view=sky&wx=overcast';
+    win.fire('hashchange');
+    assert.equal(seen.at(-1).wx, 'overcast', 'typed into the address: handed on');
+    store.set({ view: { wx: 'real' } });
+    t.mock.timers.tick(600);
+    assert.doesNotMatch(win.location.hash, /wx=/);
+    store.set({ view: { wx: 'snow', mode: 'orbit' } });
+    t.mock.timers.tick(600);
+    assert.doesNotMatch(win.location.hash, /wx=/, 'the globe shows no weather of its own');
+    off();
+});
+
+test('spot=1: a link to the very spot somebody stepped to, to a tenth of a metre; older links are as they were', () => {
+    const at = { latDeg: 35.6594871, lonDeg: 139.7003964, elevM: 0, name: 'Shibuya', cc: 'JP', tz: 'Asia/Tokyo', source: 'click' }, state = (observer) => ({ ...DEFAULT_STATE, observer });
+    const hash = serializeHash({ state: state({ ...at, spot: true }) }), back = parseHash(hash);
+    assert.match(hash, /^#loc=35\.659487,139\.700396&spot=1&/);
+    assert.equal(back.observer.spot, true);
+    assert.ok(Math.abs(back.observer.latDeg - at.latDeg) < 6e-7 && Math.abs(back.observer.lonDeg - at.lonDeg) < 6e-7);
+    assert.equal(back.invalid, undefined);
+    assert.equal(serializeHash({ state: state(back.observer) }), hash, 'and round again');
+    const old = serializeHash({ state: state(at) });
+    assert.match(old, /^#loc=35\.6595,139\.7004&n=/);
+    for (const h of [old, '#loc=35.6595,139.7004', '#loc=35.6595,139.7004&spot=0']) { const o = parseHash(h); assert.ok(!('spot' in o.observer) && !o.invalid, h); }
+    assert.deepEqual(parseHash('#loc=35.6595,139.7004&spot=here').invalid, ['spot']);
+    assert.equal(parseHash('#spot=1').observer, undefined, 'a spot without a place is none');
+});
+
+test('spot=lat,lon,az,side: the link knows where the walk began, so that whoever opens it finds the walker\'s world and none of his own', () => {
+    const at = { latDeg: 48.860491, lonDeg: 2.337399, elevM: 0, name: 'Paris', tz: 'Europe/Paris', source: 'url', spot: true }, state = (observer) => ({ ...DEFAULT_STATE, observer }), round = (home) => { const hash = serializeHash({ state: state({ ...at, home }) }); return [hash, parseHash(hash)]; };
+    const [hash, back] = round({ lat: 48.8606123456, lon: 2.3376, az: 200.128, side: -1, z: 34 });
+    assert.match(hash, /^#loc=48\.860491,2\.337399&spot=48\.860612,2\.3376,200\.13,-1&n=/);
+    assert.deepEqual([back.observer.spot, back.observer.home, back.invalid], [true, { lat: 48.860612, lon: 2.3376, az: 200.13, side: -1 }, undefined]);
+    assert.equal(serializeHash({ state: state(back.observer) }), hash);
+    // It began in no street.
+    const [park, there] = round({ lat: 48.86, lon: 2.33, az: null, side: null });
+    assert.match(park, /&spot=48\.86,2\.33&/);
+    assert.deepEqual(there.observer.home, { lat: 48.86, lon: 2.33, az: null, side: null });
+    // Far away it is no walk (and another latitude would give the whole place another scale), but he stands where he stands.
+    assert.match(round({ lat: 0, lon: 2.33, az: 1, side: 1 })[0], /&spot=1&/);
+    const far = parseHash('#loc=48.860491,2.337399&spot=12,2.3376');
+    assert.deepEqual([far.observer.spot, 'home' in far.observer], [true, false]);
+    for (const bad of ['1,2,3', '48.86,here', '48.86,2.33,200', '48.86,']) { const o = parseHash(`#loc=48.860491,2.337399&spot=${bad}`); assert.deepEqual([o.invalid, 'spot' in o.observer], [['spot'], false], bad); }
+    // Over the date line.
+    const [east] = [serializeHash({ state: state({ ...at, latDeg: -16.79, lonDeg: -179.9999, home: { lat: -16.79, lon: 179.9998, az: null, side: null } }) })];
+    assert.match(east, /&spot=-16\.79,179\.9998&/);
 });
