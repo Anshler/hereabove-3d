@@ -42,10 +42,10 @@ attribute vec4 aCrown;     // where in the crown (the length says how far out), 
 attribute vec4 aLook;      // picture, plant, a random number, size (of 255)
 attribute vec4 aTint;      // colour (0.5 = as it is), and when its leaves fall
 uniform vec4 uCell[PICTURES];     // in the atlas: corner, size
-uniform vec4 uCellB[PICTURES];    // width by height, middle, 1 = lies in its own plane, kind (0 leaves, 1 clump, 2 whole tree, 3 grass, 4 on the ground)
-uniform float uBare[PICTURES];    // the same without leaves
-uniform vec4 uSeason[PLANTS];     // leaves left, gloss, what lies on the ground, how far it has turned (under 0: how far the buds have swollen)
-uniform vec3 uDark[PLANTS], uLight[PLANTS], uTurnD[PLANTS], uTurnL[PLANTS], uBarkC[PLANTS];
+uniform vec4 uCellB[PICTURES];    // width by height, middle, 1 = lies in its own plane + 2 × (1 + the same without leaves), kind (0 leaves, 1 clump, 2 whole tree, 3 grass, 3.25 a crop, 4 on the ground)
+// (Colours; their w: leaves left, gloss, what lies on the ground (a crop: how high it has grown), how far it has turned (under 0: how far the buds have swollen).)
+uniform vec4 uDark[PLANTS], uLight[PLANTS], uTurnD[PLANTS], uTurnL[PLANTS];
+uniform vec3 uBarkC[PLANTS];
 uniform float uBloom, uLawnM, uStraw;
 varying vec2 vUv;
 varying vec3 vNrm, vDark, vLight, vBark;
@@ -58,7 +58,8 @@ ${WIND_CHUNK}
 void main() {
     int cell = int(aLook.x * 255.0 + 0.5), who = int(aLook.y * 255.0 + 0.5);
     float rnd = aLook.z, size = exp2(aLook.w * 12.75 - 3.0), kind = uCellB[cell].w, bare = 0.0;
-    vec4 S = uSeason[who];
+    vec4 S = vec4(uDark[who].w, uLight[who].w, uTurnD[who].w, uTurnL[who].w);
+    float leafless = floor(uCellB[cell].z * 0.5) - 1.0;
     float young = S.w <= 0.0 && S.x < 1.0 ? 1.0 : 0.0;     // in spring the leaves come out all over the tree at once, small
     if (who == CHERRY && cell == LEAVES && uBloom > aTint.a) cell = BLOSSOM;
     float snow = max(uSnow, smoothstep(-150.0, 150.0, aPos.z - uHoar.y));
@@ -66,15 +67,17 @@ void main() {
     if (kind > 2.5) size *= uFrost.x <= 0.0 ? 1.0 : step(uFrost.x * (0.95 + 0.05 * min(length(aPos.xy) / 25.0, 1.0)), rnd) * 0.8;      // (deep snow leaves a few stalks)
     if (kind > 2.5) size *= step(aTint.a, (kind > 3.5 ? S.z * (1.0 - uSnow) : S.x) - 1e-3);
     else if (kind == 1.0 && S.x > 0.1) size *= mix(0.86, 1.0, S.x);       // (a clump buds and thins leaf by leaf: vLace)
-    else if (aTint.a * (1.0 - 0.6 * young) >= S.x && uBare[cell] >= 0.0) {
-        cell = int(uBare[cell] + 0.5);
+    else if (aTint.a * (1.0 - 0.6 * young) >= S.x && leafless >= 0.0) {
+        cell = int(leafless + 0.5);
         bare = kind == 2.0 ? 0.6 : 1.0;
         size *= kind < 0.5 ? step(rnd, 0.34) * 1.9 : kind < 1.5 ? step(rnd, 0.6) * 1.15 : 1.0;      // (few and fine: the sky shows through)
     } else if (kind < 0.5) size *= 1.0 - 0.5 * young * (1.0 - S.x);
+    if (kind > 3.1 && kind < 3.4) size *= S.z;
 #ifdef CAST
     if (kind > 2.5) size = 0.0;
 #endif
     vec4 B = uCellB[cell];
+    B.z = mod(B.z, 2.0);
     vec3 to = normalize(uEye.xyz - aPos), Y = normalize(aAxis.xyz), X, Z;
     bool row = kind == 2.0 && B.x > 2.0;                     // a row of far trees: its fourth number is the slope it stands on
     float roll = (row ? 0.0 : aAxis.w * 3.14159265) + (kind < 0.5 ? 0.22 * sin(uWind.w * 5.3 + rnd * 50.0) * min(uWind.z * 1.6, 1.0) + 0.3 * sin(uWind.w * 13.0 + rnd * 90.0) * smoothstep(0.4, 1.3, uWind.z) : 0.0);
@@ -105,12 +108,12 @@ void main() {
     vThin = (kind > 1.5 ? 0.5 : 1.0) * (0.7 + 0.6 * fract(rnd * 17.0)) * (who >= PINE && who <= CYPRESS ? 0.16 : 1.0);      // (no light comes through a needle)
     float k = kind > 3.5 ? 1.0 : smoothstep(0.0, 0.45, S.w * 1.45 - rnd * 0.9);
     vec3 tint = aTint.rgb * (1.99 - 0.44 * uWet);
-    vDark = mix(uDark[who], uTurnD[who], k) * tint;
-    vLight = mix(uLight[who], uTurnL[who], k) * tint;
+    vDark = mix(uDark[who].rgb, uTurnD[who].rgb, k) * tint;
+    vLight = mix(uLight[who].rgb, uTurnL[who].rgb, k) * tint;
     if (bare > 0.0) { float bud = clamp(-S.w, 0.0, 1.0) * 0.8; vDark = mix(uBarkC[who] * 0.8, vDark, bud); vLight = mix(uBarkC[who] * 1.3, vLight, bud); }
     if (kind > 2.5) {
         // The grass melts into the lawn it stands on (TERRAIN_FRAG's).
-        k = kind > 3.5 ? 0.0 : smoothstep(0.25, 0.95, length(aPos.xy) / uLawnM);
+        k = kind > 3.1 ? 0.0 : smoothstep(0.25, 0.95, length(aPos.xy) / uLawnM);
         vDark = mix(vDark, mix(vec3(0.098, 0.136, 0.054), vec3(0.160, 0.130, 0.066), uStraw), k);
         vLight = mix(vLight, mix(vec3(0.140, 0.174, 0.070), vec3(0.235, 0.190, 0.092), uStraw), k);
         // (… and has the lawn's light, not the leaves': CARD_FRAG)

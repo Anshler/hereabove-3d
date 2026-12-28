@@ -16,7 +16,7 @@ const polar = (f) => Float32Array.from({ length: 129 }, (_, i) => f((i / 128 - 0
 const OVATE = outline(0.36, 0.85), LANCE = outline(0.42, 1), ROUND = outline(0.5, 0.5);
 const LOBED = polar((a) => max(...[[0, 1], [0.92, 0.9], [1.85, 0.62]].map(([m, h]) => h * (1 - (abs(abs(a) - m) / 0.62) ** 0.85) + 0.02), 0.3));
 const FAN = polar((a) => (abs(a) > 1.12 ? 0.06 : (0.94 + 0.05 * cos(a * 11)) * (abs(a) < 0.07 ? 0.72 : 1)));
-const FLOWER = polar((a) => 0.5 + 0.5 * abs(cos(a * 2.5)) ** 0.55), DAISY = polar((a) => 0.72 + 0.28 * abs(cos(a * 5.5)));
+const FLOWER = polar((a) => 0.5 + 0.5 * abs(cos(a * 2.5)) ** 0.55), DAISY = polar((a) => 0.72 + 0.28 * abs(cos(a * 5.5))), PAD = polar((a) => (abs(a) > 2.93 ? 0.2 : 0.96 + 0.04 * cos(a * 7)));
 
 /**
  * Draws the atlas, a picture at a time.
@@ -175,6 +175,30 @@ export function* atlasSteps(unit) {
         seeds() { blades(50, 0.016); for (let i = 0; i < 8; i++) { const x = 0.15 + 0.7 * rnd(), h = 0.78 + 0.2 * rnd(), s = off(0.2); curve(x, 0, x + s * 0.1, h * 0.7, x + s, h, 0.01, 0.006, 0.5, 0, 0.3); for (let q = 0; q < 12; q++) leaf(x + s * (1 - 0.02 * q), h - 0.018 * q, UP + (q % 2 ? 0.5 : -0.5) - s, 0.045, 0.018, LANCE, 0.85); } },
         flowers() { blades(24, 0.014); for (let i = 0; i < 9; i++) { const x = 0.12 + 0.76 * (i + rnd()) / 9, h = 0.45 + 0.47 * rnd(), x1 = clamp(x + off(0.2), 0.08, 0.92); curve(x, 0, x, h * 0.6, x1, h, 0.01, 0.006, 0.4, 0, 0.2); star(x1, h, rnd() * TAU, 0.05 + 0.018 * rnd(), DAISY, 0.72, 1, 0.45); } },
         frond: () => rib(0.42, 0, 0.98, 0.95, 0.2, 1.92, 62, 0.42, 0.022, 0.42, [0.1, 0]),
+        // (Half cells: 0…0.5 across.)
+        maize() {
+            line(0.25, 0, 0.25, 0.9, 0.022, 0.01, 0.42, 0.5);
+            for (let i = 0; i < 13; i++) { const y = 0.05 + 0.06 * i, s = i % 2 ? 1 : -1, l = (0.12 + 0.10 * sin(Math.PI * (i + 1) / 14)) * (0.85 + 0.3 * rnd()); curve(0.25, y, 0.25 + s * l * 0.6, y + 0.17, 0.25 + s * l, y + 0.03 + 0.08 * rnd(), 0.030, 0.004, 0.26 + 0.026 * i, 0, 0.14); }
+            for (let i = 0; i < 6; i++) line(0.25, 0.87, 0.25 + off(0.11), 0.93 + 0.05 * rnd(), 0.0045, 0.003, 0.5, 0.6, 1);
+        },
+        sunflower() {
+            curve(0.25, 0, 0.24, 0.4, 0.26, 0.82, 0.02, 0.014, 0.44);
+            for (let i = 0; i < 11; i++) { const y = 0.07 + 0.065 * i, s = i % 2 ? 1 : -1, a = UP - s * (1.25 + 0.4 * rnd()); line(0.25, y, 0.25 + s * 0.06, y + 0.02, 0.008, 0.006, 0.4, 0.5); leaf(0.25 + s * 0.05, y + 0.02, a, 0.15 + 0.03 * rnd(), 0.12, OVATE, 0.3 + 0.03 * i); }
+            star(0.25, 0.865, 0.3, 0.115, DAISY, 0.78, 1, 0.55);
+        },
+        cereal() {
+            for (let i = 0; i < 46; i++) { const x = 0.05 + 0.4 * rnd(), h = 0.26 + 0.14 * rnd(), s = off(0.16); curve(x, 0, x + s * 0.2, h * 0.6, clamp(x + s, 0.02, 0.48), h, 0.010, 0.003, 0.2 + 0.14 * rnd(), 0, 0.36); }
+            for (let i = 0; i < 17; i++) { const x = 0.04 + 0.42 * (i + rnd()) / 17, h = 0.36 + 0.09 * rnd(), s = off(0.09); curve(x, 0, x + s * 0.1, h * 0.7, x + s, h, 0.006, 0.004, 0.42, 0, 0.2); for (let q = 0; q < 7; q++) leaf(clamp(x + s * (1 + 0.10 * q), 0.02, 0.48), h + 0.004 * q - 0.0016 * q * q, UP - Math.sign(s) * (0.4 + 0.2 * q) + (q % 2 ? 0.4 : -0.4), 0.026, 0.011, LANCE, 0.8); }
+        },
+        reed() {
+            for (let i = 0; i < 26; i++) { const x = 0.06 + 0.38 * rnd(), h = 0.24 + 0.18 * rnd(), s = off(0.26); curve(x, 0, x + s * 0.15, h * 0.7, clamp(x + s, 0.02, 0.48), h * 0.92, 0.012, 0.003, 0.24 + 0.14 * rnd(), 0, 0.34); }
+            for (let i = 0; i < 6; i++) { const x = 0.08 + 0.34 * (i + rnd()) / 6, h = 0.38 + 0.06 * rnd(), s = off(0.05); line(x, 0, x + s, h, 0.006, 0.004, 0.5, 0.4); for (let q = 0; q < 9; q++) leaf(x + s, h - 0.012 * q + 0.03, UP - 0.5 + (q % 2 ? 0.45 : -0.45), 0.045, 0.012, LANCE, 0.72, 1); }
+        },
+        lily() { for (const [x, y, r] of [[0.14, 0.15, 0.115], [0.36, 0.17, 0.095], [0.23, 0.36, 0.105], [0.41, 0.38, 0.07], [0.07, 0.36, 0.06]]) star(x, y, rnd() * TAU, r, PAD, 0.44 + 0.16 * rnd()); star(0.31, 0.27, 0.4, 0.048, DAISY, 0.86, 1, 0.2); },
+        lotus() {
+            for (let i = 0; i < 6; i++) { const x = 0.09 + 0.32 * (i * 5 % 6 + 0.5 * rnd()) / 6, h = 0.20 + 0.19 * rnd(); curve(x + off(0.03), 0, x, h * 0.5, x, h, 0.007, 0.006, 0.36, 0, 0.1); leaf(x - 0.075, h + 0.012, off(0.25), 0.15, 0.052, ROUND, 0.42 + 0.2 * rnd()); }
+            curve(0.31, 0, 0.32, 0.2, 0.31, 0.4, 0.006, 0.005, 0.4); for (let q = 0; q < 5; q++) leaf(0.31, 0.39, UP + 0.45 * (q - 2), 0.075, 0.03, OVATE, 0.8 + 0.03 * q, 1);
+        },
         litter: () => strewn(44, (x, y, i) => (i % 3 ? leaf(x, y, rnd() * TAU, 0.1, 0.05, OVATE, 0.45 + 0.2 * rnd()) : star(x, y, rnd() * TAU, 0.045, LOBED, 0.6))),
         petals: () => strewn(110, (x, y) => leaf(x, y, rnd() * TAU, 0.035, 0.024, ROUND, 0.6 + 0.3 * rnd())),
         row() { for (let i = 0; i < 9; i++) { const w = 0.24 + 0.12 * rnd(), h = 0.3 + 0.17 * rnd(); balls(crown(clamp(0.13 + 0.2 * (i + 0.5 * rnd()), w / 2 + 0.01, 1.99 - w / 2), h - 0.16, w, 0.32, 11), 0.026, h - 0.16, 0.32, 0.6); } balls(Array.from({ length: 18 }, (_, i) => [0.12 + 0.103 * i, 0.09, 0.08]), 0.03, 0.2, 0.2, 0.5); },
