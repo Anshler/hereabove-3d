@@ -179,6 +179,43 @@ test('a step: the air leans in, passes and lets go, a single note where one arri
     s.dispose();
 });
 
+test('nothing with a tune sounds together: pieces, sounds from afar and the wind chime take turns for hours, whatever is switched and however the page stumbles', async (t) => {
+    const CHIMES = [84, 86, 89, 91, 93].map((m) => 440 * 2 ** ((m - 69) / 12) * 1.003);
+    let ctx, open = null, crowd = 0, rung = 0, pieces = 0, afars = 0;
+    t.after(() => open?.dispose());
+    for (const [seed, scene] of [[3, { sunAltDeg: 40, tempC: 29, windMs: 5, month: 6, green: 0.6, urban: 0.7 }], [4, { sunAltDeg: -30, tempC: 12, windMs: 2, fog: 1, urban: 1 }], [5, { sunAltDeg: 2, tempC: 27, windMs: 4, month: 6, green: 0.9, urban: 0.3 }]]) {
+        const born = [], rnd = dice(seed), turns = dice(seed + 50);
+        class C extends Ctx {
+            constructor() { super(); ctx = this; }
+            createOscillator() { const n = node(); let f = 0; n.frequency = { ...param(), setValueAtTime(v) { f ||= v; } }; n.start = (t) => born.push([t, f]); return n; }
+        }
+        const s = open = createSoundscape({ Ctx: C, random: rnd }), tunes = [], keep = (kind, [from, to]) => { const l = tunes.at(-1); if (to > 0 && !tunes.some((x) => x.kind === kind && x.from === from)) tunes.push({ kind, from, to }); return l; };
+        s.setScene(scene);
+        await s.start();
+        for (let t = 0.3, on = true; t < 3 * 3600; t += turns() < 0.002 ? 1 + 3 * turns() : 0.3) {
+            ctx.currentTime = t;
+            const had = born.length;
+            s.tick();
+            crowd = Math.max(crowd, born.slice(had).filter(([at, f]) => at === t && !CHIMES.includes(f)).length);
+            // (Off in the middle of a piece: it ends there.)
+            if (turns() < 0.0015) { on = !on; const p = tunes.findLast((x) => x.kind === 'piece'); if (!on && p && p.to > t) p.to = t; s.setMusic(on); }
+            // (Off and on again while something far off is heard.)
+            if (on && s.tunes.afar[1] > t && turns() < 0.03) { s.setMusic(false); s.setMusic(true); }
+            const now = s.tunes;
+            if (now.piece && on) keep('piece', now.piece);
+            keep('afar', now.afar);
+        }
+        tunes.sort((a, b) => a.from - b.from);
+        for (let i = 1; i < tunes.length; i++) assert.ok(tunes[i].from >= tunes[i - 1].to + 2, `${tunes[i].kind} at ${tunes[i].from.toFixed(1)} over ${tunes[i - 1].kind} until ${tunes[i - 1].to.toFixed(1)}`);
+        const chimes = born.filter(([, f]) => CHIMES.includes(f)).map(([t]) => t);
+        for (const t of chimes) assert.ok(!tunes.some((x) => t > x.from && t < x.to), `a chime at ${t}`);
+        rung += chimes.length; pieces += tunes.filter((x) => x.kind === 'piece').length; afars += tunes.filter((x) => x.kind === 'afar').length;
+        s.dispose();
+    }
+    assert.ok(crowd <= 25, `notes missed in a stumble are left out, not struck together: ${crowd} strings at once`);
+    assert.ok(rung > 100 && pieces > 60 && afars > 60, `${rung} chimes, ${pieces} pieces, ${afars} from afar`);
+});
+
 test('five minutes: a piece, silence, something far off while no music plays and the wind holds its breath, and nothing left over when the music is off', async () => {
     let ctx;
     const born = [];

@@ -81,7 +81,7 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
     let ctx = null, out = null, wet = null, voices = null, scene = {}, mix = mixFor(), on = false, music = true, volume = 0.7, timer = 0, built = null, asked = 0;
     const due = { drop: 0, chime: 0, wave: 0, scuttle: 0, gust: 0 };
     /** The piece that plays or played last, when it began, how many of its notes are out, when the next begins; what comes from afar, and when. */
-    let piece = null, began = 0, out1 = 0, nextPiece = 0, afar = null, afarAt = 0, tape = null, wish = '';
+    let piece = null, began = 0, out1 = 0, nextPiece = 0, afar = null, afarAt = 0, afarFrom = 0, afarEnd = 0, tape = null, wish = '';
 
     /** Two-channel noise, white, pink or brown, that loops without a click. */
     function noise(kind, seconds) {
@@ -328,10 +328,12 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
         g.setTargetAtTime(1, t + s, 1.8);
         due.gust = Math.max(due.gust, t + s + 5);
     }
+    /** Is there a tune in the air at t, or about to be: a piece, or something far off? (Nothing else that has a pitch sounds with it.) */
+    const tuneAt = (t) => t < afarEnd || (!!afar && t > afarAt - 1) || (music && ((!!piece && t > began - 1 && t < began + piece.length) || (nextPiece > 0 && t > nextPiece - 3)));
     /** Pieces of music and sounds from afar, one after the other: what is far off is heard in the silence after the music. */
     function wander(now, until) {
         const night = num(scene.sunAltDeg, 20) < -4;
-        if (!nextPiece) nextPiece = now + 7 + 9 * random();
+        if (!nextPiece) nextPiece = Math.max(now, afarEnd) + 7 + 9 * random();
         if (!afar) { afar = nextAfar(scene, random); afarAt = now + 40 + 0.5 * afar.wait; }
         if (music && now >= nextPiece && afarAt - now > 3) {
             piece = compose(wish || moodFor(scene, random, piece?.mood), random);
@@ -341,12 +343,15 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
             tape.gain.setTargetAtTime(piece.wow * 0.6, now, 1);
             afarAt = Math.max(afarAt, began + piece.length + 9 + 14 * random());
         }
-        if (piece && music) for (; out1 < piece.notes.length && began + piece.notes[out1].t < until; out1++) note(piece.notes[out1], Math.max(now, began + piece.notes[out1].t));
+        // (A page that stood still for a moment has missed its notes: they are left out, not struck all at once.)
+        if (piece && music) for (; out1 < piece.notes.length && began + piece.notes[out1].t < until; out1++) { const at = began + piece.notes[out1].t; if (at > now - 0.15) note(piece.notes[out1], Math.max(now, at)); }
         if (now < afarAt) return;
         hold(now, 4.2);
         const kit = { ctx, out: voices.afar, tone, burst, gain, pan, filter, buf: voices, rnd: random, sea: num(scene.water, 0) + num(scene.surf, 0) > 0.25,
             piano: (m, v, t, side, o) => piano(m, v, t, side, { ...o, to: voices.afar }), theme: piece?.notes.filter((n) => n.voice !== 'pad' && n.midi > piece.key + 11).map((n) => n.midi).slice(0, 14) };
         const long = play(afar.kind, kit, now + 2.6);
+        afarFrom = now + 2.6;
+        afarEnd = afarFrom + long;
         nextPiece = Math.max(nextPiece, now + long + 20);
         afar = nextAfar(scene, random, afar.kind);
         afarAt = now + long + afar.wait;
@@ -393,7 +398,9 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
             s.start(t, random() * 4); s.stop(t + d);
             s.onended = () => p.disconnect?.();
         }, () => clamp(num(scene.waveS, 8), 2.5, 14) * (0.55 + 0.6 * random()));
+        // (A wind chime has notes of its own: it hangs still while there is a tune.)
         each('chime', mix.chime, (t, k) => {
+            if (tuneAt(t)) return;
             const f = hz([84, 86, 89, 91, 93][Math.floor(random() * 5)]) * 1.003, to = pan(0.5, voices.chime);
             for (const [m, a] of [[1, 1], [2.76, 0.35], [5.4, 0.12]]) tone(to, t, f * m, 2.6 / m, 0.5 * a * k, { attack: 0.002 });
         }, () => 4 + random() * 20);
@@ -440,6 +447,8 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
         thunder,
         hushThunder,
         step,
+        /** What has a tune, from when to when (s, the context's clock): the piece last begun and the last sound from afar. */
+        get tunes() { return { piece: piece ? [began, began + piece.length] : null, afar: [afarFrom, afarEnd] }; },
         /** (Switched on again, the next piece is not far.) */
         setMusic(v) { if (!!v && !music) { nextPiece = 0; piece = null; } music = !!v; if (on) settle(); },
         setVolume(v) { volume = clamp(num(v, 0.7)); level(); },
