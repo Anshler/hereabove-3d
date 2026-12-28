@@ -245,7 +245,7 @@ export function dress(b, st, reach) {
     if (H0 > 15 && WILD & (1 << b.skin)) b.skin = pick([SKIN.stucco, SKIN.brick, SKIN.concrete], r(18));      // (of wood, earth and rubble nobody builds so high)
     let c = b.face === FACE.tower ? pick(TOWERS, r(3)) : alike(tones, (key * 2.9) % 1, r(3));
     b.wear = clamp((st.wear ?? 1) + (r(13) < 0.2 ? -1 : r(13) > 0.82 ? 1 : 0), 0, 3);
-    b.sale = !!st.life && !barn && b.min === 0 && r(15) < st.life.sale;
+    b.sale = !!st.life && !barn && !b.great && b.min === 0 && r(15) < st.life.sale;
     if (/^#[0-9a-f]{6}$/i.test(b.colour)) c = rgb(b.colour.slice(1))[0].map((v, i) => c[i] + (v - c[i]) * 0.55);   // leaning toward a mapped colour
     b.rgb = shade(c, 0.90 + 0.16 * r(4));
     // Shops where the map has them; made up only in districts whose shops nobody has mapped (geo/poi.js).
@@ -294,7 +294,7 @@ function near(p, x, y, x2, y2, L) {
  */
 export function wallOf(b, x, y, x2, y2, L, plan, st, reach, out) {
     st = b.st ?? st;
-    const life = st.life;
+    const life = b.great ? null : st.life;
     const nx = (y2 - y) / L, ny = (x - x2) / L, mx = (x + x2) / 2, my = (y + y2) / 2;
     let kind = b.face, bits = (b.shop ? BIT.tall : 0) | (b.roof === 'flat' ? 0 : BIT.pitched), front = 0, party = 0;
     if (b.dist < FAR && kind !== FACE.blank) {
@@ -683,7 +683,7 @@ function clutter(m, f, b, st, reach, land, pots) {
             m.as(tin, MAT.seam, 30).poly(P(-1.1, -1.1, 2.4), P(1.1, -1.1, 2.4), P(1.1, 1.1, 2.9), P(-1.1, 1.1, 2.9));
         }
     }
-    if (st.life) roofLife(m, f, b, st, spot, pots);
+    if (st.life && !b.great) roofLife(m, f, b, st, spot, pots);
     if (H > 58 && b.min === 0) for (let i = 0, R = b.rings[0], n = R.length, step = Math.max(2, 2 * Math.floor(n / 8)); i < n; i += step) glow(f, R[i], R[i + 1], b.top + 0.8, 1.3, [255, 34, 20]);
     if (b.dist > reach.clutter * (big ? 1 : b.row ? 0.5 : 0.62)) return;
     for (let i = 0, n = Math.min(big ? 6 + b.area / 260 : 5, 30, Math.floor(b.area / 55 * (0.5 + r()))); i < n; i++) {
@@ -760,7 +760,7 @@ function relief(m, f, b, st, plan, reach, ground, pots, land, props) {
         if (d > reach.relief * 1.4) continue;
         wallOf(b, x, y, x2, y2, L, plan, st, reach, F);
         const kind = F[2] & 7, bays = F[0] & 127, bay = L / bays;
-        if (st.life && d < reach.relief) wallLife(m, f, b, st, { at, L, d, i, kind, F, S, nx, ny, ux, uy, r, ground, plan, land, pots, props });
+        if (st.life && !b.great && d < reach.relief) wallLife(m, f, b, st, { at, L, d, i, kind, F, S, nx, ny, ux, uy, r, ground, plan, land, pots, props });
         if (F[2] & BIT.balcony && !b.rings[1]) {
             const D = BALCONY_M, style = Math.floor(hash(b.seed, 30) * 3), hx = L / 2 - 0.12, c = style === 1 ? [186, 202, 208] : shade(b.rgb, 1.07), mid = at(L / 2, D / 2), iron = [96, 92, 90], mat = style ? MAT.plain : MAT.skin;
             for (let k = b.shop || F.front ? 1 : 0; k < Math.min(b.floors, 28); k++) {
@@ -866,7 +866,7 @@ const BEYOND = 26;
 const TAKE = 4, WIDEST = 1.7, SQUARE = 19;
 
 /** Paint, poles and wires, signals, fences and the small things of the street, along the map's own streets. */
-function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, az, side0, land) {
+function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, az, side0, land, used) {
     const R = reach.street, RP = R + BEYOND, n = 4 * RP, N = n * n, jp = st.name === 'japan', who = new Uint16Array(N), dir = new Uint8Array(N), cross = new Uint8Array(N), { hx, hy } = land, G = gridOf(land, n, 0.5);
     const near = map.ways.filter((w) => !w.bridge && w.segs.some(({ line: [ax, ay, bx, by, l] }) => Math.hypot(ax + bx, ay + by) / 2 - l / 2 < RP)), taken = [], zebras = [], poles = [], later = [];
     let all = null;                                      // the junctions (junctionOf), from the cells in `shared`
@@ -920,7 +920,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
     });
 
     // What the map knows to stand here comes before anything made up. (Of hundreds the nearest are drawn.)
-    const on = map.pois.filter((p) => !/^(food|care|bank|shop)$/.test(p.kind) && Math.hypot(p.x, p.y) < RP), most = on.map((p) => Math.hypot(p.x, p.y)).sort((a, b) => a - b)[320] ?? R;
+    const on = map.pois.filter((p) => !/^(food|care|bank|shop|holy)$/.test(p.kind) && Math.hypot(p.x, p.y) < RP), most = on.map((p) => Math.hypot(p.x, p.y)).sort((a, b) => a - b)[320] ?? R;
     for (const p of on) stand(p, Math.hypot(p.x, p.y) < Math.min(R, most));
     if (az !== undefined && land.off(0, 0) < RP - 24) left();
 
@@ -1185,7 +1185,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
         const find = (d, c0, back) => { for (; d < 19; d += 0.7) for (let c = c0; c < 6.5 && !plan.height(...P(d, c)); c += 0.3) if ((back ? plan.height(...P(d, c + 0.75)) && free(...P(d, c), 0.5, 0.6, cell(who, ...P(d, c))) : free(...P(d, c), 0.5))) return P(d, c); return null; };
         const wall = st.vending && find(6.5, 0.9, true), open = k < 0.75 && find(8, 0.7);
         if (wall) { const z = take(...wall, 0.9); if (seen(...wall, 0.7)) vend(...wall, z, u, v, nx, ny, [-0.54, 0.54]); }
-        if (!open || !free(...open, 0.5)) return;
+        if (!open || !free(...open, 0.5) || (used?.any && used.near(R > 120 ? 560 : 410)(...open))) return;      // (nobody leaves one among the crops)
         const z = take(...open, 0.6);
         if (!seen(...open, 0.7)) return;
         if (k < 0.4) umbrella(...open, z, Math.atan2(open[1] - hy, open[0] - hx) + 1.75 * side0); else bike(...open, u + 0.5 * nx, v + 0.5 * ny, k * 5 % 0.4);
@@ -1377,7 +1377,7 @@ const BARE = { town: () => 1, lawn: () => false };
 export function buildTown({ map, plan, st, reach, terrain, fill, tri, soil = BARE, clear = () => true, az, side, w: land = NOWHERE, sunk = null, used = null }) {
     const m = new Sheet(), f = new Sheet(), bare = surfaceOf(terrain), ground = sunk?.high ? (x, y) => bare(x, y) - sunk.street(x, y) : bare, green = { hedges: [], pots: [], walls: [], blink: 0 };
     f.run = f.runs[1];
-    const props = reach.street ? streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, az, side, land) : [];
+    const props = reach.street ? streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, az, side, land, used) : [];
     sunk?.build(m, bare, { zebras: green.zebras, walls: green.walls, rail: (...a) => { f.quiet = true; bars(f, ...a); f.quiet = false; } });
     delete green.zebras;
     // (Boats, reeds and stones lie on the water, which is lower than its shore.)

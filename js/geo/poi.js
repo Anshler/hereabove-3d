@@ -14,6 +14,7 @@ const KIND = new Map([
     ...words('restaurant cafe fast_food bar pub biergarten ice_cream bakery food_court nightclub', 'food'),
     ...words('pharmacy chemist doctors dentist clinic veterinary', 'care'),
     ...words('bank bureau_de_change post_office', 'bank'),
+    ...words('place_of_worship', 'holy'),
     ...words('bus_stop', 'bus'), ...words('waste_basket', 'bin'), ...words('bollard', 'post'), ...words('bicycle_parking', 'rack'), ...words('post_box', 'letters'),
     ...words('recycling', 'recycling'), ...words('telephone', 'phone'), ...words('shelter', 'shelter'), ...words('artwork', 'statue'),
 ]);

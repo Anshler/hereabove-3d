@@ -69,9 +69,11 @@ const LOOKS = table(`
 japan: stucco lime cream grey, boards oak, tile grey sand, sheet zinc / tile lime grey sand buff, stucco lime, shuttered conc / tiles ink, seam paint, moss ink, slate slate / cloth5 dish3 garden1 post /
 japan.old: boards soot oak, stucco cream sand, rust iron / / moss ink, tiles ink, tin paint / / pots=.75 wear=2
 japan.row: stucco lime cream grey, boards oak soot, sheet zinc, tile grey / / / / pots=.55 wear=2
+japan.office: / tile grey sand, stucco lime cream, concrete conc, shuttered conc / / dish1 / faces=23262324 balcony=.75 signs=.6 blades=.4 awnings=.15
 japan.slab: / slabs lime pale, concrete conc / / cloth7 / balcony=1 faces=2227 signs=.03
 japan.village: boards oak soot, stucco cream / / moss ink, tiles ink old, tin paint / / wear=2
 korea: brick red, stucco grey / stucco grey lime, brick red, tile grey / / cloth3 cage1 garden dish2 /
+korea.office: / tile grey, stucco lime grey, shuttered conc / / / faces=32623 balcony=.4
 korea.slab: / slabs lime grey sky / / / wear=0 balcony=.2
 beifang: brick ash, brick red / stucco sand grey, brick red ash, tile cream / tiles slate, moss slate, tin paint / sun cloth2 grille cage2 / wear=2
 beifang.old: brick ash / / / / pitched=.95 kinds=g faces=252 roofed=.6
@@ -80,6 +82,7 @@ jiangnan.old: peeled lime, boards soot / / / / pitched=.95 kinds=g roofed=.8
 canton: tile grey rose mint, stucco sand / tile grey rose mint cream, peeled grey rose mint / / cage5 cloth6 shade3 garden2 / unit=6 wear=3 blades=.6 faces=2227
 vietnam: stucco cream ochre mint sky, peeled ochre cream mint, tile mint grey / stucco cream ochre mint, peeled ochre mint, tile grey / tin tins, moss old, tiles clay / shade cage cloth garden5 grille sun3 / unit=5.2 decks=clay+any+any wear=2 kinds=s faces=2225
 vietnam.old: / / / / pots=.7 blades=.35 faces=225 awnings=.85 wear=3
+vietnam.office: / tile mint grey, stucco cream ochre, shuttered conc / / cage4 / faces=23262 balcony=.6 wear=1
 vietnam.villa: stucco ochre cream, peeled ochre / / moss old, tiles clay / / faces=52 pitched=.8 unit=0
 vietnam.slab: / concrete conc, peeled ochre sand / / cage7 cloth6 / wear=3
 vietnam.village: stucco cream ochre sky, boards oak, rust iron, infill raw / / tin tins, moss old, thatch straw / / pitched=.8 unit=0
@@ -226,7 +229,7 @@ function hills(X, Y, m, k) {
  * @param {object} map scenery.js's, heights guessed @param {object} st regionOf's @param {Function} fill scenery.js fillRings @param {Function} boxOf geo/town.js
  */
 export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE) {
-    const styles = stylesOf(st, lat, lon), of = map.buildings, { cell, u: U, v: V } = gridOf(w, PLOTS, PLOT), use = new Uint8Array(PLOTS * PLOTS), out = [];
+    const holy = holyOf(map), styles = stylesOf(st, lat, lon), of = map.buildings, { cell, u: U, v: V } = gridOf(w, PLOTS, PLOT), use = new Uint8Array(PLOTS * PLOTS), out = [];
     for (const r of map.uses ?? []) fill(r, PLOTS, cell, (i) => { use[i] = r.use; }, U, V);
     // (Two empty cells all round.)
     let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity;
@@ -252,11 +255,28 @@ export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE) {
         b.st = styles[quarterOf({ n: s[0], share: s[1] / (9 * CELL * CELL), mean: built / Math.max(s[0], 1), high, slabs: s[3] / built, tall: s[4] / built, sheds: s[5] / built, use: i >= 0 && j >= 0 && i < PLOTS && j < PLOTS ? use[j * PLOTS + i] : 0 })];
         b.key = hills(X, Y, 95, 3);
         b.row = null;
-        // (What rises high above low roofs, and is as large, is a church, a hall: not flats.)
-        b.great = b.h > 17 && b.area > 420 && high < 13 && b.h > 1.8 * high && /old|village|row|villa/.test(b.st.quarter);
-        if (!(b.st.unit && b.ax * b.ax + b.ay * b.ay < APART * APART && !(b.min > 0) && b.rings.length === 1 && b.rings[0].length < 44 && b.h < 21 && apart(b, boxOf, out))) out.push(b);
+        // (What rises high above low roofs, and is as large, is a church, a hall, and in an old town its tower: not flats.)
+        b.great = HALLOWED.test(st.name) && holy.has(b) || b.h > 17 && high < 13 && b.h > 1.8 * high && (b.area > 420 && /old|village|row|villa/.test(b.st.quarter) || b.area > 30 && b.h > (/old|village/.test(b.st.quarter) ? 21 : 2.4 * high));
+        if (!(b.st.unit && b.ax * b.ax + b.ay * b.ay < APART * APART && !(b.min > 0) && b.rings.length === 1 && b.rings[0].length < 44 && b.h < 21 && !holy.has(b) && apart(b, boxOf, out))) out.push(b);
     }
     map.buildings = out;
+}
+/** Where a house of worship is, most often, of stone or brick with tall windows. (Temples and mosques keep their quarter's walls.) */
+const HALLOWED = /^(mediterranean|france|britain|alps|iceland|north|america|latin|oceania|aegean|cape)$/;
+/** The houses in which the map has a place of worship: whole, and nobody's flats. */
+function holyOf({ buildings, pois = [] }) {
+    const out = new Set(), at = pois.filter((p) => p.kind === 'holy');
+    if (at.length) for (const b of buildings) {
+        if (b.area < 90 || b.min > 0) continue;
+        const reach = 1.5 * Math.sqrt(b.area) + 30, ring = b.rings[0];
+        for (const { x, y } of at) {
+            if (Math.abs(b.ax - x) > reach || Math.abs(b.ay - y) > reach) continue;
+            let c = false;
+            for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) if (ring[i + 1] > y !== ring[j + 1] > y && x < (ring[j] - ring[i]) * (y - ring[i + 1]) / (ring[j + 1] - ring[i + 1]) + ring[i]) c = !c;
+            if (c) { out.add(b); break; }
+        }
+    }
+    return out;
 }
 /** How far it is round a house (m). */
 function roundOf({ whole, rings: [ring] }) {

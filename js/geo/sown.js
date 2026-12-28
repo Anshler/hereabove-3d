@@ -77,11 +77,11 @@ export function growShore({ deck, tier, w, on, ground, zone, soft, still, C, ID 
         const reeds = patch(I, J, 131) > 0.44, z = ground(x, y), tint = (k) => { const l = 118 + 26 * h(k); deck.hue[0] = l + 6; deck.hue[1] = l; deck.hue[2] = l * 0.94; };
         if (bank > 0 && bank < 2 && reeds) {
             for (let q = 0, n = 6 * thick + h(140); q < n - 0.5; q++) { tint(141 + q); deck.add(x + h(150 + q) - 0.5, y + h(160 + q) - 0.5, z - 0.05, (h(170 + q) - 0.5) * 0.3, (h(180 + q) - 0.5) * 0.3, 1, h(190 + q) - 0.5, C.reed, ID.reed, h(200 + q), (1.25 + 0.75 * h(210 + q)) * (1 - 0.55 * smooth(0.8, 1, d / R)), 0.4, 0.5); }
-        } else if (abs(bank) > 1.5 && patch(I + 400, J, 132) > 0.5 && still(x, y)) {
-            if (h(141) > 0.62 * thick + 0.12) continue;
+        } else if (bank > 1.5 && patch(I + 400, J, 132) > 0.56 && still(x, y)) {      // (never at a quay: a canal between walls is kept clear)
+            if (h(141) > 0.42 * thick + 0.08) continue;
             tint(142);
             if (lotus && patch(I, J + 900, 133) > 0.45) deck.add(x, y, z - 0.03, 0.1 * (h(143) - 0.5), 0.1 * (h(144) - 0.5), 1, h(145) - 0.5, C.lotus, ID.lily, h(146), 0.95 + 0.4 * h(147), 0.12, 0.5);
-            else if (d < R * 0.7) deck.add(x, y, z + 0.02 + 0.01 * h(148), sin(h(143) * 6.28), cos(h(143) * 6.28), 0, 0, C.lily, ID.lily, h(146), 1.0 + 0.7 * h(147), 0, 0.5);
+            else if (d < R * 0.7) deck.add(x, y, z + 0.02 + 0.01 * h(148), sin(h(143) * 6.28), cos(h(143) * 6.28), 0, 0, C.lily, ID.lily, h(146), 0.6 + 0.4 * h(147), 0, 0.5);
         }
     }
 }
