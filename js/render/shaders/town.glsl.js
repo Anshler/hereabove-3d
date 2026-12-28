@@ -153,7 +153,7 @@ ${VIEW_CHUNK}
     if (uWet > 0.0 && (mat < 5 || mat == 12 || mat == 14)) {
         // Rain: clay, slate, stone and cloth drink it, paint and sheet hardly; all of them shine. What faces the wind and the sky gets it.
         float hit = uWet * smoothstep(-0.05, 0.45, n.z + 0.45 * max(-dot(n.xy, uBlow.xy), 0.0));
-        base = soaked(base, hit, mat == 2 ? 0.88 : mat == 0 ? 0.74 : mat > 11 ? 0.72 : 0.56);
+        base = soaked(base, hit, mat == 2 ? 0.88 : mat == 0 ? (vMat.y == 3 ? 0.50 : 0.74) : mat > 11 ? 0.72 : 0.56);
         mir = max(mir, 0.02 + 0.05 * n.z) * hit + mir * (1.0 - hit);
     }
     base = mix(base, mix(vec3(0.56, 0.60, 0.66), vec3(0.66, 0.78, 0.86), uFrost.x), mat > 15 ? 0.0 : max(uSnow, 0.5 * uHoar.x) * smoothstep(0.35, 0.75, n.z));
@@ -161,12 +161,18 @@ ${VIEW_CHUNK}
 #if SHADOW_STEPS <= 16
     if (mat < 5) mir = 0.0;                            // (a roof's dull sheen costs a look at the sky)
 #endif
+    float mirrorK = 0.0;
+    if (mat == 0 && vMat.y == 3) {
+        // Kerbs and copings belong to the ground: deep snow lies over them as on it, rain leaves its film, and the air pass its mirror.
+        if (uFrost.x > 0.0) { vec3 h = carved(vP.xy, px), m = normalize(vec3(-h.xy, 1.0)); c = mix(c, packed(h.z) * (uKeyCol * max(dot(m, uKeyDir), 0.0) * key + sky), uFrost.x * smoothstep(0.2, 0.7, uSnow)); }
+        mirrorK = uWet * smoothstep(0.9, 1.0, n.z) * (1.0 - uSnow) * (0.05 + 0.60 * pow(1.0 - clamp(-e.z, 0.0, 1.0), 5.0));
+    }
     if (mir > 0.0) {
         vec3 R = reflect(e, nb);
         float F = clamp(mir + (1.0 - mir) * (mat < 5 ? 0.22 : 0.6) * pow(max(1.0 - abs(dot(e, nb)), 0.0), 5.0), 0.0, 1.0) * (1.0 - uSnow * smoothstep(0.35, 0.75, n.z));
         c = mix(c, mix(sky * 0.35, skyToward(R), smoothstep(-0.12, 0.10, R.z)), F);
     }
-    gl_FragColor = finish(c, dW, e, r, 0.0);
+    gl_FragColor = finish(c, dW, e, r, mirrorK);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 }
