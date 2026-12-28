@@ -91,11 +91,23 @@ Dig in: [Architecture](docs/ARCHITECTURE.md) · [Astronomy and accuracy](docs/AS
 
 Big claims deserve small print. Here it is.
 
-| Real or calculated | Estimated | Made up, to fit the place |
-|---|---|---|
-| Positions of the Sun, Moon, planets and stars, to about 1 arcminute (years 1800–2200) | Heights of buildings nobody has measured | Façades, windows, shop signs |
-| Streets, buildings, water, hills | How wide streets are | Single trees, plants, street furniture |
-| Temperature, wind, rain, snow, fog, how cloudy it is | How brightly the sky glows over cities | The shapes of the clouds, single waves and flashes of lightning |
+**✅ Real or calculated**
+
+- Where the Sun, the Moon, the planets and the stars stand, to about 1 arcminute (years 1800–2200)
+- Streets, buildings, water and hills
+- Temperature, wind, rain, snow, fog and how cloudy it is
+
+**📐 Estimated**
+
+- The heights of buildings nobody has measured
+- How wide the streets are
+- How brightly the sky glows over cities
+
+**🎨 Made up, to fit the place**
+
+- Façades, windows and shop signs
+- Single trees, plants, crops and street furniture
+- The shapes of the clouds, single waves and flashes of lightning
 
 More in [docs/ASTRONOMY.md](docs/ASTRONOMY.md).
 
