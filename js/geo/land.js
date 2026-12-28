@@ -74,6 +74,7 @@ export function useOf(lat, lon, region, zone) {
  */
 export function landOf({ fields, use, elev, fill, w = NOWHERE }) {
     const plots = [], ids = new Map();
+    let kept = null;
     /** The plot of this key, made when first met: its crop, its way, where its middle is. */
     const plot = (key, make) => { let i = ids.get(key); if (i === undefined) { i = plots.length + 1; ids.set(key, i); plots.push(make()); } return i; };
     const steepAt = (x, y) => hypot(elev(x + 30, y) - elev(x - 30, y), elev(x, y + 30) - elev(x, y - 30)) / 60;
@@ -81,33 +82,48 @@ export function landOf({ fields, use, elev, fill, w = NOWHERE }) {
         const steep = steepAt(x, y), list = steep > 0.09 ? use.steep : use.flat, crop = sub === 'vineyard' ? CROP.vine : list[min(list.length - 1, floor(lot * list.length))];
         return { crop, way: steep > 0.05 && (crop < 2 || crop === CROP.tea) ? CONTOUR : way, steep, lot, mid: whole ? undefined : { x, y }, foil: crop === CROP.beds && !whole && steep < 0.05 && FOIL.has(use.name) && lot * 53 % 1 < 0.42 };
     };
-    const cut = fields.map((r) => {
+    // (Tiles overlap a little at their edges: whose field lies on top must not hang on which tile came first.)
+    const cut = fields.filter((r) => r[0]?.length).sort((p, q) => (p.way ?? 0) - (q.way ?? 0) || w.X(p[0][0]) - w.X(q[0][0]) || p[0].length - q[0].length).map((r) => {
         const way = r.way ?? 0, a = way / WAYS * PI, c = cos(a), s = sin(a), area = abs(ringArea2(r[0])) / 2, { long, wide } = use;
-        if (!r[0]?.length) return null;
         // (A field the map has drawn by itself is one; only the great shapes that stand for a whole plain are dealt out.)
         const whole = area < 1.7 * long * wide || r.sub === 'vineyard' ? plot(`${round(w.X(r[0][0]))},${round(w.Y(r[0][1]))}`, () => made(r[0][0], r[0][1], w.at(r[0][0], r[0][1], 91, 1), way, r.sub)) : 0;
         return { r, way, c, s, long, wide, whole };
-    }).filter(Boolean);
-    /** Which plot of field q the point lies in; `last` spares the look-up while it is the same one. */
-    const last = { q: null, I: 0, J: 0, id: 0 };
-    const idAt = (q, x, y) => {
-        if (q.whole) return q.whole;
-        const X = w.X(x), Y = w.Y(y), J = floor((Y * q.c - X * q.s) / q.wide), I = floor((X * q.c + Y * q.s) / q.long + hash(J, q.way, 92));
-        if (last.q === q && last.I === I && last.J === J) return last.id;
-        const id = plot(`${q.way}/${I}/${J}`, () => { const u = (I + 0.5 - hash(J, q.way, 92)) * q.long, v = (J + 0.5) * q.wide; return made(w.x(u * q.c - v * q.s), w.y(u * q.s + v * q.c), hash(I, J, 93 + q.way), q.way, '', false); });
-        Object.assign(last, { q, I, J, id });
-        return id;
-    };
+    });
+    /** The plot in column I, row J of field q's own grid; every other row is shifted. */
+    const idOf = (q, I, J) => plot((I * 1048576 + J) * WAYS + q.way, () => { const u = (I + 0.5 - hash(J, q.way, 92)) * q.long, v = (J + 0.5) * q.wide; return made(w.x(u * q.c - v * q.s), w.y(u * q.s + v * q.c), hash(I, J, 93 + q.way), q.way, '', false); });
     /** Writes each cell's plot (from 1 on) into a new grid. */
     const lay = (n, cell, u, v) => {
         const own = new Uint16Array(n * n);
-        for (const q of cut) fill(q.r, n, cell, (i) => { own[i] = idAt(q, (i % n + 0.5 - u) * cell, (floor(i / n) + 0.5 - v) * cell); }, u, v);
+        for (const q of cut) {
+            if (q.whole) { fill(q.r, n, cell, (i) => { own[i] = q.whole; }, u, v); continue; }
+            // (Cells come row by row: from one to the next both numbers grow by the same.)
+            const k = cell * w.s, dU = k * q.c / q.long, dV = -k * q.s / q.wide;
+            let prev = -2, end = 0, U = 0, V = 0, I = NaN, J = NaN, shift = 0, id = 0;
+            fill(q.r, n, cell, (i) => {
+                if (i === prev + 1 && i < end) { U += dU; V += dV; } else {
+                    const row = floor(i / n), X = w.X((i - row * n + 0.5 - u) * cell), Y = w.Y((row + 0.5 - v) * cell);
+                    end = (row + 1) * n;
+                    U = (X * q.c + Y * q.s) / q.long; V = (Y * q.c - X * q.s) / q.wide;
+                }
+                prev = i;
+                const j = floor(V);
+                if (j !== J) { J = j; shift = hash(J, q.way, 92); I = NaN; }
+                const c = floor(U + shift);
+                if (c !== I) { I = c; id = idOf(q, I, J); }
+                own[i] = id;
+            }, u, v);
+        }
         return own;
     };
     return {
         plots, any: cut.length > 0, use, fields,
-        /** The plots in cells that lie on the map, `c` m each: read by at(x, y) → {crop, way, …} or null. */
-        near(n, c) { const g = gridOf(w, n, c), own = lay(n, g.cell, g.u, g.v); return (x, y) => { const i = floor(x / g.cell + g.u), j = floor(y / g.cell + g.v); return i < 0 || j < 0 || i >= n || j >= n ? null : plots[own[j * n + i] - 1] ?? null; }; },
+        /** The plots in cells of a metre that lie on the map, so many across at least: read by at(x, y) → {crop, way, …} or null. */
+        near(least) {
+            if (kept?.n >= least) return kept.at;
+            const n = least, g = gridOf(w, n, 1), own = lay(n, g.cell, g.u, g.v), at = (x, y) => { const i = floor(x / g.cell + g.u), j = floor(y / g.cell + g.v); return i < 0 || j < 0 || i >= n || j >= n ? null : plots[own[j * n + i] - 1] ?? null; };
+            kept = { n, at };
+            return at;
+        },
         /** Marks the plots in a ground map (geo/scenery.js groundMap: red paved, green, blue water), only where it is all green: a rim of grass stays along ways, water, houses, and (`fine`) from plot to plot. */
         till(cover, n, cell, fine) {
             if (!cut.length) return;

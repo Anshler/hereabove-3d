@@ -67,7 +67,7 @@ export function furnish({ map, fill, plan, st, reach, ground, m, props, green, s
     // ---- fields -------------------------------------------------------------------------------------
     function fields() {
         if (!used?.any) return;
-        const at = used.near(2 * ceil(FAR * w.s) + 60, 1);
+        const at = used.near(R > 120 ? 560 : 410);
         // Tunnels of foil over vegetable beds, side by side along the plot; posts in the vineyards.
         const vines = new Set();
         used.plots.forEach((p) => {

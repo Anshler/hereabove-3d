@@ -30,7 +30,7 @@ const FEW = 1.6;
 export function sowFields({ deck, land, tier, w, on, field, ground, C, ID }) {
     const reach = FIELD[tier];
     if (!land?.any || !reach) return () => false;
-    const [full, far] = reach, most = 2 * far, at = land.near(2 * ceil(most * w.s + 2), 1), found = new Map();
+    const [full, far] = reach, most = 2 * far, at = land.near(2 * ceil(most * w.s + 2)), found = new Map();
     for (let x = -most; x <= most; x += 5) for (let y = -most; y <= most; y += 5) { const p = at(x, y); if (p && PLANT[p.crop] && on(x, y) === field) found.set(p.crop * 256 + p.way, p); }
     for (const { crop, way } of found.values()) {
         const [cell, id, high, gap, step, stray, reaches, mid] = PLANT[crop], R = far * reaches, n0 = full * max(1, reaches) * (reaches > 1.6 ? 1.6 : 1), wild = way === CONTOUR;
