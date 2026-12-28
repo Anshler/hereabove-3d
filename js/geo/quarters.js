@@ -69,7 +69,7 @@ const LOOKS = table(`
 japan: stucco lime cream grey, boards oak, tile grey sand, sheet zinc / tile lime grey sand buff, stucco lime, shuttered conc / tiles ink, seam paint, moss ink, slate slate / cloth5 dish3 garden1 post /
 japan.old: boards soot oak, stucco cream sand, rust iron / / moss ink, tiles ink, tin paint / / pots=.75 wear=2
 japan.row: stucco lime cream grey, boards oak soot, sheet zinc, tile grey / / / / pots=.55 wear=2
-japan.office: / tile grey sand, stucco lime cream, concrete conc, shuttered conc / / dish1 / faces=23262324 balcony=.75 signs=.6 blades=.4 awnings=.15
+japan.office: / tile grey sand, stucco lime cream, concrete conc, shuttered conc / / dish1 / faces=23262324 balcony=.75 signs=1 blades=.9 awnings=.15
 japan.slab: / slabs lime pale, concrete conc / / cloth7 / balcony=1 faces=2227 signs=.03
 japan.village: boards oak soot, stucco cream / / moss ink, tiles ink old, tin paint / / wear=2
 korea: brick red, stucco grey / stucco grey lime, brick red, tile grey / / cloth3 cage1 garden dish2 /

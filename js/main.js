@@ -410,7 +410,9 @@ function loadSavedDisplay() {
         if (typeof d.hour12 === 'boolean') out.hour12 = d.hour12;
         if (SKY_DARK_SETTINGS.includes(d.skyDark)) out.skyDark = d.skyDark;
         if (AURORA_SETTINGS.includes(d.aurora)) out.aurora = d.aurora;
-        for (const k of ['red', 'fade', 'lively', 'sound', 'music']) if (typeof d[k] === 'boolean') out[k] = d[k];
+        for (const k of ['red', 'fade', 'lively', 'music']) if (typeof d[k] === 'boolean') out[k] = d[k];
+        // (Until 2.2 sound was off unless asked for, and saved so with everything else: only who switched it off since then wants it off.)
+        if (d.soundOff === true) out.sound = false;
         if (d.volume >= 0 && d.volume <= 100) out.volume = d.volume;
     }
     return out;
@@ -980,7 +982,7 @@ function bindPreferences(store) {
     store.subscribe((s) => s.layers, (l) => {
         if (!store.get().ui.tour) prefs.save('layers', l);
     });
-    store.subscribe((s) => s.display, (d) => prefs.save('display', d));
+    store.subscribe((s) => s.display, (d) => prefs.save('display', { ...d, soundOff: !d.sound }));
     store.subscribe((s) => s.quality.setting, (q) => prefs.save('quality', q));
 }
 

@@ -123,7 +123,7 @@ export const DEFAULT_STATE = deepFreeze({
     },
     // Device preferences, never in links. fade: the interface steps back while nobody touches it (ui/still.js); lively:
     // leaves and water move (app/loop.js); sound, music, volume (0–100): app/sound.js, heard only after a click.
-    display: { tzMode: 'observer', hour12: false, skyDark: 'auto', aurora: 'typical', red: false, fade: true, lively: true, sound: false, music: true, volume: 70 }, quality: { setting: 'auto', active: 'medium', ceiling: 'medium' },
+    display: { tzMode: 'observer', hour12: false, skyDark: 'auto', aurora: 'typical', red: false, fade: true, lively: true, sound: true, music: true, volume: 70 }, quality: { setting: 'auto', active: 'medium', ceiling: 'medium' },
     // scope: the telescope's chip and way back (actions.telescope / leaveTelescope), never in links. chase: where the
     // Sun is setting or rising (actions.chaseLight: {rising, home}). trip: on the way to another place. still: the interface has stepped back.
     ui: { panel: 'sky', sheet: 'peek', cinema: false, help: false, palette: false, eclipse: null, tour: null, scope: null, chase: null, trip: false, still: false },

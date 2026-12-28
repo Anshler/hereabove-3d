@@ -1,7 +1,6 @@
 /**
- * The sound of the place (audio/soundscape.js), loaded the first time somebody asks for it. The switch is
- * display.sound: remembered, but a browser plays nothing before a click or a key, so on a later visit the first one
- * starts it. Heard only in the sky view on Earth, silent while the page is hidden.
+ * The sound of the place (audio/soundscape.js), on unless somebody switches it off (display.sound, remembered). A browser
+ * plays nothing before a click or a key, so the first one starts it, and only then is it loaded. Heard only in the sky view on Earth, silent while the page is hidden.
  *
  * The scene follows the snapshot (hour, season), the weather, the eye's height and how built up the surroundings are.
  *
@@ -39,6 +38,10 @@ export function bindSound({ store, bus, getSnap, getScenery, win = window, load 
     const doc = win.document;
     const wanted = () => { const s = store.get(); return s.display.sound && s.view.mode === 'sky' && s.host.id === 'earth' && s.status.webgl !== false; };
 
+    /** May the page make a sound? (Not every key and no made-up click counts for a browser; one that does not say is asked.) */
+    const may = () => win.navigator?.userActivation?.hasBeenActive ?? true;
+    const touched = () => { if (may()) return sync(); };
+
     function feed(soon = false) {
         if (!scape?.on) return;
         const wait = last + (soon ? 120 : STEP_MS) - performance.now();
@@ -64,15 +67,20 @@ export function bindSound({ store, bus, getSnap, getScenery, win = window, load 
             if (!wanted()) { scape.stop(); return; }
             last = -Infinity;
             feed();
+            bus.emit('sound', { on: true });
         }
     }
     function arm(on) {
         if (on === armed) return;
         armed = on;
-        for (const k of ['click', 'keydown']) win[on ? 'addEventListener' : 'removeEventListener'](k, sync, { capture: true, passive: true });
+        for (const k of ['click', 'keydown']) win[on ? 'addEventListener' : 'removeEventListener'](k, touched, { capture: true, passive: true });
     }
 
-    store.subscribe((s) => `${s.display.sound}|${s.view.mode}|${s.host.id}`, () => { if (scape || armed) sync(); else if (wanted()) arm(true); });
+    store.subscribe((s) => `${s.display.sound}|${s.view.mode}|${s.host.id}`, () => {
+        const want = wanted();
+        if (want && !scape?.on) arm(true);
+        if (want ? may() : scape) sync();      // (whoever has clicked on the way here hears it at once)
+    });
     store.subscribe((s) => s.display.music, (v) => scape?.setMusic(v));
     store.subscribe((s) => s.display.volume, (v) => scape?.setVolume(v / 100));
     bus.on('weather', (w) => { weather = w; feed(true); });

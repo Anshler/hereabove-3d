@@ -23,7 +23,6 @@ test('one at a time, in order, each only where it helps and gone once done', () 
     assert.equal(id(at('sky'), ['look', 'walk']), 'rise');
     assert.equal(id(at('sky', 'saved', 'loading'), ['look']), null, 'neither ground to go to nor rooftops yet: the next tip waits for them');
     assert.equal(id(at('sky', 'saved', 'none'), ['look']), 'light', 'no street here');
-    // (Without Web Audio, as in Node, there is no word about sound.)
     assert.equal(id(at('sky'), ['look', 'walk', 'rise', 'light']), null);
     assert.equal(id(at('sky'), ['look', 'walk', 'rise', 'light'], { woke: true }), 'still', 'once it has stepped back and returned');
     assert.equal(id(at('orbit')), 'world');

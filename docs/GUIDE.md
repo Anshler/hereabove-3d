@@ -55,8 +55,9 @@ The short version is the [README](../README.md). This is the long one.
   at that moment. On an open coast the swell breaks and runs up the sand.
 - **Weather to taste.** If you would rather see your street in rain, fog, snow or a thunderstorm, choose it; it is
   marked as imagined and one press brings the real weather back.
-- **Sound, if you want it.** Wind, rain as hard as it falls, thunder, waves, birds at dawn, crickets on warm nights
-  and a few slow notes, all made in code. Off until you press the button.
+- **The sound of the place.** Wind, rain as hard as it falls, thunder, waves, birds at dawn, crickets on warm nights
+  and a few slow notes, all made in code. It starts with your first click in the sky view; the speaker button turns it off,
+  and off it stays.
 - **It opens like a film.** The first visit is one shot: the globe, the beams, then down through the
   clouds to a street near you. Any key or click skips it, and later visits open where you left.
   Leave the mouse alone for a few seconds and the interface steps back; move it and it returns.

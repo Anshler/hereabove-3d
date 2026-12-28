@@ -75,12 +75,12 @@ export function mountViewSwitch(root, ctx) {
     const toolsBtn = btn('vb-tools', 'tools', t('Tools'), t('Camera and sky tools'));
     toolsBtn.append(h('span', { class: 'vb-btn__dot', 'aria-hidden': 'true' }));
     const soundBtn = btn('vb-sound', 'mute', t('Sound'), t('The sound of the place'), 'Shift+S');
-    offs.push(on(soundBtn, 'click', () => {
-        // The first time, a word on where the music and the volume are.
-        if (ui.act('setSound') && !loadPref('skyHint', null)?.sound) {
-            savePref('skyHint', { ...loadPref('skyHint', null), sound: true });
-            bus.emit('toast', { message: t('Wind, weather and a few quiet notes.'), actionLabel: t('Music and volume'), onAction: () => ui.openPanel('display', { reveal: 'sound' }) });
-        }
+    offs.push(on(soundBtn, 'click', () => ui.act('setSound')));
+    // The first time it is heard (app/sound.js), a word on what it is and where the music and the volume are.
+    offs.push(bus.on('sound', () => {
+        if (loadPref('skyHint', null)?.sound) return;
+        savePref('skyHint', { ...loadPref('skyHint', null), sound: true });
+        bus.emit('toast', { message: t('Wind, weather and a few quiet notes.'), actionLabel: t('Music and volume'), onAction: () => ui.openPanel('display', { reveal: 'sound' }) });
     }));
     const shareBtn = btn('vb-share', 'share', t('Share'), t('Share'), 'S');
     const moreBtn = btn('vb-more', 'more', t('More'), t('More'));

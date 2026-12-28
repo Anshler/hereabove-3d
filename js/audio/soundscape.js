@@ -4,7 +4,7 @@
  * made in code with Web Audio, nothing is downloaded, and it follows the same real weather, hour and
  * season as the picture. Decoration, like the lit windows: no recording of the place.
  *
- * Browsers let a page make sound only after a click, so start() belongs in one. Off until asked for.
+ * Browsers let a page make sound only after a click, so start() belongs in one.
  *
  *   const s = createSoundscape();
  *   await s.start(); s.setScene(scene); s.setMusic(true); s.stop();

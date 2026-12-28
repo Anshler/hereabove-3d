@@ -180,9 +180,9 @@ test('the switches: only known keys, the volume kept in range, sound told at onc
     assert.equal(store.get().display.fade, false);
     assert.equal(store.get().display.volume, 100);
     assert.equal(store.get().display.skyDark, 'auto');
+    assert.equal(trips.setSound(), false, 'it is on to begin with');
     assert.equal(trips.setSound(), true);
-    assert.equal(trips.setSound(), false);
-    assert.deepEqual(calls, [['sound', true], ['sound', false]]);
+    assert.deepEqual(calls, [['sound', false], ['sound', true]]);
 });
 
 test('soundScene: the season turns round in the south, the tropics have none, rain and snow come from the weather', () => {
@@ -205,12 +205,15 @@ test('bindSound: nothing loads before it is wanted; only the sky view is heard; 
         setScene: () => log.push('scene'), setMusic: (v) => log.push(`music ${v}`), setVolume: (v) => log.push(`volume ${v}`), hush: (v) => log.push(`hush ${v}`), thunder: (f) => log.push(`thunder ${f.km}`), hushThunder: () => log.push('no more thunder') };
     const store = createStore({ view: { mode: 'sky' }, display: { sound: true } });
     const s = bindSound({ store, bus, getSnap: () => ({ tMs: 0, observer: { latDeg: 50, sunAltDeg: 3 } }), getScenery: () => null, win, load: async () => { loads++; return { createSoundscape: () => scape }; } });
+    let told = 0;
+    bus.on('sound', () => told++);
     bus.emit('flash', { km: 2 });
     assert.equal(loads, 0, 'a page load is no click, nor is lightning');
     await handlers.click();
     assert.equal(loads, 1);
     assert.deepEqual(log, ['music true', 'volume 0.7', 'start', 'scene']);
     assert.equal(handlers.click, undefined, 'and then it listens no more');
+    assert.equal(told, 1, 'the interface may say what it is');
     bus.emit('flash', { km: 3 });
     assert.equal(log.at(-1), 'thunder 3');
     store.set({ observer: { latDeg: 10, lonDeg: 20 } });
@@ -229,4 +232,20 @@ test('bindSound: nothing loads before it is wanted; only the sky view is heard; 
     assert.equal(log.at(-1), 'volume 0.2');
     store.set({ display: { sound: false } });
     assert.equal(s.on, false);
+});
+
+test('sound is on by default: it starts as one comes to the sky view by a click, and never for a key or a made-up click that a browser does not count', async () => {
+    const bus = createBus(), handlers = {}, win = { navigator: { userActivation: { hasBeenActive: false } }, addEventListener: (k, fn) => { handlers[k] = fn; }, removeEventListener: (k) => { delete handlers[k]; } };
+    let starts = 0, on = false;
+    const scape = { get on() { return on; }, start: async () => { starts++; return (on = true); }, stop: () => { on = false; }, setScene() {}, setMusic() {}, setVolume() {} }, store = createStore({ view: { mode: 'orbit' } });
+    const s = bindSound({ store, bus, getSnap: () => null, getScenery: () => null, win, load: async () => ({ createSoundscape: () => scape }) }), wait = () => new Promise((r) => setTimeout(r, 5));
+    assert.equal(store.get().display.sound, true);
+    assert.equal(handlers.click, undefined, 'nothing to listen for over the globe');
+    store.set({ view: { mode: 'sky' } });
+    await handlers.keydown(); await wait();
+    assert.equal(starts, 0);
+    store.set({ view: { mode: 'orbit' } });
+    win.navigator.userActivation.hasBeenActive = true;
+    store.set({ view: { mode: 'sky' } }); await wait();
+    assert.ok(s.on && starts === 1 && handlers.click === undefined);
 });
