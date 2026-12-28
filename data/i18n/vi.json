@@ -1987,7 +1987,6 @@
 "{lat}, {lon}": "{lat}; {lon}",
 "{layer} off": "{layer}: tắt",
 "{layer} on": "{layer}: bật",
-"{light}: go to the next one here": "{light}: tới lần kế tiếp ở đây",
 "{mag} (approx.)": "{mag} (ước tính)",
 "{month} on the path": "{month} trên đường đi",
 "{moon} behind Jupiter": "{moon} khuất sau Sao Mộc",
@@ -2074,6 +2073,9 @@
 "{span} right of {ref}": "cách {ref} {span} về bên phải",
 "{s} s per loop, back and forth": "{s} giây mỗi vòng, tới lui",
 "{s} s per loop, repeating": "{s} giây mỗi vòng, lặp lại",
+"{temp} °C · forecast": "{temp} °C · dự báo",
+"{temp} °C · imagined": "{temp} °C · tưởng tượng",
+"{temp} °C · {n}% cloud": "{temp} °C · mây {n}%",
 "{temp} °C · {sky}": "{temp} °C · {sky}",
 "{temp} °C · {sky} · imagined": "{temp} °C · {sky} · tưởng tượng",
 "{temp} °C · {sky} · {n}% cloud": "{temp} °C · {sky} · mây {n}%",
@@ -2090,6 +2092,7 @@
 "{w} × {h} · {secs} s at {fps} fps · {kb} KB · {method}": "{w} × {h} · {secs} giây ở {fps} fps · {kb} KB · {method}",
 "© OpenStreetMap contributors · Mapterhorn · EOX": "© những người đóng góp OpenStreetMap · Mapterhorn · EOX",
 "© OpenStreetMap · Mapterhorn · EOX · Open-Meteo": "© OpenStreetMap · Mapterhorn · EOX · Open-Meteo",
+"© OpenStreetMap · more": "© OpenStreetMap · thêm",
 "♈ March equinox": "♈ Điểm xuân phân",
 "♎ September equinox": "♎ Điểm thu phân"
 }

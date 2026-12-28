@@ -41,8 +41,8 @@ The short version is the [README](../README.md). This is the long one.
   the climate, grass and branches move in the wind, rain darkens the paving and draws the lamps out into long streaks, but only when it
   has really rained. (Façades, plants and street furniture are decoration, fitted to the region, the
   map and the satellite picture; the streets, houses, water and hills are the real ones.)
-- **The light of the day.** One press takes you to the next dawn, golden hour, blue hour or deep
-  night where you stand, and the light travels over the land on the way. **Chase the sunset** flies
+- **The light of the day.** Dawn, golden hour, blue hour and deep night stand on the time bar, each over the very time it comes
+  where you are. Press one, and the light travels over the land on the way there. **Chase the sunset** (Explore) flies
   you to a city where the Sun is setting right now.
 - **Beautiful places.** Twelve spots at a day and hour worth seeing (Explore): blossom in Tokyo, the
   Seine in June, first light on the Matterhorn, each under the weather there really was.
@@ -54,7 +54,7 @@ The short version is the [README](../README.md). This is the long one.
   stands the rainbow. Under the aurora oval the northern or southern lights hang over the snow, the same curtains the globe shows
   at that moment. On an open coast the swell breaks and runs up the sand.
 - **Weather to taste.** If you would rather see your street in rain, fog, snow or a thunderstorm, choose it; it is
-  marked as imagined and one press brings the real weather back.
+  marked as imagined on the weather button, whose first choice brings the real weather back.
 - **The sound of the place.** Wind, rain as hard as it falls, thunder, waves, birds at dawn, crickets on warm nights
   and a few slow notes, all made in code. It starts with your first click in the sky view; the speaker button turns it off,
   and off it stays.

@@ -1,5 +1,5 @@
 /**
- * The sky view's weather in words (geo/weather.js samples): the line by the height control
+ * The sky view's weather in words and pictures (geo/weather.js samples): the button by the height control
  * (ui/lift.js) and Up now's note on a clouded night (ui/sky-now.js).
  *
  * @module ui/weather
@@ -30,6 +30,24 @@ export function weatherWords(w) {
     if (snow) return SNOW[w.snowCmH < 1 ? 0 : 1];
     if (wet) return RAIN[w.rainMmH < 2.5 ? 0 : 1];
     return DRY.find(([share]) => w.cloud < share)[1];
+}
+
+/** The picture for it (ui/icons.js). @param {import('../geo/weather.js').Weather} w @param {boolean} [night] the Sun is down */
+export function weatherIcon(w, night = false) {
+    const words = weatherWords(w);
+    if (words === STORM || words === HAIL) return 'wx-storm';
+    if (words === FOG || words === DUST) return 'wx-fog';
+    if (SNOW.includes(words)) return 'wx-snow';
+    if (words === ICE || [DRIZZLE, RAIN, SHOWERS].some((l) => l.includes(words))) return 'wx-rain';
+    return words === DRY[0][1] || words === DRY[1][1] ? (night ? 'wx-night' : 'wx-clear') : words === DRY[2][1] ? (night ? 'wx-partly-night' : 'wx-partly') : 'wx-cloud';
+}
+/** The picture for a weather to taste (core/weather-taste.js TASTES). @param {string} id @param {boolean} [night] */
+export const tasteIcon = (id, night = false) => ({ clear: night ? 'wx-night' : 'wx-clear', broken: night ? 'wx-partly-night' : 'wx-partly', overcast: 'wx-cloud', rain: 'wx-rain', storm: 'wx-storm', snow: 'wx-snow', fog: 'wx-fog' })[id] ?? 'live';
+
+/** The line under its name: '9 °C · 80% cloud', '9 °C · imagined'. @param {import('../geo/weather.js').Weather} w */
+export function weatherDetail(w) {
+    const v = { temp: dec(Math.round(w.tempC) || 0).replace('-', '−'), n: Math.round(w.cloud * 100) };
+    return w.kind === 'imagined' ? t('{temp} °C · imagined', v) : w.kind === 'forecast' ? t('{temp} °C · forecast', v) : t('{temp} °C · {n}% cloud', v);
 }
 
 /** '9 °C · light rain · 80% cloud', and '· forecast' for the future, '· imagined' for weather to taste. @param {import('../geo/weather.js').Weather} w */

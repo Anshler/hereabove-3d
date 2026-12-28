@@ -371,3 +371,7 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   (`geo/ground-lod.js`), and up to medium a tuft's four corners look up its shadow, not every pixel (high and max keep the sharp flecks of light under trees). Integrated GPU, medium,
   ms of GPU time a frame, before variety / with it / now: a field at Niigata 11.9 / 12.4 / 9.7, a dale's meadow 13.6 / 13.1 / 10.7. A place still takes about half a second longer to
   build than before variety. Looked at and left: skins left out of the lean programs (nothing gained), simpler light on grass (0.2 ms, and one sees it).
+- 2026-12-28, late: a calmer corner. Owner: "this whole region looks very cluster … all the time in day selection is just a more direct way of simply sliding the
+  timeline below", and of the box over the picture that repeated the weather: "why is this a thing?". The hours stand on the time bar now, each over the time it comes
+  at that place (`ui/day-lights.js`); the height is an upright pad; the weather a button with its picture, and the only one to say when it is imagined; the map's
+  credit is small print in the corner. Chase the sunset stays in Explore.

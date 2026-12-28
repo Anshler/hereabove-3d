@@ -11,6 +11,7 @@
  * blues, golden-hour amber, rose-violet civil, indigo nautical, near-black night; worker
  * `sunSeries`, with an analytic low-precision fallback so it is never blank); wide windows show
  * the seasonal day-length instead, because a day/night pattern cannot be resolved there. Up to
+ * In the sky view the moments of the day stand over it (ui/day-lights.js). Up to
  * ±3 d, a thin band along the bottom marks when the Moon is up (brighter the fuller it is) and
  * one along the top when the selected planet is (its colour; worker `altSeries`). Event ticks
  * come from the event list, with gold bars over an eclipse's span. Dragging scrubs relative to
@@ -33,6 +34,7 @@ import { parseCalendarInput, toCalendar, fromCalendar } from '../core/tz.js';
 import { createMarsTime, marsTimeTT, marsClockText, marsSunAltDeg, marsSiteNear } from '../astro/mars-clock.js';
 import { SKY_LUT, skyLutIndex, smooth, hexRgb, C_DAY, C_NIGHT } from './sky-palette.js';
 import { basePlace } from '../core/store.js';
+import { createDayLights } from './day-lights.js';
 import { t, N_, dateText, intl, locale } from '../core/i18n.js';
 
 const MIN_MS = Date.UTC(1000, 0, 1);
@@ -270,7 +272,8 @@ export function mountTimebar(root, ctx) {
         class: 'tb-scrub', role: 'slider', tabindex: '0', 'aria-label': t('Time'),
         'aria-valuemin': '0', 'aria-valuemax': '1', 'aria-valuenow': '0',
     }, canvas, thumb, tip);
-    root.append(rowMain, scrub);
+    const lights = createDayLights(ctx, () => kick());
+    root.append(rowMain, lights.el, scrub);
 
     // ================================================================ the Time popover (§4.5)
     const dtInput = () => h('input', { class: 'input', type: 'datetime-local', step: '1', min: '1000-01-01T00:00', max: '3000-01-01T00:00' });
@@ -1049,6 +1052,7 @@ export function mountTimebar(root, ctx) {
         const tm = drag ? drag.t : clock.tMs;
         const x = clamp(((tm - win.start) / win.span) * cssW, 0, cssW);
         thumb.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0)`;
+        lights.draw(win, cssW, tm);
         syncStamp(false);
         const now = performance.now();
         if (now - lastAria > 1000 || drag) {
@@ -1230,6 +1234,7 @@ export function mountTimebar(root, ctx) {
         update() { if (!raf) { syncControls(); kick(); } },
         destroy() {
             offs.forEach((off) => off());
+            lights.destroy();
             ro?.disconnect();
             zro?.disconnect();
             clearTimeout(secTimer);

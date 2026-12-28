@@ -34,13 +34,13 @@ export function createTrips({ store, clock, cities, rig, reducedMotion, setObser
 
     /**
      * The next golden hour, dawn, … here (astro/light.js LIGHTS): the clock sweeps there at a speed one can watch, and
-     * goes on in real time. @param {string} [id] omitted: the light after the present one
+     * goes on in real time. @param {string} [id] omitted: the light after the present one @param {number} [atMs] that one, ahead or gone by, instead of the next
      * @returns {string|null} the light it goes to
      */
-    function goToLight(id) {
+    function goToLight(id, atMs) {
         const o = store.get().observer, at = Number.isFinite(lightTo) ? lightTo : clock.tMs;
         const want = id ?? LIGHTS[(LIGHTS.findIndex((l) => l.id === lightNow(at, o)) + 1) % LIGHTS.length].id;
-        const to = nextLight(want, o, id ? clock.tMs : at);
+        const to = Number.isFinite(atMs) ? atMs : nextLight(want, o, id ? clock.tMs : at);
         if (!Number.isFinite(to)) return null;
         clock.setRate(1);
         clock.play();
