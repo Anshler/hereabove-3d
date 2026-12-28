@@ -59,6 +59,19 @@ export function weatherText(w, short = false) {
 }
 
 /**
+ * What the button says while there is no weather: its name and the line under it (a clear sky is shown then).
+ * @param {string} reach core/weather-taste.js weatherReach @param {boolean} shown the weather layer is on
+ * @returns {[string, string]}
+ */
+export function noWeather(reach, shown) {
+    if (!shown) return [t('Weather'), t('not shown')];
+    return reach === 'ahead' ? [t('No forecast yet'), t('shown clear')] : reach === 'before' ? [t('No record'), t('shown clear')] : [t('Weather'), ''];
+}
+
+/** Clouds, rain or fog stand between the eye and the sky. @param {import('../geo/weather.js').Weather|null|undefined} w */
+export const hidesSky = (w) => !!w && (Math.max(w.low, w.mid) >= 0.7 || (w.visM ?? 1e9) < 900);
+
+/**
  * Up now's note when clouds hide the night's stars, else ''. High cloud alone is thin: the bright ones show.
  * @param {import('../geo/weather.js').Weather|null} w
  * @param {number} sunAltDeg

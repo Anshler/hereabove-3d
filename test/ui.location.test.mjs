@@ -129,3 +129,18 @@ test('rankSky: prefix before word prefix before substring, the nine bodies first
     assert.equal(rankSky(index, 'u', 6).length, 0);
     assert.ok(rankSky(index, 'ur', 1).length === 1, 'max');
 });
+
+// A town the offline list lacks: found online, it goes before names that are only like it.
+test('leadOnline: the town that was typed before a guess, but never before a real match or against the service', async () => {
+    const { leadOnline } = await import('../js/ui/location.js');
+    const names = (...a) => leadOnline(...a).map((p) => p.name);
+    const guess = [{ name: 'Orenburg', guess: true }], freiburg = [{ name: 'Freiburg im Breisgau' }, { name: 'Merzhausen' }, { name: 'Freiburg/Elbe' }];
+    assert.deepEqual(names(guess, freiburg, 'freiburg'), ['Freiburg im Breisgau', 'Freiburg/Elbe']);
+    assert.deepEqual(names(guess, freiburg, 'Freiburg, Germany'), ['Freiburg im Breisgau', 'Freiburg/Elbe']);
+    assert.deepEqual(names([{ name: 'Paris' }], [{ name: 'Paris' }], 'paris'), [], 'the offline list has it');
+    assert.deepEqual(names([{ name: 'Tokyo', guess: true }], [{ name: 'Tokio' }], 'tokio', { name: 'Tokyo' }), [], 'the service means Tokyo too');
+    assert.deepEqual(names(guess, [], 'freiburg'), []);
+    const hamlet = [{ name: 'Tokio', pop: 0, source: 'open-meteo' }];
+    assert.deepEqual(names([{ name: 'Tokyo', guess: true }], hamlet, 'tokio'), [], 'a hamlet nobody is counted in');
+    assert.deepEqual(names([], hamlet, 'tokio'), ['Tokio'], 'unless nothing else is like it');
+});

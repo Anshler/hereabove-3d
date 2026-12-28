@@ -350,6 +350,30 @@ test('shareUrl({event}): a link to the event\'s sky, paused where a jump lands, 
     assert.ok(!actions.shareUrl({ event: { ...shower, select: 'moon' } }).includes('cam='));
 });
 
+test('the link has everything, imagined weather too, and its words say where and when', async () => {
+    const { parseHash } = await import('../js/core/url-state.js');
+    const shared = [], T = Date.parse('2026-12-17T10:05:00Z');
+    const nav = { share: async (d) => { shared.push(d); } };
+    const make = (playing, observer = { ...LUXOR, name: 'near Luxor', tz: 'Africa/Cairo' }) => {
+        const store = createStore({ observer, view: { mode: 'sky' } });
+        return { store, actions: createActions({
+            store, clock: { tMs: T, playing: true, rate: 1, live: playing }, bus: { emit() {} }, nav, doc: null,
+            prefs: { load: (_k, d) => d, save() {}, remove() {} }, render: {}, win: { location: { origin: 'https://example.test', pathname: '/', search: '' } },
+        }) };
+    };
+    const { store, actions } = make(false);
+    assert.ok(!actions.shareUrl().includes('wx='), 'the real weather needs no word');
+    store.set({ view: { wx: 'snow' } });
+    assert.equal(await actions.share(), 'shared');
+    assert.equal(parseHash(shared[0].url.split('#')[1]).wx, 'snow');
+    assert.equal(shared[0].text, 'Luxor, 17 Dec 2026, 12:05 — Hereabove 3D');
+    store.set({ view: { mode: 'orbit' } });
+    await actions.share();
+    assert.ok(shared[1].text.startsWith('Where the planets are from Luxor'));
+    await make(true).actions.share();
+    assert.equal(shared[2].text, 'Luxor, right now — Hereabove 3D');
+});
+
 test('setNightVision: toggles display.red, announces, and stays out of shared links', async () => {
     const { serializeHash } = await import('../js/core/url-state.js');
     const said = [];

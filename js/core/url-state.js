@@ -23,8 +23,8 @@
 // read, never written. `lang` (en, vi: core/i18n.js LOCALES) picks the interface's language for
 // this visit without saving it (Display's Language saves a choice); like `debug=1`, the address bar
 // keeps it. `up` is the sky view's eye height in metres (1.7–400), written in sky view above 2.2 m.
-// `wx` is imagined weather (core/weather-taste.js TASTES): in the address bar while it is on screen, so that a reload keeps it;
-// the Share menu's plain link leaves it out, 'Share link with this weather' has it.
+// `wx` is imagined weather (core/weather-taste.js TASTES): in the address bar while it is on screen, so that a reload keeps it,
+// and in every link that is shared from it.
 // `spot=1`: somebody has stepped to this very spot (geo/stepping.js), and `loc` has six decimals (0.1 m): the sky view opens exactly
 // there (observer.spot), not at the finest spot near by, as it does without it. In its stead stands where his walk began (observer.home:
 // `lat,lon`, or `lat,lon,az,side` where that was a street): the tree, the lamp and the open view that were made for him there are found

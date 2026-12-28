@@ -389,6 +389,10 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
     alone · keeping one's own moments, not only places · which hours and days it rained (on the time bar; a month to choose from) · the verdict "Excellent tonight" knowing the
     forecast, and the next clear night · "step out to where you can see it" when houses hide the Sun or the Moon · hold the hour and slide through the year · the same moment in
     a second place · when does the Moon stand behind this tower · any moment into the calendar · a street without its name, to guess where one is.
-  - *In the way:* the key S shares a link without the imagined weather and does not say so · Enter in the search takes the offline guess before the right town online (Freiburg → Orenburg) ·
-    under the midnight sun the time bar still shows Night and Dawn · + speeds up a paused clock and nothing moves · the caption of a past evening lacks its date · the telescope under
-    cloud is an empty field and does not say why · the postcard speaks of Jupiter whatever it shows, and in portrait its credit is cut off.
+  - *In the way, and put right the same night:* sharing lost the imagined weather and offered two links (owner: "we should only have one share button that contain all the info"): one link has
+    everything now, and its words name the place and the hour · Enter in the search took an offline guess before the right town online (Freiburg → Orenburg): it waits for the answer, and a
+    resting mouse chooses nothing · under the midnight sun the time bar showed Night and Dawn · golden and blue hour say from when to when · + sped up a paused clock and nothing moved · the
+    caption of another day lacked its date · the interface stayed after a click and a key · the telescope under cloud did not say why it is empty · beyond the forecast the weather button said
+    only "Weather", with a Sun at midnight · after a chase the chip gave the Sun's height of the hour one had left · the year tour spoke of the equinox while the date ran to June, and looked at
+    a house wall from noon to noon · the postcard spoke of Jupiter whatever it showed, and in portrait its credit was cut off.
+  - *Left:* names of stars over a lit street at night (layers can hide them) · larger type for a projector · the browser's own date box · the clock of a bare coordinate is a guess by longitude.

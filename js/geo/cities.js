@@ -124,6 +124,7 @@ function boundedDistance(a, b, k) {
  * Builds the offline city index.
  * @param {unknown} json  parsed data/cities.json (anything else gives an empty, working index)
  * @param {{canonTz?:(tz:string)=>string|null}} [opts]  zone canonicaliser for byTz (default identity)
+ *   (`search` marks a place whose name is only like the one asked for with `guess`)
  * @returns {import('../core/types.js').CityIndex}
  */
 export function loadCities(json, { canonTz = (tz) => tz } = {}) {
@@ -220,7 +221,7 @@ export function loadCities(json, { canonTz = (tz) => tz } = {}) {
         const qf = foldText(raw);
         if (!qf || !entries.length) return [];
         /** @type {Map<object, number>} */
-        const scores = new Map();
+        const scores = new Map(), guesses = new Set();
         const consider = (e, s) => {
             const prev = scores.get(e);
             if (prev === undefined || s > prev) scores.set(e, s);
@@ -268,14 +269,18 @@ export function loadCities(json, { canonTz = (tz) => tz } = {}) {
             for (const e of entries) {
                 if (scores.has(e)) continue;
                 const d = fuzzyDistance(qf, e, k);
-                if (d <= k) consider(e, 10 - (d - 1) * 4 + e.popW);
+                if (d <= k) {
+                    consider(e, 10 - (d - 1) * 4 + e.popW);
+                    // ('dalat' is Đà Lạt, no guess.)
+                    if (e.asciiF.replaceAll(' ', '') !== qf.replaceAll(' ', '')) guesses.add(e);
+                }
             }
         }
 
         return [...scores.entries()]
             .sort((a, b) => b[1] - a[1] || b[0].place.pop - a[0].place.pop || a[0].place.name.localeCompare(b[0].place.name))
             .slice(0, lim)
-            .map(([e, s]) => ({ ...e.place, score: Math.round(s * 100) / 100 }));
+            .map(([e, s]) => ({ ...e.place, score: Math.round(s * 100) / 100, ...(guesses.has(e) && { guess: true }) }));
     }
 
     function nearest(lat, lon, maxKm = Infinity) {

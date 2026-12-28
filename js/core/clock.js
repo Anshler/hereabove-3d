@@ -556,8 +556,9 @@ export function createClock({ now = () => Date.now(), tMs, rate = 1, playing = t
             else play();
         },
         setRate,
-        faster() { setRate(nextRate(effRate(), +1)); },
-        slower() { setRate(nextRate(effRate(), -1)); },
+        // (Whoever asks a standing clock for another speed wants to see it go.)
+        faster() { setRate(nextRate(effRate(), +1)); if (!isPlaying) play(); },
+        slower() { setRate(nextRate(effRate(), -1)); if (!isPlaying) play(); },
         reverse,
         setTime,
         step,

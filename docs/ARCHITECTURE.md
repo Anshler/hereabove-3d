@@ -503,6 +503,10 @@ critical CSS read them.
   (`navigator.share({files})`) on a coarse pointer when `canShare` allows, since an iOS home-screen
   app opens no blob download, and otherwise downloads a Blob through `<a download>`; desktops
   always download. All offline, text mode included.
+- **Which place Enter takes** (`ui/location.js`). The offline list is short, so a name that is only *like* one of its
+  cities is marked (`guess`, `geo/cities.js`). While nothing better is there and the online answer is on its way, Enter waits for
+  it (`going`); a town online that is called what was typed goes before the guess (`leadOnline`), unless it is a hamlet nobody is
+  counted in. Only a mouse that really moves chooses a row.
 - **The place search's sky preview** (ROADMAP picker-place-preview, `ui/location.js`). Every
   offline city, online result, coordinate entry and recent place gets a pill under its name: the
   local clock at the simulated time (`ui.fmtClock(t, {tzName})`; a result without a zone takes the
@@ -735,7 +739,7 @@ critical CSS read them.
   drawn into a 2D canvas, and everything is restored and redrawn before the task yields, so nothing
   is presented and nothing flashes. Labels are the feed's anchors reprojected with that camera, not
   DOM rects. With no size it is the screen frame itself (a long exposure's stack included). The UI's
-  `postcard.js` lays out the band first (date and time, place, 'Up now', the selected body's
+  `postcard.js` lays out the band first (date and time, place, 'Up now' or, on a street by day or under clouds, its light and weather, the selected body's
   sentence, the brand mark), encodes a JPEG as soon as its dialog opens, and shares it with
   `navigator.share({files})` straight from the next tap (iOS needs that fresh activation) or
   downloads it. Text mode draws the band on a drawn night sky.
@@ -1860,7 +1864,7 @@ report carries the version.
   'Strings and locales'); like `debug=1`, `bindUrl` keeps it in the address bar.
 - `wx` (`clear`, `broken`, `overcast`, `rain`, `storm`, `snow`, `fog`) is imagined weather in sky view
   (`core/weather-taste.js`). The address bar has it while it is on screen (a reload keeps it) and
-  an address edited to another one, or to none, changes the weather at once (`applyHash`); a shared link has it only by 'Share link with this weather'.
+  an address edited to another one, or to none, changes the weather at once (`applyHash`); a shared link has it too.
 - Night vision (`display.red`) is never written to or read from the hash: it is a preference of
   the device you observe with (saved with the display prefs), not part of the sky being shared, so
   a link from a red screen opens in full colour (`test/app.actions.test.mjs`).

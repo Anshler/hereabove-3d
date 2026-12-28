@@ -35,6 +35,15 @@ function setup({ reduced = false, list = [], withRig = false } = {}) {
     return { store, clock, trips, said, toasts, calls, run };
 }
 
+test('the next light, asked for without a name, is one that comes there: under the midnight sun gold turns to morning', () => {
+    const { store, clock, trips, run } = setup();
+    store.set({ observer: { ...HOME, latDeg: 69.65, lonDeg: 18.96, name: 'Tromsø' } });
+    clock.setTime(Date.UTC(2026, 5, 21, 6));
+    const went = [];
+    for (let k = 0; k < 4; k++) { went.push(trips.goToLight()); run(LIGHT_SWEEP_MS + 100); }
+    assert.ok(went.every((id) => ['morning', 'noon', 'golden'].includes(id)) && new Set(went).size === 3, went.join(' '));
+});
+
 test('goToLight sweeps evenly to the next golden hour here and goes on in real time', () => {
     const { clock, trips, run } = setup();
     const to = nextLight('golden', HOME, NOON);

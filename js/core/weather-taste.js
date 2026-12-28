@@ -16,6 +16,14 @@ export const TASTES = Object.freeze([
     ['rain', N_('Rain')], ['storm', N_('Thunderstorm')], ['snow', N_('Snow')], ['fog', N_('Fog')],
 ].map((x) => Object.freeze(x)));
 
+/** The real weather's first day (the archive's, UTC days since 1970), and how many days ahead a forecast goes (geo/weather.js). */
+export const FIRST_DAY = Date.UTC(1940, 0, 1) / 864e5, DAYS_AHEAD = 15;
+/** '' where there is real weather for an instant, else 'before' the first record or 'ahead' of the last forecast. */
+export function weatherReach(tMs, nowMs) {
+    const day = Math.floor(tMs / 864e5);
+    return day < FIRST_DAY ? 'before' : day > Math.floor(nowMs / 864e5) + DAYS_AHEAD ? 'ahead' : '';
+}
+
 /** WMO codes 95 to 99, and nothing else, are a thunderstorm. */
 export const isStorm = (code) => code >= 95 && code <= 99;
 /** @param {unknown} id @returns {boolean} */

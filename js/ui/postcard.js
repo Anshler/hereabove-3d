@@ -5,7 +5,7 @@
  * - Postcard: the current view rendered at the card's OWN size and aspect (1080×1350 portrait,
  *   1200×630 link preview, 1080×1920 story) through `actions.capture` (app/capture.js: one-task
  *   resize, render, read, restore; labels reprojected for that camera), then a typographic band:
- *   local date and time, the place, 'Up now: …', the selected body's sentence and the brand mark.
+ *   local date and time, the place, 'Up now: …' (on a street by day or under clouds its light and weather), the selected body's sentence and the brand mark.
  *   Text mode (no 3D view) gets the same band on a drawn night sky.
  * - Photo ('Save image' in a long exposure): the screen frame itself, the stack included, with a
  *   one-line caption.
@@ -22,7 +22,10 @@
 import { APP_NAME } from '../version.js';
 import { h, on, setText, trapFocus, segmented, clamp } from './dom.js';
 import { icon } from './icons.js';
-import { t, N_ } from '../core/i18n.js';
+import { t, N_, dec } from '../core/i18n.js';
+import { lightNow } from '../astro/light.js';
+import { arrivalLine, falling } from './film-caption.js';
+import { hidesSky, weatherText } from './weather.js';
 
 /** Card presets: device px (labels and notes shown with t()). */
 export const POSTCARD_PRESETS = Object.freeze([
@@ -91,6 +94,15 @@ export function upNowText(up) {
 }
 
 /**
+ * What the card of a street says in the place of 'Up now', unless its stars are out: the light, and the weather that made it. Pure.
+ * @param {{light:string, sunAltDeg:number, weather:any}} s
+ */
+export function streetText({ light, sunAltDeg, weather: w }) {
+    const line = arrivalLine({ light, sunAltDeg, weather: w, worlds: [] });
+    return !w ? line : `${line} · ${falling(w) ? t('{temp} °C', { temp: dec(Math.round(w.tempC) || 0).replace('-', '−') }) : weatherText(w, true)}`;
+}
+
+/**
  * The card's words from the UI hub and the latest snapshot.
  * @param {any} ctx UiCtx
  * @returns {{stamp:string, place:string, up:string, sentence:string}}
@@ -123,7 +135,10 @@ export function cardWords(ctx) {
             else sentence = con ? t('{body} is {deg}° below the {dir} horizon, in {con}.', v) : t('{body} is {deg}° below the {dir} horizon.', v);
         }
     }
-    return { stamp, place, up: upNowText(up), sentence };
+    const sun = snap?.observer?.sunAltDeg, street = st.view.mode === 'sky' && st.host?.id !== 'mars' && st.status?.webgl !== false && Number.isFinite(sun);
+    // (A clear night's picture is its sky.)
+    const words = street && (sun > -6 || hidesSky(ui.weather)) ? streetText({ light: lightNow(at, st.observer), sunAltDeg: sun, weather: ui.weather }) : upNowText(up);
+    return { stamp, place, up: words, sentence };
 }
 
 /** The brand mark (topbar.js brandMark) drawn at (x, y), `size` px square (also the video's stamp). */

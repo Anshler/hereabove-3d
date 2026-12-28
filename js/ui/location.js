@@ -65,6 +65,19 @@ export function rankSky(index, q, max = SKY_MAX) {
     return hits.slice(0, max).map((x) => x.e);
 }
 
+/**
+ * The places found online that go before the offline ones: those called what was typed (or beginning with it), where the offline
+ * list has only names like it (geo/cities.js `guess`: 'Orenburg' for 'Freiburg'). None where the service itself thinks of another
+ * place first, or knows of nobody who lives there: who types 'Tokio' means Tokyo, not a hamlet in North Dakota. Pure.
+ * @param {{guess?:boolean}[]} cities @param {{name:string, pop?:number, source?:string}[]} online @param {string} q @param {{name:string, pop?:number, source?:string}|null} [best] the service's first
+ */
+export function leadOnline(cities, online, q, best = online[0]) {
+    const fq = fold(q.split(',')[0]).trim(), called = (p) => fold(p?.name).startsWith(fq);
+    // (Only Open-Meteo counts people.)
+    if (!fq || !called(best) || (cities.length && best.source === 'open-meteo' && !best.pop)) return [];
+    return cities.every((c) => c.guess) ? online.filter(called) : [];
+}
+
 /** Splits `text` around the first diacritic-insensitive match of `q`, wrapping it in <mark>. */
 function highlight(text, q) {
     const fq = fold(q).trim();
@@ -218,6 +231,13 @@ export function mountLocation(root, ctx) {
     let onlineState = 'idle';   // idle | waiting | loading | done | error
     let onlineProvider = '';
     let enterRan = false;
+    /** @type {any} the service's first answer, listed here or (a city the offline list has) not */
+    let onlineBest = null;
+    /** Enter was pressed before the right place was there: it goes when the answer is. */
+    let going = false;
+    /** The active row is somebody's own choice (arrows, a moving mouse), not the first one by default. */
+    let picked = false;
+    let mouse = null;
     let debounce = 0;
     let searchCtl = null;
     /** @type {any[]} flat option models in display order */
@@ -319,7 +339,7 @@ export function mountLocation(root, ctx) {
         // Online search: debounced, never for coordinates.
         clearTimeout(debounce);
         searchCtl?.abort(); searchCtl = null;
-        online = []; onlineProvider = ''; enterRan = false;
+        online = []; onlineBest = null; onlineProvider = ''; enterRan = going = picked = false;
         if (query.length >= 3 && !coords && ctx.services?.geocoder?.search && onlineAvailable()) {
             onlineState = 'waiting';
             debounce = setTimeout(() => searchOnline(false), DEBOUNCE_MS);
@@ -338,11 +358,17 @@ export function mountLocation(root, ctx) {
         if (enter) enterRan = true;
         render(true);
         const q = query;
+        const arrive = () => {
+            render(true);
+            // (Without an answer the guess stays a guess: another Enter takes it.)
+            if (going) { going = false; if (onlineState === 'done') choose(options[active]); }
+        };
         try {
             const res = await geo.search(q, { signal: ac.signal, enter });
             if (ac.signal.aborted || q !== query || res?.stale) return;
             const places = Array.isArray(res?.places) ? res.places : [];
             online = dedupe(places);
+            onlineBest = places[0] ?? null;
             onlineProvider = res?.provider || '';
             onlineState = res?.error && !places.length ? 'error' : 'done';
         } catch (err) {
@@ -351,7 +377,7 @@ export function mountLocation(root, ctx) {
         } finally {
             if (searchCtl === ac) searchCtl = null;
         }
-        render(true);
+        arrive();
         syncStatus();
     }
 
@@ -435,7 +461,7 @@ export function mountLocation(root, ctx) {
     }
 
     function render(keepActive = false) {
-        const prevActiveKey = keepActive && options[active] ? options[active].key : null;
+        const prevActiveKey = keepActive && picked && options[active] ? options[active].key : null;
         const nodes = [];
         options = [];
         skyEls = [];
@@ -454,13 +480,16 @@ export function mountLocation(root, ctx) {
                 sub: skySub(e), skyId: e.id }));
         }
         if (query) {
-            const cityTitle = section(t('Cities (offline)'));
-            if (!ctx.services?.cities || ctx.services.cities.ready === false) {
-                nodes.push(cityTitle, h('p', { class: 'note' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), t('Loading the city list…')));
-            } else if (cities.length) {
-                nodes.push(cityTitle);
-                cities.forEach((p) => add(cityModel(p, 'city')));
-            }
+            const lead = leadOnline(cities, online, query, onlineBest), cityTitle = section(t('Cities (offline)'));
+            const offline = () => {
+                if (!ctx.services?.cities || ctx.services.cities.ready === false) {
+                    nodes.push(cityTitle, h('p', { class: 'note' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), t('Loading the city list…')));
+                } else if (cities.length) {
+                    nodes.push(cityTitle);
+                    cities.forEach((p) => add(cityModel(p, 'city')));
+                }
+            };
+            if (!lead.length) offline();
             // Unavailable or failed: the footer says so, once.
             if (query.length >= 3 && !coords && onlineAvailable() && onlineState !== 'error') {
                 const spinner = onlineState === 'loading' || onlineState === 'waiting'
@@ -471,12 +500,13 @@ export function mountLocation(root, ctx) {
                 } else if (onlineState === 'waiting' || onlineState === 'loading') {
                     if (!online.length) nodes.push(h('p', { class: 'note' }, t('Searching…')));
                 }
-                online.forEach((p) => add(cityModel(p, 'online')));
+                [...lead, ...online.filter((p) => !lead.includes(p))].forEach((p) => add(cityModel(p, 'online')));
                 if (!enterRan && onlineState !== 'loading' && onlineAvailable() && ctx.services?.geocoder) {
                     add({ type: 'more', icon: 'search', title: t('Search more places online'), sub: t('Includes OpenStreetMap Nominatim'),
                         meta: [h('kbd', { class: 'kbd' }, 'Enter')] });
                 }
             }
+            if (lead.length) offline();
         }
         // Recent places (filtered by the query when there is one).
         const rec = query ? recents.filter((r) => fold(r.name || '').includes(fold(query)) || fold(r.country || '').includes(fold(query))) : recents;
@@ -502,8 +532,8 @@ export function mountLocation(root, ctx) {
         refreshSky();
         // Keep or set the active option (the first one by default, so Enter picks it).
         let idx = prevActiveKey ? options.findIndex((o) => o.key === prevActiveKey) : -1;
+        picked = idx >= 0;
         if (idx < 0) idx = options.length ? 0 : -1;
-        if (idx >= 0 && options[idx].type === 'more' && options.length > 1 && !prevActiveKey) idx = 0;
         setActive(query ? idx : -1, false);
     }
 
@@ -558,11 +588,20 @@ export function mountLocation(root, ctx) {
     // ---------------------------------------------------------------- events
     offs.push(on(input, 'input', runSearch));
     offs.push(on(input, 'keydown', (e) => {
-        if (e.key === 'ArrowDown') { e.preventDefault(); if (options.length) setActive((active + 1) % options.length); }
-        else if (e.key === 'ArrowUp') { e.preventDefault(); if (options.length) setActive((active - 1 + options.length) % options.length); }
-        else if (e.key === 'Enter') {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
-            if (active >= 0 && options[active]) choose(options[active]);
+            going = false; picked = true;
+            if (options.length) setActive((active + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length);
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            // (Typed and sent off at once: only a name like it is here yet, and the right one on its way.)
+            const top = options[active];
+            if (!picked && (!top || top.type === 'more' || (top.type === 'city' && top.place.guess)) && !coords && (onlineState === 'waiting' || onlineState === 'loading') && ctx.services?.geocoder?.search) {
+                if (going) return;
+                going = true;
+                clearTimeout(debounce);
+                searchOnline(true);
+            } else if (top) choose(top);
             else if (query) searchOnline(true);
         } else if (e.key === 'Escape') {
             // One press closes, whatever was typed (× clears the text).
@@ -571,8 +610,14 @@ export function mountLocation(root, ctx) {
         }
     }));
     offs.push(on(list, 'pointermove', (e) => {
+        // (Rows that appear under a resting mouse send this too: it has chosen nothing.)
+        const was = mouse;
+        mouse = [e.clientX, e.clientY];
+        if (!was || (was[0] === e.clientX && was[1] === e.clientY)) return;
         const el = /** @type {HTMLElement} */ (e.target).closest('[role="option"]');
-        if (el && Number(el.dataset.idx) !== active) setActive(Number(el.dataset.idx), false);
+        if (!el) return;
+        picked = true;
+        if (Number(el.dataset.idx) !== active) setActive(Number(el.dataset.idx), false);
     }));
     offs.push(on(list, 'click', (e) => {
         const el = /** @type {HTMLElement} */ (e.target).closest('[role="option"]');

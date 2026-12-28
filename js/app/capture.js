@@ -265,6 +265,20 @@ export function paintLabels(ctx, placed, { daySky = false } = {}) {
 /** The credit the map data asks for on every picture of the real surroundings (names, not translated). */
 export const MAP_CREDIT = '© OpenStreetMap contributors · Mapterhorn · EOX';
 
+/**
+ * A credit in as few lines as fit, broken between its names. Pure.
+ * @param {string} text names between ' · ' @param {number} maxW @param {(s:string)=>number} width
+ */
+export function creditLines(text, maxW, width) {
+    const lines = [];
+    for (const name of text.split(' · ')) {
+        const longer = lines.length ? `${lines[lines.length - 1]} · ${name}` : name;
+        if (lines.length && width(longer) <= maxW) lines[lines.length - 1] = longer;
+        else lines.push(name);
+    }
+    return lines;
+}
+
 /** Small print in the top right corner, clear of captions and bands. */
 function drawCredit(ctx, scale, text) {
     ctx.save();
@@ -274,7 +288,7 @@ function drawCredit(ctx, scale, text) {
     ctx.fillStyle = 'rgba(255, 255, 255, .62)';
     ctx.shadowColor = 'rgba(0, 0, 0, .6)';
     ctx.shadowBlur = 3 * scale;
-    ctx.fillText(text, ctx.canvas.width - 10 * scale, 9 * scale);
+    creditLines(text, ctx.canvas.width - 20 * scale, (s) => ctx.measureText(s).width).forEach((l, i) => ctx.fillText(l, ctx.canvas.width - 10 * scale, (9 + 15 * i) * scale));
     ctx.restore();
 }
 

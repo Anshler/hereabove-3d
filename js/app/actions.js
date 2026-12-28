@@ -20,7 +20,7 @@ import { createEclipseChase } from './eclipse-chase.js';
 import { localSolarEclipseAt } from '../astro/local-eclipse.js';
 import { homeNear, serializeHash } from '../core/url-state.js';
 import { LOCALES, locale, t, N_ } from '../core/i18n.js';
-import { placeName, compassWord } from '../core/format.js';
+import { placeName, compassWord, fmtDate, fmtTime } from '../core/format.js';
 import { SKY_DARK_SETTINGS, AURORA_SETTINGS, canLift, isGuessedPlace, imaginedWeather } from '../core/store.js';
 import { createTrips } from './trips.js';
 import { EXPOSE_KINDS, TRAILS_RATE, trailsLook, nextDarkMs, analemmaPlan } from './expose.js';
@@ -1101,9 +1101,9 @@ export function createActions(deps) {
      * event's sky instead (a calendar entry's deep link): paused at the instant a jump lands on
      * (eventFraming), the event's selection (none when it has none) and view, on the Earth, no
      * camera (the app turns to the selection) and no intro. A sky event without a body (a meteor
-     * shower) carries the direction a jump faces (ev.look) as its camera instead. With `{weather: true}`,
-     * imagined weather goes along (`wx=`); otherwise a link always shows the real one.
-     * @param {{event?: AstroEvent, weather?: boolean}} [opts]
+     * shower) carries the direction a jump faces (ev.look) as its camera instead. The link to the current state
+     * has all of it, imagined weather too (`wx=`).
+     * @param {{event?: AstroEvent}} [opts]
      */
     function shareUrl(opts) {
         const ev = opts?.event;
@@ -1129,7 +1129,7 @@ export function createActions(deps) {
             } catch {
                 cam = null;
             }
-            hash = serializeHash({ state: store.get(), clock, cam, extra: opts?.weather ? { wx: imaginedWeather(store.get()) } : undefined });
+            hash = serializeHash({ state: store.get(), clock, cam, extra: { wx: imaginedWeather(store.get()) } });
         }
         const loc = win?.location;
         if (!loc) return hash;
@@ -1160,6 +1160,17 @@ export function createActions(deps) {
         return ok;
     }
 
+    /** The words that go with the link: from a street the place and its moment, from space where the planets are. */
+    function shareText() {
+        const s = store.get(), o = s.observer, mars = s.host?.id === 'mars', app = APP_NAME;
+        const place = mars ? t(s.host.name || 'Mars') : o.name ? placeName(o.name.replace(/^near /, '')) : '';
+        if (!place) return t('Where the planets are from here — {app}', { app });
+        if (mars || s.view.mode !== 'sky') return t('Where the planets are from {place} — {app}', { place, app });
+        if (clock.live) return t('{place}, right now — {app}', { place, app });
+        const tz = o.tz || 'UTC';
+        return t('{place}, {date}, {time} — {app}', { place, app, date: fmtDate(clock.tMs, tz, { weekday: false }), time: fmtTime(clock.tMs, tz, !!s.display?.hour12, { seconds: false }) });
+    }
+
     /**
      * Shares a deep link to exactly this view (camera included): the native share sheet when
      * available, otherwise the clipboard. Resolves 'shared' | 'copied' | 'failed'. Feedback is the
@@ -1169,9 +1180,7 @@ export function createActions(deps) {
      */
     async function share(opts) {
         const url = shareUrl(opts);
-        const o = store.get().observer;
-        const name = o.name ? placeName(o.name.replace(/^near /, '')) : '';
-        const text = name ? t('Where the planets are from {place} — {app}', { place: name, app: APP_NAME }) : t('Where the planets are from here — {app}', { app: APP_NAME });
+        const text = shareText();
         const data = { title: APP_NAME, text, url };
         if (typeof nav?.share === 'function') {
             let can = true;

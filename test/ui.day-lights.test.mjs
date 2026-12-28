@@ -2,10 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { arrangeLights, lightWithin } from '../js/ui/day-lights.js';
-import { tasteIcon, weatherDetail, weatherIcon } from '../js/ui/weather.js';
+import { hidesSky, noWeather, tasteIcon, weatherDetail, weatherIcon } from '../js/ui/weather.js';
 import { ICON_NAMES } from '../js/ui/icons.js';
-import { LIGHTS, sunAlt } from '../js/astro/light.js';
-import { TASTES } from '../js/core/weather-taste.js';
+import { LIGHTS, lightComes, lightSpan, nextLight, sunAlt } from '../js/astro/light.js';
+import { TASTES, weatherReach } from '../js/core/weather-taste.js';
 
 const HOUR = 3600e3, W = { night: 66, dawn: 66, morning: 82, noon: 64, golden: 104, dusk: 92 };
 const PLACES = [[48.85, 2.34], [35.7, 139.7], [1.3, 103.8], [-33.9, 18.4], [69.3, 88.2], [78.2, 15.6]];
@@ -52,4 +52,36 @@ test('every weather has a picture of its own, by night another where the sky is 
     assert.ok(TASTES.every(([id]) => ICON_NAMES.includes(tasteIcon(id)) && ICON_NAMES.includes(tasteIcon(id, true))));
     assert.equal(new Set(TASTES.map(([id]) => tasteIcon(id))).size, TASTES.length);
     assert.deepEqual([w({}), w({ kind: 'imagined' }), w({ kind: 'forecast', tempC: -3.2 })].map(weatherDetail), ['9 °C · 80% cloud', '9 °C · imagined', '−3 °C · forecast']);
+});
+
+test('a light that does not come there that day has no mark: no night and no dawn under the midnight sun', () => {
+    const come = (lat, lon, start) => LIGHTS.map((l) => l.id).filter((id) => lightComes(id, { latDeg: lat, lonDeg: lon }, lightWithin(id, { latDeg: lat, lonDeg: lon }, start)));
+    const june = Date.UTC(2026, 5, 21), december = Date.UTC(2026, 11, 21);
+    for (let h = 0; h < 24; h += 3) {
+        assert.deepEqual(come(69.65, 18.96, june + h * HOUR), ['morning', 'noon', 'golden'], `Tromsø in June, ${h}`);
+        for (const [lat, lon] of [[48.85, 2.34], [35.7, 139.7], [1.3, 103.8], [-33.9, 18.4]]) for (const d of [june, december]) assert.equal(come(lat, lon, d + h * HOUR).length, 6, `${lat} ${h}`);
+    }
+    assert.ok(come(65.01, 25.47, june).includes('dawn') && !come(65.01, 25.47, june).includes('night'), 'a white night has a dawn, and no night');
+    assert.deepEqual(come(78.2, 15.6, december), ['noon', 'night'], 'the polar night');
+});
+
+test('golden hour and blue hour are spans: gold until the Sun is down, blue after it', () => {
+    for (const [lat, lon] of [[48.85, 2.34], [35.7, 139.7], [-33.9, 18.4], [1.3, 103.8]]) {
+        const at = { latDeg: lat, lonDeg: lon }, day = Date.UTC(2026, 9, 21), alt = (ms) => sunAlt(ms, lat, lon);
+        for (const [id, from, to] of [['golden', 6, -0.8], ['dusk', -4, -8], ['dawn', -6, -0.8]]) {
+            const m = nextLight(id, at, day), [a, b] = lightSpan(id, at, m);
+            assert.ok(a < m && m < b, `${id} is within`);
+            assert.ok(Math.abs(alt(a) - from) < 0.05 && Math.abs(alt(b) - to) < 0.05, `${id} ${alt(a)} ${alt(b)}`);
+            assert.ok(b - a > 12 * 60e3 && b - a < 60 * 60e3, `${id} ${(b - a) / 60e3} min`);
+        }
+        assert.equal(lightSpan('noon', at, day), null);
+    }
+    assert.equal(lightSpan('golden', { latDeg: 69.65, lonDeg: 18.96 }, nextLight('golden', { latDeg: 69.65, lonDeg: 18.96 }, Date.UTC(2026, 5, 21))), null, 'a Sun that never sets has no end of it');
+});
+
+test('without weather the button says why', () => {
+    const now = Date.UTC(2026, 11, 28, 12), D = 24 * HOUR;
+    assert.deepEqual([weatherReach(now, now), weatherReach(now + 15 * D, now), weatherReach(now + 16 * D, now), weatherReach(Date.UTC(1940, 0, 1), now), weatherReach(Date.UTC(1939, 11, 31), now)], ['', '', 'ahead', '', 'before']);
+    assert.deepEqual([['ahead', true], ['before', true], ['', true], ['ahead', false]].map(([r, on]) => noWeather(r, on)[0]), ['No forecast yet', 'No record', 'Weather', 'Weather']);
+    assert.ok(hidesSky({ low: 0.9, mid: 0, visM: null }) && hidesSky({ low: 0, mid: 0, visM: 300 }) && !hidesSky({ low: 0.2, mid: 0.3, visM: 9000 }) && !hidesSky(null));
 });

@@ -46,7 +46,7 @@ import { telescopeFov } from './actions.js';
  *   fly?:{latDeg:number, lonDeg:number, distance?:number, durationMs?:number},
  *   earthLock?:boolean, select?:string|null, layers?:Record<string, boolean>, cinema?:boolean,
  *   eclipse?:object|null, track?:'none'|'body'|'stars', telescope?:string, event?:object, chase?:number,
- *   sweep?:{fromMs:number, stepMs:number, count:number, wallMs:number}, untilMs?:number}} TourStep
+ *   eyeM?:number, sweep?:{fromMs:number, stepMs:number, count:number, wallMs:number}, untilMs?:number}} TourStep
  * `holdMs` is the dwell after the moves settle; with `untilMs` (a simulated time) it is the longest
  * wait for the clock to get there, and with `chase` the longest wait for the chase to end.
  * `captionMs` hides the caption after that long (Ambient). `then` applies after the camera arrives.
@@ -219,10 +219,11 @@ export function yearSteps({ observer, place, seasons }) {
             fly: { latDeg: north ? 10 : -10, lonDeg: lon, distance: 3.9 },
             time: { tMs: dawn(marMs), animateMs: 1800, play: false }, holdMs: 3500,
         },
-        { caption: t('March equinox: the Sun stands over the equator, and day and night are equal everywhere.'), sweep: sweep(marMs, junMs, 7000), holdMs: 700 },
-        { caption: t('June solstice: the Sun is over the Tropic of Cancer, and the Arctic has the midnight sun.'), sweep: sweep(junMs, sepMs, 7000), holdMs: 700 },
-        { caption: t('September equinox: the Sun crosses the equator again, heading south.'), sweep: sweep(sepMs, decMs, 7000), holdMs: 700 },
-        { caption: t('December solstice: the Sun is over the Tropic of Capricorn. Now it is the Antarctic’s turn.'), sweep: sweep(decMs, nextMarMs, 7000), holdMs: 900 },
+        // (Each says what happens on the way: the date runs on under it.)
+        { caption: t('From the March equinox, when day and night are equal everywhere, the Sun climbs north.'), sweep: sweep(marMs, junMs, 7000), holdMs: 700 },
+        { caption: t('From the June solstice, with the Sun over the Tropic of Cancer and midnight sun in the Arctic, it turns back south.'), sweep: sweep(junMs, sepMs, 7000), holdMs: 700 },
+        { caption: t('From the September equinox, over the equator once more, it goes on south.'), sweep: sweep(sepMs, decMs, 7000), holdMs: 700 },
+        { caption: t('From the December solstice, with the Sun over the Tropic of Capricorn and midnight sun in the Antarctic, it comes back north.'), sweep: sweep(decMs, nextMarMs, 7000), holdMs: 900 },
     ];
     const hi = Math.round(Math.min(90, noonAlt(lat, north ? OBLIQUITY_DEG : -OBLIQUITY_DEG)));
     const lo = Math.round(noonAlt(lat, north ? -OBLIQUITY_DEG : OBLIQUITY_DEG));
@@ -236,6 +237,8 @@ export function yearSteps({ observer, place, seasons }) {
             : lo > 0 ? t('The same year at noon in {place}: the Sun rides {hi}° high in {hiMonth}, sinks to {lo}° in {loMonth}, and weaves east and west in a figure-eight.', v)
                 : t('The same year at noon in {place}: the Sun rides {hi}° high in {hiMonth}, stays below the horizon in {loMonth}, and weaves east and west in a figure-eight.', v),
         view: 'sky', select: 'sun', track: 'none',
+        // Above the roofs: from the street a house would hide the low half of the year.
+        eyeM: 60,
         // The horizon stays in the frame below the lowest noon Sun.
         look: { azDeg: north ? 180 : 0, altDeg: clamp((hi + Math.max(lo, 0)) / 2 - 10, 12, 50), fovDeg: 84 },
         time: { tMs: noon(marMs), animateMs: 0, play: false },
@@ -437,7 +440,8 @@ export function createTourRunner(deps) {
 
     function placeOf(o) {
         const n = typeof o?.name === 'string' ? o.name.trim() : '';
-        return placeName(n) || t('your location');
+        // ("In Basel", not "in near Basel".)
+        return placeName(n.replace(/^near\s+/i, '')) || t('your location');
     }
 
     async function tonightFor(observer, tMs, signal) {
@@ -563,6 +567,7 @@ export function createTourRunner(deps) {
         // The rig is already heading for the step's mode: the 'event' source keeps main.js's view
         // subscriber from adding a look of its own (actions.viewModeLook).
         if (step.view && store.get().view.mode !== step.view) setView({ mode: step.view }, move ? 'event' : 'tour');
+        if (fin(step.eyeM)) setView({ eyeM: step.eyeM });
         return move;
     }
 

@@ -2,7 +2,7 @@
 // 'Up now' line, the capture scale per card, the exposure pill's status line.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { wrapLines, upNowText, captureScale, POSTCARD_PRESETS } from '../js/ui/postcard.js';
+import { wrapLines, upNowText, streetText, captureScale, POSTCARD_PRESETS } from '../js/ui/postcard.js';
 import { exposeStatusText, EXPOSE_PRESETS } from '../js/ui/expose.js';
 import { EXPOSE_KINDS } from '../js/app/expose.js';
 import { fmtDuration } from '../js/core/format.js';
@@ -46,4 +46,12 @@ test('exposeStatusText: span and frames, daylight gate, the analemma in days', (
     assert.equal(exposeStatusText({ ...base, kind: 'analemma', frames: 900, fromMs: 0, toMs: 41 * 864e5 }, fmt), '42 days · 900 frames');
     assert.equal(exposeStatusText(null, fmt), 'Starting…');
     assert.deepEqual(EXPOSE_PRESETS.map((p) => p.id), [...EXPOSE_KINDS], 'the UI offers every preset the actions accept');
+});
+
+test('streetText: by day and under clouds a street\'s card speaks of its light and weather', () => {
+    const w = (o) => ({ tempC: 8.6, cloud: 0.3, low: 0.1, mid: 0, rainMmH: 0, snowCmH: 0, humidity: 0.7, code: 1, visM: 2e4, kind: 'past', ...o });
+    assert.equal(streetText({ light: 'golden', sunAltDeg: 4, weather: w({}) }), 'The last gold of the day · 9 °C · mostly clear');
+    assert.equal(streetText({ light: 'noon', sunAltDeg: 50, weather: w({ rainMmH: 2, code: 61, cloud: 1, low: 1 }) }), 'Rain is falling · 9 °C');
+    assert.equal(streetText({ light: 'night', sunAltDeg: -40, weather: w({ cloud: 1, low: 1, code: 3, tempC: -0.2 }) }), 'A clouded night · 0 °C · overcast');
+    assert.equal(streetText({ light: 'dusk', sunAltDeg: -4, weather: null }), 'The blue hour');
 });

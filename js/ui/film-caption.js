@@ -69,14 +69,16 @@ const LINES = {
 };
 const FALLING = { storm: N_('A thunderstorm is passing'), rain: N_('Rain is falling'), snow: N_('Snow is falling'), fog: N_('Fog has taken the distance') };
 
+/** What falls (or, for fog, stands) in the air, a key of FALLING, or ''. @param {any} w weather */
+export const falling = (w) => (!w ? '' : isStorm(w.code) ? 'storm' : w.snowCmH > 0.05 ? 'snow' : w.rainMmH > 0.05 ? 'rain' : (w.visM ?? 1e9) < 900 ? 'fog' : '');
+
 /**
  * The arrival's line about the light or the sky: what falls, else the light with up to two worlds easy to see. Pure.
  * @param {{light:string, sunAltDeg:number, weather:any, worlds:string[]}} s worlds: their names, best first
  */
 export function arrivalLine({ light, sunAltDeg, weather, worlds }) {
-    const w = weather;
-    if (w && isStorm(w.code)) return t(FALLING.storm);
-    if (w && (w.snowCmH > 0.05 || w.rainMmH > 0.05 || (w.visM ?? 1e9) < 900)) return t(FALLING[w.snowCmH > 0.05 ? 'snow' : w.rainMmH > 0.05 ? 'rain' : 'fog']);
+    const w = weather, falls = falling(w);
+    if (falls) return t(FALLING[falls]);
     // (A winter noon in the north is no high Sun.)
     if (light === 'noon' && sunAltDeg < 35) return t('Soft daylight');
     const hidden = w && Math.max(w.low, w.mid) > 0.7, some = hidden ? [] : worlds.slice(0, 2);
@@ -118,6 +120,12 @@ export function mountFilmCaption(ctx) {
     }
     const place = () => (store.get().host?.id === 'mars' ? t(store.get().host.name || 'Mars') : ui.placeShort(store.get().observer));
 
+    /** The day, unless it is today there; its year when it is another. */
+    function day(ms, long) {
+        const { y, mo, d } = ui.zoned(ms), n = ui.zoned(Date.now());
+        return !long && y === n.y && mo === n.mo && d === n.d ? '' : ui.fmtDate(ms, { weekday: long ? 'long' : 'short', day: 'numeric', month: long ? 'long' : 'short', year: y !== n.y && 'numeric' });
+    }
+
     function launch() {
         const snap = ui.snap;
         if (!snap || ui.layout === 'text') return;
@@ -132,7 +140,7 @@ export function mountFilmCaption(ctx) {
         const worlds = snap.bodies.filter((b) => b.above && seeNow(b, snap) === 'eye').sort((p, q) => p.mag - q.mag).map((b) => ui.bodySubject(b.id, false));
         const c = store.get().ui.chase;
         const words = c ? c.rising ? t('The Sun is rising here, right now') : t('The Sun is setting here, right now') : arrivalLine({ light: lightNow(snap.tMs, o), sunAltDeg: snap.observer.sunAltDeg, weather: ui.weather, worlds });
-        show('land', place(), `${ui.fmtDate(snap.tMs, { weekday: 'long', day: 'numeric', month: 'long' })} · ${ui.fmtClock(snap.tMs)}`, words,
+        show('land', place(), `${day(snap.tMs, true)} · ${ui.fmtClock(snap.tMs)}`, words,
             // (The interface, with the credit the map asks for, is still away.)
             store.get().status.introPlaying ? (ui.credited ?? String)(t('© OpenStreetMap · Mapterhorn · EOX · Open-Meteo')) : '');
         bus.emit('announce', `${ui.placeLabel(o)}, ${ui.fmtClock(snap.tMs)}. ${words}.`);
@@ -142,7 +150,7 @@ export function mountFilmCaption(ctx) {
         if (!s.ui?.still || !ui.snap || s.ui.trip) { if (kind === 'still' || (kind === 'land' && !s.status.introPlaying)) hide(!s.ui.trip); return; }
         if (kind === 'land') return;
         const w = s.view.mode === 'sky' ? ui.weather : null;
-        show('still', place(), [ui.fmtClock(ui.snap.tMs), w && weatherText(w, true)].filter(Boolean).join(' · '), '');
+        show('still', place(), [day(ui.snap.tMs, false), ui.fmtClock(ui.snap.tMs), w && weatherText(w, true)].filter(Boolean).join(' · '), '');
     }
 
     const offs = [

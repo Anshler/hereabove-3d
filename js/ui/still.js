@@ -33,7 +33,7 @@ export function stillWait(st, { panelOpen, layout }) {
  */
 export function mountStill(root, ctx) {
     const { store, ui } = ctx;
-    let timer = 0, still = false, held = 0, over = null, x = -1, y = -1, until = 0;
+    let timer = 0, still = false, held = 0, over = null, x = -1, y = -1, until = 0, tabbed = false;
     const set = (v) => {
         if (v === still) return;
         still = v;
@@ -41,10 +41,10 @@ export function mountStill(root, ctx) {
         document.body.classList.toggle('is-still', v);
         store.set({ ui: { ...store.get().ui, still: v } }, 'still');
     };
-    /** Somebody is busy with the interface. (A mouse leaves its focus behind: only the keyboard's counts, and a field.) */
+    /** Somebody is busy with the interface. (A mouse leaves its focus behind, and the next key would make it look like the keyboard's: only who came by Tab counts, and a field.) */
     function busy() {
         const a = document.activeElement;
-        if (a && a !== document.body && a.matches?.(':focus-visible, input:not([type=checkbox]), select, textarea') && a.id !== 'scene') return true;
+        if (a && a !== document.body && a.id !== 'scene' && a.matches?.(`${tabbed ? ':focus-visible, ' : ''}input:not([type=checkbox], [type=radio], [type=range]), select, textarea`)) return true;
         if (held || ui.scrubbing || performance.now() < until) return true;
         if (!store.get().ui.trip && over?.getClientRects?.().length && over.closest('.panel, .sheet, .timebar, .viewbar, .lift, .tip, .toasts, .popover')) return true;
         return !!root.querySelector('.popover:not([hidden]), .modal-layer.is-open, [role=dialog][aria-modal=true]:not([hidden] *, [hidden])');
@@ -65,8 +65,8 @@ export function mountStill(root, ctx) {
     };
     const opts = { capture: true, passive: true };
     const offs = [
-        on(window, 'pointermove', move, opts), on(window, 'wheel', wake, opts), on(window, 'keydown', wake, opts), on(window, 'keyup', wake, opts), on(window, 'focusin', wake, opts),
-        on(window, 'pointerdown', (e) => { if (still) ui.wokeAt = performance.now(); if (document.querySelector('.popover:not([hidden])')) ui.shutAt = performance.now(); held += 1; over = e.pointerType === 'touch' ? null : e.target; x = e.clientX; y = e.clientY; wake(); }, opts),
+        on(window, 'pointermove', move, opts), on(window, 'wheel', wake, opts), on(window, 'keydown', (e) => { if (e.key === 'Tab') tabbed = true; wake(); }, opts), on(window, 'keyup', wake, opts), on(window, 'focusin', wake, opts),
+        on(window, 'pointerdown', (e) => { tabbed = false; if (still) ui.wokeAt = performance.now(); if (document.querySelector('.popover:not([hidden])')) ui.shutAt = performance.now(); held += 1; over = e.pointerType === 'touch' ? null : e.target; x = e.clientX; y = e.clientY; wake(); }, opts),
         ...['pointerup', 'pointercancel'].map((k) => on(window, k, (e) => { held = Math.max(0, held - 1); if (e.pointerType === 'touch') over = null; wake(); }, opts)),
         on(window, 'blur', () => { held = 0; }), on(document.documentElement, 'pointerleave', () => { over = null; }),
         store.subscribe((s) => `${s.view?.mode}|${s.display?.fade}|${s.status?.phase}|${s.status?.introPlaying}|${s.status?.webgl}|${!!s.ui?.tour}|${s.ui?.cinema}|${s.ui?.sheet}|${s.ui?.palette}|${s.ui?.help}|${s.ui?.trip}`, arm),

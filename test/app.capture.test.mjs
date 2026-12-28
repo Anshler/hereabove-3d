@@ -2,7 +2,7 @@
 // js/app/expose.js (long-exposure presets) and loop.redraw (the capture's one-off draw).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { projectAnchor, projectLabels, labelText, createCapture, MAP_CREDIT } from '../js/app/capture.js';
+import { projectAnchor, projectLabels, labelText, createCapture, creditLines, MAP_CREDIT } from '../js/app/capture.js';
 import {
     photoLayers, trailsLook, meanNoonMs, analemmaPlan, nextDarkMs, EXPOSE_HIDDEN_LAYERS, ANALEMMA_DAYS, DARK_SUN_DEG,
 } from '../js/app/expose.js';
@@ -164,7 +164,7 @@ test('loop.redraw draws one frame now: module updates, label-feed sync, render',
 
 test('pictures of the real surroundings carry the map credit, others do not', () => {
     const drawn = [];
-    const ctx = { save() {}, restore() {}, drawImage() {}, fillText(s) { drawn.push(s); } };
+    const ctx = { save() {}, restore() {}, drawImage() {}, fillText(s) { drawn.push(s); }, measureText: (s) => ({ width: 11 * s.length }) };
     const doc = { createElement: () => { const c = { width: 0, height: 0, getContext: () => ctx }; ctx.canvas = c; return c; } };
     const rc = { capture(w, h, scale, draw, read) { draw(); read({ width: w, height: h }, { camera: null, scale }); } };
     const shoot = (credit) => {
@@ -177,4 +177,8 @@ test('pictures of the real surroundings carry the map credit, others do not', ()
     assert.match(MAP_CREDIT, /© OpenStreetMap contributors/);
     assert.deepEqual(shoot(() => ''), []);
     assert.deepEqual(shoot(undefined), []);
+    // On a narrow card it takes a second line, and no name is cut.
+    const all = `${MAP_CREDIT} · Google · Microsoft · Weather: Open-Meteo`, lines = creditLines(all, 700, (s) => 11 * s.length);
+    assert.ok(lines.length === 2 && lines.every((l) => 11 * l.length <= 700));
+    assert.equal(lines.join(' · '), all);
 });
