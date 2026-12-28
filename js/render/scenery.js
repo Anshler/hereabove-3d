@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import { SUN_INTENSITY } from './bodies.js';
 import { SECTORS, DETAIL, HILLS, GROUND_N, WALLS_N, SOAK_N, STREET_EYE, MAX_LAT } from '../geo/scenery.js';
+import { LOW_EYE } from '../geo/ground-lod.js';
 import { createSunShadow, SUN_TAPS } from './sunshadow.js';
 import { createIrradiance } from './irradiance.js';
 import { AirPass } from './air.js';
@@ -569,7 +570,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         }
         return {
             key: of, partial, site, at: site.at, home: site.home, open: site.open, tier: site.tier, made, maps: mapsOf(site), caster: b ? whole(buildings[0]) : null, parts: parts.map((q) => q.prepare(site)),
-            terrain, near, buildings, upper, close, tGroups: tr.groups, bGroups: b?.groups ?? null, bRest: b?.rest ?? null, bReach: b?.reach ?? null,
+            terrain, near, buildings, upper, close, tGroups: tr.groups, tStreet: tr.street, bGroups: b?.groups ?? null, bRest: b?.rest ?? null, bReach: b?.reach ?? null,
             counts: site.counts, groundM: site.groundM, peak: tr.peak, hillTop: hillTops(tr.hills), sight: site.near.sight, waterM: site.waterM, shut: site.near.shut, shore: site.shore, coast: site.coast, maxEyeM: site.maxEyeM, lamps: site.lamps,
             look: Number.isFinite(site.stand[2]) ? { lat: site.lat, lon: site.lon, azDeg: site.stand[2], side: site.stand[3] } : null, hills: terrainLine, line: skyline,
             is: {
@@ -1193,13 +1194,14 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             count = Math.min(SECTORS, l + r + 1);
             first = count === SECTORS ? 0 : (c - l + SECTORS) % SECTORS;
         }
-        const head = Math.min(count, SECTORS - first);
-        setRun(place.terrain[0], place.tGroups, first, head);
-        setRun(place.terrain[1], place.tGroups, 0, count - head);
+        // (The coarser ground is coarser only where an eye at street level, in the middle of the place, cannot tell.)
+        const head = Math.min(count, SECTORS - first), ground = eyeM <= LOW_EYE && !moved() ? place.tStreet : place.tGroups;
+        setRun(place.terrain[0], ground, first, head);
+        setRun(place.terrain[1], ground, 0, count - head);
         for (let s = 0; s < SECTORS; s++) {
-            const m = place.near[s], [a, len] = place.tGroups[s];
+            const m = place.near[s], [a, len, half = Math.floor(len * NEAR_RINGS / 3) * 3] = ground[s];
             m.visible = rc.covered && (s - first + SECTORS) % SECTORS < count;
-            m.geometry.setDrawRange(a, Math.floor(len * NEAR_RINGS / 3) * 3);
+            m.geometry.setDrawRange(a, half);
         }
         if (!place.bGroups) return;
         setRun(place.buildings[0], place.bGroups, first, head);

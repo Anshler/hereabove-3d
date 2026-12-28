@@ -13,9 +13,10 @@ const END = /* glsl */`
 }
 `;
 const SNOW = 'vec3(0.70, 0.74, 0.80)', GONE = 'vec4(2.0, 2.0, 2.0, 1.0)';
-/** Thrown light without its looks round, and (up to the medium tier) no look over the roofs: leaves lie many deep. */
+/** Thrown light without its looks round, and (up to the medium tier) no look over the roofs, and grass shaded tuft by tuft: leaves lie many deep. */
 const OPEN = `#if SHADOW_STEPS <= 16
 #define OPEN_SKY 0.5
+#define TUFT_SHADE
 #endif
 #define LEAFY`;
 /** One wind for trunks, branches, leaves and grass: gusts travel over the land, and a strong one lays everything over and holds it there. */
@@ -52,7 +53,7 @@ varying vec2 vUv;
 varying vec3 vNrm, vDark, vLight, vBark;
 varying vec4 vIn;          // Sun and sky that reach it inside the crown, gloss, snow
 varying float vThin;       // how much light goes through it
-varying float vLace;       // the share of its leaves not out yet, or gone
+varying float vLace;       // the share of its leaves not out yet, or gone; under 0: grass, whose shadows its corners have looked up
 centroid varying vec4 vRound;     // the light from all sides; what of the Sun's comes over the hills and past the clouds
 centroid varying float vOpen;     // how open the low sky is that gilds it
 ${WIND_CHUNK}
@@ -124,6 +125,9 @@ void main() {
         vIn.xy = vec2(1.0);
     }
     vLace = kind == 1.0 && S.x > 0.1 ? 0.62 * (1.0 - S.x) : 0.0;
+#ifdef TUFT_SHADE
+    if (kind > 2.5) vLace = -1.0;
+#endif
     // Under snow what is left of the green is dark and cold.
     if (kind < 2.5) { float cold = 0.55 * snow; vDark = mix(vDark, vec3(dot(vDark, vec3(0.4))) * vec3(0.80, 1.0, 1.02), cold); vLight = mix(vLight, vec3(dot(vLight, vec3(0.34))) * vec3(0.80, 1.0, 1.02), cold); }
     vBark = who == FLOWER ? rnd < 0.45 ? vec3(0.50, 0.50, 0.47) : rnd < 0.7 ? vec3(0.55, 0.37, 0.05) : rnd < 0.87 ? vec3(0.27, 0.16, 0.48) : vec3(0.50, 0.11, 0.18) : uBarkC[who];
@@ -136,6 +140,10 @@ void main() {
         // (A whole tree's four corners all look away from its middle. These, no unit vectors, make what lies between them come nearest to its own light.)
         if (kind == 2.0) n = X * c.x * 1.5 + vec3(to.xy * 0.55, min(c.y * 1.8 - 0.9 + to.z * 0.55, 1.0));
         vRound = vec4(indirect(vP, n) * vIn.y, vIn.x > 0.03 ? sunOver(vP) : 0.0);
+        // (A tuft is smaller than most shadows, and many stand one behind the other: looked up by its four corners and not by every pixel, a meadow costs a slow chip a third less.)
+#ifdef TUFT_SHADE
+        if (kind > 2.5 && vRound.w > 0.0) vRound.w *= castShade(vP, n);
+#endif
     }
 #endif
     gl_Position = size > 0.0 ? sceneryClip(vP) : ${GONE};
@@ -174,7 +182,7 @@ ${VIEW_CHUNK}
     float wood = smoothstep(0.35, 0.65, t.b), snow = vIn.w * smoothstep(0.02, 0.5, n0.z + 0.55 * (t.r - 0.45) + 0.25 * bend.x);
     vec3 albedo = mix(mix(vDark, vLight, clamp(t.r * 1.5 - 0.22, 0.0, 1.0)) * (0.86 + 0.28 * t.g), vBark * (0.45 + 1.1 * t.r), wood);
     if (uFrost.x > 0.0) { albedo = mix(albedo, dot(albedo, vec3(0.33)) * vec3(0.70, 0.96, 1.12), 0.85 * uFrost.x); snow = max(snow, uFrost.x * mix(0.30, 0.92, wood) * smoothstep(-0.9, 0.3, n0.z + bend.y)); }      // (hoarfrost: every twig a white bone)
-    float sun = vRound.w > 0.0 && dot(n0, uKeyDir) > 0.0 ? vRound.w * castShade(vP, n0) : 0.0;
+    float sun = vRound.w > 0.0 && dot(n0, uKeyDir) > 0.0 ? vLace < 0.0 ? vRound.w : vRound.w * castShade(vP, n0) : 0.0;
     snow = max(snow, uHoar.x * hoarLeft(sun) * (vIn.y > 0.99 ? 0.62 : 0.30) * (0.5 + t.r));      // (white frost: most on the grass)
     albedo = mix(albedo, ${SNOW}, snow);
     if (uOver > 0.0) albedo = mix(albedo, vec3(dot(albedo, vec3(0.28, 0.64, 0.08))) * vec3(0.98, 1.0, 0.86), 0.34 * uOver);     // (greens go quiet under a deck)

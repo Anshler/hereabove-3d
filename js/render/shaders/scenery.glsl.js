@@ -478,7 +478,7 @@ ${SHADE_CHUNK}
  * clouds' shade, and many lie one behind the other in a pixel. Their corners look those up (indirect, sunOver), their pixels only what is near (castShade).
  * What a corner works out reaches the pixels as `centroid varying`: a sample at the edge of a twig thinner than a pixel would else carry it on far past the
  * corners, to black and white dots. The low Sun's gold is too sharp for a corner (on a far tree it would lie on both sides or on none): the pixels add it (gild).
- * (No pixel here to turn the looks by, and no other level of a texture. `own`: the uniforms the shader names for its shadow pass, which has none of this.)
+ * (No pixel here to turn the looks by, nor a new turn with every frame, or whole tufts would flicker; and no other level of a texture. `own`: the uniforms the shader names for its shadow pass, which has none of this.)
  */
 export const litVert = (own) => /* glsl */`
 #ifdef CAST
@@ -487,7 +487,7 @@ varying vec3 vP;
 ${PROJECT_CHUNK}
 #else
 #define GILD_LATER
-${FRAG_HEAD.replace(/gl_FragCoord\.(xy|yx)/g, 'vec2(0.0)').replace('a * 0.12, 0.3)', 'a * 0.12)')}
+${FRAG_HEAD.replace('fract(ign(gl_FragCoord.xy) + uSeed), ct', '0.37, ct').replace(/gl_FragCoord\.(xy|yx)/g, 'vec2(0.0)').replace('a * 0.12, 0.3)', 'a * 0.12)')}
 ${PROJECT_CHUNK.replace(/^uniform (vec3 (uEast|uNorth|uUp)|vec4 uEye);.*\n/gm, '')}
 #endif
 `;

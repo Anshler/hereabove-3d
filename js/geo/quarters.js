@@ -227,8 +227,9 @@ function hills(X, Y, m, k) {
  * Gives every house (its height known) its quarter's style (`b.st`) and the key its street is in (`b.key`: neighbours choose alike), and takes rows of houses the
  * map has drawn as one apart: where people build wall to wall in narrow plots, a front a hundred metres long is twenty fronts. The outline stays the map's.
  * @param {object} map scenery.js's, heights guessed @param {object} st regionOf's @param {Function} fill scenery.js fillRings @param {Function} boxOf geo/town.js
+ * @param {number} [within] houses whose middle is farther off (m) are not drawn: they count for their neighbours' quarter and get none themselves
  */
-export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE) {
+export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE, within = Infinity) {
     const holy = holyOf(map), styles = stylesOf(st, lat, lon), of = map.buildings, { cell, u: U, v: V } = gridOf(w, PLOTS, PLOT), use = new Uint8Array(PLOTS * PLOTS), out = [];
     for (const r of map.uses ?? []) fill(r, PLOTS, cell, (i) => { use[i] = r.use; }, U, V);
     // (Two empty cells all round.)
@@ -248,6 +249,7 @@ export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE) {
     // A window about the house itself, as wide as three cells: how much of each it covers.
     const part = (v, to) => { const i = Math.floor(v - 1.5), f = v - 1.5 - i; to[0] = 1 - f; to[3] = f; return i; }, P = [0, 1, 1, 0], Q = [0, 1, 1, 0], s = new Float64Array(K);
     for (const b of of) {
+        if (Math.abs(b.ax) > within || Math.abs(b.ay) > within) { out.push(b); continue; }
         const X = w.X(b.ax), Y = w.Y(b.ay), I = part(X / CELL, P) - i0, J = part(Y / CELL, Q) - j0, i = Math.floor(b.ax / cell + U), j = Math.floor(b.ay / cell + V);
         s.fill(0);
         for (let e = 0; e < 4; e++) for (let a = 0, o = K * ((J + e) * n + I); a < 4; a++, o += K) for (let q = 0, k = P[a] * Q[e]; q < K; q++) s[q] += cells[o + q] * k;

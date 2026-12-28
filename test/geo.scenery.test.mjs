@@ -266,10 +266,10 @@ test('terrain: every vertex is finite, the mesh is seen from above, and hills ri
         tier: 'low',
         dem(t) { for (let i = 0; i < 64; i++) t.data[i] = 100 + (t.x >= 2 ** t.z / 2 && i % 8 > 3 ? 600 : 0); },
     });
-    const { pos, index, groups, A, K } = s.terrain;
+    const { pos, index, groups, street, A, K } = s.terrain;
     assert.ok(pos.every(Number.isFinite));
     assert.equal(pos.length, A * K * 3);
-    assert.equal(groups.reduce((a, [, n]) => a + n, 0), index.length);
+    assert.equal([...street, ...groups].reduce((a, [, n]) => a + n, 0), index.length);
     for (let i = 3 * A * 8; i < index.length; i += 997 * 3) {
         const [p, q, r] = [index[i], index[i + 1], index[i + 2]].map((v) => [pos[3 * v], pos[3 * v + 1]]);
         assert.ok((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) >= 0, 'counter-clockwise from above');

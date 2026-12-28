@@ -25,6 +25,7 @@ import { dipDeg } from './horizon.js';
 import { NOWHERE, anchorOf, cellKey, column, gridOf, hash as lots } from './anchor.js';
 import { openGround } from './open-ground.js';
 import { sunkOf, sunkSheet, buildEdges } from './sunk.js';
+import { streetMesh } from './ground-lod.js';
 
 const DEG = Math.PI / 180;
 const TAU = 2 * Math.PI;
@@ -53,7 +54,7 @@ const SB_ROAD = { motorway: 'motorway', trunk: 'trunk', primary: 'primary', seco
 export const DETAIL = Object.freeze({
     low: Object.freeze({ vec: 2, dem: 2, found: 500, radius: 900, az: 384, grow: 1.04, raster: 512 }),
     medium: Object.freeze({ vec: 2, dem: 3, found: 750, radius: 1300, az: 576, grow: 1.024, raster: 1024 }),
-    high: Object.freeze({ vec: 3, dem: 3, found: 1400, radius: 2200, az: 864, grow: 1.016, raster: 1024 }),
+    high: Object.freeze({ vec: 3, dem: 3, found: 1400, radius: 2200, az: 896, grow: 1.016, raster: 1024 }),
     max: Object.freeze({ vec: 3, dem: 3, found: 1600, radius: 2400, az: 1152, grow: 1.012, raster: 2048 }),
 });
 /** So far (m) one walks before it is judged anew whether waves come to a shore (geo/surf.js). */
@@ -1027,7 +1028,7 @@ function terrainRings(grow, shore) {
 
 /**
  * The terrain as a polar mesh around the viewer, curved with the Earth: `pos`, `normal` (Int8 xyz),
- * `tone` (satellite rgb; 255: open water, else 0…100: how much of a town it is), `groups` per azimuth sector with the nearest rings first. `shore`: geo/surf.js coastOf, or null.
+ * `tone` (satellite rgb; 255: open water, else 0…100: how much of a town it is), `groups` per azimuth sector with the nearest rings first, `street` the same of the coarser mesh for an eye at street level (geo/ground-lod.js; its triangles come first in `index`). `shore`: geo/surf.js coastOf, or null.
  */
 function terrainMesh(elev, colour, z0, detail, soil, shore) {
     const A = detail.az, radii = terrainRings(detail.grow, shore), K = radii.length;
@@ -1048,8 +1049,9 @@ function terrainMesh(elev, colour, z0, detail, soil, shore) {
             tone[4 * i + 3] = flat && c[2] > c[0] * 1.15 && c[0] + c[1] + c[2] < 230 ? 255 : r < 2400 ? 100 * soil.town(e, n) : 0;
         }
     }
-    const index = new Uint32Array((K - 1) * A * 6), groups = [];
-    let o = 0;
+    const { index: few, groups: street } = streetMesh({ pos, normal, tone, A, K }, SECTORS), index = new Uint32Array(few.length + (K - 1) * A * 6), groups = [];
+    index.set(few);
+    let o = few.length;
     for (let g = 0; g < SECTORS; g++) {
         const start = o;
         for (let k = 0; k < K - 1; k++) {
@@ -1063,7 +1065,7 @@ function terrainMesh(elev, colour, z0, detail, soil, shore) {
     }
     let peak = 0;
     for (let i = 2; i < pos.length; i += 3) if (pos[i] > peak) peak = pos[i];
-    return { pos, normal, tone, index, groups, A, K, peak, hills: hillMap({ pos, normal, A, K }, radii) };
+    return { pos, normal, tone, index, groups, street, A, K, peak, hills: hillMap({ pos, normal, A, K }, radii) };
 }
 
 /** The hill map's size: azimuths, distances (hillV), directions looked in. */
@@ -1447,7 +1449,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
 
     const measured = measure(map.buildings, tall, (e, n) => placeAt(frame, e, n), (b) => b.h === NO_HEIGHT && !(b.min > 0));
     guessHeights(map.buildings, w);
-    giveQuarters(map, st, home.lat, home.lon, fillRings, boxOf, w);
+    giveQuarters(map, st, home.lat, home.lon, fillRings, boxOf, w, detail.radius + 250);
     let tallest = 0;
     map.buildings = map.buildings.filter((b) => {
         const r = b.rings[0], m = r.length / 2;
