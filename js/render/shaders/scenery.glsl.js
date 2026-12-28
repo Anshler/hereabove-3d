@@ -901,9 +901,9 @@ float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt, inout vec3 b
     } else if (skin == 11 || skin == 16) {
         float open = 0.0;
         if (skin == 11) {                              // limewash that comes off, and the bricks under it
-            float m = 0.62 * grain(p + seed * 7.0, px, 0.75) + 0.38 * grain(p, px, 3.4) + 0.13 * exp(-p.y * 0.9);
-            open = smoothstep(0.605, 0.625 + px, m);
-            c *= 1.0 - 0.22 * smoothstep(0.55, 0.61, m) * (1.0 - open);
+            float m = 0.48 * grain(p + seed * 7.0, px, 0.9) + 0.30 * grain(p, px, 3.7) + 0.22 * grain(p.yx, px, 11.0) + 0.16 * exp(-p.y * 0.8);
+            open = smoothstep(0.615, 0.632 + px, m);
+            c *= 1.0 - 0.16 * smoothstep(0.53, 0.61, m) * (1.0 - open);
             c *= 0.90 + 0.20 * grain(p + 11.0, px, 0.31);
         } else {                                       // a frame of concrete filled in with bricks
             vec2 e = (0.5 - abs(fract(cell) - 0.5)) * room.xy;
@@ -911,14 +911,14 @@ float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt, inout vec3 b
             base = mix(vec3(0.255, 0.245, 0.225), base, open);
         }
         s = skin == 11 ? vec4(0.25, 0.083, 0.011, 0.30) : vec4(0.34, 0.20, 0.016, 0.30);
-        if (skin == 11) base = mix(base, vec3(0.30, 0.155, 0.105), open * 0.85);
+        if (skin == 11) base = mix(base, mix(base * 0.55, vec3(0.27, 0.165, 0.120), 0.6), open);
         show = open;
     } else if (skin == 12) { s = vec4(2.4, 0.115, 0.004, 0.17); bond = 0.37; }      // the grain of the boards it was cast in
     else if (skin == 13) {                             // glazed tiles, two by two a flower
         s = vec4(0.15, 0.15, 0.004, 0.06); bond = 0.0;
         vec2 f = abs(fract(p / 0.30) - 0.5);
         float d = length(f), ink = max(1.0 - smoothstep(0.035, 0.045 + px * 3.0, abs(d - 0.33)), 1.0 - smoothstep(0.13, 0.15 + px * 3.0, abs(f.x - f.y) + 0.45 * d));
-        base = mix(base, seed < 90.0 ? vec3(0.075, 0.15, 0.33) : seed < 170.0 ? vec3(0.10, 0.23, 0.17) : vec3(0.36, 0.22, 0.07), mix(0.30, ink * 0.8, 1.0 - smoothstep(0.03, 0.12, px)));
+        base = mix(base, seed < 90.0 ? vec3(0.075, 0.15, 0.33) : seed < 170.0 ? vec3(0.10, 0.23, 0.17) : vec3(0.36, 0.22, 0.07), mix(0.20, ink * 0.7, 1.0 - smoothstep(0.015, 0.055, px)));
     } else if (skin == 14) {                           // sheets that rust from their edges down
         float a = p.x * 39.27, k = 1.0 - smoothstep(0.025, 0.07, px), m = 0.55 * grain(vec2(p.x * 1.7, p.y * 0.45) + seed, px, 1.0) + 0.45 * grain(p, px, 4.3) + 0.16 * (1.0 - fract(p.y / 2.2));
         tilt = vec2(cos(a) * 0.40 * k, 0.0);
@@ -1007,7 +1007,7 @@ ${VIEW_CHUNK}
         if (bits > 0) {                                // bitumen in lanes, clay pavers, sedum, whitewash, earth
             float a = grain(at, rx, 0.5), b = grain(at, rx, 3.0);
             wall = bits == 1 ? vec3(0.115, 0.120, 0.125) * (0.7 + 0.35 * a + 0.25 * b) : bits == 2 ? vec3(0.40, 0.215, 0.145) * (0.7 + 0.5 * a) : bits == 3 ? mix(vec3(0.095, 0.135, 0.050), vec3(0.20, 0.13, 0.065), smoothstep(0.45, 0.7, a)) * (0.55 + 0.9 * b)
-                : bits == 4 ? vec3(0.62, 0.61, 0.57) * (0.82 + 0.25 * a) : vec3(0.33, 0.245, 0.165) * (0.72 + 0.5 * a);
+                : bits == 4 ? vec3(0.40, 0.395, 0.37) * (0.80 + 0.30 * a) : vec3(0.33, 0.245, 0.165) * (0.72 + 0.5 * a);
             vec2 g = bits == 1 ? vec2(1.0, 8.0) : vec2(0.33), f = abs(fract(at / g) - 0.5) * g;
             if (bits < 3) wall *= 1.0 - (bits == 1 ? 0.30 : 0.22) * smoothstep(-0.012 - rx, 0.0, max(f.x - 0.5 * g.x + 0.012, f.y - 0.5 * g.y + 0.012)) * (1.0 - smoothstep(0.03, 0.4 * g.x, rx));
         }

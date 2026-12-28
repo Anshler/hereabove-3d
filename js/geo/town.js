@@ -57,30 +57,24 @@ const BASE = {
     roofed: 0, pave: [0.6, 0.6, 0.18, 0], hedges: 0.15, pots: 0.12, bikes: 0.1, bench: 'wood', tactile: false,
 };
 const REGIONS = {
-    japan: { hedges: 0.3, pots: 0.4, bikes: 0.8, tactile: true, pave: [0.3, 0.3, 0.12, 0], pitched: 0.8, houseH: 10.5, houseA: 210, kinds: 'gghhs', deg: 25, eave: 0.55, lane: 2.6, left: true, poles: 'jp', signs: 0.8, blades: 0.55, fences: 0.8, tank: 'panel', awnings: 0.25, balcony: 0.85, vending: true, dash: [5, 5],
-        cover: [[tiles, rgb('48525f 3d4650 56616c 4a5560')], [tiles, rgb('6b4a3a 5d4438')], [tiles, rgb('3f5a55')], [seam, rgb('4a5058 6a4238 39404a')], [slate, rgb('50545a 5e5a56 474c52')]],
-        houses: rgb('ebe6db d9cfbd c9bca6 f1ede5 a9a5a0 8f8172 bcc2c4 d8c8b0'), houseSkin: [4, 0, 4, 0, 5], mids: rgb('e6e2d8 d8d2c4 cfc6b6 b9a68f 8f7a66 b3a8a4 c9cdd0 eeeae2 86888c a5826a'), midSkin: [1, 1, 0, 3, 1], faces: [2, 2, 3, 6, 2] },
-    korea: { tactile: true, pots: 0.25, bikes: 0.25, pave: [0.4, 0.2, 0.26, 0.5], pitched: 0.35, houseH: 11, cover: [[tiles, rgb('4b5560 3f5f5a')], [seam, rgb('5b7280 7a4a40')]], houses: rgb('b5694c a86048 d8d0c0 c7a088'), houseSkin: [2, 2, 0], mids: rgb('dcdad4 cfcac0 b9684e a9a6a0'), midSkin: [0, 2, 3], poles: 'jp', signs: 0.8, blades: 0.5, fences: 0.6, tank: 'drum', lane: 3 },
-    china: { tactile: true, bikes: 0.5, pitched: 0.4, cover: [[tiles, rgb('5a5f63 6e6a66')]], mids: rgb('d8d2c6 c9c2b5 b8aea0 e4ded2 bfa58d'), signs: 0.5, blades: 0.2, tank: 'steel' },
+    japan: { hedges: 0.3, pots: 0.4, bikes: 0.8, tactile: true, pave: [0.3, 0.3, 0.12, 0], pitched: 0.8, houseH: 10.5, houseA: 210, kinds: 'gghhs', deg: 25, eave: 0.55, lane: 2.6, left: true, poles: 'jp', signs: 0.8, blades: 0.55, fences: 0.8, tank: 'panel', awnings: 0.25, balcony: 0.85, vending: true, dash: [5, 5], faces: [2, 2, 3, 6, 2] },
+    korea: { tactile: true, pots: 0.25, bikes: 0.25, pave: [0.4, 0.2, 0.26, 0.5], pitched: 0.35, houseH: 11, cover: [[tiles, rgb('4b5560 3f5f5a')], [seam, rgb('5b7280 7a4a40')]], poles: 'jp', signs: 0.8, blades: 0.5, fences: 0.6, tank: 'drum', lane: 3 },
+    china: { tactile: true, bikes: 0.5, pitched: 0.4, cover: [[tiles, rgb('5a5f63 6e6a66')]], signs: 0.5, blades: 0.2, tank: 'steel' },
     seasia: { pots: 0.6, bikes: 0.35, pave: [0.3, 0.3, 0.24, 0], pitched: 0.45, houseH: 7, houseA: 160, kinds: 'gs', deg: 20, eave: 0.6, cover: [[tiles, rgb('a4553a 98503a b5674a')], [seam, rgb('5f7f93 8a4a40 7f8a8c 5a7a66')]], houses: rgb('ecd79a e6c772 d9dfc8 cfe0df f0ebdc e7b98f c9d6b4 f2ede0'), houseSkin: [0],
         mids: rgb('ecd9a4 e6cb84 d9dfc8 cfdedd f0ebdc e3bb96 c9d3b8 f2ede0'), midSkin: [0, 0, 0, 1], faces: [2, 2, 2, 3, 6], poles: 'jp', signs: 0.7, blades: 0.25, fences: 0.5, tank: 'steel', awnings: 0.7, balcony: 1, lane: 2.8 },
-    southasia: { pots: 0.3, pave: [0.3, 0.3, 0.26, 0.5], mids: rgb('e6d2ae d9c0a0 e8e0cf cfd8d2 d29a7c'), poles: 'jp', tank: 'drum', awnings: 0.6, left: true, balcony: 0.8 },
-    mediterranean: { roofed: 0.75, pots: 0.45, pave: [0.22, 0.15, 0.30, 0.5], pitched: 0.75, houseH: 11, houseA: 320, kinds: 'ghh', deg: 20, eave: 0.4, cover: [[tiles, rgb('b0714e a4623f bd8460 9c5c42')]], houses: rgb('ead9b8 e4c79a dfb58a efe3cc e8d3a8 f2ead9'), houseSkin: [0, 0, 6],
-        mids: rgb('ead9b8 e4c79a d9ab80 efe3cc d8b590 e8d3a8'), midSkin: [0, 0, 6], faces: [5, 5, 2, 5], lamp: 'lantern', awnings: 0.6, chimneys: 0.3, fences: 0.35 },
-    france: { roofed: 0.6, hedges: 0.3, pots: 0.2, bikes: 0.2, pave: [0.26, 0.16, 0.22, 0.5], pitched: 0.85, deg: 38, cover: [[slate, rgb('5b6470 4f5863')], [tiles, rgb('8d5642 7f4c3b')]], houses: rgb('e6dcc6 d9cdb4 cbb795 efe8da'), houseSkin: [0, 6, 0], mids: rgb('e2d8c3 dccfb6 d6c8ac e6ddcb cdbf9f'), midSkin: [6, 6, 0],
-        faces: [5, 5, 5, 5, 2], mansard: 0.85, lamp: 'lantern', awnings: 0.55, chimneys: 0.9, fences: 0.3 },
-    britain: { roofed: 0.3, hedges: 0.6, pave: [0.9, 0.6, 0.20, 0.5], pitched: 0.95, houseH: 11, houseA: 260, kinds: 'ggh', deg: 38, eave: 0.3, cover: [[slate, rgb('5a5f69 6a6460')], [tiles, rgb('8a5240')]], houses: rgb('a5714f 9a6448 b79068 e6e0d2'), houseSkin: [2, 2, 2, 0], mids: rgb('a58a68 a3694e b79d78 c9b897 d8d0c0'), midSkin: [2, 2, 6, 3],
-        faces: [5, 5, 3, 6], mansard: 0.25, lamp: 'lantern', chimneys: 0.95, left: true, fences: 0.5 },
-    alps: { roofed: 1, pots: 0.35, pave: [0.24, 0.16, 0.24, 0.5], pitched: 1, houseH: 15, houseA: 480, kinds: 'g', deg: 22, eave: 1.15, cover: [[slate, rgb('6b6a68 77706a 5b5c5f')], [tiles, rgb('7c5344 6b4a3e')]], houses: rgb('8a6242 6f4c33 e9e3d6 a27a52 f0eae0 7c573a'), houseSkin: [4, 4, 0], mids: rgb('e9e3d6 d9cbb2 a27a52'), midSkin: [0, 4], faces: [2, 5], chimneys: 0.8, balcony: 1, fences: 0.2 },
+    southasia: { pots: 0.3, pave: [0.3, 0.3, 0.26, 0.5], poles: 'jp', tank: 'drum', awnings: 0.6, left: true, balcony: 0.8 },
+    mediterranean: { roofed: 0.75, pots: 0.45, pave: [0.22, 0.15, 0.30, 0.5], pitched: 0.75, houseH: 11, houseA: 320, kinds: 'ghh', deg: 20, eave: 0.4, cover: [[tiles, rgb('b0714e a4623f bd8460 9c5c42')]], faces: [5, 5, 2, 5], lamp: 'lantern', awnings: 0.6, chimneys: 0.3, fences: 0.35 },
+    france: { roofed: 0.6, hedges: 0.3, pots: 0.2, bikes: 0.2, pave: [0.26, 0.16, 0.22, 0.5], pitched: 0.85, deg: 38, cover: [[slate, rgb('5b6470 4f5863')], [tiles, rgb('8d5642 7f4c3b')]], houses: rgb('e6dcc6 d9cdb4 cbb795 efe8da'), houseSkin: [0, 6, 0], faces: [5, 5, 5, 5, 2], mansard: 0.85, lamp: 'lantern', awnings: 0.55, chimneys: 0.9, fences: 0.3 },
+    britain: { roofed: 0.3, hedges: 0.6, pave: [0.9, 0.6, 0.20, 0.5], pitched: 0.95, houseH: 11, houseA: 260, kinds: 'ggh', deg: 38, eave: 0.3, cover: [[slate, rgb('5a5f69 6a6460')], [tiles, rgb('8a5240')]], faces: [5, 5, 3, 6], mansard: 0.25, lamp: 'lantern', chimneys: 0.95, left: true, fences: 0.5 },
+    alps: { roofed: 1, pots: 0.35, pave: [0.24, 0.16, 0.24, 0.5], pitched: 1, houseH: 15, houseA: 480, kinds: 'g', deg: 22, eave: 1.15, cover: [[slate, rgb('6b6a68 77706a 5b5c5f')], [tiles, rgb('7c5344 6b4a3e')]], faces: [2, 5], chimneys: 0.8, balcony: 1, fences: 0.2 },
     iceland: { pitched: 0.95, pave: [0.4, 0.4, 0.14, 0.5], houseH: 11, houseA: 260, kinds: 'gggh', deg: 36, eave: 0.25, cover: [[seam, rgb('7e453e 4a5d6c 4a5058 55685a 6e7478 34383c')]], houses: rgb('e8e6e0 a35a4e 6d8797 d3bd86 7f9484 cfd6d8 e8e2d4 b98a70 b9c2c4'), houseSkin: [5, 5, 0], mids: rgb('e4e1d9 d6d3ca c3c6c6 d9c9a8'), midSkin: [0, 3, 5], faces: [5, 2, 3], chimneys: 0.4, fences: 0.45 },
     north: { roofed: 0.6, hedges: 0.5, bikes: 0.6, pave: [0.30, 0.30, 0.16, 0.5], pitched: 0.95, houseH: 11, houseA: 300, kinds: 'ggh', deg: 40, eave: 0.35, cover: [[tiles, rgb('8d4f3b 9b5a42 70463a')], [slate, rgb('4d535c 5c6068')], [seam, rgb('4c5259')]], houses: rgb('d9c9a8 b5654a e6dccb c9d0cc e4c98f'), houseSkin: [0, 2, 0, 4], mids: rgb('dcc8a4 c98f6a e0d6c2 c2c8bf d5b28a e4d3b4'), midSkin: [0, 0, 2], faces: [5, 5, 2, 3], mansard: 0.4, chimneys: 0.7, fences: 0.4 },
-    america: { hedges: 0.4, pave: [1.5, 1.5, 0.09, 0], pitched: 0.97, houseH: 10, houseA: 520, kinds: 'gghh', deg: 27, eave: 0.5, lane: 4.6, yellow: true, dash: [3, 9], cover: [[slate, rgb('5a5550 6a625a 4d4e52 7a6a5c 58606a')]], houses: rgb('d9d3c5 c8cdc6 b9c4cb e8e2d2 cbb79c a6b3a3 ebe9e2 b5a48e'), houseSkin: [4, 4, 0],
-        mids: rgb('9c5f49 b08c72 c9b89b a7806a d6cebf 87523f'), midSkin: [2, 2, 3, 0], faces: [6, 3, 5, 2], poles: 'na', lamp: 'cobra', chimneys: 0.45, fences: 0.35, balcony: 0.35 },
-    latin: { pots: 0.35, pave: [0.4, 0.4, 0.20, 0], pitched: 0.35, houseH: 7.5, houses: rgb('e8c98f d98f5f cfd9c4 e6d9c0 b9d0d6 e0a890 f0e8d8'), mids: rgb('e6d9c0 d9b48a cfd3c4 e0b8a0 f0e8d8 c9c2b4'), poles: 'na', tank: 'drum', yellow: true, fences: 0.6, awnings: 0.4 },
-    oceania: { hedges: 0.4, pave: [0.4, 0.4, 0.12, 0.5], pitched: 0.95, houseA: 420, kinds: 'hhg', deg: 25, lane: 4.2, cover: [[tiles, rgb('9a5a45 6a5a54')], [seam, rgb('8b9094 5d666e')]], houses: rgb('b0745a d9d0c0 e8e2d6 c2b8a6'), houseSkin: [2, 4, 0], poles: 'na', left: true, fences: 0.5 },
+    america: { hedges: 0.4, pave: [1.5, 1.5, 0.09, 0], pitched: 0.97, houseH: 10, houseA: 520, kinds: 'gghh', deg: 27, eave: 0.5, lane: 4.6, yellow: true, dash: [3, 9], cover: [[slate, rgb('5a5550 6a625a 4d4e52 7a6a5c 58606a')]], faces: [6, 3, 5, 2], poles: 'na', lamp: 'cobra', chimneys: 0.45, fences: 0.35, balcony: 0.35 },
+    latin: { pots: 0.35, pave: [0.4, 0.4, 0.20, 0], pitched: 0.35, houseH: 7.5, poles: 'na', tank: 'drum', yellow: true, fences: 0.6, awnings: 0.4 },
+    oceania: { hedges: 0.4, pave: [0.4, 0.4, 0.12, 0.5], pitched: 0.95, houseA: 420, kinds: 'hhg', deg: 25, lane: 4.2, poles: 'na', left: true, fences: 0.5 },
     // White cubes under a blue sky; earthen walls and flat roofs.
-    aegean: { pots: 0.7, pave: [0.55, 0.42, 0.22, 0.4], pitched: 0.08, houseH: 9, cover: [[tiles, rgb('b0714e a4623f')]], houses: rgb('f6f4ee f1efe8 f8f6f2 efe6d6'), houseSkin: [0], mids: rgb('f3f1ea f6f4ee e9e2d4'), midSkin: [0], faces: [1, 2], lamp: 'lantern', awnings: 0.5, fences: 0.5 },
-    maghreb: { pots: 0.15, pitched: 0.03, houseH: 9, houses: rgb('c99a6e b98558 d6b088 c2885c dcc3a0'), houseSkin: [0], mids: rgb('d8b890 e6d6bc c99a70 efe6d4'), midSkin: [0], faces: [2, 2, 3], tank: 'drum', awnings: 0.4, balcony: 0.4, fences: 0.7 },
+    aegean: { pots: 0.7, pave: [0.55, 0.42, 0.22, 0.4], pitched: 0.08, houseH: 9, cover: [[tiles, rgb('b0714e a4623f')]], houses: rgb('f6f4ee f1efe8 f8f6f2 efe6d6'), mids: rgb('f3f1ea f6f4ee e9e2d4'), midSkin: [0], faces: [1, 2], lamp: 'lantern', awnings: 0.5, fences: 0.5 },
+    maghreb: { pots: 0.15, pitched: 0.03, houseH: 9, faces: [2, 2, 3], tank: 'drum', awnings: 0.4, balcony: 0.4, fences: 0.7 },
     cape: { pitched: 0.7, hedges: 0.3, houseA: 420, kinds: 'hhg', deg: 27, lane: 4, cover: [[tiles, rgb('8a4c3c 6d625c')], [seam, rgb('5d666e 6e7478')]], houses: rgb('efeae0 e4dccb d9c4a4 c9d3d4'), houseSkin: [0, 0, 2], mids: rgb('e6dfd0 cfc4b2 b98d72'), midSkin: [0, 2, 3], poles: 'na', left: true, fences: 0.7, tank: 'drum' },
     world: { tank: 'drum' },
 };
@@ -223,6 +217,8 @@ export function inset(ring, d, any = false) {
 
 export const pick = (list, k) => list[Math.min(list.length - 1, Math.floor(k * list.length))];
 const STOREY = [3, 2.85, 2.95, 3.7, 3.9, 3.35, 3.35, 2.8], BAY = [3, 3.4, 3.3, 3.6, 3.0, 2.7, 3.4, 3.2];
+/** Skins of wood, earth and rubble. */
+const WILD = [4, 8, 9, 10, 14, 15, 18].reduce((s, k) => s | (1 << k), 0);
 const ZINC = rgb('666b72 73787e 5e646b 7d8186'), TOWERS = rgb('c9d2d8 b8c3cb d9dcdb 9fb0bd a8a49c e0ddd4 8794a0');
 /** The windowless strip under a wall's top; the ground floor's height in storeys under shops. The façade shader has the same. */
 const capOf = (H, pitched) => (pitched ? 0.25 : clamp(0.05 * H, 0.35, 0.9) + 0.25), GROUND = 1.3;
@@ -236,12 +232,14 @@ export function dress(b, st, reach) {
     st = b.st ?? st;
     const H0 = b.h - b.min, r = (k) => hash(b.seed * 977 + 3, k), ring = b.rings[0], shed = H0 < 3.4 || b.area < 15, house = !shed && H0 <= st.houseH && b.area <= st.houseA, small = house || shed, key = b.key ?? r(17);
     /** Between the houses of a village a large low building is a barn. */
-    const barn = !small && /village|farm/.test(st.quarter) && H0 < 11 && b.area < 1500;
+    const barn = !small && H0 < 11 && b.area < 1500 && (st.quarter === 'village' || st.quarter === 'farm');
     b.face = shed || barn ? FACE.blank : house && st.quarter !== 'works' ? FACE.house : H0 > 48 ? (st.quarter === 'slab' ? pick(st.faces, r(1)) : pick([4, 4, 3, 6], r(1))) : H0 < 8 && b.area > 900 && st.quarter !== 'works' ? pick([3, 6], r(1)) : alike(st.faces, key, r(1));
     if (b.face === FACE.classic && H0 > 32) b.face = FACE.grid;
     // What it is built of, and in which of the colours that come in: the neighbours' choice, mostly.
     const walls = (small ? st.hw : barn ? st.barn : st.mw) ?? [[pick(small ? st.houseSkin : st.midSkin, r(2)), small ? st.houses : st.mids]], [skin, tones] = shed && r(2) < 0.5 ? st.barn?.at(-1) ?? walls[0] : pick(walls, r(16) > 0.93 ? r(2) : ((key * 1.7 + 0.35 * r(2)) % 1) ** 1.5);
     b.skin = b.face === FACE.tower ? SKIN.panel : skin;
+    if (b.skin === SKIN.peeled && (H0 > 17 || b.area > 1800)) b.skin = SKIN.stucco;      // (nobody lets so much of it go)
+    if (H0 > 15 && WILD & (1 << b.skin)) b.skin = pick([SKIN.stucco, SKIN.brick, SKIN.concrete], r(18));      // (of wood, earth and rubble nobody builds so high)
     let c = b.face === FACE.tower ? pick(TOWERS, r(3)) : alike(tones, (key * 2.9) % 1, r(3));
     b.wear = clamp((st.wear ?? 1) + (r(13) < 0.2 ? -1 : r(13) > 0.82 ? 1 : 0), 0, 3);
     b.sale = !!st.life && !barn && b.min === 0 && r(15) < st.life.sale;
@@ -658,7 +656,7 @@ function clutter(m, f, b, st, reach, land, pots) {
         // (All four posts stand on the roof: an L-shaped house has no floor under one corner of its box.)
         const stands = () => [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([i, j]) => fits(b.rings, ...P(i, j, 0).slice(0, 2), 0.15));
         for (let t = 0; t < 4 && !stands(); t++) { hx *= 0.8; hy *= 0.8; }
-        const tin = pick(st.cover[1][1], r());
+        const tin = pick((st.cover.find(([k]) => k === seam) ?? st.cover[0])[1], r());
         if (fits(b.rings, x, y, Math.min(hx, hy) * 0.6) && stands()) {
             legs(x, y, hx, hy, (j) => high(j) - 0.03, 0.04);
             for (const j of [-1, 1]) m.box(...P(0, j, 0).slice(0, 2), z + high(j) - 0.12, z + high(j) - 0.03, ux, uy, hx, 0.03);
@@ -667,7 +665,7 @@ function clutter(m, f, b, st, reach, land, pots) {
     }
     if (st.life) roofLife(m, f, b, st, spot, pots);
     if (H > 58 && b.min === 0) for (let i = 0, R = b.rings[0], n = R.length, step = Math.max(2, 2 * Math.floor(n / 8)); i < n; i += step) glow(f, R[i], R[i + 1], b.top + 0.8, 1.3, [255, 34, 20]);
-    if (b.dist > reach.clutter * (big ? 1 : 0.62)) return;
+    if (b.dist > reach.clutter * (big ? 1 : b.row ? 0.5 : 0.62)) return;
     for (let i = 0, n = Math.min(big ? 6 + b.area / 260 : 5, 30, Math.floor(b.area / 55 * (0.5 + r()))); i < n; i++) {
         const p = spot(0.8), kind = r();
         if (!p) continue;

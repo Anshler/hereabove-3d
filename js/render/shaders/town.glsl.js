@@ -74,13 +74,13 @@ ${VIEW_CHUNK}
         base *= 1.0 - 0.10 * line(vUv.y, 1.0, 0.10, 0.1 + px) * (1.0 - k) * (1.0 - smoothstep(0.15, 0.6, px));
         mir = 0.05;
         if (par > 63.5) {                              // old ones: moss on the shady courses, a few laid new
-            float m = 0.6 * grain(vUv + par, px, 0.7) + 0.4 * grain(vUv, px, 5.0);
-            base = mix(base * (1.0 + 0.35 * step(0.96, id) * k), vec3(0.060, 0.075, 0.030), 0.75 * smoothstep(0.50, 0.70, m));
+            float m = 0.5 * grain(vUv + par, px, 0.9) + 0.5 * grain(vUv, px, 7.0);
+            base = mix(base * (1.0 + 0.35 * step(0.96, id) * k), vec3(0.085, 0.088, 0.052), 0.60 * smoothstep(0.46, 0.68, m));
         }
     } else if (mat == 2 && par > 63.5) {               // corrugated iron, rusting from its laps
-        float k = 1.0 - smoothstep(0.025, 0.08, px), a = vUv.x * 78.5, lap = fract(vUv.y / 1.9), m = 0.5 * grain(vec2(vUv.x * 1.3, vUv.y * 0.5) + par, px, 1.0) + 0.5 * grain(vUv + par, px, 3.7) + 0.14 * lap;
+        float k = 1.0 - smoothstep(0.025, 0.08, px), a = vUv.x * 78.5, lap = fract(vUv.y / 1.9), m = 0.4 * grain(vec2(vUv.x * 2.1, vUv.y * 0.8) + par, px, 1.0) + 0.6 * grain(vUv + par, px, 5.3) + 0.16 * lap;
         base *= patches * (1.0 + 0.10 * sin(a) * k) * (0.86 + 0.28 * hash1(vec3(floor(vUv.x / 0.8), floor(vUv.y / 1.9), par)));
-        base = mix(base, mix(vec3(0.085, 0.036, 0.020), vec3(0.20, 0.088, 0.038), grain(vUv, px, 9.0)), 0.88 * smoothstep(0.50, 0.68, m));
+        base = mix(base, mix(vec3(0.085, 0.036, 0.020), vec3(0.20, 0.088, 0.038), grain(vUv, px, 9.0)), 0.70 * smoothstep(0.46, 0.72, m));
         base *= 1.0 - 0.3 * smoothstep(0.02 + px, 0.0, lap) * (1.0 - smoothstep(0.05, 0.3, px));
         tilt.x = cos(a) * 0.45 * k;
     } else if (mat == 2) {                             // sheet with standing seams
