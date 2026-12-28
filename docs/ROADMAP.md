@@ -365,3 +365,9 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   Cost: about 1 ms a frame on the integrated GPU at medium, building a place up to a quarter slower among fields, 192 KB more for the sky view.
   Open: harbours and markets as quarters of their own; scaffolds; heath, maquis, mangroves; boats lie still; sea coasts keep their old shape; kerbs
   reach 60 m, lowered water 200 m; not on the low tier.
+- 2026-12-28, night: faster again. Owner: "try to gain some performance back, do we have something like LOD? what's the usual optimization for field and grass".
+  Measured draw by draw with the card's own clock (`EXT_disjoint_timer_query_webgl2`; a freshly linked program must run some two seconds before it is timed): neither
+  grass nor the new walls were what had become dear, but the ground, 147,000 triangles in view on the flattest plain. It has a coarser mesh for the street now
+  (`geo/ground-lod.js`), and up to medium a tuft's four corners look up its shadow, not every pixel (high and max keep the sharp flecks of light under trees). Integrated GPU, medium,
+  ms of GPU time a frame, before variety / with it / now: a field at Niigata 11.9 / 12.4 / 9.7, a dale's meadow 13.6 / 13.1 / 10.7. A place still takes about half a second longer to
+  build than before variety. Looked at and left: skins left out of the lean programs (nothing gained), simpler light on grass (0.2 ms, and one sees it).

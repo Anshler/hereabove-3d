@@ -1311,6 +1311,9 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
   uploads one texture or mesh a frame into a stage that draws nothing, then changes over in one step. A newer place aborts
   an older one; one that is already being built has its worker replaced. The current site stays on the GPU while the
   globe is shown.
+- *The ground's mesh* is a fan of spokes and rings about the middle, and there are two lists of its triangles over the same corners. `terrain.groups` has them all. `terrain.street` (`geo/ground-lod.js`) joins up to
+  8 × 8 cells where an eye up to `LOW_EYE` (8 m) over the middle could not tell: flat, evenly coloured, or thinner than a pixel. It has a tenth to four fifths of the triangles, and what it saves is mostly shading: triangles thinner
+  than a pixel make a card shade every pixel several times over. `cull` takes it at street level and all of them once the eye rises or leaves the middle. What stands on the ground goes by the corners, which never move.
 - *Fields.* The ground map says what is tilled without a texture of its own: paved (red) and green cannot both be full, so where they are, red is `CODE + 4 × crop` and green the way of the rows
   (`geo/land.js till`); `field()` in TERRAIN_FRAG reads the two bytes unfiltered and hands the rest of the shader a lawn. The rows' wave vector is a whole number to 500 m on the map, in the worker and in the
   shader alike, so plants and furrows agree and no step moves them. `cropsOf` gives colour, cover, height and flooding for the day; the cards and the ground take the same colour from it.
