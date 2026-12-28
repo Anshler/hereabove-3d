@@ -660,8 +660,8 @@ libration = AE.Libration(t)                               // 'full' only: it fee
   **Decoration, not data**, made plausible by region, climate and season and placed only where map or satellite leave
   room: façades, roof shapes, balconies, the look of shops and their (wordless) signs, which windows are lit, street lamps, poles and
   wires, road paint, fences and other street furniture; every single tree, shrub, blade of grass and flower (mapped woods,
-  parks and lawns and Sentinel-2's greenness say where green is, not which plants); petals, leaves, dust, fireflies and
-  birds; when leaves turn and grass withers (from latitude, height and the usual rains, not from this year's weather); the everyday mist; how each weather is lit and tinted (`js/render/moods.js`), far cloud towers, the drift of fog banks, frost, icicles and
+  parks and lawns and Sentinel-2's greenness say where green is, not which plants); petals, leaves and
+  dust in the air; when leaves turn and grass withers (from latitude, height and the usual rains, not from this year's weather); the everyday mist; how each weather is lit and tinted (`js/render/moods.js`), far cloud towers, the drift of fog banks, frost, icicles and
   snow drifts (from the measured cold, snow and wind); the plaster colours (leaning toward a mapped building colour). The real air's fog and haze
   (§6b) veil the land and the sky behind it alike.
 

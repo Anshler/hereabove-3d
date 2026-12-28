@@ -51,7 +51,7 @@ export function createFlora(kit) {
         uAtlas: { value: null }, uCut: { value: 0.5 }, uBloom: { value: 0 }, uWind: { value: V4(1, 0, 0, 0) }, uLawnM: { value: 1 },
         uCell: { value: CELLS.map((c) => V4(c.x / 8, c.y / 4, c.w / 8, c.h / 4)) }, uCellB: { value: CELLS.map((c) => V4(c.aspect, c.at, c.set + 2 * (1 + bareOf(c.name)), kindOf(c.name))) },
         uSeason: seasoned(), uPlant: seasoned(), uDark: colours(), uLight: colours(), uTurnD: colours(), uTurnL: colours(), uBarkC: colours(),      // (uDark … uTurnL reach the shader in uPlant)
-        uShare: { value: V4() }, uAir: { value: new THREE.Vector3() }, uBirds: { value: 0 }, uDriftC: { value: [new THREE.Color('#e6bccb'), new THREE.Color('#c67f28')] },
+        uShare: { value: V4() }, uAir: { value: new THREE.Vector3() }, uDriftC: { value: [new THREE.Color('#e6bccb'), new THREE.Color('#c67f28')] },
     };
     kit.uniforms.uStraw ??= { value: 0 };                    // (the lawns read it too)
     kit.uniforms.uLeafy ??= { value: 1 };                    // (and the ground under the crowns, how dry they keep it)
@@ -201,16 +201,14 @@ export function createFlora(kit) {
         });
     }
 
-    /** What is in the air now: each kind's share of the particles, and the birds of dusk and dawn. */
+    /** What is in the air now: each kind's share of the particles. */
     /** @param {number} beam how much the dust would shine: sunlight that gets through, and looking toward it */
     function stir(ms, sun, beam) {
         const { life } = site, w = weather, dry = 1 - smooth(0.05, 0.6, num(w?.rainMmH) + num(w?.snowCmH)), up = own.uShare.value;
         up.x = life.blossom * season.petals * (0.25 + 0.75 * smooth(0, 7, ms)) * (0.4 + 0.6 * dry);
         up.y = up.x + life.leaves * season.dropping * smooth(0.5, 9, ms) * 0.35;
         up.z = up.y + 0.55 * smooth(-1, 2, sun) * smooth(34, 16, sun) * dry * Math.min(1, 0.35 + life.green) * smooth(12, 6, ms) * beam;
-        up.w = up.z + 0.12 * smooth(-3, -8, sun) * season.warm * dry * smooth(16, 20, num(w?.tempC, 22)) * smooth(8, 4, ms) * life.green * (0.35 + 0.65 * life.water);
-        own.uBirds.value = dry > 0.5 && ms < 12 && sun > -5.5 && sun < 12 ? 7 : 0;
-        stirring = up.w > 0.01 || own.uBirds.value > 0;
+        stirring = up.z > 0.01;
         air.instanceCount = stirring ? DRIFT[tier] : 0;
     }
 

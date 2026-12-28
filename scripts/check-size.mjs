@@ -117,7 +117,8 @@ const MB = 1e6, KB = 1e3;
 export const TIER_BUDGETS = { low: 4930 * KB, medium: 5450 * KB, high: 8 * MB };
 export const SKY_ENTRIES = ['js/render/scenery.js', 'js/render/weather.js', 'js/render/aurora-sky.js', 'js/geo/weather.js', 'js/audio/soundscape.js',
     'js/render/sky-cube.js', 'js/geo/scenery-source.js', 'js/render/steps.js', 'js/app/step.js'];
-export const SKY_BUDGET = 1295 * KB;
+// 2026-12-28, an empty world: its music in pieces and what is heard from afar (audio/music.js, afar.js) + 17 KB, and the coarser ground before them (geo/ground-lod.js) + 9: measured 1299 KB.
+export const SKY_BUDGET = 1325 * KB;
 /** What a visit fetches by itself soon after the start, besides the boot's own lists. */
 export const SOON_ENTRIES = ['js/app/sw-client.js', 'js/astro/satellites.js'];
 /** What comes later, all of it together. */

@@ -25,7 +25,7 @@ export function soundScene({ snap, weather: w, eyeM, counts: c, monthLocal }) {
         surf: c?.surf ? Math.min(1, 0.8 * Math.sqrt(c.surf.hs)) / (1 + (c.surf.m / 140) ** 2) : 0, waveS: c?.surf?.t ?? 8,
         // In the tropics it is always summer; in the south, half a year later.
         month: Math.abs(lat) < 20 ? 6.5 : lat < 0 ? (monthLocal + 6) % 12 : monthLocal,
-        ...(w ? { windMs: w.windMs, rainMmH: w.rainMmH, tempC: w.tempC, snow: Math.min(1, w.snowDepthM / 0.08 + w.snowCmH) } : { rainMmH: 0, snow: 0 }),
+        ...(w ? { windMs: w.windMs, rainMmH: w.rainMmH, tempC: w.tempC, snow: Math.min(1, w.snowDepthM / 0.08 + w.snowCmH), fog: Number.isFinite(w.visM) ? Math.min(1, Math.max(0, (2600 - w.visM) / 2200)) : 0 } : { rainMmH: 0, snow: 0, fog: 0 }),
     };
 }
 
@@ -67,7 +67,6 @@ export function bindSound({ store, bus, getSnap, getScenery, win = window, load 
             if (!wanted()) { scape.stop(); return; }
             last = -Infinity;
             feed();
-            bus.emit('sound', { on: true });
         }
     }
     function arm(on) {

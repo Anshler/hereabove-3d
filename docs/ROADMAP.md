@@ -376,3 +376,18 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   at that place (`ui/day-lights.js`); the height is an upright pad, narrow enough to keep its place beside the toolbar in any window; the weather is a button with its
   picture, as large and round as the play button, in the time bar beside the date (hour and weather make the look of the scene), and the only one to say when it is imagined;
   the map's credit is small print in the corner. Chase the sunset stays in Explore.
+- 2026-12-28, night, last: the sound of an empty world. Owner: "I want a sense of eeriness. which was the original intention, liminal space … no bird or anything living, just
+  wind, leaf. you know that minecraft cave sound? … background music that sound nostalgic, sometimes weird, sometime yearning … the world is empty and you can only ponder what if it
+  wasn't the case." No lore. Birds, insects and cars are gone from the sound, the flock and the fireflies from the picture. A calm is nearly silent; gusts, leaves, a lamp's hum;
+  eleven things heard from far off, minutes apart, the wind holding its breath before them (`audio/afar.js`); music in short pieces of four moods with long silences
+  (`audio/music.js`). The note that explained the sound on first hearing, which lay over whatever one had just opened, is gone. Measured offline (loudness, peaks, spectrograms);
+  how it feels is for ears to say.
+- 2026-12-28: three people used the app for a quarter of an hour each (a homesick student, a photographer with a telescope, a teacher with a phone). What they reached for and did not
+  find, not yet decided on:
+  - *Many wished it:* landmarks that look like themselves (the Eiffel Tower is dressed as an office block) · a link that opens like a letter, with a few words of one's own and the picture
+    alone · keeping one's own moments, not only places · which hours and days it rained (on the time bar; a month to choose from) · the verdict "Excellent tonight" knowing the
+    forecast, and the next clear night · "step out to where you can see it" when houses hide the Sun or the Moon · hold the hour and slide through the year · the same moment in
+    a second place · when does the Moon stand behind this tower · any moment into the calendar · a street without its name, to guess where one is.
+  - *In the way:* the key S shares a link without the imagined weather and does not say so · Enter in the search takes the offline guess before the right town online (Freiburg → Orenburg) ·
+    under the midnight sun the time bar still shows Night and Dawn · + speeds up a paused clock and nothing moves · the caption of a past evening lacks its date · the telescope under
+    cloud is an empty field and does not say why · the postcard speaks of Jupiter whatever it shows, and in portrait its credit is cut off.

@@ -263,34 +263,25 @@ ${VIEW_CHUNK}
     gl_FragColor = finish(albedo * (uKeyCol * max(nl, 0.0) * sun + round), dW, e, r, 0.0);
 ${END}`;
 
-/** What drifts: petals, leaves, dust in low sunbeams, fireflies (kinds 0 to 3), and a few birds far off (4). */
+/** What drifts: petals, leaves, dust in low sunbeams (kinds 0 to 2). Nothing in this world lives. */
 export const DRIFT_VERT = /* glsl */`
 attribute vec4 aSeed;
-uniform vec4 uShare;       // up to which number they are petals, leaves, dust, fireflies
+uniform vec4 uShare;       // up to which number they are petals, leaves, dust
 uniform vec3 uAir;         // how far the wind has carried them (m), their clock (s)
-uniform float uPxPerRad, uBirds;
+uniform float uPxPerRad;
 uniform vec2 uWalk;
 varying vec3 vP, vNrm;
 varying vec2 vQ;
-varying vec4 vWhat;        // kind, seed, brightness, wing
+varying vec3 vWhat;        // kind, seed, brightness
 ${PROJECT_CHUNK}
 void main() {
-    float s = aSeed.w, t = uAir.z, i = float(gl_InstanceID), a = 6.2831853 * aSeed.x, y = aSeed.y;
-    float kind = i < uBirds ? 4.0 : s < uShare.x ? 0.0 : s < uShare.y ? 1.0 : s < uShare.z ? 2.0 : s < uShare.w ? 3.0 : 9.0, size = 0.0, light = 1.0, wing = 0.0;
-    vec3 p, X, Y, box = kind < 1.5 ? vec3(26.0, 26.0, 8.0) : kind < 2.5 ? vec3(15.0, 15.0, 5.0) : vec3(44.0, 44.0, 2.6);
+    float s = aSeed.w, t = uAir.z, a = 6.2831853 * aSeed.x, y = aSeed.y;
+    float kind = s < uShare.x ? 0.0 : s < uShare.y ? 1.0 : s < uShare.z ? 2.0 : 9.0, size = 0.0, light = 1.0;
+    vec3 p, X, Y, box = kind < 1.5 ? vec3(26.0, 26.0, 8.0) : vec3(15.0, 15.0, 5.0);
     vec3 stir = vec3(sin(t * 0.31 + a) + 0.4 * sin(t * 0.9 + a * 2.0), cos(t * 0.27 + a * 2.0), 0.35 * sin(t * 0.8 + a));
-    if (kind > 3.5) {
-        // A loose flock crossing the sky.
-        float az = 0.8 + t * 0.055, k = i - 3.0;
-        vec3 out1 = vec3(sin(az), cos(az), 0.0), way = vec3(cos(az), -sin(az), 0.0);
-        p = vec3(uEye.xy, uEye.w) + out1 * (135.0 + k * 4.6) + way * (3.0 * sin(i * 7.1 + t * 0.2) - abs(k) * 4.2) + vec3(0.0, 0.0, 62.0 + 9.0 * sin(t * 0.07) + 1.6 * sin(i * 3.7 + t * 0.33));
-        size = 0.68;
-        wing = sin(t * 7.5 + i * 2.4) * smoothstep(-0.3, 0.5, sin(t * 0.6 + i));
-    } else {
-        vec3 w = fract(aSeed.xyz + (kind < 1.5 ? vec3(uAir.xy, -t * (kind < 0.5 ? 0.55 + 0.4 * y : 0.95 + 0.6 * y)) + stir * 0.5 : kind < 2.5 ? vec3(uAir.xy * 0.4, -t * 0.03) + stir * 0.4 : stir * 1.5) / box - vec3(uEye.xy + uWalk, 0.0) / box) - 0.5;
-        p = vec3(uEye.xy, uEye.w) + vec3(w.xy * box.xy, (w.z + 0.5) * box.z + (kind < 1.5 ? -0.3 : 0.25));
-        size = (1.0 - smoothstep(0.42, 0.5, max(abs(w.x), abs(w.y)))) * (1.0 - smoothstep(0.44, 0.5, abs(w.z)));
-    }
+    vec3 w = fract(aSeed.xyz + (kind < 1.5 ? vec3(uAir.xy, -t * (kind < 0.5 ? 0.55 + 0.4 * y : 0.95 + 0.6 * y)) + stir * 0.5 : vec3(uAir.xy * 0.4, -t * 0.03) + stir * 0.4) / box - vec3(uEye.xy + uWalk, 0.0) / box) - 0.5;
+    p = vec3(uEye.xy, uEye.w) + vec3(w.xy * box.xy, (w.z + 0.5) * box.z + (kind < 1.5 ? -0.3 : 0.25));
+    size = (1.0 - smoothstep(0.42, 0.5, max(abs(w.x), abs(w.y)))) * (1.0 - smoothstep(0.44, 0.5, abs(w.z)));
     vec3 to = uEye.xyz - p;
     float r = length(to);
     X = normalize(cross(vec3(0.0, 0.0, 1.0), to) + 1e-4);
@@ -304,11 +295,8 @@ void main() {
         float m = 0.0035 + 0.005 * y, least = 0.8 * r / uPxPerRad;
         size *= max(m, least);
         light = pow(clamp(m / least, 0.0, 1.0), 2.0) * smoothstep(0.7, 1.8, r);
-    } else if (kind < 3.5) {
-        size *= max(0.11, 2.2 * r / uPxPerRad);
-        light = pow(max(sin(t * (0.9 + 0.5 * y) + a * 5.0), 0.0), 3.0);
-    } else if (kind > 5.0) size = 0.0;
-    vWhat = vec4(kind, y, light, wing);
+    } else size = 0.0;
+    vWhat = vec3(kind, y, light);
     vQ = position.xy;
     vP = p + (X * vQ.x + Y * vQ.y) * size;
     vNrm = cross(X, Y);
@@ -319,15 +307,15 @@ void main() {
 export const DRIFT_FRAG = /* glsl */`
 varying vec3 vNrm;
 varying vec2 vQ;
-varying vec4 vWhat;
+varying vec3 vWhat;
 uniform vec3 uDriftC[2];   // petals, leaves
 #define LEAFY                                               // (thrown light without its looks round: leaves lie many deep)
 ${FRAG_HEAD}
 void main() {
-    float d = length(vQ), kind = vWhat.x, x = abs(vQ.x), y = vQ.y - vWhat.w * (0.10 + 0.55 * x) * (1.0 - 0.45 * x), w = fwidth(y);
-    float a = kind < 0.5 ? 1.0 - smoothstep(0.75, 1.0, length(vQ * vec2(1.25, 1.0)) + 0.35 * (1.0 - smoothstep(0.0, 0.2, x)) * step(0.0, vQ.y))
+    float d = length(vQ), kind = vWhat.x;
+    float a = kind < 0.5 ? 1.0 - smoothstep(0.75, 1.0, length(vQ * vec2(1.25, 1.0)) + 0.35 * (1.0 - smoothstep(0.0, 0.2, abs(vQ.x))) * step(0.0, vQ.y))
         : kind < 1.5 ? 1.0 - smoothstep(0.75, 1.0, length(vQ * vec2(1.9 - 0.7 * vQ.y, 1.0)))
-        : kind < 3.5 ? exp(-d * d * 5.0) * (1.0 - smoothstep(0.8, 1.0, d)) : (1.0 - smoothstep(0.0, 0.10 + w, abs(y) - 0.09 * (1.0 - x))) * step(x, 1.0);
+        : exp(-d * d * 5.0) * (1.0 - smoothstep(0.8, 1.0, d));
     if (a < 0.02) discard;
 ${VIEW_CHUNK}
     vec3 n = normalize(vNrm) * sign(dot(vNrm, -e) + 1e-4), c = vec3(0.02, 0.022, 0.03) * dot(uAmbient, vec3(1.0));
@@ -335,10 +323,10 @@ ${VIEW_CHUNK}
     if (kind < 1.5) {
         vec3 albedo = uDriftC[int(kind + 0.5)] * (0.8 + 0.4 * vWhat.y);
         c = shade(albedo, vP, n) + albedo * vec3(1.2, 1.0, 0.7) * uKeyCol * sunAt(vP, n) * (0.25 + 0.8 * pow(max(into, 0.0), 4.0));
-    } else if (kind < 3.5) {
+    } else {
         glow = 1.0;
-        c = kind < 2.5 ? uKeyCol * sunAt(vP, uKeyDir) * (0.010 + 0.55 * pow(max(into, 0.0), 14.0) + 0.09 * pow(max(into, 0.0), 3.0)) : vec3(1.5, 2.4, 0.3) * uNightK;
-        a = (kind < 2.5 ? a : a * 0.35 + 1.6 * exp(-d * d * 60.0)) * vWhat.z;
+        c = uKeyCol * sunAt(vP, uKeyDir) * (0.010 + 0.55 * pow(max(into, 0.0), 14.0) + 0.09 * pow(max(into, 0.0), 3.0));
+        a *= vWhat.z;
     }
     gl_FragColor = finish(c, dW, e, r, 0.0) * a * vec4(1.0, 1.0, 1.0, 1.0 - glow);
 ${END}`;
