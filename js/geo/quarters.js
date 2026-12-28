@@ -200,7 +200,7 @@ export const useOf = (tags) => USE.get(tags.class) ?? 0;
 const CELL = 70, PLOT = 8, PLOTS = 720;
 /** @returns {string} the quarter, by what stands in a window of 210 m about a house: `n` houses, `share` of the ground built on, `mean` footprint (m²), `high`: mean height (m), `slabs`, `tall`, `sheds`: shares of the built ground under long blocks, towers, and wide low halls; `use`: of the land */
 export function quarterOf({ n, share, mean, high, slabs, tall, sheds, use }) {
-    if (use === 1 || (sheds > 0.6 && use < 2 && share > 0.1)) return 'works';
+    if (use === 1 || (sheds > 0.6 && use < 2 && share > 0.1 && share < 0.55)) return 'works';
     if (use === 4) return 'campus';
     if (tall > 0.3 || (use === 2 && high > 11)) return slabs > 0.6 && use !== 2 && share < 0.2 ? 'slab' : 'office';
     if (slabs > 0.45 && share < 0.30) return 'slab';
@@ -236,9 +236,10 @@ export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE) {
         const o = K * ((Math.floor(w.Y(b.ay) / CELL) - j0) * n + Math.floor(w.X(b.ax) / CELL) - i0), A = b.min > 0 ? 0 : b.area, { h } = b;
         if (A > 20) cells[o]++;
         cells[o + 1] += A; cells[o + 2] += A * h;
-        if (h > 10.5 && h < 75 && A > 260 && A < 5200 && slim(b)) cells[o + 3] += A;
+        const long = A > 260 ? roundOf(b) : 0;
+        if (h > 10.5 && h < 75 && A > 260 && A < 5200 && long * long > 19 * A) cells[o + 3] += A;
         if (h > 42) cells[o + 4] += A;
-        if (h < 14 && A > 1100) cells[o + 5] += A;
+        if (h < 14 && A > 1100 && long / 4 - Math.sqrt(Math.max(long * long / 16 - A, 0)) > 23) cells[o + 5] += A;      // (as wide as no house is)
     }
     // A window about the house itself, as wide as three cells: how much of each it covers.
     const part = (v, to) => { const i = Math.floor(v - 1.5), f = v - 1.5 - i; to[0] = 1 - f; to[3] = f; return i; }, P = [0, 1, 1, 0], Q = [0, 1, 1, 0], s = new Float64Array(K);
@@ -246,20 +247,22 @@ export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE) {
         const X = w.X(b.ax), Y = w.Y(b.ay), I = part(X / CELL, P) - i0, J = part(Y / CELL, Q) - j0, i = Math.floor(b.ax / cell + U), j = Math.floor(b.ay / cell + V);
         s.fill(0);
         for (let e = 0; e < 4; e++) for (let a = 0, o = K * ((J + e) * n + I); a < 4; a++, o += K) for (let q = 0, k = P[a] * Q[e]; q < K; q++) s[q] += cells[o + q] * k;
-        const built = Math.max(s[1], 1);
-        b.st = styles[quarterOf({ n: s[0], share: s[1] / (9 * CELL * CELL), mean: built / Math.max(s[0], 1), high: s[2] / built, slabs: s[3] / built, tall: s[4] / built, sheds: s[5] / built, use: i >= 0 && j >= 0 && i < PLOTS && j < PLOTS ? use[j * PLOTS + i] : 0 })];
+        const built = Math.max(s[1], 1), high = s[2] / built;
+        b.st = styles[quarterOf({ n: s[0], share: s[1] / (9 * CELL * CELL), mean: built / Math.max(s[0], 1), high, slabs: s[3] / built, tall: s[4] / built, sheds: s[5] / built, use: i >= 0 && j >= 0 && i < PLOTS && j < PLOTS ? use[j * PLOTS + i] : 0 })];
         b.key = hills(X, Y, 95, 3);
         b.row = null;
-        if (!(b.st.unit && b.ax * b.ax + b.ay * b.ay < APART * APART && !(b.min > 0) && b.rings.length === 1 && b.rings[0].length < 44 && b.h < 27 && apart(b, boxOf, out))) out.push(b);
+        // (What rises high above low roofs, and is as large, is a church, a hall: not flats.)
+        b.great = b.h > 17 && b.area > 420 && high < 13 && b.h > 1.8 * high && /old|village|row|villa/.test(b.st.quarter);
+        if (!(b.st.unit && b.ax * b.ax + b.ay * b.ay < APART * APART && !(b.min > 0) && b.rings.length === 1 && b.rings[0].length < 44 && b.h < 21 && apart(b, boxOf, out))) out.push(b);
     }
     map.buildings = out;
 }
-/** Is a house long for its depth, as blocks of flats are? */
-function slim({ whole, rings: [ring], area }) {
+/** How far it is round a house (m). */
+function roundOf({ whole, rings: [ring] }) {
     const r = whole ?? ring, n = r.length;
     let round = 0;
     for (let i = 0; i < n; i += 2) round += Math.hypot(r[(i + 2) % n] - r[i], r[(i + 3) % n] - r[i + 1]);
-    return round * round > 19 * area;
+    return round;
 }
 
 /** So near (m) rows are taken apart. */

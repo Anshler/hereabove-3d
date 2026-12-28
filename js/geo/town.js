@@ -234,10 +234,12 @@ export function dress(b, st, reach) {
     /** Between the houses of a village a large low building is a barn. */
     const barn = !small && H0 < 11 && b.area < 1500 && (st.quarter === 'village' || st.quarter === 'farm');
     b.face = shed || barn ? FACE.blank : house && st.quarter !== 'works' ? FACE.house : H0 > 48 ? (st.quarter === 'slab' ? pick(st.faces, r(1)) : pick([4, 4, 3, 6], r(1))) : H0 < 8 && b.area > 900 && st.quarter !== 'works' ? pick([3, 6], r(1)) : alike(st.faces, key, r(1));
-    if (b.face === FACE.classic && H0 > 32) b.face = FACE.grid;
+    if (b.great) b.face = FACE.classic;
+    else if (b.face === FACE.classic && H0 > 32) b.face = FACE.grid;
     // What it is built of, and in which of the colours that come in: the neighbours' choice, mostly.
     const walls = (small ? st.hw : barn ? st.barn : st.mw) ?? [[pick(small ? st.houseSkin : st.midSkin, r(2)), small ? st.houses : st.mids]], [skin, tones] = shed && r(2) < 0.5 ? st.barn?.at(-1) ?? walls[0] : pick(walls, r(16) > 0.93 ? r(2) : ((key * 1.7 + 0.35 * r(2)) % 1) ** 1.5);
     b.skin = b.face === FACE.tower ? SKIN.panel : skin;
+    if (b.great && b.skin !== SKIN.brick) b.skin = SKIN.stone;
     if (b.skin === SKIN.peeled && (H0 > 17 || b.area > 1800)) b.skin = SKIN.stucco;      // (nobody lets so much of it go)
     if (H0 > 15 && WILD & (1 << b.skin)) b.skin = pick([SKIN.stucco, SKIN.brick, SKIN.concrete], r(18));      // (of wood, earth and rubble nobody builds so high)
     let c = b.face === FACE.tower ? pick(TOWERS, r(3)) : alike(tones, (key * 2.9) % 1, r(3));
@@ -246,7 +248,7 @@ export function dress(b, st, reach) {
     if (/^#[0-9a-f]{6}$/i.test(b.colour)) c = rgb(b.colour.slice(1))[0].map((v, i) => c[i] + (v - c[i]) * 0.55);   // leaning toward a mapped colour
     b.rgb = shade(c, 0.90 + 0.16 * r(4));
     // Shops where the map has them; made up only in districts whose shops nobody has mapped (geo/poi.js).
-    b.shop = !shed && b.min === 0 && (b.wares ? H0 > 3.3 : H0 > 5.5 && r(5) < (b.quiet ? 0.03 : house ? st.signs * 0.15 : b.st ? st.signs * (b.row ? 1.2 : 0.9) : 0.35 + 0.6 * st.signs));
+    b.shop = !shed && !b.great && b.min === 0 && (b.wares ? H0 > 3.3 : H0 > 5.5 && r(5) < (b.quiet ? 0.03 : house ? st.signs * 0.15 : b.st ? st.signs * (b.row ? 1.2 : 0.9) : 0.35 + 0.6 * st.signs));
     b.roof = 'flat';
     b.eaves = b.deck = b.top;
     let q = b.box = b.dist < (b.area < 700 ? reach.roofs : reach.clutter) ? boxOf(ring, b.area) : null;
@@ -719,7 +721,7 @@ function overhangs(map, plan, region, reach, ground, far) {
             wallOf(b, x, y, x2, y2, L, plan, st, reach, F);
             const kind = F[2] & 7;
             if (kind === FACE.flats && F[2] & (BIT.balcony | BIT.painted) && !b.rings[1]) for (let k = b.shop || F.front ? 1 : 0; k < Math.min(b.floors, 28) && S.floor(k) - 0.14 < head; k++) put(0.12, L - 0.12, 0, BALCONY_M, S.floor(k) - 0.14, S.floor(k) + S.fh - 0.2);
-            if (kind === FACE.classic && L > 4 && st.name !== 'britain' && b.floors > 3) put(0.3, L - 0.3, 0, 0.66, S.floor(2) - 0.1, S.floor(2) + 1.05);
+            if (kind === FACE.classic && L > 4 && st.name !== 'britain' && b.floors > 3 && !b.great) put(0.3, L - 0.3, 0, 0.66, S.floor(2) - 0.1, S.floor(2) + 1.05);
             if (F[2] & BIT.shop) {
                 const z = awningAt(b, S), hw = Math.min(L / 2 - 0.25, 5), r = (k) => hash(b.seed * 311 + i, k), blade = bladeOf(b, S, L, r, st);
                 if (r(3) < st.awnings) put(L / 2 - hw, L / 2 + hw, 0, AWNING_M, z - 0.85, z);
@@ -762,7 +764,7 @@ function relief(m, f, b, st, plan, reach, ground, pots, land, props) {
                 unit(m, ...at(a * bay - 0.2, 0.24), z, 0.6, nx, ny);
             }
         }
-        if (kind === FACE.classic && b.near < reach.relief && L > 4 && st.name !== 'britain' && b.floors > 3) for (const k of [2, b.floors - 1]) {      // iron balconies on the noble floor and under the roof
+        if (kind === FACE.classic && b.near < reach.relief && L > 4 && st.name !== 'britain' && b.floors > 3 && !b.great) for (const k of [2, b.floors - 1]) {      // iron balconies on the noble floor and under the roof
             const z = floor(k) + 0.1;
             m.as(shade(b.rgb, 1.02)).box(...at(L / 2, 0.32), z - 0.2, z, ux, uy, L / 2 - 0.3, 0.34, true);
             bars(f, ...at(0.3, 0.6), ...at(L - 0.3, 0.6), z, 0.95, [30, 31, 34], 1);
