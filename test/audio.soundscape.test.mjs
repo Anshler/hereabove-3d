@@ -124,10 +124,10 @@ const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, line
 let sources = [];
 const node = () => {
     const to = new Set(), n = { to, connect(t) { to.add(t); return t; }, disconnect() { to.clear(); }, start(t) { n.at = t; sources.push(n); }, stop() {} };
-    for (const k of ['gain', 'frequency', 'Q', 'pan', 'playbackRate', 'threshold', 'ratio', 'attack', 'release']) n[k] = param();
+    for (const k of ['gain', 'frequency', 'Q', 'pan', 'playbackRate', 'threshold', 'ratio', 'attack', 'release', 'delayTime']) n[k] = param();
     return n;
 };
-for (const k of ['Gain', 'BiquadFilter', 'BufferSource', 'Oscillator', 'DynamicsCompressor', 'Convolver', 'StereoPanner']) Ctx.prototype[`create${k}`] = node;
+for (const k of ['Gain', 'BiquadFilter', 'BufferSource', 'Oscillator', 'DynamicsCompressor', 'Convolver', 'StereoPanner', 'Delay']) Ctx.prototype[`create${k}`] = node;
 const heard = (n, end, seen = new Set()) => n === end || (!seen.has(n) && !!seen.add(n) && [...n.to].some((m) => m && heard(m, end, seen)));
 
 test('thunder on its way stays with the storm one has left: silent at the next place, where the next storm is heard', async () => {
@@ -233,4 +233,62 @@ test('five minutes: a piece, silence, something far off while no music plays and
         assert.ok(busy.size < (music ? 62 : 25), `silent most of the time: ${busy.size} of 90`);
         s.dispose();
     }
+});
+
+test('music and what comes from afar are recorded before they are needed, and then played from the recording: nothing is struck while one listens', async () => {
+    const live = [], made = [];
+    let ctx, now = 0;
+    class C extends Ctx { constructor() { super(); ctx = this; } createOscillator() { const n = node(); n.start = (t) => live.push(t); return n; } }
+    class Tape extends Ctx {
+        constructor(channels, length, rate) { super(); Object.assign(this, { length, sampleRate: rate, tones: 0, at: now }); made.push(this); }
+        createOscillator() { const n = node(); n.start = () => { this.tones++; }; return n; }
+        startRendering() { return Promise.resolve({ duration: this.length / this.sampleRate, from: this }); }
+    }
+    const s = createSoundscape({ Ctx: C, Offline: Tape, random: dice(23) });
+    s.setScene({ sunAltDeg: 20, windMs: 1, green: 0.3, urban: 0.5, tempC: 5 });
+    await s.start();
+    const fixed = live.length, rolls = [];
+    sources = [];
+    for (let t = 0.3; t < 1500; t += 0.3) {
+        ctx.currentTime = now = t;
+        s.tick();
+        await s.ready();
+        for (const n of sources) if (n.buffer?.from) rolls.push([t, n.at, n.buffer.from]);
+        sources = [];
+    }
+    assert.equal(live.length, fixed, 'not one tone in the context that is heard');
+    assert.ok(rolls.length >= 6 && made.length - rolls.length <= 2, `${rolls.length} played of ${made.length} recorded`);
+    assert.ok(rolls.every(([t, at, tape]) => tape.tones > 0 && at >= t - 0.01 && t - tape.at < 200), 'each begins on time');
+    assert.ok(rolls.filter(([t, , tape]) => t - tape.at > 5).length > rolls.length / 2, 'mostly well before');
+    assert.ok(made.every((m) => m.length / m.sampleRate < 110), 'no recording is longer than a piece and its echo');
+    s.dispose();
+    // Where nothing can be recorded it is played as it comes.
+    const plain = createSoundscape({ Ctx: C, Offline: class { constructor() { throw new Error('no'); } }, random: dice(23) });
+    live.length = 0;
+    await plain.start();
+    for (let t = 0.3; t < 120; t += 0.3) { ctx.currentTime = t; plain.tick(); await null; }
+    assert.ok(live.length > 60, `${live.length} tones`);
+    plain.dispose();
+});
+
+test('a voice nobody hears is taken off the desk, and is back when it is wanted', async () => {
+    let ctx;
+    const s = createSoundscape({ Ctx: class extends Ctx { constructor() { super(); ctx = this; } }, random: dice(4) });
+    sources = [];
+    s.setScene({ sunAltDeg: 40, windMs: 3, green: 0.4, urban: 0.5, rainMmH: 0, water: 0, surf: 0 });
+    await s.start();
+    // (The endless noises: started once, and going on.)
+    const heardNow = () => sources.filter((n) => n.buffer && heard(n, ctx.destination)).length, run = (from, to) => { for (let t = from; t < to; t += 0.3) { ctx.currentTime = t; s.tick(); } };
+    const all = heardNow();
+    run(0.3, 12);
+    sources = [];
+    run(12, 30);
+    const dry = heardNow();
+    s.setScene({ rainMmH: 6, water: 1, surf: 0.8 });
+    sources = [];
+    run(30, 48);
+    const wet = heardNow();
+    assert.ok(all >= 12, `${all} at first`);
+    assert.ok(wet > 1.3 * dry, `${dry} noises of a dry day, ${wet} when it rains by the sea`);
+    s.dispose();
 });

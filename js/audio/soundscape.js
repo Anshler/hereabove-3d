@@ -77,15 +77,107 @@ export const STEP_AIR = Object.freeze({ charge: [0.12, 480, 0.8], go: [0.30, 780
 /** The steps of the key on which one arrives, one after the other, and the key while no music plays. */
 const STEP_NOTES = [2, 0, 3, 4], STEP_KEY = { key: 50, scale: [0, 2, 7, 9, 11] };
 
-/** @param {{Ctx?:any, random?:() => number, gusts?:any, clock?:() => number}} [deps] gusts, clock: the wind the eye sees too (core/gusts.js), and the time it goes by (s); without them one of its own */
-export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.webkitAudioContext, random = Math.random, gusts = createGusts({ random }), clock: time = null } = {}) {
+const hz = (m) => 440 * 2 ** ((m - 69) / 12);
+/** Music and what is heard from afar are recorded before they are needed (print): so many seconds before, at this rate. */
+const EARLY = 25, PRINT_HZ = 32000;
+/** What the clockwork of the rest looks ahead (s): a page that is busy for a second is not heard. */
+const AHEAD = 1.6;
+
+/** A quiet valley's echo: noise dying away, darker as it goes. */
+function hallOf(ctx, seconds, random) {
+    const n = Math.floor(ctx.sampleRate * seconds), buf = ctx.createBuffer(2, n, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+        const d = buf.getChannelData(c);
+        let y = 0;
+        for (let i = 0; i < n; i++) {
+            const t = i / n, k = 0.55 * (1 - t) + 0.04;
+            y += k * ((random() * 2 - 1) - y);
+            d[i] = y * (1 - t) ** 2.6 * Math.min(1, i / (0.012 * ctx.sampleRate));
+        }
+    }
+    return buf;
+}
+/** The same place's echo for what nobody knows beforehand (drops, a leaf, thunder): four delays that feed themselves, darker each time round. It costs a twentieth of the other. */
+function yardOf({ ctx, gain, filter, pan }, to) {
+    const into = ctx.createGain();
+    for (const [s, side] of [[0.067, -0.7], [0.089, 0.6], [0.113, -0.3], [0.139, 0.8]]) {
+        const d = ctx.createDelay(0.2), low = filter('lowpass', 2400, 0.2, d);
+        d.delayTime.value = s;
+        d.connect(gain(0.74, low));
+        d.connect(pan(side, gain(0.30, to)));
+        into.connect(low);
+    }
+    return into;
+}
+
+/**
+ * The instruments, for a context: the one that is heard, or one that only records (print). `desk`: where they play to (`music`, `out`), the
+ * tape they are played from, if there is one, and the noises (`pink`, `brown`, `white`).
+ */
+function kitOf(ctx, desk, random) {
+    const gain = (v, to = desk.out) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
+    const filter = (type, freq, q, to) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; f.connect(to); return f; };
+    const pan = (x, to) => { if (!ctx.createStereoPanner) return to; const p = ctx.createStereoPanner(); p.pan.value = x; p.connect(to); return p; };
+    /** One tone with an envelope; it cleans up after itself. */
+    function tone(to, t, freq, dur, vel, { type = 'sine', attack = 0.005, bend = null, wow = false, back = 0 } = {}) {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = type;
+        o.frequency.setValueAtTime(freq, t);
+        if (bend) for (const [dt, f] of bend) o.frequency.linearRampToValueAtTime(f, t + dt);
+        if (wow && o.detune) desk.tape?.connect(o.detune);
+        // (`back`: it runs toward its own beginning, so many seconds, and is cut off there.)
+        if (back) { g.gain.setValueAtTime(0.0002, t); g.gain.exponentialRampToValueAtTime(vel, t + back); g.gain.linearRampToValueAtTime(0, t + back + 0.05); dur = back + 0.1; } else {
+            g.gain.setValueAtTime(0, t);
+            g.gain.linearRampToValueAtTime(vel, t + attack);
+            g.gain.exponentialRampToValueAtTime(0.0002, t + dur);
+        }
+        o.connect(g); g.connect(to);
+        o.start(t); o.stop(t + dur + 0.05);
+        o.onended = () => g.disconnect();
+    }
+    /** A soft felt piano: a few partials, the high ones dying first, a hint of the hammer. `back`: see tone(). */
+    function piano(midi, vel, t, side, { back = 0, to = desk.music, cents = 0 } = {}) {
+        const f = hz(midi + cents / 100), p = pan(side, to), long = 5.5 - (midi - 40) * 0.045;
+        [[1, 1], [2, 0.32], [3, 0.12], [4.01, 0.05], [5.02, 0.02]].forEach(([k, a]) => tone(p, t, f * k * (1 + (random() - 0.5) * 0.0008), Math.max(0.7, long / (0.7 + 0.45 * k)), vel * a * 0.5, { attack: 0.012, wow: true, back }));
+    }
+    /** One note of a piece. */
+    function note({ midi, vel, voice, dur, side, cents }, t) {
+        if (voice === 'piano') piano(midi, vel * 0.62, t, side, { cents });
+        else if (voice === 'back') piano(midi, vel * 0.55, Math.max(ctx.currentTime, t - 1.6), side, { back: 1.6, cents });
+        else if (voice === 'box') { const p = pan(side, desk.music), f = hz(midi + 12 + cents / 100); for (const [k, a, d] of [[1, 1, 2.6], [3.01, 0.22, 0.9], [5.43, 0.10, 0.4]]) tone(p, t, f * k, d, vel * 0.17 * a, { attack: 0.003, wow: true }); } else {
+            // A held chord, breathed rather than struck.
+            const g = gain(0, pan(side * 0.5, desk.music)), low = filter('lowpass', 520, 0.4, g), f = hz(midi + 12);
+            g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * 0.16, t + dur * 0.45); g.gain.linearRampToValueAtTime(0, t + dur * 1.25);
+            for (const d of [-4, 4]) { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(f * 2 ** (d / 1200), t); if (o.detune) desk.tape?.connect(o.detune); o.connect(low); o.start(t); o.stop(t + dur * 1.3); o.onended = () => g.disconnect(); }
+        }
+    }
+
+    /** Noise from one of the loops through a filter into `to`, from t on for `dur` seconds; returns the filter. */
+    function burst(buf, type, freq, q, to, t, dur) {
+        const n = ctx.createBufferSource(), f = filter(type, freq, q, to);
+        n.buffer = buf; n.loop = true;
+        n.connect(f);
+        n.start(t, random() * 4); n.stop(t + dur);
+        n.onended = () => { f.disconnect(); to.disconnect(); };
+        return f;
+    }
+    return { ctx, desk, gain, filter, pan, tone, piano, note, burst };
+}
+
+/** @param {{Ctx?:any, Offline?:any, random?:() => number, gusts?:any, clock?:() => number}} [deps] gusts, clock: the wind the eye sees too (core/gusts.js), and the time it goes by (s); without them one of its own */
+export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.webkitAudioContext, Offline = globalThis.OfflineAudioContext, random = Math.random, gusts = createGusts({ random }), clock: time = null } = {}) {
     const clock = time ?? (() => ctx?.currentTime ?? 0);
     /** The last gust that was heard. */
     let felt = 0;
-    let ctx = null, out = null, wet = null, voices = null, scene = {}, mix = mixFor(), on = false, music = true, volume = 0.7, timer = 0, built = null, asked = 0;
+    let ctx = null, desk = null, out = null, wet = null, voices = null, hall = null, scene = {}, mix = mixFor(), on = false, music = true, volume = 0.7, timer = 0, built = null, asked = 0;
     const due = { drop: 0, chime: 0, wave: 0, scuttle: 0 };
-    /** The piece that plays or played last, when it began, how many of its notes are out, when the next begins; what comes from afar, and when. */
-    let piece = null, began = 0, out1 = 0, nextPiece = 0, afar = null, afarAt = 0, afarFrom = 0, afarEnd = 0, tape = null, wish = '';
+    /**
+     * The piece that plays or played last, when it began, how many of its notes are out (where they are played one by one), its recording; the next one, and when it begins; what comes from afar, and when.
+     * `soon` and `afar` have a `tape`: undefined until it is recorded, null where nothing can be.
+     */
+    let piece = null, began = 0, out1 = 0, reel = null, soon = null, nextPiece = 0, afar = null, afarAt = 0, afarFrom = 0, afarEnd = 0, wish = '';
+    /** The instruments of the context that is heard. */
+    let gain, filter, pan, tone, piano, note, burst;
 
     /** Two-channel noise, white, pink or brown, that loops without a click. */
     function noise(kind, seconds) {
@@ -110,23 +202,6 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
         return buf;
     }
 
-    /** A quiet valley's echo: noise dying away, darker as it goes. */
-    function room(seconds) {
-        const n = Math.floor(ctx.sampleRate * seconds), buf = ctx.createBuffer(2, n, ctx.sampleRate);
-        for (let c = 0; c < 2; c++) {
-            const d = buf.getChannelData(c);
-            let y = 0;
-            for (let i = 0; i < n; i++) {
-                const t = i / n, k = 0.55 * (1 - t) + 0.04;
-                y += k * ((random() * 2 - 1) - y);
-                d[i] = y * (1 - t) ** 2.6 * Math.min(1, i / (0.012 * ctx.sampleRate));
-            }
-        }
-        return buf;
-    }
-
-    const gain = (v, to = out) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
-    const filter = (type, freq, q, to) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; f.connect(to); return f; };
     /**
      * Endless noise into `to`. A few seconds of it over and over are heard as a rhythm, something that is being shaken; so before long it glides over to another spot of the
      * buffer, chosen by chance, and never comes back in time (flow, from tick).
@@ -159,66 +234,66 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
         master.gain.value = 0;
         master.connect(press);
         out = master;
-        const conv = ctx.createConvolver();
-        conv.buffer = room(5.5);
-        await breathe();
-        conv.connect(master);
-        wet = ctx.createGain();
-        wet.gain.value = 0.9;
-        wet.connect(conv);
+        desk = { out, music: null, tape: null, pink: null, brown: null, white: null };
+        const kit = kitOf(ctx, desk, random);
+        ({ gain, filter, pan, tone, piano, note, burst } = kit);
+        wet = yardOf(kit, out);
         const pink = noise('pink', 5);
         await breathe();
         const brown = noise('brown', 6);
         await breathe();
         const white = noise('white', 4);
         await breathe();
+        Object.assign(desk, { pink, brown, white });
+        /** A voice of the mix; it can be taken off the desk (rest). */
+        const voice = (...homes) => { const g = gain(0, homes[0]); homes.slice(1).forEach((h) => g.connect(h)); g.homes = homes; return g; };
+        /** (Filters that wander do so in steps: worked out for every sample, they were half of what the sound cost.) */
+        const slow = (f) => { try { f.frequency.automationRate = 'k-rate'; } catch { /* an old browser takes its time */ } return f; };
         const v = voices = {};
         // All that the air moves breathes with it: gusts swell it, and before a sound from afar it stands still (hold).
         v.air = gain(1);
         // Wind: two bands of it, breathing out of step, one of them a whistle that comes and goes; and now and then a thin tone, where it finds a gap.
-        v.wind = gain(0, v.air);
-        const w1 = filter('bandpass', 340, 0.6, v.wind), w2g = gain(0.4, v.wind), w2 = filter('bandpass', 900, 2.2, w2g), w3g = gain(0.10, v.wind), w3 = filter('bandpass', 640, 16, w3g);
+        v.wind = voice(v.air);
+        const w1 = slow(filter('bandpass', 340, 0.6, v.wind)), w2g = gain(0.4, v.wind), w2 = slow(filter('bandpass', 900, 2.2, w2g)), w3g = gain(0.10, v.wind), w3 = slow(filter('bandpass', 640, 16, w3g));
         sway(w1.frequency, 0.071, 140); sway(w1.frequency, 0.023, 90); sway(w2.frequency, 0.053, 330); sway(w2g.gain, 0.037, 0.3); sway(w3.frequency, 0.029, 170); sway(w3g.gain, 0.017, 0.10);
         stream(pink, w1); stream(pink, w2, 0.83); stream(pink, w3, 0.9);
-        v.gust = gain(0, v.air);
+        v.gust = voice(v.air);
         const g1 = filter('lowpass', 420, 0.4, v.gust);
         stream(brown, g1);
         // Leaves: silent, but for a gust now and then that goes through them (tick). (No flutter: whatever beats evenly sounds like a shaker, and wears one out.)
-        v.leaves = gain(0);
+        v.leaves = voice(out);
         v.crowns = gain(0, v.leaves);
         stream(white, filter('bandpass', 2300, 0.5, gain(0.7, v.crowns))); stream(white, filter('bandpass', 4300, 0.6, gain(0.28, v.crowns)), 0.77);
         // Rain: a soft body and a bright hiss.
-        v.rain = gain(0);
+        v.rain = voice(out);
         stream(pink, filter('lowpass', 1500, 0.3, gain(0.7, v.rain)), 1.1);
         stream(white, filter('highpass', 2600, 0.4, gain(0.16, v.rain)));
         // The air between the houses: its lowest breath, and a tone in it that never quite settles.
-        v.hollow = gain(0);
-        const c1 = filter('lowpass', 150, 0.5, v.hollow), c2 = filter('bandpass', 98, 14, gain(0.9, v.hollow));
+        v.hollow = voice(out);
+        const c1 = slow(filter('lowpass', 150, 0.5, v.hollow)), c2 = slow(filter('bandpass', 98, 14, gain(0.9, v.hollow)));
         sway(c1.frequency, 0.031, 40); sway(c2.frequency, 0.013, 9);
         stream(brown, c1, 0.7); stream(brown, c2, 0.6);
         // A street lamp.
-        v.hum = gain(0);
+        v.hum = voice(out);
         const flicker = gain(0.8, v.hum);
         sway(flicker.gain, 0.19, 0.15);
         for (const [f, a] of [[100, 1], [200, 0.45], [300, 0.22], [400, 0.10]]) { const o = ctx.createOscillator(); o.frequency.value = f; o.connect(gain(a, flicker)); o.start(); }
-        v.water = gain(0);
-        const l1 = filter('bandpass', 620, 0.9, v.water);
+        v.water = voice(out);
+        const l1 = slow(filter('bandpass', 620, 0.9, v.water));
         sway(l1.frequency, 0.21, 210); sway(l1.frequency, 0.13, 140);
         stream(pink, l1, 0.9);
         // Surf: a far, even roar, and over it every wave by itself (tick).
-        v.surf = gain(0);
+        v.surf = voice(out);
         stream(brown, filter('lowpass', 380, 0.3, gain(0.2, v.surf)), 0.8);
-        v.drops = gain(0); v.drops.connect(wet);
-        v.scuttle = gain(0); v.scuttle.connect(wet);
-        v.chime = gain(0); v.chime.connect(wet);
-        v.music = gain(0); v.music.connect(wet);
+        v.drops = voice(out, wet);
+        v.scuttle = voice(out, wet);
+        v.chime = voice(out, wet);
+        // Recordings have their echo in them; a note that is played here and now gets the small one.
+        v.music = gain(0);
+        desk.music = gain(1, v.music);
+        desk.music.connect(gain(0.62, wet));
         // From afar: hardly itself, nearly all echo, and no high tone.
         v.afar = filter('lowpass', 2600, 0.3, gain(0.16)); v.afar.connect(gain(1.15, wet));
-        // The tape the music seems to be played from: it does not run quite evenly.
-        tape = gain(0, gain(0));
-        const w4 = ctx.createOscillator(), w5 = ctx.createOscillator();
-        w4.frequency.value = 0.37; w5.frequency.value = 0.113;
-        w4.connect(tape); w5.connect(tape); w4.start(); w5.start();
         v.thunder = storm();
         v.pink = pink; v.brown = brown; v.white = white;
     }
@@ -228,55 +303,50 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
         if (!voices) return;
         mix = mixFor(scene);
         const t = ctx.currentTime;
+        rest(t);
         for (const k of Object.keys(LEVEL)) voices[k].gain.setTargetAtTime(mix[k] * LEVEL[k] * (0.35 + 0.65 * mix.muffle), t, seconds / 3);
         voices.music.gain.setTargetAtTime(music ? 0.62 : 0, t, 0.8);
     }
 
-    const pan = (x, to) => { if (!ctx.createStereoPanner) return to; const p = ctx.createStereoPanner(); p.pan.value = x; p.connect(to); return p; };
-    /** One tone with an envelope; it cleans up after itself. */
-    function tone(to, t, freq, dur, vel, { type = 'sine', attack = 0.005, bend = null, wow = false, back = 0 } = {}) {
-        const o = ctx.createOscillator(), g = ctx.createGain();
-        o.type = type;
-        o.frequency.setValueAtTime(freq, t);
-        if (bend) for (const [dt, f] of bend) o.frequency.linearRampToValueAtTime(f, t + dt);
-        if (wow && o.detune) tape?.connect(o.detune);
-        // (`back`: it runs toward its own beginning, so many seconds, and is cut off there.)
-        if (back) { g.gain.setValueAtTime(0.0002, t); g.gain.exponentialRampToValueAtTime(vel, t + back); g.gain.linearRampToValueAtTime(0, t + back + 0.05); dur = back + 0.1; } else {
-            g.gain.setValueAtTime(0, t);
-            g.gain.linearRampToValueAtTime(vel, t + attack);
-            g.gain.exponentialRampToValueAtTime(0.0002, t + dur);
-        }
-        o.connect(g); g.connect(to);
-        o.start(t); o.stop(t + dur + 0.05);
-        o.onended = () => g.disconnect();
-    }
-    const hz = (m) => 440 * 2 ** ((m - 69) / 12);
-    /** A soft felt piano: a few partials, the high ones dying first, a hint of the hammer. `back`: see tone(). */
-    function piano(midi, vel, t, side, { back = 0, to = voices.music, cents = 0 } = {}) {
-        const f = hz(midi + cents / 100), p = pan(side, to), long = 5.5 - (midi - 40) * 0.045;
-        [[1, 1], [2, 0.32], [3, 0.12], [4.01, 0.05], [5.02, 0.02]].forEach(([k, a]) => tone(p, t, f * k * (1 + (random() - 0.5) * 0.0008), Math.max(0.7, long / (0.7 + 0.45 * k)), vel * a * 0.5, { attack: 0.012, wow: true, back }));
-    }
-    /** One note of a piece. */
-    function note({ midi, vel, voice, dur, side, cents }, t) {
-        if (voice === 'piano') piano(midi, vel * 0.62, t, side, { cents });
-        else if (voice === 'back') piano(midi, vel * 0.55, Math.max(ctx.currentTime, t - 1.6), side, { back: 1.6, cents });
-        else if (voice === 'box') { const p = pan(side, voices.music), f = hz(midi + 12 + cents / 100); for (const [k, a, d] of [[1, 1, 2.6], [3.01, 0.22, 0.9], [5.43, 0.10, 0.4]]) tone(p, t, f * k, d, vel * 0.17 * a, { attack: 0.003, wow: true }); } else {
-            // A held chord, breathed rather than struck.
-            const g = gain(0, pan(side * 0.5, voices.music)), low = filter('lowpass', 520, 0.4, g), f = hz(midi + 12);
-            g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel * 0.16, t + dur * 0.45); g.gain.linearRampToValueAtTime(0, t + dur * 1.25);
-            for (const d of [-4, 4]) { const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.setValueAtTime(f * 2 ** (d / 1200), t); if (o.detune) tape?.connect(o.detune); o.connect(low); o.start(t); o.stop(t + dur * 1.3); o.onended = () => g.disconnect(); }
+    /** A voice that has been silent for some seconds is taken off the desk, and what does not reach the desk is not worked out: most of them, most of the time. */
+    function rest(now) {
+        for (const k of Object.keys(LEVEL)) {
+            const v = voices[k];
+            if (mix[k] > 0.002) { v.still = 0; if (v.off) { v.off = false; v.homes.forEach((h) => v.connect(h)); } } else if (!v.off) {
+                v.still ||= now;
+                if (now > v.still + 9) { v.off = true; v.disconnect(); }
+            }
         }
     }
 
-    /** Noise from one of the loops through a filter into `to`, from t on for `dur` seconds; returns the filter. */
-    function burst(buf, type, freq, q, to, t, dur) {
-        const n = ctx.createBufferSource(), f = filter(type, freq, q, to);
-        n.buffer = buf; n.loop = true;
-        n.connect(f);
-        n.start(t, random() * 4); n.stop(t + dur);
-        n.onended = () => { f.disconnect(); to.disconnect(); };
-        return f;
+    /**
+     * Records what `paint(kit, wet)` plays, with the echo of a whole valley, on a thread nobody waits for. What is heard then costs next to nothing, and no busy moment of the page or
+     * the machine makes it stumble: played note by note while one looked about, the music took half a processor core, and stuttered.
+     * @param {number} seconds @param {number} wow how unevenly the tape runs @param {(kit:any, wet:any) => void} paint @returns {Promise<AudioBuffer>}
+     */
+    function print(seconds, wow, paint) {
+        const to = new Offline(2, Math.ceil(PRINT_HZ * seconds), PRINT_HZ), end = to.destination, plate = { ...desk, out: end, music: null, tape: null }, kit = kitOf(to, plate, random), echo = to.createConvolver(), into = kit.gain(0.9, echo);
+        echo.buffer = hall ??= hallOf(to, 5.5, random);
+        echo.connect(end);
+        plate.music = kit.gain(1, end);
+        plate.music.connect(into);
+        // The tape the music seems to be played from: it does not run quite evenly.
+        if (wow) { plate.tape = kit.gain(wow * 0.6, kit.gain(0, end)); for (const f of [0.37, 0.113]) { const o = to.createOscillator(); o.frequency.value = f; o.connect(plate.tape); o.start(); } }
+        paint(kit, into);
+        return to.startRendering();
     }
+    /** Has `job` recorded: it gets its `tape`, and `done`, which resolves then. */
+    function record(job, seconds, wow, paint) {
+        job.tape = undefined;
+        try {
+            job.done = Offline ? print(seconds, wow, paint).then((t) => { job.tape = t ?? null; }, () => { job.tape = null; }) : null;
+        } catch { job.done = null; }
+        if (!job.done) { job.done = Promise.resolve(); job.tape = null; }
+        return job;
+    }
+    /** Plays a recording from t on. */
+    function roll(tape, to, t) { const s = ctx.createBufferSource(); s.buffer = tape; s.connect(to); s.start(t); s.onended = () => s.disconnect(); return s; }
+
     /** Where a storm's thunder goes. */
     function storm() { const v = gain(0.9), echo = gain(0.5, wet); v.connect(echo); v.off = () => { v.disconnect(); echo.disconnect(); }; return v; }
     /** What is still to come of the flashes seen so far, up to half a minute late, belongs to the storm one has left. */
@@ -339,32 +409,45 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
         const night = num(scene.sunAltDeg, 20) < -4;
         if (!nextPiece) nextPiece = Math.max(now, afarEnd) + 7 + 9 * random();
         if (!afar) { afar = nextAfar(scene, random); afarAt = now + 40 + 0.5 * afar.wait; }
-        if (music && now >= nextPiece && afarAt - now > 3) {
-            piece = compose(wish || moodFor(scene, random, piece?.mood), random);
+        if (music && !soon && now > nextPiece - EARLY) {
+            const next = compose(wish || moodFor(scene, random, piece?.mood), random);
             wish = '';
+            soon = record({ piece: next }, next.length + 2, next.wow, (kit) => { for (const n of next.notes) kit.note(n, 0.2 + n.t); });
+        }
+        if (!afar.done && now > afarAt - EARLY) record(afar, 18, 0, (kit, echo) => { const v = kit.filter('lowpass', 2600, 0.3, kit.gain(0.16)); v.connect(kit.gain(1.15, echo)); afar.long = distant(kit, v, 0.1); });
+        if (music && soon?.tape !== undefined && now >= nextPiece && afarAt - now > 3) {
+            piece = soon.piece;
             began = now + 0.3; out1 = 0;
             nextPiece = began + piece.length + piece.after * (night ? 1.25 : 1);
-            tape.gain.setTargetAtTime(piece.wow * 0.6, now, 1);
             afarAt = Math.max(afarAt, began + piece.length + 9 + 14 * random());
+            if (soon.tape) { reel = roll(soon.tape, voices.music, began - 0.2); out1 = piece.notes.length; }
+            soon = null;
         }
-        // (A page that stood still for a moment has missed its notes: they are left out, not struck all at once.)
+        // Without a recording it is played note by note. (A page that stood still for a moment has missed its notes: they are left out, not struck all at once.)
         if (piece && music) for (; out1 < piece.notes.length && began + piece.notes[out1].t < until; out1++) { const at = began + piece.notes[out1].t; if (at > now - 0.15) note(piece.notes[out1], Math.max(now, at)); }
-        if (now < afarAt) return;
+        if (now < afarAt || afar.tape === undefined) return;
         hold(now, 4.2);
-        const kit = { ctx, out: voices.afar, tone, burst, gain, pan, filter, buf: voices, rnd: random, sea: num(scene.water, 0) + num(scene.surf, 0) > 0.25,
-            piano: (m, v, t, side, o) => piano(m, v, t, side, { ...o, to: voices.afar }), theme: piece?.notes.filter((n) => n.voice !== 'pad' && n.midi > piece.key + 11).map((n) => n.midi).slice(0, 14) };
-        const long = play(afar.kind, kit, now + 2.6);
+        if (afar.tape) roll(afar.tape, out, now + 2.5);
+        const long = afar.tape ? afar.long : distant({ ctx, gain, filter, pan, tone, piano, burst }, voices.afar, now + 2.6);
         afarFrom = now + 2.6;
         afarEnd = afarFrom + long;
         nextPiece = Math.max(nextPiece, now + long + 20);
         afar = nextAfar(scene, random, afar.kind);
         afarAt = now + long + afar.wait;
     }
+    /** The sound from afar that comes next, on `kit`, into v, from t on; returns how long it is (s). */
+    function distant({ ctx: at, gain: g, filter: f, pan: p, tone: n, piano: k, burst: b }, v, t) {
+        return play(afar.kind, {
+            ctx: at, out: v, tone: n, burst: b, gain: g, pan: p, filter: f, buf: desk, rnd: random, sea: num(scene.water, 0) + num(scene.surf, 0) > 0.25,
+            piano: (m, vel, when, side, o) => k(m, vel, when, side, { ...o, to: v }), theme: piece?.notes.filter((x) => x.voice !== 'pad' && x.midi > piece.key + 11).map((x) => x.midi).slice(0, 14),
+        }, t);
+    }
 
     /** Looks a little ahead and schedules what falls in it: gusts, drops, a leaf on the pavement, notes. */
     function tick() {
         if (!on || !ctx) return;
-        const now = ctx.currentTime, until = now + 0.7;
+        const now = ctx.currentTime, until = now + AHEAD;
+        rest(now);
         flow(now, until);
         const each = (key, level, fire, gap) => {
             if (level <= 0.02) { due[key] = 0; return; }
@@ -378,8 +461,8 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
         // A gust: all that the air moves swells with it, and lets go more slowly than it came.
         // (The same that the trees feel: core/gusts.js.)
         const wall = clock(), ms = num(scene.windMs, 2);
-        gusts.plan(wall + 0.7, ms);
-        for (const { id, at, up, v: hard } of gusts.after(felt, wall + 0.7)) {
+        gusts.plan(wall + AHEAD, ms);
+        for (const { id, at, up, v: hard } of gusts.after(felt, wall + AHEAD)) {
             felt = id;
             if (at < wall - 1) continue;
             const t = Math.max(now, now + at - wall), k = mix.gust, g = voices.air.gain, v = 1.25 + 1.5 * k * hard * (1 - 0.65 * mix.wind);      // (a gale has no room left above it)
@@ -429,7 +512,7 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
             if (!Ctx) return false;
             const mine = ++asked;                            // stop() may come while the noise is still being made
             try {
-                if (!ctx) { ctx = new Ctx({ latencyHint: 'playback' }); built = build(); }
+                if (!ctx) { ctx = new Ctx({ latencyHint: 0.2 }); built = build(); }
                 await Promise.all([built, ctx.resume()]);
             } catch { return false; }
             if (mine !== asked) return on;
@@ -459,13 +542,20 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
         /** What has a tune, from when to when (s, the context's clock): the piece last begun and the last sound from afar. */
         get tunes() { return { piece: piece ? [began, began + piece.length] : null, afar: [afarFrom, afarEnd] }; },
         /** (Switched on again, the next piece is not far.) */
-        setMusic(v) { if (!!v && !music) { nextPiece = 0; piece = null; } music = !!v; if (on) settle(); },
+        setMusic(v) {
+            if (!!v && !music) { nextPiece = 0; piece = null; }
+            music = !!v;
+            if (!music) { soon = null; if (reel && ctx) { try { reel.stop(ctx.currentTime + 4); } catch { /* it has ended */ } reel = null; } }
+            if (on) settle();
+        },
         setVolume(v) { volume = clamp(num(v, 0.7)); level(); },
         /** The page went to the background, or came back. */
         hush(hidden) { if (!on || !ctx) return; if (hidden) ctx.suspend?.().catch(() => {}); else ctx.resume?.().catch(() => {}); },
         /** One look ahead, and one thing at once (a mood of audio/music.js, a sound of audio/afar.js): for whoever listens to them one by one. */
         tick,
-        cue(what) { const now = ctx?.currentTime ?? 0; if (what in MOODS) { wish = what; nextPiece = now; afarAt = Math.max(afarAt, now + 60); } else { afar = { kind: what, wait: 0 }; afarAt = now; } },
+        /** Resolves when nothing is being recorded. */
+        ready: () => Promise.all([soon?.done, afar?.done]),
+        cue(what) { const now = ctx?.currentTime ?? 0; if (what in MOODS) { wish = what; soon = null; nextPiece = now; afarAt = Math.max(afarAt, now + 60); } else { afar = { kind: what, wait: 0 }; afarAt = now; } },
         dispose() { asked++; on = false; clearInterval(timer); ctx?.close?.().catch(() => {}); ctx = null; },
     };
 }

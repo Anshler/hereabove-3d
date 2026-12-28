@@ -405,3 +405,6 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
 - 2026-12-29: a wind one can see. Owner: "can we make the tree swing harder? the music make the wind sound very strong, and the scene, almost static, doesn't convey that". Below 1.5 m/s nothing had moved at
   all, and half of all hours have less than 2.3. Trees sway from 0.4 m/s on, several times as far, branch against branch; the gusts one hears are the gusts one sees (`core/gusts.js`), they
   come from upwind and run through trees and grass, and before something far off is heard the trees stand still too. The nearest shadows move with the leaves. Open: wires, washing and awnings hang still.
+- 2026-12-29: music that does not stumble. Owner: "the music stutter a lot … whenever i move, it start stuttering". It never did in tests here, not with every core busy; but a piece took 43 % of a core, live, five
+  strings a note and an echo of five seconds, in a thread that has to deliver every few milliseconds, and moving takes the fast cores. Pieces and far-off sounds are recorded in the silence before them now
+  (3 to 5 s of work each) and played back; filters wander in steps, silent voices rest, the buffer is 0.28 s. 4 % of a core is left. Whether it is gone, only the owner's machine can say.
