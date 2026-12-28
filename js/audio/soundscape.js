@@ -123,7 +123,22 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
 
     const gain = (v, to = out) => { const g = ctx.createGain(); g.gain.value = v; g.connect(to); return g; };
     const filter = (type, freq, q, to) => { const f = ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; f.connect(to); return f; };
-    function loop(buf, to, rate = 1) { const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true; s.playbackRate.value = rate; s.connect(to); s.start(0, random() * buf.duration); return s; }
+    /**
+     * Endless noise into `to`. A few seconds of it over and over are heard as a rhythm, something that is being shaken; so before long it glides over to another spot of the
+     * buffer, chosen by chance, and never comes back in time (flow, from tick).
+     */
+    const streams = [], FADE = 1.6, IN = Float32Array.from({ length: 24 }, (_, i) => Math.sin(i / 23 * Math.PI / 2)), OUT = IN.slice().reverse();
+    function stream(buf, to, rate = 1) { const s = { buf, to, rate, g: null, src: null, next: 0 }; streams.push(s); turn(s, ctx.currentTime, true); }
+    function turn(s, t, first = false) {
+        const src = ctx.createBufferSource(), g = ctx.createGain(), old = s.src, was = s.g;
+        src.buffer = s.buf; src.loop = true; src.playbackRate.value = s.rate;
+        if (first) g.gain.value = 1; else { g.gain.setValueAtTime(0, t); g.gain.setValueCurveAtTime(IN, t, FADE); }
+        src.connect(g); g.connect(s.to);
+        src.start(t, random() * s.buf.duration);
+        if (old) { was.gain.setValueCurveAtTime(OUT, t, FADE); old.onended = () => was.disconnect(); old.stop(t + FADE + 0.05); }
+        s.src = src; s.g = g; s.next = t + FADE + 1.2 + 3.6 * random();
+    }
+    const flow = (now, until) => { for (const s of streams) if (s.next < until) turn(s, Math.max(now + 0.02, s.next)); };
     /** A slow wander on a parameter, so nothing ever sounds like a loop. */
     function sway(param, hz, depth) { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = hz; g.gain.value = depth; o.connect(g); g.connect(param); o.start(); }
 
@@ -160,36 +175,35 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
         v.wind = gain(0, v.air);
         const w1 = filter('bandpass', 340, 0.6, v.wind), w2g = gain(0.4, v.wind), w2 = filter('bandpass', 900, 2.2, w2g), w3g = gain(0.10, v.wind), w3 = filter('bandpass', 640, 16, w3g);
         sway(w1.frequency, 0.071, 140); sway(w1.frequency, 0.023, 90); sway(w2.frequency, 0.053, 330); sway(w2g.gain, 0.037, 0.3); sway(w3.frequency, 0.029, 170); sway(w3g.gain, 0.017, 0.10);
-        loop(pink, w1); loop(pink, w2, 0.83); loop(pink, w3, 0.9);
+        stream(pink, w1); stream(pink, w2, 0.83); stream(pink, w3, 0.9);
         v.gust = gain(0, v.air);
         const g1 = filter('lowpass', 420, 0.4, v.gust);
-        loop(brown, g1);
-        // Leaves: thousands of small dry touches, thicker and thinner.
-        v.leaves = gain(0, v.air);
-        const l3 = gain(0.6, v.leaves), l4 = gain(0.45, v.leaves);
-        sway(l3.gain, 5.3, 0.16); sway(l3.gain, 0.43, 0.22); sway(l4.gain, 7.9, 0.14); sway(l4.gain, 0.29, 0.20);
-        loop(white, filter('bandpass', 2700, 0.7, l3)); loop(white, filter('bandpass', 5200, 0.8, l4), 0.77);
+        stream(brown, g1);
+        // Leaves: silent, but for a gust now and then that goes through them (tick). (No flutter: whatever beats evenly sounds like a shaker, and wears one out.)
+        v.leaves = gain(0);
+        v.crowns = gain(0, v.leaves);
+        stream(white, filter('bandpass', 2300, 0.5, gain(0.7, v.crowns))); stream(white, filter('bandpass', 4300, 0.6, gain(0.28, v.crowns)), 0.77);
         // Rain: a soft body and a bright hiss.
         v.rain = gain(0);
-        loop(pink, filter('lowpass', 1500, 0.3, gain(0.7, v.rain)), 1.1);
-        loop(white, filter('highpass', 2600, 0.4, gain(0.16, v.rain)));
+        stream(pink, filter('lowpass', 1500, 0.3, gain(0.7, v.rain)), 1.1);
+        stream(white, filter('highpass', 2600, 0.4, gain(0.16, v.rain)));
         // The air between the houses: its lowest breath, and a tone in it that never quite settles.
         v.hollow = gain(0);
         const c1 = filter('lowpass', 150, 0.5, v.hollow), c2 = filter('bandpass', 98, 14, gain(0.9, v.hollow));
         sway(c1.frequency, 0.031, 40); sway(c2.frequency, 0.013, 9);
-        loop(brown, c1, 0.7); loop(brown, c2, 0.6);
+        stream(brown, c1, 0.7); stream(brown, c2, 0.6);
         // A street lamp.
         v.hum = gain(0);
         const flicker = gain(0.8, v.hum);
-        sway(flicker.gain, 0.19, 0.15); sway(flicker.gain, 11.3, 0.04);
+        sway(flicker.gain, 0.19, 0.15);
         for (const [f, a] of [[100, 1], [200, 0.45], [300, 0.22], [400, 0.10]]) { const o = ctx.createOscillator(); o.frequency.value = f; o.connect(gain(a, flicker)); o.start(); }
         v.water = gain(0);
         const l1 = filter('bandpass', 620, 0.9, v.water);
         sway(l1.frequency, 0.21, 210); sway(l1.frequency, 0.13, 140);
-        loop(pink, l1, 0.9);
+        stream(pink, l1, 0.9);
         // Surf: a far, even roar, and over it every wave by itself (tick).
         v.surf = gain(0);
-        loop(brown, filter('lowpass', 380, 0.3, gain(0.2, v.surf)), 0.8);
+        stream(brown, filter('lowpass', 380, 0.3, gain(0.2, v.surf)), 0.8);
         v.drops = gain(0); v.drops.connect(wet);
         v.scuttle = gain(0); v.scuttle.connect(wet);
         v.chime = gain(0); v.chime.connect(wet);
@@ -205,7 +219,7 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
         v.pink = pink; v.brown = brown; v.white = white;
     }
 
-    const LEVEL = { wind: 0.95, gust: 0.24, leaves: 0.24, scuttle: 0.34, rain: 1.0, hollow: 0.085, hum: 0.007, water: 0.42, surf: 0.62, drops: 0.14, chime: 0.12 };
+    const LEVEL = { wind: 0.95, gust: 0.24, leaves: 0.15, scuttle: 0.26, rain: 1.0, hollow: 0.085, hum: 0.007, water: 0.42, surf: 0.62, drops: 0.14, chime: 0.12 };
     function settle(seconds = 2.5) {
         if (!voices) return;
         mix = mixFor(scene);
@@ -342,6 +356,7 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
     function tick() {
         if (!on || !ctx) return;
         const now = ctx.currentTime, until = now + 0.7;
+        flow(now, until);
         const each = (key, level, fire, gap) => {
             if (level <= 0.02) { due[key] = 0; return; }
             if (due[key] < now) due[key] = now + 0.05 + random() * gap(level);
@@ -355,8 +370,10 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
         each('gust', mix.gust, (t, k) => {
             const g = voices.air.gain, up = 1.4 + 1.8 * random(), v = 1.25 + 1.5 * k * (0.4 + 0.6 * random()) * (1 - 0.65 * mix.wind);      // (a gale has no room left above it)
             g.setTargetAtTime(v, t, up / 2); g.setTargetAtTime(0.75 + 0.35 * random(), t + up + 0.8, 1.6 + 1.6 * random());
+            // One in three goes through the leaves, a breath after one has heard it come.
+            if (random() < 0.35) { const c = voices.crowns.gain; c.setTargetAtTime(0.5 + 0.5 * random(), t + 0.7, up * 0.6); c.setTargetAtTime(0, t + 0.7 + 1.6 * up, 1.1 + random()); }
         }, (k) => (7 + random() * 20) / (0.55 + k));
-        // A dry leaf runs a little way over the stones, and lies still.
+        // Seldom, a dry leaf runs a little way over the stones, and lies still.
         each('scuttle', mix.scuttle, (t, k) => {
             const n = 5 + Math.floor(random() * 11), from = random() * 1.4 - 0.7, way = (random() - 0.5) * 0.9, far = 0.25 + 0.75 * random() ** 2;
             for (let i = 0, s = t; i < n; i++, s += 0.028 + random() ** 2 * 0.13) {
@@ -364,7 +381,7 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
                 g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(v, s + 0.002); g.gain.exponentialRampToValueAtTime(0.0002, s + 0.014 + 0.02 * random());
                 burst(voices.white, 'bandpass', 2300 + 3600 * random(), 2.2, g, s, 0.05);
             }
-        }, (k) => (3.5 + random() * 13) / (0.35 + k));
+        }, (k) => (45 + random() * 110) / (0.4 + k));
         // A wave: it rises, falls with a crash, runs up hissing and draws back.
         each('wave', mix.surf, (t, k) => {
             const big = 0.45 + 0.55 * random(), s = ctx.createBufferSource(), low1 = ctx.createBiquadFilter(), g = ctx.createGain(), p = pan(random() * 1.2 - 0.6, voices.surf), d = 5.5 + 2.5 * big;

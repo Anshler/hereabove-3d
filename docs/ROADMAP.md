@@ -379,8 +379,9 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
 - 2026-12-28, night, last: the sound of an empty world. Owner: "I want a sense of eeriness. which was the original intention, liminal space … no bird or anything living, just
   wind, leaf. you know that minecraft cave sound? … background music that sound nostalgic, sometimes weird, sometime yearning … the world is empty and you can only ponder what if it
   wasn't the case." No lore. Birds, insects and cars are gone from the sound, the flock and the fireflies from the picture. A calm is nearly silent; gusts, leaves, a lamp's hum;
-  eleven things heard from far off, minutes apart, the wind holding its breath before them (`audio/afar.js`); music in short pieces of four moods with long silences
-  (`audio/music.js`). The note that explained the sound on first hearing, which lay over whatever one had just opened, is gone. Measured offline (loudness, peaks, spectrograms);
+  eleven things heard from far off, minutes apart, the wind holding its breath before them (`audio/afar.js`); music in short pieces of five moods with long silences
+  (`audio/music.js`). The owner heard a constant shaking in the first version: the leaves had been made to flutter at an even 5 and 8 times a second, and the wind was five
+  seconds of noise over and over. Leaves are heard only when a gust goes through them now, and no layer of noise repeats. The note that explained the sound on first hearing, which lay over whatever one had just opened, is gone. Measured offline (loudness, peaks, spectrograms);
   how it feels is for ears to say.
 - 2026-12-28: three people used the app for a quarter of an hour each (a homesick student, a photographer with a telescope, a teacher with a phone). What they reached for and did not
   find, not yet decided on:

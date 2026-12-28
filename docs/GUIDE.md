@@ -56,7 +56,7 @@ The short version is the [README](../README.md). This is the long one.
 - **Weather to taste.** If you would rather see your street in rain, fog, snow or a thunderstorm, choose it; it is
   marked as imagined on the weather button beside the date, whose first choice brings the real weather back.
 - **The sound of an empty world.** Nothing in it lives: wind that comes in gusts, leaves, rain as hard as it falls, thunder, waves, the hum of a
-  street lamp. Now and then something far off. Between long silences a slow piece of music, nostalgic, yearning, strange or hardly there, as the
+  street lamp. Now and then something far off. Between long silences a slow piece of music, mellow, nostalgic, yearning, strange or hardly there, as the
   hour and the weather have it. All made in code. It starts with your first click in the sky view; the speaker button turns it off,
   and off it stays.
 - **It opens like a film.** The first visit is one shot: the globe, the beams, then down through the

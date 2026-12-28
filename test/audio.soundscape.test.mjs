@@ -46,9 +46,10 @@ test('a piece: slow, its bass low, its tune in its key; the theme comes back, an
     for (const mood of Object.keys(MOODS)) for (let seed = 1; seed < 60; seed++) {
         const p = compose(mood, dice(seed * 977)), tune = p.notes.filter((n) => n.voice === MOODS[mood].tune.find((v) => v === n.voice) && n.midi >= p.key + 12 && n.vel > 0.3), M = MOODS[mood];
         assert.ok(p.length > 25 && p.length < 150, `${mood}: ${p.length} s`);
+        const flows = !!M.flows;
         assert.ok(p.after >= 60 && p.after > 0.6 * Math.min(p.length, 150), 'then silence');
         assert.ok(p.notes.every((n, i) => n.t >= 0 && n.t < p.length && n.midi >= 32 && n.midi <= 88 && n.vel > 0 && n.vel < 0.7 && Math.abs(n.side) <= 0.6 && (!i || n.t >= p.notes[i - 1].t)), mood);
-        assert.ok(p.notes.filter((n) => n.voice !== 'pad').length / p.length < 1.7, 'never busy');
+        assert.ok(p.notes.filter((n) => n.voice !== 'pad').length / p.length < (flows ? 2.9 : 1.7), 'never busy');
         assert.ok(tune.length && tune.every((n) => mood !== 'yearning' || M.scale.includes(((n.midi - p.key) % 12 + 12) % 12)), 'in its key');
         assert.ok(mood === 'weird' || p.notes.every((n) => n.cents === 0), 'only the weird is out of tune');
         assert.deepEqual(compose(mood, dice(seed * 977)), p, 'the same dice, the same piece');
@@ -62,10 +63,41 @@ test('a piece: slow, its bass low, its tune in its key; the theme comes back, an
     }
 });
 
+test('the mellow piece runs evenly, is in tune, and ends at home', () => {
+    for (let seed = 1; seed < 40; seed++) {
+        const p = compose('mellow', dice(seed * 977)), last = p.notes.filter((n) => n.voice === 'piano').slice(-5).map((n) => (n.midi - p.key) % 12).sort((a, b) => a - b);
+        assert.deepEqual(last, [0, 2, 4, 7, 11], 'its own chord');
+        const run = p.notes.filter((n) => n.voice === 'piano').map((n) => n.t), gaps = run.slice(1).map((t, i) => t - run[i]);
+        assert.ok(Math.max(...gaps) < 1.4 && p.notes.every((n) => n.cents === 0), 'no hole in it');
+    }
+});
+
+test('the wind never repeats itself: every layer of noise soon goes on from another spot, at no even time', async () => {
+    let ctx;
+    const at = [];
+    class C extends Ctx { constructor() { super(); ctx = this; } createBufferSource() { const n = node(), go = n.start; n.start = (t, o) => { if (o !== undefined) at.push([t, o]); go(t); }; return n; } }
+    const s = createSoundscape({ Ctx: C, random: dice(4) });
+    s.setMusic(false);
+    s.setScene({ windMs: 0.2, green: 0, urban: 0.5 });
+    await s.start();
+    const layers = at.length;
+    at.length = 0;
+    for (let t = 0.3; t < 60; t += 0.3) { ctx.currentTime = t; s.tick(); }
+    assert.ok(layers >= 8 && at.length > 8 * layers && at.length < 25 * layers, `${layers} layers, ${at.length} turns`);
+    assert.ok(new Set(at.map(([, o]) => o.toFixed(3))).size > 0.95 * at.length);
+    s.dispose();
+});
+
+test('no leaf beats time: what the leaves and the lamp do has no even flutter', () => {
+    const src = fs.readFileSync(new URL('../js/audio/soundscape.js', import.meta.url), 'utf8');
+    for (const [, hz] of src.matchAll(/sway\([^,]+, ([\d.]+),/g)) assert.ok(Number(hz) < 0.5, `${hz} Hz`);
+});
+
 test('the mood is the moment: dusk yearns, fog is weird, a clear noon remembers; seldom the same twice', () => {
     const share = (scene, mood, last) => { const rnd = dice(3); let n = 0; for (let i = 0; i < 4000; i++) if (moodFor(scene, rnd, last) === mood) n++; return n / 4000; };
     const noon = { sunAltDeg: 50 }, dusk = { sunAltDeg: 1 }, fog = { sunAltDeg: -20, fog: 1 }, night = { sunAltDeg: -30 };
-    assert.ok(share(noon, 'nostalgic') > 0.35 && share(noon, 'weird') < 0.18);
+    assert.ok(share(noon, 'mellow') > 0.28 && share(noon, 'nostalgic') > 0.25 && share(noon, 'weird') < 0.12);
+    assert.ok(share(fog, 'mellow') < 0.04 && share(night, 'mellow') < 0.5 * share(noon, 'mellow'), 'nothing is mellow in the fog');
     assert.ok(share(dusk, 'yearning') > share(noon, 'yearning') + 0.08);
     assert.ok(share(fog, 'weird') > 0.4 && share(night, 'empty') > share(noon, 'empty'));
     for (const m of Object.keys(MOODS)) assert.ok(share(night, m, m) < 0.6 * share(night, m) + 0.02, m);
@@ -88,7 +120,7 @@ class Ctx {
     suspend() { this.state = 'suspended'; return Promise.resolve(); }
     close() { return Promise.resolve(); }
 }
-const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+const param = () => ({ value: 0, setTargetAtTime() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setValueCurveAtTime() {} });
 let sources = [];
 const node = () => {
     const to = new Set(), n = { to, connect(t) { to.add(t); return t; }, disconnect() { to.clear(); }, start(t) { n.at = t; sources.push(n); }, stop() {} };
