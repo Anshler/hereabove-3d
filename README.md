@@ -54,7 +54,7 @@ the real one.*
 - **The real star sky.** 5,000 stars, the 88 constellations, the Milky Way, comets, satellites and the ISS.
 - **Two places at once.** Compare your sky with somebody else's, somewhere far away.
 
-[![The Earth at night from space, beams running from Hanoi to the Moon and the planets](docs/images/globe.jpg "21.0285, 105.8542")](https://anshler.github.io/hereabove-3d/#loc=21.0285,105.8542&n=Hanoi&cc=VN&tz=Asia/Ho_Chi_Minh&t=2026-11-24T11:05:00Z)
+[![The Earth at night from space, beams running from Hanoi to the Moon and the planets](docs/images/globe.jpg "21.0285, 105.8542")](https://anshler.github.io/hereabove-3d/#loc=21.0285,105.8542&n=Hanoi&cc=VN&tz=Asia/Ho_Chi_Minh&t=2026-11-24T11:05:00Z&view=orbit&intro=0)
 
 Every view is a link: share it, and others see the same place, moment and sky.
 [Everything the app can do →](docs/GUIDE.md)
