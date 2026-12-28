@@ -199,7 +199,7 @@ test('a bolt stands before the hills behind it: over the land, tested against it
     assert.ok(tested && at > -46.8 && at < -46.5, 'after houses, trees, water and lamps');
     assert.ok(!s.burns);
     // (While it burns the atlas is its own: the Sun's is not drawn between its strokes.)
-    assert.match(read('js/render/scenery.js'), /if \(!jobs\.length && !rc\.rain\?\.flash\?\.throws\) shadows\.update\(/);
+    assert.match(read('js/render/scenery.js'), /if \(!jobs\.length && !rc\.rain\?\.flash\?\.throws\) \{[^}]{0,120}if \(!shadows\.update\([^;]+shadows\.sway\(\);\s+\}/);
 });
 
 test('the bloom of a flash fades with it in the frames of the rain', () => {
