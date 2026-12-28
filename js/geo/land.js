@@ -65,7 +65,7 @@ export function useOf(lat, lon, region, zone) {
         : box(4.4, 7.2, 43.2, 44.9) ? 'provence' : region === 'britain' ? 'isles' : region === 'france' ? 'france' : box(3.3, 7.1, 51.2, 53.6) ? 'polder' : region === 'iceland' || zone === 'north' ? 'cold' : region === 'alps' || zone === 'mountain' ? 'alps' : region === 'north' ? 'north'
         : region === 'mediterranean' || region === 'aegean' ? 'south' : region === 'america' ? (lon < -114 && lat < 47 ? 'west' : 'prairie') : region === 'latin' ? (lat < -28 ? 'pampa' : 'warm') : region === 'oceania' || region === 'cape' ? (zone === 'tropic' ? 'warm' : 'pampa') : region === 'maghreb' ? 'dry' : 'warm';
     const [flat, steep, long, wide] = USE[name];
-    return { name, flat: listOf(flat), steep: listOf(steep), long, wide };
+    return { name, desert: zone === 'arid', cactus: zone === 'arid' && box(-117, -101, 22, 36), flat: listOf(flat), steep: listOf(steep), long, wide };
 }
 
 /**

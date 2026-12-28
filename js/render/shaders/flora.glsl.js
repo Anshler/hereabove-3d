@@ -43,8 +43,9 @@ attribute vec4 aLook;      // picture, plant, a random number, size (of 255)
 attribute vec4 aTint;      // colour (0.5 = as it is), and when its leaves fall
 uniform vec4 uCell[PICTURES];     // in the atlas: corner, size
 uniform vec4 uCellB[PICTURES];    // width by height, middle, 1 = lies in its own plane + 2 × (1 + the same without leaves), kind (0 leaves, 1 clump, 2 whole tree, 3 grass, 3.25 a crop, 4 on the ground)
-// (Colours; their w: leaves left, gloss, what lies on the ground (a crop: how high it has grown), how far it has turned (under 0: how far the buds have swollen).)
-uniform vec4 uDark[PLANTS], uLight[PLANTS], uTurnD[PLANTS], uTurnL[PLANTS];
+uniform vec4 uSeason[PLANTS];     // leaves left, gloss, what lies on the ground (a crop: how high it has grown), how far it has turned (under 0: how far the buds have swollen)
+uniform vec4 uPlant[PLANTS];      // its colours in the shade and in the light, and when turned: the roots of red, green, blue, a byte each (a phone has room for 256 vectors)
+vec3 hueOf(float v) { vec3 c = floor(mod(v / vec3(65536.0, 256.0, 1.0), 256.0)) / 255.0; return c * c; }
 uniform vec3 uBarkC[PLANTS];
 uniform float uBloom, uLawnM, uStraw;
 varying vec2 vUv;
@@ -58,7 +59,7 @@ ${WIND_CHUNK}
 void main() {
     int cell = int(aLook.x * 255.0 + 0.5), who = int(aLook.y * 255.0 + 0.5);
     float rnd = aLook.z, size = exp2(aLook.w * 12.75 - 3.0), kind = uCellB[cell].w, bare = 0.0;
-    vec4 S = vec4(uDark[who].w, uLight[who].w, uTurnD[who].w, uTurnL[who].w);
+    vec4 S = uSeason[who];
     float leafless = floor(uCellB[cell].z * 0.5) - 1.0;
     float young = S.w <= 0.0 && S.x < 1.0 ? 1.0 : 0.0;     // in spring the leaves come out all over the tree at once, small
     if (who == CHERRY && cell == LEAVES && uBloom > aTint.a) cell = BLOSSOM;
@@ -108,8 +109,8 @@ void main() {
     vThin = (kind > 1.5 ? 0.5 : 1.0) * (0.7 + 0.6 * fract(rnd * 17.0)) * (who >= PINE && who <= CYPRESS ? 0.16 : 1.0);      // (no light comes through a needle)
     float k = kind > 3.5 ? 1.0 : smoothstep(0.0, 0.45, S.w * 1.45 - rnd * 0.9);
     vec3 tint = aTint.rgb * (1.99 - 0.44 * uWet);
-    vDark = mix(uDark[who].rgb, uTurnD[who].rgb, k) * tint;
-    vLight = mix(uLight[who].rgb, uTurnL[who].rgb, k) * tint;
+    vDark = mix(hueOf(uPlant[who].x), hueOf(uPlant[who].z), k) * tint;
+    vLight = mix(hueOf(uPlant[who].y), hueOf(uPlant[who].w), k) * tint;
     if (bare > 0.0) { float bud = clamp(-S.w, 0.0, 1.0) * 0.8; vDark = mix(uBarkC[who] * 0.8, vDark, bud); vLight = mix(uBarkC[who] * 1.3, vLight, bud); }
     if (kind > 2.5) {
         // The grass melts into the lawn it stands on (TERRAIN_FRAG's).

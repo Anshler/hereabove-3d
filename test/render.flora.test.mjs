@@ -69,13 +69,13 @@ test('the season dresses the trees: pink in blossom, bare in winter, golden in a
     const { f, u, frame } = await part({ tier: 'low' }), i = (n) => PLANT_IDS.indexOf(n);
     frame('2026-04-02T03:00:00Z');
     const pink = u.uLight.value[i('cherry')].clone();
-    assert.ok(u.uBloom.value > 0.9 && pink.x > pink.y && pink.z > pink.y && pink.y > 0.6 && u.uDark.value[i('cherry')].w > 0.9);
+    assert.ok(u.uBloom.value > 0.9 && pink.r > pink.g && pink.b > pink.g && pink.g > 0.6 && u.uSeason.value[i('cherry')].x > 0.9);
     frame('2026-07-20T03:00:00Z');
     const green = u.uLight.value[i('cherry')], pine = u.uLight.value[i('pine')].clone();
-    assert.ok(green.y > green.x && u.uBloom.value === 0);
+    assert.ok(green.g > green.r && u.uBloom.value === 0);
     frame('2026-01-20T03:00:00Z');
-    assert.equal(u.uDark.value[i('broad')].w, 0);
-    assert.equal(u.uDark.value[i('pine')].w, 1);
+    assert.equal(u.uSeason.value[i('broad')].x, 0);
+    assert.equal(u.uSeason.value[i('pine')].x, 1);
     assert.ok(pine.equals(u.uLight.value[i('pine')]));
     f.dispose();
 });

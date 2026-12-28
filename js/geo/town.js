@@ -1334,7 +1334,7 @@ export function buildTown({ map, plan, st, reach, terrain, fill, tri, soil = BAR
     const m = new Sheet(), f = new Sheet(), ground = surfaceOf(terrain), green = { hedges: [], pots: [], walls: [], blink: 0 };
     f.run = f.runs[1];
     const props = reach.street ? streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, az, side, land) : [];
-    if (reach.street) furnish({ map, plan, st, reach, ground, m, props, green, soil, clear, used, w: land });
+    if (reach.street) furnish({ map, fill, plan, st, reach, ground, m, props, green, soil, clear, used, w: land });
     lampPosts(m, map.lamps, st, ground, reach);
     for (const b of map.buildings.slice().sort((p, q) => p.near - q.near)) {
         if (b.dist > reach.roofs && b.near > reach.parapet) continue;

@@ -8,7 +8,8 @@
  * Pure (worker, Node).
  * @module geo/things
  */
-import { NOWHERE, hash } from './anchor.js';
+import { NOWHERE, gridOf, hash } from './anchor.js';
+import { KIND } from './kinds.js';
 import { CONTOUR, CROP, WAYS, rowsOf } from './land.js';
 import { MAT, SKIN, areaOf, boxOf } from './town.js';
 
@@ -32,7 +33,7 @@ const OTHER = ['skiff', [[108, 86, 64], [70, 88, 80], [176, 174, 164]]];
  * @param {{map:object, plan:object, st:object, reach:object, ground:(x:number, y:number) => number, m:object, props:number[][], green:object, soil:object, clear:Function, used:object|null, w:object}} o `used`: geo/land.js landOf;
  *   the rest is buildTown's own (geo/town.js). New places go to `props`, walls to `green.walls`
  */
-export function furnish({ map, plan, st, reach, ground, m, props, green, soil, clear, used, w = NOWHERE }) {
+export function furnish({ map, fill, plan, st, reach, ground, m, props, green, soil, clear, used, w = NOWHERE }) {
     const R = reach.street, FAR = max(R, 175);
     // The places taken, by cells of four metres.
     const cells = new Map(), key = (x, y) => floor(x / 4) * 8192 + floor(y / 4), note = (p) => { const k = key(p[0], p[1]); cells.get(k)?.push(p) ?? cells.set(k, [p]); };
@@ -46,6 +47,8 @@ export function furnish({ map, plan, st, reach, ground, m, props, green, soil, c
         return true;
     };
     const take = (x, y, r) => { const p = [x, y, r]; note(p); props.push(p); m.at(x, y, r + 1); return ground(x, y); };
+    /** The same on the water or at its very edge, where nobody walks: none of the street's places. */
+    const hold = (x, y, r) => { note([x, y, r]); m.at(x, y, r + 1); return ground(x, y); };
     /** An arched skin over a line: from (x, y) along (u, v), l long, b to each side, h high; its ends shut. */
     const arch = (x, y, u, v, l, b, h, z, n, c, par = 0) => {
         const at = (s, k) => { const a = PI * k / 6, X = x + u * s - v * b * cos(a), Y = y + v * s + u * b * cos(a); return [X, Y, z(x + u * s, y + v * s) + h * sin(a)]; };
@@ -58,6 +61,7 @@ export function furnish({ map, plan, st, reach, ground, m, props, green, soil, c
     graves();
     pitches();
     streets();
+    wild();
 
     // ---- fields -------------------------------------------------------------------------------------
     function fields() {
@@ -162,13 +166,13 @@ export function furnish({ map, plan, st, reach, ground, m, props, green, soil, c
                         const o = half + 1.5, X = x + nx * o, Y = y + ny * o, turn = w.at(x, y, 156, 1) < 0.5 ? 1 : -1;
                         if (![-1, -0.5, 0, 0.5, 1].every((t) => [-half - 0.3, half + 0.3].every((q) => plan.wet(X + u * long * t + nx * q, Y + v * long * t + ny * q) && !plan.way(X + u * long * t + nx * q, Y + v * long * t + ny * q))) || crowded(X, Y, long + 1)) continue;
                         const show = d < R * 1.2, k = w.at(x, y, 157, 1), z = min(ground(X, Y), ground(X + u * long, Y + v * long), ground(X - u * long, Y - v * long)), c = pick(hulls, w.at(x, y, 158, 1));
-                        take(X, Y, min(long, 3.4));
+                        hold(X, Y, min(long, 3.4));
                         if (show) boat(kind, X, Y, max(z, ground(X, Y) - 0.06), u * turn, v * turn, c, k);
                         // A plank jetty beside it where the bank is grass.
                         const jx = x + u * turn * (long + 1.2), jy = y + v * turn * (long + 1.2);
                         if (soft && k < 0.75 && plan.wet(jx + nx * 5, jy + ny * 5) && !plan.wet(jx - nx * 2, jy - ny * 2) && !plan.way(jx, jy) && !crowded(jx + nx * 2, jy + ny * 2, 1)) {
                             const top = ground(jx - nx * 1.2, jy - ny * 1.2) + 0.28;
-                            take(jx + nx * 1.6, jy + ny * 1.6, 1.0);
+                            hold(jx + nx * 1.6, jy + ny * 1.6, 1.0);
                             if (show) {
                                 m.as([128, 116, 98], MAT.ribs).box(jx + nx * 1.6, jy + ny * 1.6, top - 0.07, top, nx, ny, 3.1, 0.62, true).as(tone(WOOD, 0.75));
                                 for (const a of [-1.2, 1.6, 4.4]) for (const b of [-0.55, 0.55]) { const px = jx + nx * a + u * b, py = jy + ny * a + v * b; m.rod(px, py, ground(px, py) - 0.5, top + (a > 4 ? 0.55 : 0.02), 0.07); }
@@ -178,7 +182,7 @@ export function furnish({ map, plan, st, reach, ground, m, props, green, soil, c
                         // Stones where the bank is soft, mostly in the water.
                         const k = (lot - 0.90) * 10, o = 0.9 * w.at(x, y, 159, 1) - 0.2, X = x + nx * o, Y = y + ny * o, q = 0.22 + 0.42 * k * k;
                         if (crowded(X, Y, q) || w.off(X, Y) < 2) continue;
-                        const z = take(X, Y, q);
+                        const z = hold(X, Y, q);
                         if (d < R * 0.8) rock(X, Y, z, q, lot * 977 % 1);
                     }
                 }
@@ -189,6 +193,32 @@ export function furnish({ map, plan, st, reach, ground, m, props, green, soil, c
     function rock(x, y, z, r, k) {
         const a = k * TAU, h = r * (0.7 + 0.5 * k);
         m.as(tone(STONE, 0.78 + 0.4 * (k * 7 % 1)), MAT.skin, SKIN.concrete).turned(x, y, z, [[-0.25 * r, r, r * 0.78], [h * 0.35, r * 0.94, r * 0.74], [h * 0.75, r * 0.62, r * 0.50], [h, r * 0.16, r * 0.12]], cos(a), sin(a), 7);
+    }
+
+    // ---- wild land ----------------------------------------------------------------------------------
+    /** Boulders: where the map has rock, on steep heath and in steep woods; in a desert stones far apart, and where they grow, cacti. */
+    function wild() {
+        const n = 280, G = gridOf(w, n, 1), what = new Uint8Array(n * n), D = min(R * 0.9, 130), P = 4.5, { desert, cactus } = used?.use ?? {};
+        for (const g of map.green) if (g.kind === KIND.meadow || g.kind === KIND.scrub || g.kind === KIND.wood) fill(g, n, G.cell, (i) => { what[i] = 1; }, G.u, G.v);
+        for (const g of map.rock ?? []) fill(g, n, G.cell, (i) => { what[i] = 2; }, G.u, G.v);
+        if (!desert && !what.some(Boolean)) return;
+        const at = (x, y) => { const i = floor(x / G.cell + G.u), j = floor(y / G.cell + G.v); return i < 0 || j < 0 || i >= n || j >= n ? 0 : what[j * n + i]; }, lo = (o, d) => floor((o + d) / P);
+        for (let J = lo(w.y0, -D); J <= lo(w.y0, D); J++) for (let I = lo(w.x0, -D); I <= lo(w.x0, D); I++) {
+            const x = w.x((I + 0.1 + 0.8 * hash(I, J, 170)) * P), y = w.y((J + 0.1 + 0.8 * hash(I, J, 171)) * P), k = hash(I, J, 172), kind = at(x, y), bare = !kind && desert && soil.town(x, y) < 0.08 && !soil.lawn(x, y);
+            if (k > 0.4 || (!kind && !bare) || hypot(x, y) > D) continue;
+            const slope = hypot(ground(x + 4, y) - ground(x - 4, y), ground(x, y + 4) - ground(x, y - 4)) / 8, p = kind === 2 ? 0.34 : bare ? 0.10 : 0.30 * min(1, max(0, (slope - 0.16) / 0.4)), size = hash(I, J, 173), r = kind === 2 || slope > 0.3 ? 0.25 + 1.1 * size ** 3 : 0.14 + 0.5 * size ** 3;
+            if (cactus && bare && k > 0.385 && free(x, y, 0.4)) { saguaro(x, y, take(x, y, 0.35), size); continue; }
+            if (k < p && free(x, y, r)) rock(x, y, take(x, y, r) - 0.12 * r - slope * r * 0.5, r, hash(I, J, 174));
+        }
+    }
+    function saguaro(x, y, z, k) {
+        const h = 2.6 + 4.2 * k, a = k * 31, c = [84, 104, 72], stem = (X, Y, z0, H, r) => m.as(c, MAT.ribs).turned(X, Y, z0, [[-0.1, r * 0.82, r * 0.82], [H * 0.5, r, r], [H - r, r * 0.92, r * 0.92], [H - 0.2 * r, r * 0.5, r * 0.5], [H, 0.02, 0.02]], 1, 0, 9);
+        stem(x, y, z, h, 0.19 + 0.04 * k);
+        for (let i = 0; h > 3.6 && i < 1 + floor(k * 2.9); i++) {
+            const b = a + i * 2.3, u = cos(b), v = sin(b), up = z + h * (0.38 + 0.12 * i), o = 0.62;
+            m.as(c, MAT.ribs).box(x + u * o * 0.5, y + v * o * 0.5, up - 0.12, up + 0.12, u, v, o * 0.5, 0.115, true);
+            stem(x + u * o, y + v * o, up - 0.14, h * (0.26 + 0.1 * (i % 2)), 0.13);
+        }
     }
 
     // ---- cemeteries ---------------------------------------------------------------------------------

@@ -16,7 +16,7 @@ const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t
 const PLANT = {
     [CROP.rice]: ['cereal', 'rice', 0.92, 0.9, 0.5, 0.05, 1, 0], [CROP.rice2]: ['cereal', 'rice2', 0.92, 0.9, 0.5, 0.05, 1, 0], [CROP.wheat]: ['cereal', 'wheat', 0.88, 0.7, 0.55, 0.3, 1, 0],
     [CROP.maize]: ['maize', 'maize', 2.35, 0.8, 0.5, 0.05, 1.5, 0], [CROP.sunflower]: ['sunflower', 'sunflower', 1.75, 0.8, 0.6, 0.06, 1.5, 0], [CROP.beds]: ['weed', 'shrub', 0.42, 1.5, 0.3, 0.42, 1, 0],
-    [CROP.vine]: ['clumpSmall', 'vine', 1.05, 2.2, 0.62, 0.05, 2, 0.98], [CROP.tea]: ['clump', 'shrub', 0.98, 1.8, 0.42, 0.24, 1.7, 0.42], [CROP.lavender]: ['flowers', 'flower', 0.66, 1.7, 0.3, 0.26, 1.2, 0], [CROP.rape]: ['flowers', 'rape', 1.2, 0.8, 0.5, 0.35, 1, 0],
+    [CROP.vine]: ['clumpSmall', 'vine', 1.12, 2.2, 0.74, 0.05, 2.1, 0.98], [CROP.tea]: ['clump', 'shrub', 0.98, 1.8, 0.42, 0.24, 1.7, 0.42], [CROP.lavender]: ['flowers', 'flower', 0.66, 1.7, 0.3, 0.26, 1.2, 0], [CROP.rape]: ['flowers', 'rape', 1.2, 0.8, 0.5, 0.35, 1, 0],
 };
 /** Per tier: how far (m) every one stands, and how far any does. */
 const FIELD = { medium: [9, 62], high: [20, 135], max: [27, 180] };
@@ -33,7 +33,7 @@ export function sowFields({ deck, land, tier, w, on, field, ground, C, ID }) {
     const [full, far] = reach, most = 2 * far, at = land.near(2 * ceil(most * w.s + 2), 1), found = new Map();
     for (let x = -most; x <= most; x += 5) for (let y = -most; y <= most; y += 5) { const p = at(x, y); if (p && PLANT[p.crop] && on(x, y) === field) found.set(p.crop * 256 + p.way, p); }
     for (const { crop, way } of found.values()) {
-        const [cell, id, high, gap, step, stray, reaches, mid] = PLANT[crop], R = far * reaches, n0 = full * max(1, reaches), wild = way === CONTOUR;
+        const [cell, id, high, gap, step, stray, reaches, mid] = PLANT[crop], R = far * reaches, n0 = full * max(1, reaches) * (reaches > 1.6 ? 1.6 : 1), wild = way === CONTOUR;
         const [kx, ky] = rowsOf(wild ? 0 : way, gap), k2 = kx * kx + ky * ky, k = sqrt(k2), ax = -ky / k, ay = kx / k, m0 = kx * w.x0 + ky * w.y0, t0 = ax * w.x0 + ay * w.y0, tram = ROW[crop] > 5 ? rowsOf(way, ROW[crop]) : null, clumps = cell.startsWith('clump');
         for (let m = ceil(m0 - R * k); m <= m0 + R * k; m++) {
             const off = (m - m0) / k, half = sqrt(max(R * R - off * off, 0));
