@@ -16,10 +16,11 @@
  */
 import { polygonsOf, ringArea2 } from './mvt.js';
 import { between, chooseSides, hash, armOf, sideOf, isWired, LAMP_M, REACH, regionOf, groundPlan, band, fitStreets, boxOf, dress, wallOf, areaOf, surfaceOf, buildTown } from './town.js';
-import { barren, buildFlora, kindOf, KIND } from './flora.js';
+import { barren, buildFlora, climateOf, kindOf, KIND } from './flora.js';
+import { cutsOf, landOf, useOf, wayOf } from './land.js';
 import { addFound, measure } from './found.js';
 import { giveShops, poiKind } from './poi.js';
-import { giveQuarters, useOf } from './quarters.js';
+import { giveQuarters, useOf as quarterUse } from './quarters.js';
 import { dipDeg } from './horizon.js';
 import { NOWHERE, anchorOf, cellKey, column, gridOf, hash as lots } from './anchor.js';
 import { openGround } from './open-ground.js';
@@ -595,7 +596,7 @@ function coverRings(rings, n, cell, visit) {
  * chain of half floats (the highest surface, m, and canyonDepth). `ground`: the bare ground under it,
  * GROUND_N² pairs of half floats (the second: how leafy the air is over it, leafyAir). `shut`: the canyon the viewer stands in (m). Row 0 = south.
  */
-function groundMap(map, elev, z0, n, cell, soil, w = NOWHERE) {
+function groundMap(map, elev, z0, n, cell, soil, w = NOWHERE, land = null) {
     const N = n * n;
     const cover = new Uint8Array(N * 4), built = new Float32Array(N), top = new Float32Array(N);
     // (The fuller coat counts, not their sum: neighbouring tiles both draw what lies near their border.)
@@ -662,6 +663,7 @@ function groundMap(map, elev, z0, n, cell, soil, w = NOWHERE) {
     const sight = n * cell < 1000 ? lampSight(map.lamps, solid, n * cell / 2 - 2, cell, n) : null;
     // Soften the painted edges: a short ramp the shader sharpens again into clean kerbs at any distance.
     soften(cover, n);
+    land?.till(cover, n, cell, cell < 2);
     const depth = canyonDepth(top, n, cell, cell > 3 ? 2 : 1);
     // The surface's mip chain, between the mean and the highest of each 2×2: a shadow ray that takes
     // long steps far out reads a coarse level and still meets every building.
@@ -1147,7 +1149,7 @@ function mapRect(frame, vec) {
 
 /** Reads the wanted features of every vector tile into the local frame, and the buildings those lack from `feet`, `found` metres round. `w`: its anchor, once the viewer's spot is chosen; `sea`: the shorelines are wanted, and all of the water, near or not. */
 function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = null, sea = false) {
-    const map = { buildings: [], water: [], shore: [], sand: [], rock: [], green: [], roads: [], ways: [], pois: [], uses: [] };
+    const map = { buildings: [], water: [], shore: [], sand: [], rock: [], green: [], pitches: [], roads: [], ways: [], pois: [], uses: [] };
     for (const tile of vec) {
         const L = tile.layers;
         if (!L) continue;
@@ -1194,10 +1196,11 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
         // Green areas, each with its kind. (The park layer holds reserves the size of a county, towns and all: left out.)
         for (const f of [...(L.landcover ?? []), ...(L.landuse ?? [])]) {
             const kind = f.type === 3 && near(f) ? kindOf(f.tags) : 0;
-            if (kind) map.green.push(Object.assign(projectRings(frame, tile, f.rings), { kind }));
+            if (kind) map.green.push(Object.assign(projectRings(frame, tile, f.rings), { kind }, (kind === KIND.field || kind === KIND.orchard || kind === KIND.graves) && { way: wayOf(f.rings), sub: f.tags.subclass, cut: cutsOf(f.rings[0]), sort: kind === KIND.graves ? 'graves' : '' }));
+            if (f.type === 3 && /^(pitch|playground)$/.test(f.tags.class) && near(f)) map.pitches.push(Object.assign(projectRings(frame, tile, f.rings), { sort: f.tags.class }));
             else if (f.type === 3 && /^(sand|rock)$/.test(f.tags.class) && near(f)) (f.tags.class === 'sand' ? map.sand : map.rock).push(projectRings(frame, tile, f.rings));
         }
-        for (const f of L.landuse ?? []) { const use = f.type === 3 ? useOf(f.tags) : 0; if (use && near(f)) map.uses.push(Object.assign(projectRings(frame, tile, f.rings), { use })); }
+        for (const f of L.landuse ?? []) { const use = f.type === 3 ? quarterUse(f.tags) : 0; if (use && near(f)) map.uses.push(Object.assign(projectRings(frame, tile, f.rings), { use })); }
         for (const f of L.transportation ?? []) {
             if (f.tags.brunnel === 'tunnel' || !near(f)) continue;
             const cls = f.tags.class === 'path' && f.tags.subclass === 'pedestrian' ? 'pedestrian' : f.tags.class;
@@ -1476,12 +1479,14 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
         const { town, green, lawn } = soil;
         Object.assign(soil, { town: (x, y) => town(x, y) * (1 - sand.at(x, y)), green: (x, y) => green(x, y) * (1 - sand.at(x, y)), lawn: (x, y) => sand.at(x, y) < 0.5 && lawn(x, y) });
     }
-    const terrain = terrainMesh(elev, colour, z0, detail, soil, coast), near = groundMap(map, elev, z0, n, 512 / n, soil, w);
+    // (What the fields grow.)
+    const land = landOf({ fields: map.green.filter((g) => g.kind === KIND.field), use: useOf(home.lat, home.lon, st.name, climateOf(home.lat, home.lon, home.z ?? z0, home.dry ?? barren(colour, hx, hy)).zone), elev, fill: fillRings, w });
+    const terrain = terrainMesh(elev, colour, z0, detail, soil, coast), near = groundMap(map, elev, z0, n, 512 / n, soil, w, land);
     // Carriageways between their kerbs and calm water lie lower than the ground (geo/sunk.js).
     const sunk = tier === 'low' ? null : sunkOf({ map, near, plan, st, soil, coast, fill: fillRings, blur: boxBlur, soak: { n: SOAK_N, m: SOAK_M }, w });
     if (sunk) sunk.build = (sheet, ground, more) => buildEdges(sheet, sunk, ground, { map, soil, fill: fillRings, w, ...more });
     const buildings = map.buildings.length ? buildingMesh(map.buildings, plan, st, reach) : null;
-    const town = buildTown({ map, plan, st, reach, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk });
+    const town = buildTown({ map, plan, st, reach, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk, used: land });
     // (What is judged by the country round about is judged once for a whole walk.)
     home = { ...home, z: home.z ?? (w.off(0, 0) ? elev(hx, hy) : z0), dry: home.dry ?? barren(colour, hx, hy), ...(sure && home.shore === !!coast ? {} : { shore: !!coast, judged: [e0, n0] }) };
     const site = {
@@ -1491,9 +1496,9 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
         town,
         lamps: Float32Array.from(map.lamps),
         near,
-        far: groundMap(map, elev, z0, first ? 256 : n, 4800 / (first ? 256 : n), soil, w),
+        far: groundMap(map, elev, z0, first ? 256 : n, 4800 / (first ? 256 : n), soil, w, land),
         rect, pave: st.pave,
-        flora: lat < -60 ? null : buildFlora({ map, elev, z0, home, tier, colour, fill: fillRings, rect, within: first ? detail.radius : Infinity, soil, town, clear, az, side, w, sunk }),
+        flora: lat < -60 ? null : buildFlora({ map, elev, z0, home, tier, colour, fill: fillRings, rect, within: first ? detail.radius : Infinity, soil, town, clear, az, side, w, sunk, land }),
         counts: { buildings: map.buildings.length, found: map.buildings.filter((b) => b.found).length, measured, lamps: map.lamps.length / 4 },
     };
     site.waterM = nearestWater(site.near);

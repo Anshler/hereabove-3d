@@ -7,8 +7,9 @@
  * move, and whoever owns the frames decides. With reduced motion everything stands still.
  */
 import * as THREE from 'three';
-import { CELLS, GROWTH, PLANT_IDS, VIEWS, seasonOf } from '../geo/flora.js';
+import { CELLS, GROWTH, PLANT_IDS, VIEWS, climateOf, seasonOf } from '../geo/flora.js';
 import { atlasSteps } from './flora-atlas.js';
+import { CROP, cropsOf } from '../geo/land.js';
 import { seenFrom } from './town.js';
 import { CARD_VERT, CARD_FRAG, CARD_CAST_FRAG, WOOD_VERT, WOOD_FRAG, DRIFT_VERT, DRIFT_FRAG } from './shaders/flora.glsl.js';
 
@@ -29,21 +30,27 @@ const LOOK = {
     evergreen: ['1e362a', '6d8a48', '6e6153', 0.8], pine: ['20352c', '587247', '6b4a38', 0.25], spruce: ['1a2f26', '41643f', '4c3f36', 0.2],
     cypress: ['1d3325', '45663a', '5d4435', 0.2], palm: ['2c4632', '879c56', '776a5a', 0.8], shrub: ['223d2b', '76914c', '54483c', 0.6],
     grass: ['34482c', '5e7a46', '7a6a4a', 0.2, '665a3c', 'a1916a'], flower: ['33491f', '86a146', 'ffffff', 0.1], ivy: ['223f2c', '718f4c', '4c3f33', 0.6, '6a1c14', 'b5432a'],
+    // Crops (their season and their colour then: geo/land.js cropsOf) and what grows at the water.
+    rice: ['3c6a2c', '96b84c', '7a6a4a', 0.15], rice2: ['3c6a2c', '96b84c', '7a6a4a', 0.15], wheat: ['37602e', '86a650', '7a6a4a', 0.1], maize: ['2c5428', '7fa044', '9a8250', 0.3],
+    sunflower: ['2f5229', '7c9a46', 'dd9a14', 0.15], rape: ['39602c', '8aa84e', 'd9b81a', 0.2], vine: ['2f5428', '88a548', '4f4033', 0.3, '8a4a16', 'd8942c'], acacia: ['3a5130', '92a055', '6a5a4a', 0.2], eucalypt: ['34493c', '8fa07a', 'b9ae9e', 0.55], olive: ['3b4c3c', '95a183', '6f665a', 0.45], bamboo: ['2c5230', '8fae4e', '7f9152', 0.5],
+    reed: ['3f5c34', '7f9450', '9a8c6c', 0.1, '8a744c', 'd2bb88'], lily: ['2b5236', '6f9a55', 'd9a9b8', 0.5, '6a5a34', 'a08a50'],
 };
 const FRESH = ['527a38', 'bcd46e'], PINK = ['ad7389', 'f0dbe0'];      // (nearly white; the pink is what the petals do to the light among them)
 const cellOf = (name) => CELLS.findIndex((c) => c.name === name), id = (name) => PLANT_IDS.indexOf(name);
 /** 0 leaves · 1 a clump · 2 a whole tree or row · 3 grass · 4 on the ground; and the same picture without its leaves. */
-const kindOf = (n) => (/^clump/.test(n) ? 1 : /^(tree|row)/.test(n) ? 2 : /^(grass|seeds|flowers|weed)$/.test(n) ? 3 : /^(litter|petals)$/.test(n) ? 4 : 0);
+const kindOf = (n) => (/^clump/.test(n) ? 1 : /^(tree|row)/.test(n) ? 2 : /^(maize|sunflower|cereal|reed|lily|lotus)$/.test(n) ? 3.25 : /^(grass|seeds|flowers|weed)$/.test(n) ? 3 : /^(litter|petals)$/.test(n) ? 4 : 0);
 const bareOf = (n) => cellOf(/^(leaves|small|lobed|fans|blossom)$/.test(n) ? 'twigs' : /^clump(Small)?$/.test(n) ? 'clumpTwigs' : /^tree(Tall)?$/.test(n) ? 'treeBare' : n === 'row' ? 'rowBare' : '');
+
+/** A crop's plant: which of cropsOf's it is. */
+const GROWN = { rice: CROP.rice, rice2: CROP.rice2, wheat: CROP.wheat, maize: CROP.maize, sunflower: CROP.sunflower, rape: CROP.rape };
 
 /** @param {object} kit render/scenery.js's: rc, uniforms, material(), reducedMotion, tier() */
 export function createFlora(kit) {
-    const { rc, reducedMotion } = kit, V4 = (...v) => new THREE.Vector4(...v), colours = () => ({ value: PLANT_IDS.map(() => new THREE.Color()) });
+    const { rc, reducedMotion } = kit, V4 = (...v) => new THREE.Vector4(...v), colours = () => ({ value: PLANT_IDS.map(() => new THREE.Color()) }), seasoned = () => ({ value: PLANT_IDS.map(() => V4()) });
     const own = {
         uAtlas: { value: null }, uCut: { value: 0.5 }, uBloom: { value: 0 }, uWind: { value: V4(1, 0, 0, 0) }, uLawnM: { value: 1 },
-        uCell: { value: CELLS.map((c) => V4(c.x / 8, c.y / 4, c.w / 8, c.h / 4)) }, uCellB: { value: CELLS.map((c) => V4(c.aspect, c.at, c.set, kindOf(c.name))) },
-        uBare: { value: CELLS.map((c) => bareOf(c.name)) }, uSeason: { value: PLANT_IDS.map(() => V4()) },
-        uDark: colours(), uLight: colours(), uTurnD: colours(), uTurnL: colours(), uBarkC: colours(),
+        uCell: { value: CELLS.map((c) => V4(c.x / 8, c.y / 4, c.w / 8, c.h / 4)) }, uCellB: { value: CELLS.map((c) => V4(c.aspect, c.at, c.set + 2 * (1 + bareOf(c.name)), kindOf(c.name))) },
+        uSeason: seasoned(), uPlant: seasoned(), uDark: colours(), uLight: colours(), uTurnD: colours(), uTurnL: colours(), uBarkC: colours(),      // (uDark … uTurnL reach the shader in uPlant)
         uShare: { value: V4() }, uAir: { value: new THREE.Vector3() }, uBirds: { value: 0 }, uDriftC: { value: [new THREE.Color('#e6bccb'), new THREE.Color('#c67f28')] },
     };
     kit.uniforms.uStraw ??= { value: 0 };                    // (the lawns read it too)
@@ -163,22 +170,34 @@ export function createFlora(kit) {
     }
     function install(at) { const p = prepare(at); if (p) p.take(); else clear(); }
 
+    const packed = ({ r, g, b }) => [r, g, b].reduce((s, v) => s * 256 + Math.round(255 * Math.sqrt(Math.min(1, Math.max(0, v)))), 0);
     const A = new THREE.Color(), look = new THREE.Vector3(), hex = (c, h) => c.set(`#${h}`);
     /** The season's colours; once a day of simulated time. */
     function dress(tMs) {
-        const y = season = seasonOf(tMs, site.lat, site.lon, site.groundM), pink = own.uBloom.value = y.bloom;
+        const y = season = seasonOf(tMs, site.lat, site.lon, site.groundM), crops = cropsOf(tMs, site.lat, climateOf(site.lat, site.lon, site.groundM).zone, site.groundM), pink = own.uBloom.value = y.bloom;
+        crops.forEach((s, i) => kit.uniforms.uCrop?.value[i].set(...s.c, s.share + 2 * s.wet));
         PLANT_IDS.forEach((name, i) => {
-            const [dark, light, bark, gloss, turnD = dark, turnL = light, late] = LOOK[name], sheds = late !== undefined, cherry = name === 'cherry', D = hex(own.uDark.value[i], dark), L = hex(own.uLight.value[i], light);
+            const [dark, light, bark, gloss, turnD = dark, turnL = light, late] = LOOK[name], sheds = late !== undefined, cherry = name === 'cherry', D = own.uDark.value[i], L = own.uLight.value[i], TD = own.uTurnD.value[i], TL = own.uTurnL.value[i], crop = crops[GROWN[name]];
+            hex(D, dark); hex(L, light);
             const blend = (to, k) => { D.lerp(hex(A, to[0]), k); L.lerp(hex(A, to[1]), k); }, under = cherry && y.petals > 0 ? PINK : [turnD, turnL];
             if (sheds || name === 'grass') blend(FRESH, y.fresh * (sheds ? 0.85 : 0.14));
             if (cherry) blend(PINK, Math.min(1, 3 * pink));
             // (What lies under a cherry in spring are its petals.)
-            hex(own.uTurnD.value[i], under[0]);
-            hex(own.uTurnL.value[i], under[1]);
-            if (sheds) { own.uTurnD.value[i].lerp(hex(A, '4a3a2c'), 0.8 * y.old); own.uTurnL.value[i].lerp(hex(A, '8a6f52'), 0.8 * y.old); }
+            hex(TD, under[0]); hex(TL, under[1]);
+            if (sheds) { TD.lerp(hex(A, '4a3a2c'), 0.8 * y.old); TL.lerp(hex(A, '8a6f52'), 0.8 * y.old); }
             hex(own.uBarkC.value[i], bark);
             const leaf = name === 'flower' ? y.flowers : sheds ? Math.max(y.leaf(late), cherry ? pink : 0) : 1;
-            own.uSeason.value[i].set(leaf, gloss, cherry ? y.petals : y.fallen, name === 'grass' ? y.straw : turnD === dark ? 0 : pink > 0 || y.bud > 0 ? -y.bud : y.turn(late));
+            const S = own.uSeason.value[i].set(leaf, gloss, cherry ? y.petals : y.fallen, name === 'grass' ? y.straw : turnD === dark ? 0 : pink > 0 || y.bud > 0 ? -y.bud : y.turn(late));
+            if (crop) {
+                S.set(crop.share > 0.05 ? 1 : 0, gloss, crop.high, crop.ripe);
+                // (Close by they are the colour the ground has from afar: geo/land.js.)
+                const [r, g, b] = crop.leaf ?? crop.c;
+                D.setRGB(r * 0.50, g * 0.56, b * 0.70); L.setRGB(r * 1.38, g * 1.32, b * 1.20); TD.copy(D); TL.copy(L);
+                if (name === 'sunflower' || name === 'rape') own.uBarkC.value[i].lerp(hex(A, crop.ripe > 0.3 ? '5a4630' : '7f9a46'), 1 - crop.bloom);
+            } else if (name === 'vine') S.set(crops[CROP.vine].high, gloss, 1, crops[CROP.vine].ripe);
+            else if (name === 'reed') S.set(1, gloss, 1, y.leaf() > 0.99 && y.straw < 0.5 ? 0.15 : 1 - 0.8 * y.leaf());
+            else if (name === 'lily') S.set(1, gloss, y.warm > 0.99 ? 1 : y.leaf(), 1 - y.leaf());
+            own.uPlant.value[i].set(packed(D), packed(L), packed(TD), packed(TL));
         });
     }
 

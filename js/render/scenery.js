@@ -21,6 +21,7 @@ import { DETAIL_N } from '../geo/detail.js';
 import { latLonToOffset, offsetToLatLon } from '../geo/stepping.js';
 import { createTown, seenFrom } from './town.js';
 import { createFlora } from './flora.js';
+import { ROW } from '../geo/land.js';
 import { STREAKS, TERRAIN_VERT, TERRAIN_FRAG, BUILDING_VERT, BUILDING_FRAG, DEPTH_FRAG, GLOW_VERT, GLOW_FRAG, LAMP_VERT, LAMP_FRAG } from './shaders/scenery.glsl.js';
 import { SEND_VERT, SEND_FRAG } from './shaders/step.glsl.js';
 import { createLean } from './lean.js';
@@ -140,7 +141,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         uGoldCol: { value: new THREE.Vector3() },            // the light of the burning half of the sky
         uOver: { value: 0 },                                 // an overcast day, 0…1
         uFlashL: { value: new THREE.Vector3(0, 0, 1) },      // where lightning is (strike)
-        uStraw: { value: 0 }, uLeafy: { value: 1 },          // how dry the grass is, how much of their leaves the trees have (render/flora.js)
+        uCrop: { value: ROW.map(() => new THREE.Vector4()) }, uStraw: { value: 0 }, uLeafy: { value: 1 },          // how dry the grass is, how much of their leaves the trees have (render/flora.js)
         uKeyAzAlt: { value: new THREE.Vector2(0, 90) }, uHilly: { value: 1 },
     };
     /** ground.js's uniforms this module fills: the air, which the plain ground and the sky's veil share. */

@@ -10,14 +10,16 @@
  */
 import { inBox, parched } from '../core/weather-taste.js';
 import { cellKey, gridOf, hash } from './anchor.js';
+import { KIND } from './kinds.js';
+import { STILL, growShore, sowFields } from './sown.js';
+
+export { KIND };
 
 const TAU = 2 * Math.PI, GOLD = 2.39996, DROP = 1 / (2 * (7 / 6) * 6371008), { sin, cos, min, max, floor, round, hypot } = Math;
 const clamp = (x, a, b) => min(b, max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const mix = (a, b, t) => a + (b - a) * t;
 
-/** Kinds of green ground, painted in this order. */
-export const KIND = Object.freeze({ field: 1, meadow: 2, park: 3, graves: 4, lawn: 5, garden: 6, wood: 7, scrub: 8, orchard: 9, beds: 10 });
 const SUB = Object.fromEntries(Object.entries({
     wood: 'wood forest', park: 'park village_green', lawn: 'grass recreation_ground golf_course', garden: 'garden', meadow: 'meadow grassland heath fell tundra wetland',
     scrub: 'scrub shrubbery', beds: 'flowerbed', graves: 'cemetery', orchard: 'allotments orchard plant_nursery', field: 'farmland vineyard',
@@ -26,7 +28,7 @@ const SUB = Object.fromEntries(Object.entries({
 export const kindOf = (tags) => SUB[tags.subclass] ?? SUB[tags.class] ?? 0;
 /** Per kind: trees to a cell at least, more where the satellite is dark, more in groves; their list and size; the grass, high (m) and thick. */
 const GROUND = [
-    [0.02, 0.85, 0, 'garden', 0.78, 0.2, 0.8], [0.004, 0, 0, 'wood', 1, 0.34, 0.8], [0.008, 0.2, 0, 'wood', 1, 0.42, 1], [0.07, 0.34, 0.5, 'park', 1, 0.18, 1],
+    [0.006, 0.85, 0, 'garden', 0.78, 0.2, 0.8], [0.004, 0, 0, 'wood', 1, 0.34, 0.8], [0.008, 0.2, 0, 'wood', 1, 0.42, 1], [0.07, 0.34, 0.5, 'park', 1, 0.18, 1],
     [0.18, 0.2, 0, 'park', 1, 0.26, 0.8], [0.03, 0.3, 0, 'park', 1, 0.15, 1], [0.16, 0.42, 0, 'garden', 0.8, 0.17, 0.9], [0.66, 0, 0, 'wood', 1, 0.24, 0.35],
     [0.62, 0, 0, 'low', 0.8, 0.36, 0.8], [0.5, 0, 0, 'fruit', 0.62, 0.3, 0.8], [0.4, 0, 0, 'low', 0.8, 0.2, 0.6],
 ];
@@ -41,7 +43,8 @@ export const CELLS = Object.freeze([
     ['ivy', 6, 1, 1, 1, 1, 0.5, 1], ['weed', 7, 1, 1, 1, 1.3], ['tree', 0, 2], ['treeBare', 1, 2], ['treeCone', 2, 2], ['treePalm', 3, 2], ['treeTall', 6, 3],
     ['grass', 4, 2, 1, 1, 2.2], ['seeds', 5, 2, 1, 1, 1.3], ['flowers', 6, 2, 1, 1, 1.2], ['frond', 7, 2, 1, 2, 0.5, 0, 1], ['litter', 0, 3, 1, 1, 1, 0.5, 1],
     ['petals', 1, 3, 1, 1, 1, 0.5, 1], ['row', 2, 3, 2, 0.5, 4], ['rowCone', 2, 3.5, 2, 0.5, 4], ['rowBare', 4, 3, 2, 0.5, 4],
-].map(([name, x, y, w = 1, h = 1, aspect = w / h, at = 0, set = 0]) => Object.freeze({ name, x, y, w, h, aspect, at, set, casts: (y < 2 && name !== 'ivy' && name !== 'weed') || /^(frond|tree)/.test(name) })));
+    ['maize', 0, 1, 0.5, 1], ['sunflower', 0.5, 1, 0.5, 1], ['cereal', 4, 3.5, 0.5, 0.5], ['reed', 4.5, 3.5, 0.5, 0.5], ['lily', 5, 3.5, 0.5, 0.5, 1, 0.5, 1], ['lotus', 5.5, 3.5, 0.5, 0.5],
+].map(([name, x, y, w = 1, h = 1, aspect = w / h, at = 0, set = 0]) => Object.freeze({ name, x, y, w, h, aspect, at, set, casts: (y < 2 && !/^(ivy|weed|maize|sunflower)$/.test(name)) || /^(frond|tree)/.test(name) })));
 const C = Object.fromEntries(CELLS.map((c, i) => [c.name, i]));
 
 /**
@@ -63,7 +66,11 @@ export const PLANTS = Object.freeze({
     cypress: P(8, 16, 0.14, 0.05, 0, 0, 0, 0, 0.016, -1.1, 'bough', 'clumpNeedles', 'treeCone'),
     palm: P(6, 11, 0.30, 0.8, 0, 0, 0, 0, 0.016, 0, 'frond', 'frond', 'treePalm'),
     shrub: P(0.8, 2.2, 0.62, 0, 0.35, 6, 0.55, 0.85, 0.012, 0, 'glossy', 'clump', 'clump'),
+    // Of single countries: a parasol over dry grass, gums, silver olives, bamboo (a clump of canes).
+    acacia: P(5.5, 10, 0.66, 0.52, 0.80, 13, 0.36, 0.26, 0.020, 0, 'small', 'clumpSmall', 'tree'), eucalypt: P(11, 21, 0.30, 0.42, 0.66, 15, 0.40, 0.62, 0.016, 0.45, 'glossy', 'clumpSmall', 'treeTall'),
+    olive: P(4, 6.5, 0.52, 0.24, 0.55, 13, 0.42, 0.75, 0.045, 0.05, 'small', 'clumpSmall', 'tree'), bamboo: P(9, 14, 0.19, 0.02, 0, 0, 0, 0, 0.004, 0, 'glossy', 'clump', 'treeTall'),
     grass: null, flower: null, ivy: null,
+    rice: null, rice2: null, wheat: null, maize: null, sunflower: null, rape: null, vine: null, reed: null, lily: null,
 });
 /** The names in the order of the cards' plant index. */
 export const PLANT_IDS = Object.freeze(Object.keys(PLANTS));
@@ -101,6 +108,7 @@ const LISTS = {
     temperate: 'zelkova4 broad4 maple1,broad5 zelkova2 birch1 maple1 pine1 cherry1 shrub2,broad7 birch1 pine1 spruce1,broad3 maple2 birch1 cherry2 spruce1 shrub4',
     north: 'birch5 broad2,birch5 spruce2 broad1 pine1 shrub2,spruce5 birch4 pine2,birch4 maple2 spruce2 shrub4',
     arid: 'palm6 evergreen1 cypress1,palm5 evergreen2 shrub4,palm6 evergreen2 shrub4,palm3 evergreen1 shrub5',
+    savanna: 'evergreen3 acacia4 palm2,acacia5 evergreen3 shrub2,acacia7 shrub4 evergreen1,acacia4 evergreen2 shrub4', bush: 'eucalypt5 evergreen3 palm2,eucalypt6 evergreen3 shrub2,eucalypt9 shrub3 acacia1,eucalypt2 evergreen3 shrub4',
     mountain: 'broad3 birch2 maple2,spruce3 broad2 birch1 pine1 shrub1,spruce8 pine2 birch1,spruce2 birch2 maple2 shrub4',
 };
 /**
@@ -118,8 +126,8 @@ export function climateOf(lat, lon, elevM, dry = false) {
     const zone = dry && a > 12 && a < 42 ? 'arid' : a > 57 ? 'north' : elevM > lineM * 0.52 ? 'mountain' : a < 23.8 ? 'tropic' : coldest > 10.8 ? 'warm' : box(100, 150, 23, 46) ? 'east'
         : box(-10, 44, 30, 44.5) || box(-126, -114, 30, 42) || box(-114, -109, 30, 35) || (lat < 0 && a > 27 && a < 38) ? 'mild' : 'temperate';
     const list = (s) => s.split(' ').flatMap((w) => Array(Number(w.match(/\d+/)[0])).fill(ID[w.match(/[a-z]+/)[0]]));
-    const [street, park, wood, garden] = LISTS[zone].split(',').map(list);
-    return { zone, lineM, street, park, wood, garden, low: list('shrub9 maple1'), fruit: list('cherry3 shrub1') };
+    const [street, park, wood, garden] = LISTS[box(8, 43, -26, 15) && !box(8, 30, -6, 8) && zone !== 'arid' ? 'savanna' : box(112, 154, -44, -11) && zone !== 'arid' ? 'bush' : zone].split(',').map(list);
+    return { zone, lineM, street, park, wood, garden, low: list('shrub9 maple1'), fruit: list(zone === 'mild' || zone === 'arid' ? 'olive3 evergreen1' : zone === 'tropic' ? 'evergreen2 palm1' : 'cherry3 shrub1'), canes: box(92, 142, -9, 39) && zone !== 'north' && zone !== 'mountain' && zone !== 'arid' };
 }
 
 /** Is the land for miles around (hx, hy) bare and sandy, as the satellite sees it? */
@@ -310,6 +318,20 @@ function grow(t, detail, k, full, deck, wood) {
         return;
     }
 
+    if (id === ID.bamboo) {
+        const n = near ? 11 : 7, size = k * (near ? 1.1 * sprayM(d) : 0.95 * clumpM(d));
+        for (let a = 0; a < n; a++) {
+            const az = a * GOLD + seed * 6, out = r * (0.18 + 0.55 * ((a * 0.618) % 1)), ux = sin(az), uy = cos(az), H = h * (0.78 + 0.24 * rnd()), lean = 0.10 * H * (0.6 + rnd()), at = (s) => [ux * (out + lean * s ** 2.4), uy * (out + lean * s ** 2.4), H * s * (1 - 0.05 * s ** 3)];
+            if (fine) wood.tube(t, [0, 0.35, 0.7, 1].flatMap((s) => [...at(s).map((v, i) => (i > 1 && !s ? -0.2 : v)), 0.045 * (1 - 0.75 * s)]), fine > 1 ? 5 : 3, 0.3 + 0.5 * rnd());
+            for (let q = 0, m = near ? 15 : 6; q < m; q++) {
+                const s = 0.30 + 0.70 * (q + rnd()) / m, [x, y, z] = at(s), b = TAU * rnd();
+                deck.shade(ux * 0.45 + sin(b) * 0.35, uy * 0.45 + cos(b) * 0.35, -0.15 + 0.85 * s);
+                leaf(x, y, z, sin(b), cos(b), 0.15 - 0.5 * rnd(), off(0.6), size * (0.8 + 0.4 * rnd()));
+            }
+        }
+        return;
+    }
+
     // Clumps of leaves on limbs, laid out round the crown's outline.
     const shrub = id === ID.shrub, z0 = h * S.stem, Rz = (h - z0) / 2, fork = forkOf(t), [fx, fy] = trunkAt(min(fork, h * 0.8)), n = S.n;
     if (!shrub) trunk(STRAIGHT.has(id) ? 0.92 : 0.8, 0.07);
@@ -362,7 +384,7 @@ const SHRUBS_M = 90, PALMS_M = 330;
  * @returns {{cards:object, cast:object, wood:object|null, feet:Float32Array, kinds:Uint8Array, stems:number[], life:object, counts:object}|null} `feet`: x, y, z, crown radius
  *   and height of the trees within 200 m, `kinds`: their plants; `stems`: x, y and how near (m) one can come to them; `life` (0…1): how green it is close by, whether there is water, a cherry, trees that shed
  */
-export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, soil = null, town = null, within = Infinity, clear = () => true, az, side = 1, sunk = null }) {
+export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, soil = null, town = null, land = null, within = Infinity, clear = () => true, az, side = 1, sunk = null }) {
     const props = town?.props;
     // (`within`: only the neighbourhood is being built; the slopes far off come with the rest. As many trees stand in it as there will be then.)
     const full = GROWTH[tier] ?? GROWTH.medium, G = within < full.tree ? { ...full, tree: within, row: 0 } : full, climate = climateOf(home.lat, home.lon, home.z, home.dry), high = climate.zone === 'north' || climate.zone === 'mountain';
@@ -444,6 +466,7 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
         }
     }
 
+    const rows = greens.filter((g) => g.kind === KIND.orchard && g.way !== undefined && g[0]?.length);
     // In the green, on a jittered grid; from `thin` on ever fewer stand for the rest.
     const cells = Math.ceil(G.tree / PITCH) + 1, i0 = round(w.x0 / PITCH), j0 = round(w.y0 / PITCH), thin = (full.tree * 0.42) ** 2;
     for (let j = j0 - cells; j <= j0 + cells; j++) {
@@ -451,14 +474,30 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
             const mx = w.x((i + 0.5) * PITCH), my = w.y((j + 0.5) * PITCH), d2 = mx * mx + my * my;
             if (d2 > G.tree ** 2 || (d2 > thin && hash(i, j, 10) > (thin / d2) ** 0.75)) continue;
             const x = mx + 4.5 * (hash(i, j, 1) - 0.5), y = my + 4.5 * (hash(i, j, 2) - 0.5), d = w.off(x, y), at = on(x, y);
-            if (at > 0 && at < 10) continue;                 // (paving too: those trees stand in rows)
+            if ((at > 0 && at < 10) || (rows.length && at === 10 + KIND.orchard)) continue;      // (paving too: those trees stand in rows)
             seen(x, y);
             const inMap = x > rect[0] && x < rect[2] && y > rect[1] && y < rect[3], kind = at ? at - 10 : inMap || dark < 0.45 ? 0 : KIND.wood;
             if (!kind && !inMap) continue;
-            const [least, more, groves, list, scale] = GROUND[kind], p = green + dark + at > 0 ? least + more * dark + groves * smooth(0.45, 0.8, noise(i / 7, j / 7, 5)) : 0;
+            const desert = !at && climate.zone === 'arid' && soil?.town(x, y) < 0.08, [least, more, groves, list, scale] = desert ? [0.06, 0.3, 0, 'low', 0.7] : GROUND[kind], p = green + dark + at > 0 || desert ? least + more * dark + groves * smooth(0.45, 0.8, noise(i / 7, j / 7, 5)) : 0;
             // Round where one arrives the wood opens into a glade: the sky stays in sight. Kinds stand in groups.
             if (hash(i, j, 3) > (d < 14 ? 0 : d < 30 ? p * 0.45 : p) || !free(x, y, 4)) continue;
-            plant(x, y, pick(climate[list], hash(i, j, 6) < 0.6 ? noise(i / 9 + 50, j / 9, 7) : hash(i, j, 8)), hash(i, j, 9), scale);
+            // (Bamboo keeps to groves of its own.)
+            const grove = climate.canes && (kind === KIND.wood || kind === KIND.scrub) && noise(i / 8 + 90, j / 8, 12) > 0.68;
+            plant(x, y, grove ? ID.bamboo : pick(climate[list], hash(i, j, 6) < 0.6 ? noise(i / 9 + 50, j / 9, 7) : hash(i, j, 8)), hash(i, j, 9), scale);
+        }
+    }
+
+    // Orchards, olive groves: a tree to every knot of a grid that runs with their longest side.
+    for (const g of rows) {
+        const a = g.way / 100 * Math.PI, u = cos(a), v = sin(a), P = 6.2, Q = 5.4, T = min(G.tree, 620), s0 = u * w.x0 + v * w.y0, t0 = u * w.y0 - v * w.x0, sort = pick(climate.fruit, hash(g.way, round(w.X(g[0][0]) / 4), 14)), id = sort === ID.shrub ? ID.cherry : sort;
+        const box = [Infinity, Infinity, -Infinity, -Infinity], r = g[0];
+        for (let i = 0; i < r.length; i += 2) { box[0] = min(box[0], r[i]); box[1] = min(box[1], r[i + 1]); box[2] = max(box[2], r[i]); box[3] = max(box[3], r[i + 1]); }
+        if (box[0] > T || box[1] > T || box[2] < -T || box[3] < -T) continue;
+        const inside = (x, y) => { let c = false; for (const r of g) for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < (r[j] - r[i]) * (y - r[i + 1]) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
+        for (let j = Math.ceil((t0 - T) / P); j <= (t0 + T) / P; j++) for (let i = Math.ceil((s0 - T) / Q); i <= (s0 + T) / Q; i++) {
+            const x = w.x(i * u * Q - j * v * P), y = w.y(i * v * Q + j * u * P), d2 = x * x + y * y;
+            if (x < box[0] || y < box[1] || x > box[2] || y > box[3] || d2 > T * T || hash(i, j, 15) < 0.05 || (d2 > thin && hash(i, j, 16) > thin / d2) || on(x, y) !== 10 + KIND.orchard || !inside(x, y) || !free(x, y, 3) || w.off(x, y) < 4) continue;
+            plant(x, y, id, hash(i, j, 17), id === ID.cherry ? 0.52 : id === ID.olive ? 0.85 : 0.5);
         }
     }
 
@@ -571,6 +610,10 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
     deck.cap = min(deck.cap, deck.n + G.grass);
     deck.shade(0, 0, 1);
     const reach = min(G.lawn, 40), here = (t) => G.spray && t.d < reach && tall(t);
+    // (None grows through what stands there: stones, benches, posts.)
+    const spots1 = new Map(), spot1 = cellKey(w, 1);
+    for (let i = 0; props && i < props.length; i += 3) if (props[i + 2] < 1.2 && hypot(props[i], props[i + 1]) < G.lawn + 2) for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) { const c = spot1(props[i] + a, props[i + 1] + b); spots1.get(c)?.push(i) ?? spots1.set(c, [i]); }
+    const stood = (x, y) => spots1.get(spot1(x, y))?.some((i) => hypot(props[i] - x, props[i + 1] - y) < props[i + 2] + 0.12);
     // Grass in tufts, thinner and wider with distance, lower at the edge of its reach.
     const tuft = (x, y, h, cell, rnd, fall = 0.5) => {
         const d = hypot(x, y), s = rnd * 1e6, l = 115 + rnd * 44 + 26 * blot(x, y, 5, 41), off = (k) => (hash(s, k) - 0.5) * 0.7;
@@ -587,6 +630,14 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
             if (at !== 2 && at !== 3) deck.add(x, y, ground(x, y) + 0.025 + 0.01 * rnd(), sin(a * 9), cos(a * 9), 0, 0, t.id === ID.cherry ? C.petals : C.litter, t.id, rnd(), 0.6 + 0.5 * rnd(), 0, rnd());
         }
     }
+    // What the fields grow, and the water's edge.
+    const tilled = sowFields({ deck, land, tier, w, on, field: 10 + KIND.field, ground, C, ID });
+    if (G.lush) {
+        const ponds = gridOf(w, 300, 1), pond = new Uint8Array(300 * 300);
+        for (const q of map.water) if (STILL.has(q.cls)) fill(q, 300, ponds.cell, (i) => { pond[i] = 1; }, ponds.u, ponds.v);
+        growShore({ deck, tier, w, on, ground: sunk ? (x, y) => ground(x, y) + sunk.street(x, y) - sunk.at(x, y) : ground, zone: climate.zone, C, ID, soft: (x, y) => { const a = on(x, y); return a > 9 || (a < 1 && (!soil || soil.lawn(x, y))); }, still: (x, y) => { const i = floor(x / ponds.cell + ponds.u), j = floor(y / ponds.cell + ponds.v); return i >= 0 && j >= 0 && i < 300 && j < 300 && pond[j * 300 + i] > 0; } });
+    }
+    deck.shade(0, 0, 1);
     const R = Math.ceil(G.lawn), W = 2 * R + 1, discs = Array.from({ length: W * W }, (_, q) => [q % W - R, floor(q / W) - R]).sort((a, b) => hypot(...a) - hypot(...b));
     let lawn = 0, wet = 0;
     for (const [i, j] of discs) {
@@ -597,11 +648,12 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
         seen(x, y);
         if (!kind && (soil ? !soil.lawn(x, y) : green < 0.5)) continue;
         lawn++;
+        if (kind === KIND.field && tilled(x, y)) continue;
         const [, , , , , tallM, thick] = GROUND[kind], wild = (high ? 1.15 : 1) * (0.8 + 0.7 * noise(I / 11, J / 11, 43)), bloom = kind === KIND.beds ? 0.7 : (kind === KIND.wood ? 0.04 : 0.12) * smooth(0.58, 0.8, noise(I / 4, J / 4, 45));
         const count = G.lush ? 26 * G.lush * thick * (kind ? 1 : soil ? 0.35 + 0.65 * smooth(0.45, 0.8, soil.green(x, y)) : smooth(0.4, 0.75, green)) * min(1, (6 / max(d, 6)) ** 1.55) * (0.75 + 0.5 * noise(I / 6, J / 6, 42)) + hash(I, J, 44) : 0;
         for (let q = 1; q < count && deck.cap - deck.n > G.grass * 0.12; q++) {
             const h = (k) => hash(I, J, k + q), rnd = h(110), size = tallM * wild * (0.7 + 0.7 * rnd), ear = rnd > 0.93 && size > 0.2, cell = h(140) < bloom ? C.flowers : ear ? C.seeds : kind === KIND.wood && rnd < 0.35 ? C.weed : C.grass;
-            tuft(x + h(50) - 0.5, y + h(80) - 0.5, cell === C.flowers ? max(0.2, size * 1.25) : ear ? size * 1.5 : size, cell, rnd, h(170));
+            if (!spots1.size || !stood(x + h(50) - 0.5, y + h(80) - 0.5)) tuft(x + h(50) - 0.5, y + h(80) - 0.5, cell === C.flowers ? max(0.2, size * 1.25) : ear ? size * 1.5 : size, cell, rnd, h(170));
         }
     }
     // Weeds where the paving meets walls and kerbs, and here and there a wall grown over: along a line, `off` to its right.
