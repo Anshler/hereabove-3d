@@ -1,38 +1,54 @@
-# Hereabove 3D
+<div align="center">
 
-**A real-time digital twin of the solar system, seen from where you stand.**
+# 🌍 Hereabove 3D
 
-Search any place on Earth, step into its streets in 3D, and wind the sky above it forward or back. The Sun, the Moon, the
-planets and the stars stand where they really are at that moment, and they light the place the way they would.
+### Stand on any street on Earth. At any moment in 2,000 years.
 
-### [▶ Open Hereabove 3D](https://anshler.github.io/hereabove-3d/)
+**A real-time 3D digital twin of the Earth and the solar system, right in your browser.**<br>
+Think street view × planetarium × time machine.
 
-It runs in your browser, no account required.
+[![Launch the app](https://img.shields.io/badge/%F0%9F%9A%80%20LAUNCH%20THE%20APP-free%2C%20no%20install-2f7fd6?style=for-the-badge)](https://anshler.github.io/hereabove-3d/)
 
-[![The app in Sky view: an October evening over Onomichi, Japan, with the place at the top, the time bar below and the list of planets on the right](docs/images/hero.jpg "34.4105, 133.2030")](https://anshler.github.io/hereabove-3d/#loc=34.4105,133.2030&n=Onomichi&cc=JP&tz=Asia/Tokyo&t=2026-10-22T08:09:00Z&view=sky&cam=s:236.5,9,74&up=45)
+[![CI](https://github.com/Anshler/hereabove-3d/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Anshler/hereabove-3d/actions/workflows/ci.yml) [![Website](https://img.shields.io/website?url=https%3A%2F%2Fanshler.github.io%2Fhereabove-3d%2F&label=live)](https://anshler.github.io/hereabove-3d/) [![Version](https://img.shields.io/github/package-json/v/Anshler/hereabove-3d?color=2f7fd6)](package.json) [![MIT licence](https://img.shields.io/github/license/Anshler/hereabove-3d?color=2f7fd6)](LICENSE) [![Stars](https://img.shields.io/github/stars/Anshler/hereabove-3d?style=social)](https://github.com/Anshler/hereabove-3d)
 
-*Onomichi, Japan, a quarter of an hour before sunset. Top left: where you stand. Below: the time, on a bar coloured like the day's sky.
-Right: the Sun, the Moon and every planet, and when each rises or sets. Their labels in the view show where they are, even behind a hill.*
+[![three.js r170](https://img.shields.io/badge/three.js-r170-black?logo=threedotjs)](https://threejs.org/) [![WebGL 2](https://img.shields.io/badge/WebGL-2-990000?logo=webgl)](docs/ARCHITECTURE.md) [![Vanilla JavaScript](https://img.shields.io/badge/vanilla-JavaScript-f7df1e?logo=javascript&logoColor=black)](docs/ARCHITECTURE.md) [![Zero dependencies](https://img.shields.io/badge/npm%20dependencies-0-brightgreen)](package.json) [![No build step](https://img.shields.io/badge/build%20step-none-brightgreen)](docs/DEVELOPMENT.md) [![Works offline](https://img.shields.io/badge/PWA-works%20offline-5a0fc8?logo=pwa)](docs/GUIDE.md)
 
-**Click any picture here to stand in the same place at the same moment.**
+[**Launch**](https://anshler.github.io/hereabove-3d/) · [Any place](#-any-place-at-any-moment) · [Any weather](#-any-weather) · [Solar system](#-and-above-it-the-solar-system) · [Under the hood](#-under-the-hood) · [Run it](#-run-it-yourself) · [Guide](docs/GUIDE.md)
 
-## Any place, at any moment
+[![The app in Sky view: an October evening over Onomichi, Japan, with the place at the top, the time bar with the weather below and the list of planets on the right](docs/images/hero.jpg "34.4105, 133.2030")](https://anshler.github.io/hereabove-3d/#loc=34.4105,133.2030&n=Onomichi&cc=JP&tz=Asia/Tokyo&t=2026-10-22T08:09:00Z&view=sky&cam=s:236.5,9,74&up=45)
 
-Type a city or an address, click the globe, or use your location. In a few seconds you are standing there: the real streets,
-buildings, water and hills, rebuilt in 3D from open map and satellite data. Look around, click the ground to walk there, or rise above the rooftops.
+*Onomichi, Japan, a quarter of an hour before sunset. The hours and the weather sit in the bar below; the Sun, the Moon and every planet are on the right.*
 
-Then move the sky. Watch the Sun set, the planets wander or an eclipse arrive. Play, pause, rewind, or let a year pass every second,
-anywhere from the year 1000 to 3000. One key takes you to the next dawn, sunset or night. With the sky go the light, the seasons
-and the weather. The streets and buildings stay as they are today.
+</div>
+
+> [!TIP]
+> **Every picture on this page is a portal.** Click one and you stand in the same place, at the same moment, under the same sky.
+
+## ✨ At a glance
+
+| | | |
+|:---:|:---:|:---:|
+| 🌍 **Any street**<br>real buildings, terrain and water in 3D | ⏳ **2,000 years**<br>of sky, from the year 1000 to 3000 | ⛈️ **Real weather**<br>back to 1940, and 15 days ahead |
+| 🪐 **~1 arcminute**<br>precision for Sun, Moon and planets, 1800–2200 | 🎧 **Living sound**<br>wind, rain, birds and thunder, made in code | 🔒 **0 trackers**<br>no account, no install, no cookie banner |
+
+**Made for** stargazers, photographers chasing the golden hour, teachers, travellers, and anyone who misses a place.
+
+## 🌆 Any place, at any moment
+
+**Type an address. Seconds later you are standing there.** The real streets, buildings, water and hills, rebuilt in 3D from open map and
+satellite data. Look around, click the ground to walk, or rise above the rooftops.
+
+**Then grab the sky and pull.** Watch the Sun set, the planets wander, an eclipse arrive. Jump straight to dawn, golden hour or blue hour on the
+timeline, or let a whole year pass every second. The light, the seasons and the weather follow. The streets and buildings stay as they are today.
 
 | | |
 |---|---|
 | [![Morning light at the end of an empty avenue between tall buildings](docs/images/tokyo.jpg "35.6938, 139.7034")](https://anshler.github.io/hereabove-3d/#loc=35.6938,139.7034&n=Tokyo&cc=JP&tz=Asia/Tokyo&t=2026-05-01T20:45:00Z&view=sky&cam=s:109.6,10,72&wx=broken) | [![A Manhattan street at sunrise, the sky mirrored in a glass front](docs/images/new-york.jpg "40.7527, -73.9790")](https://anshler.github.io/hereabove-3d/#loc=40.7527,-73.9790&n=New+York&cc=US&tz=America/New_York&t=2026-12-05T12:22:00Z&view=sky&cam=s:119,8,68&wx=broken) |
 | Tokyo, early on a May morning | New York, sunrise in December |
 
-## Any weather
+## ⛅ Any weather
 
-You get the weather there really was, back to 1940, or the forecast up to 15 days ahead. Or choose your own: rain, fog, snow, a
+**The weather that really was, on that day, in that place**, back to 1940, or the forecast up to 15 days ahead. Or play god: rain, fog, snow, a
 thunderstorm.
 
 | | |
@@ -42,24 +58,39 @@ thunderstorm.
 | [![An empty crossing beside a small park under a heavy grey sky, a street climbing the hill beyond](docs/images/north-beach.jpg "37.8000, -122.4100")](https://anshler.github.io/hereabove-3d/#loc=37.8000,-122.4100&n=San+Francisco&cc=US&tz=America/Los_Angeles&t=2026-11-09T18:30:00Z&view=sky&cam=s:261.2,6,75&wx=overcast) | [![Low sunlight down a frozen, empty avenue, a halo round the Sun](docs/images/norilsk.jpg "69.3496, 88.2010")](https://anshler.github.io/hereabove-3d/#loc=69.3496,88.2010&n=Norilsk&cc=RU&tz=Asia/Krasnoyarsk&t=2026-02-24T05:00:00Z&view=sky&cam=s:176,3,70&up=25) |
 | North Beach, San Francisco, overcast | Norilsk, −29 °C, as it was on 24 February 2026 |
 
-*All pictures are straight from the app on its Max setting. The weather was chosen for each, except in Onomichi and Norilsk, where it is
-the real one.*
+*Zero retouching: all pictures are straight from the app on its Max setting. The weather was chosen for each, except in Onomichi and Norilsk,
+where it is the real one.*
 
-## And above it, the solar system
+## 🪐 And above it, the solar system
 
 - **Every planet, right now.** From space, a beam of light runs from your place to the Sun, the Moon and each planet. From the
   ground, the same beams become your line of sight.
 - **What is up tonight.** When each planet rises and sets, how high it climbs, and whether you need binoculars.
 - **Eclipses, where and when they happen.** Jump to one and watch the Moon's shadow arrive.
 - **The real star sky.** 5,000 stars, the 88 constellations, the Milky Way, comets, satellites and the ISS.
-- **Two places at once.** Compare your sky with somebody else's, somewhere far away.
+- **Two places at once.** Compare your sky with somebody else's, somewhere far away. Or leave, and stand on Mars.
 
 [![The Earth at night from space, beams running from Hanoi to the Moon and the planets](docs/images/globe.jpg "21.0285, 105.8542")](https://anshler.github.io/hereabove-3d/#loc=21.0285,105.8542&n=Hanoi&cc=VN&tz=Asia/Ho_Chi_Minh&t=2026-11-24T11:05:00Z&view=orbit&intro=0)
 
 Every view is a link: share it, and others see the same place, moment and sky.
 [Everything the app can do →](docs/GUIDE.md)
 
-## What is real, and what is not
+## 🔥 Under the hood
+
+A whole planet, an astronomy engine and a weather archive, in plain JavaScript that any static host can serve.
+
+- **Rendering that belongs in a game engine.** Volumetric clouds, global illumination, soft shadows, and wet streets that mirror every lamp, on
+  [three.js](https://threejs.org/) and WebGL 2.
+- **Procedural cities.** Over 40 regional building styles, from Amsterdam brick to Porto tiles, with fields that follow the farming calendar.
+- **Serious data.** OpenStreetMap, Sentinel-2 satellite imagery, the ERA5 climate archive, the Hipparcos star catalogue.
+- **Fast.** Web Workers build each neighbourhood in the background, and level of detail keeps it moving, from phones to gaming PCs.
+- **Solid.** 1,500+ automated tests, and it installs as an offline app. (Streets and weather need a connection.)
+
+Dig in: [Architecture](docs/ARCHITECTURE.md) · [Astronomy and accuracy](docs/ASTRONOMY.md) · [Development](docs/DEVELOPMENT.md)
+
+## 🔬 What is real, and what is not
+
+Big claims deserve small print. Here it is.
 
 | Real or calculated | Estimated | Made up, to fit the place |
 |---|---|---|
@@ -69,7 +100,7 @@ Every view is a link: share it, and others see the same place, moment and sky.
 
 More in [docs/ASTRONOMY.md](docs/ASTRONOMY.md).
 
-## Getting around
+## 🎮 Getting around
 
 | Key | What it does |
 |---|---|
@@ -82,30 +113,28 @@ More in [docs/ASTRONOMY.md](docs/ASTRONOMY.md).
 | <kbd>D</kbd> | Sky view: the next light of the day |
 | <kbd>?</kbd> | All other keys |
 
-On a phone: drag, pinch and tap. The app speaks English and Vietnamese. If it runs slowly, or you have a strong graphics
+On a phone: drag, pinch and tap. The app speaks English and Vietnamese (Tiếng Việt). If it runs slowly, or you have a strong graphics
 card, change **Display → Graphics**.
 
-## Run it yourself
+## 🚀 Run it yourself
 
-You need [Node.js](https://nodejs.org/) 22 or later. There is nothing to install and no build step.
+Three commands. Nothing to install but [Node.js](https://nodejs.org/) 22 or later, no build step.
 
 ```sh
 git clone https://github.com/Anshler/hereabove-3d.git
 cd hereabove-3d
 npm start          # http://localhost:8080
-npm test
 ```
 
-It is plain JavaScript with [three.js](https://threejs.org/), and any static host can serve it.
-Working on it: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) · How it is built: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+`npm test` runs the test suite.
 
-## Privacy
+## 🔒 Privacy
 
 Everything is calculated on your device. There is no tracking and no account. To draw the place you visit, the app downloads its
 map, terrain, satellite picture and weather, so the services below can see roughly which place that is. Google and Source Cooperative
 are asked only where the map lacks buildings or their heights. Display → **Real surroundings** and **Weather** turn this off.
 
-## Credits
+## 🙏 Credits
 
 The code is under the [MIT licence](LICENSE). It stands on the work of:
 
@@ -124,3 +153,9 @@ The code is under the [MIT licence](LICENSE). It stands on the work of:
 | Cities and place search | [GeoNames](https://www.geonames.org/); online search by Open-Meteo, [Photon](https://photon.komoot.io/) and [Nominatim](https://nominatim.openstreetmap.org/) | CC BY 4.0; ODbL |
 
 Full notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+<div align="center">
+
+**If it made you look up, [leave a ⭐](https://github.com/Anshler/hereabove-3d).** It helps others find it.
+
+</div>
