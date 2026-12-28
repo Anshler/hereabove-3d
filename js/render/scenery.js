@@ -131,6 +131,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         uPxPerRad: { value: 900 },
         uHills: { value: null },
         uGroundN: { value: null }, uWalls: { value: null }, uSoak: { value: null },
+        uSunk: { value: new THREE.Vector3() },               // whether streets have kerbs; how far off (m) calm water lies lower than its shore; no more than so much (geo/sunk.js)
         uDetail: { value: null },
         uWave: { value: new THREE.Vector3(0, 0, 2) }, uOpenSea: { value: new THREE.Vector2(0, 8) },
         uPave: { value: new THREE.Vector4(1.2, 0.6, 0.22, 0.5) },
@@ -162,7 +163,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     const depthOf = (m) => new THREE.ShaderMaterial({
         name: `${m.name}.depth`, uniforms, vertexShader: m.vertexShader, fragmentShader: DEPTH_FRAG, transparent: true, colorWrite: false, toneMapped: false,
     });
-    const terrainDepth = depthOf(terrainMat), buildingDepth = depthOf(buildingMat);
+    const terrainDepth = Object.assign(depthOf(terrainMat), { defines: { AHEAD: 1 } }), buildingDepth = depthOf(buildingMat);
     const glowDome = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2 + 0.1).rotateX(Math.PI / 2), glowMat);
     glowDome.name = 'scenery.glow';
     glowDome.frustumCulled = false;
@@ -499,7 +500,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         hillMap.needsUpdate = true;
         return {
             uCoverN: coverTexture(site.near), uCoverF: coverTexture(site.far), uReliefN: reliefTexture(site.near), uReliefF: reliefTexture(site.far), uHills: hillMap,
-            uGroundN: soft(plain(site.near.ground, GROUND_N, THREE.RGFormat, THREE.HalfFloatType)), uSoak: soft(plain(site.soak, SOAK_N, THREE.RGFormat, THREE.UnsignedByteType)),
+            uGroundN: soft(plain(site.near.ground, GROUND_N, THREE.RGFormat, THREE.HalfFloatType)), uSoak: soft(plain(site.soak, SOAK_N, THREE.RGBAFormat, THREE.UnsignedByteType)),
             ...(site.walls && { uWalls: plain(site.walls, WALLS_N, THREE.RGBAFormat, THREE.UnsignedByteType) }),
         };
     }
@@ -525,6 +526,15 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         const terrain = runs(made, 'scenery.terrain', {
             position: attribute(tr.pos, 3), aNormal: attribute(tr.normal, 4, true), aTone: attribute(tr.tone, 4, true),
         }, tr.index, terrainMat, -48);
+        // What lies lower than the ground (geo/sunk.js): the terrain leaves it out, this sheet of the same stuff shows only that.
+        const low = site.sunk?.index?.length ? new THREE.Mesh(geometry(), terrainMat) : null;
+        if (low) {
+            for (const [k, a] of [['position', attribute(site.sunk.pos, 3)], ['aNormal', attribute(site.sunk.normal, 4, true)], ['aTone', attribute(site.sunk.tone, 4, true)], ['aSink', attribute(site.sunk.sink, 2)]]) low.geometry.setAttribute(k, a);
+            low.geometry.setIndex(attribute(site.sunk.index, 1));
+            low.name = 'scenery.sunk';
+            low.frustumCulled = low.matrixAutoUpdate = false;
+            low.renderOrder = -48;
+        }
         // Of the ground only the nearer rings go ahead (cull): they hide nearly all that lies under the picture's lower half, and the rest has as many corners.
         const near = tr.groups.slice(0, SECTORS).map(() => {
             const g = geometry(), m = new THREE.Mesh(g, terrainDepth);
@@ -545,6 +555,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         if (b) made.length -= 2;                             // one run is enough here
         for (const m of made) m.geometry.setDrawRange(0, 0);
         if (close[0]) close[0].geometry.setDrawRange(...b.groups[SECTORS]);
+        if (low) made.push(low);
         if (site.lamps.length) {
             const g = geometry();
             g.setAttribute('position', attribute(new Float32Array(site.lamps.length / 4 * 3), 3));
@@ -563,7 +574,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             is: {
                 uMapM: new THREE.Vector4(site.near.n * site.near.cell, site.near.cell, site.far.n * site.far.cell, site.far.cell), uRect: new THREE.Vector4(...site.rect),
                 uPave: new THREE.Vector4(fitted(site.pave[0], 1), fitted(site.pave[1], 2), site.pave[2], site.pave[3]), uMapO: new THREE.Vector3((over[0] % 500 + 500) % 500, (over[1] % 500 + 500) % 500, over[2]),
-                uEye: new THREE.Vector4(0, 0, eyeM, 0), uWalk: new THREE.Vector2(), uLay: new THREE.Vector2(),
+                uEye: new THREE.Vector4(0, 0, eyeM, 0), uWalk: new THREE.Vector2(), uLay: new THREE.Vector2(), uSunk: new THREE.Vector3(...(site.sunk ? [site.sunk.high && 1, site.sunk.far, site.sunk.most] : [0, 0, 0])),
             },
             topM: Math.max(site.tallest + 40, 60), farLod: Math.log2(1200 / site.far.cell), shadow: shadows.side(), probes: light.side(),
         };

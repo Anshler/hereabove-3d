@@ -58,14 +58,23 @@ varying vec3 vN;
 varying vec4 vTone;
 varying float vSeen;
 flat varying vec2 vWide;
+attribute vec2 aSink;                                    // (geo/sunk.js) 1: this sheet shows the carriageways, 2: calm water; how far under the ground it lies here
+varying vec2 vSink;
+uniform vec3 uSunk;
 ${PROJECT_CHUNK}
 void main() {
+    vSink = aSink;
     vWide = vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
     vP = position;
     vN = aNormal.xyz;
     vSeen = aNormal.w;                                   // the share of the sky the hills leave (geo/scenery.js hillMap)
     vTone = aTone;
+#ifdef AHEAD
+    // (Ahead of the picture goes only its depth: below all that is sunk, or it would hide it.)
+    gl_Position = sceneryClip(position - vec3(0.0, 0.0, uSunk.z));
+#else
     gl_Position = sceneryClip(position);
+#endif
 }
 `;
 
@@ -589,12 +598,24 @@ uniform vec4 uPave;
 uniform float uStraw;      // how dry the grass is (render/flora.js)
 uniform vec2 uRain;        // how hard it rains, 0…1, and the time (s)
 ${RINGS_CHUNK}uniform vec3 uWave;        // how far the ripples have run (xy, in tiles), the wind (z, m/s)
+varying vec2 vSink;
+uniform vec3 uSunk;        // whether streets have kerbs; how far off (m) calm water lies lower; so low at most (geo/sunk.js)
 uniform vec2 uOpenSea;     // 1: the ground draws a shore that waves come to (geo/surf.js); the far map's level of 1200 m to a texel
 ${FRAG_HEAD}
 ${WET_CHUNK}${SEA_CHUNK}
 void main() {
     vec4 tone = clamp(vTone, 0.0, 1.0);                      // (see plaster)
 ${VIEW_CHUNK}
+    // The ground ends at a kerb and at a quay: what is lower there the sheet below shows, and nothing else (geo/sunk.js; it reaches a little under the stones).
+    float kerbed = 0.0, deep = vSink.x > 0.5 ? vSink.y : 0.0;
+    if (uSunk.x + uSunk.y > 0.0) {
+        float off = length(vP.xy);
+        vec2 on = off < max(uSunk.y, 64.0) ? textureLod(uCoverN, vP.xy / uMapM.x + 0.5, 0.0).rb : vec2(0.0);
+        if (uSunk.x > 0.0 && off < 64.0) kerbed = textureLod(uSoak, vP.xy / 128.0 + 0.5, 0.0).b;
+        float way = min(on.x, kerbed);
+        if (vSink.x < 0.5 ? way > 0.47 || (off < uSunk.y && on.y > 0.47) : vSink.x < 1.5 ? way < 0.38 : on.y < 0.35) discard;
+        kerbed = smoothstep(0.3, 0.5, kerbed) * smoothstep(58.0, 50.0, off);
+    }
     vec3 n = normalize(vN);
     // (Light first, while little else has to be kept: worked out in the middle of all that follows it cost a slow chip a millisecond more.)
     float shadow = sunAt(vP, n), spark = 0.0;
@@ -610,7 +631,7 @@ ${VIEW_CHUNK}
     float w = clamp(px * 0.45, 0.05, 0.5);
     float road = smoothstep(0.5 - w, 0.5 + w, cover.r), lawn = smoothstep(0.5 - w, 0.5 + w, cover.g);
     float water = mix(smoothstep(0.62, 0.92, tone.a), smoothstep(0.5 - w, 0.5 + w, cover.b / max(onMap, 0.001)), onMap) * smoothstep(0.72, 0.88, n.z);      // (a cliff's foot is no water)
-    float kerb = smoothstep(0.36, 0.46, cover.r) * (1.0 - road) * close;
+    float kerb = smoothstep(0.36, 0.46, cover.r) * (1.0 - road) * close * (1.0 - kerbed);
     float sea = water <= 0.0 ? 0.0 : 1.0 - smoothstep(0.8, 2.5, vP.z + r * r / 1.2742e7 - uFrost.w), frozen = water * mix(uFrost.y, uFrost.z, sea);
     water -= frozen;
     float green = max(tone.g - max(tone.r, tone.b), 0.0), town = clamp(tone.a * 2.55, 0.0, 1.0);
@@ -665,7 +686,8 @@ ${VIEW_CHUNK}
         float det = gx.x * gy.y - gx.y * gy.x, edge = 1.0 - lawn;
         if (abs(det) > 1e-9) down = vec2(toRoad.x * gy.y - toRoad.y * gy.x, toRoad.y * gx.x - toRoad.x * gx.y) / det;
         base *= 1.0 + kerb * edge * 0.34;
-        base *= 1.0 + smoothstep(0.46, 0.50, cover.r) * (1.0 - smoothstep(0.50, 0.56, cover.r)) * close * edge * (0.45 * dot(down / max(length(down), 1e-4), uKeyDir.xy) - 0.30);
+        base *= 1.0 + smoothstep(0.46, 0.50, cover.r) * (1.0 - smoothstep(0.50, 0.56, cover.r)) * close * edge * (1.0 - kerbed) * (0.45 * dot(down / max(length(down), 1e-4), uKeyDir.xy) - 0.30);
+        base *= 1.0 - 0.34 * kerbed * (1.0 - smoothstep(0.50, 0.62, cover.r));      // (a real one: dirt, and less sky, at its foot)
     }
     // (Looked down on, a rough street hides its own light: deep underfoot, paler the farther it runs.)
     float street = uNoon * (1.0 - lawn) * max(road, onMap * town);
@@ -757,7 +779,7 @@ ${VIEW_CHUNK}
     if (frozen > 0.01) {
         // A dull mirror, and no glitter: a broad cold sheen toward the light.
         vec3 R = vec3(e.xy, abs(e.z) + 0.004);
-        float open = reach(vP + vec3(0.0, 0.0, 0.3), R, 20.0, 1.0), f = (0.03 + 0.80 * pow(max(1.0 + min(e.z, 0.0), 0.0), 4.0)) * frozen * (1.0 - snow);
+        float open = reach(vP + vec3(0.0, 0.0, 0.3 + deep), R, 20.0, 1.0), f = (0.03 + 0.80 * pow(max(1.0 + min(e.z, 0.0), 0.0), 4.0)) * frozen * (1.0 - snow);
         c = mix(c, skyAt(uEast * R.x + uNorth * R.y + uUp * R.z, 2.2) * mix(0.25, 0.92, open) + uKeyCol * shadow * pow(max(hv.z, 0.0), 220.0) * 0.5, f);
         mirrorK = f * (1.0 - open) * 0.6;
     }
@@ -808,7 +830,7 @@ ${VIEW_CHUNK}
         // (A rough sea by day looks up, over what stands behind it: not worth the way there either. Else it is asked along the still water's ray: ripple by ripple the far shore would lie on it in flecks.)
         float open = 1.0 - shown, far1 = uNightK > 0.0 ? 1.0 : max(smoothstep(0.02, 0.1, clean), soaking);
         if (uFogL.a >= 1.0 && water < 0.01) open = 0.3;
-        else if (shown < 0.999 && far1 > 0.0) open *= mix(1.0, reach(vP + vec3(0.0, 0.0, 0.3), vec3(R.xy, mix(R.z, 0.02 - e.z, water)), mix(34.0, 1.0 / (0.03 + 1.5 * rough), water), 1.0 + 2.6 * water), far1);
+        else if (shown < 0.999 && far1 > 0.0) open *= mix(1.0, reach(vP + vec3(0.0, 0.0, 0.3 + deep), vec3(R.xy, mix(R.z, 0.02 - e.z, water)), mix(34.0, 1.0 / (0.03 + 1.5 * rough), water), 1.0 + 2.6 * water), far1);
 #else
         float open = uWet > 0.0 ? mix(1.0, openSky(relief.y, 0.0) * openSky(relief.y, 0.0), 1.0 - water) : 1.0;
 #endif
