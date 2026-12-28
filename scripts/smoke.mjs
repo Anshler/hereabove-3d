@@ -559,7 +559,8 @@ async function acceptance({ evaluate, stats }) {
     // surroundings may take longer to download (max 25 s) and count as streaming until they stand, like the
     // modules that come behind the first picture (app/later.js).
     let prev = first, stableSince = Date.now(), settleBy = Date.now() + 10000;
-    const latest = settleBy + 15000;
+    // (What comes behind the first picture, app/later.js, takes a slow runner over half a minute: counted too early it looks like a leak.)
+    const latest = settleBy + 80000;
     const arriving = () => evaluate("(() => { const s = window.__app.internals?.mods?.ground?.scenery; return window.__app.stats().later > 0 || (!!s && (s.state === 'loading' || s.revealing)); })()").catch(() => false);
     while (Date.now() < settleBy && Date.now() - stableSince < 2000) {
         await sleep(400);
