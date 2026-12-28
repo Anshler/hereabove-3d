@@ -1051,38 +1051,37 @@ body.is-coarse .tb-light::after { content: ""; position: absolute; inset: -10px 
 .tb-when { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .tb-wx { display: flex; min-width: 0; }
 .tb-wx:not(:has(> .wx:not([hidden]))) { display: none; }
-.wx { position: relative; display: inline-flex; align-items: center; gap: 9px; min-width: 0; height: 38px; margin: 0; padding: 0 11px 0 5px; border: 0; border-radius: var(--r-m); background: rgba(255, 255, 255, .07); color: var(--text); text-align: left; cursor: pointer; transition: background-color var(--t1) var(--ease); }
+.wx { position: relative; display: inline-flex; align-items: center; gap: 10px; min-width: 0; height: 40px; margin: 0; padding: 0 13px 0 0; border: 0; border-radius: var(--r-pill); background: rgba(255, 255, 255, .07); color: var(--text); text-align: left; cursor: pointer; transition: background-color var(--t1) var(--ease); }
 .wx[hidden] { display: none; }
 .wx:hover, .wx[aria-expanded="true"] { background: rgba(255, 255, 255, .15); }
 .wx > svg { flex: none; color: var(--text-2); }
-.wx__words { display: flex; align-items: baseline; gap: 7px; min-width: 0; line-height: 1.25; }
+.wx__words { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .wx__name { overflow: hidden; font-size: var(--fs-3); font-weight: var(--fw-3); text-overflow: ellipsis; white-space: nowrap; }
 .wx__name::first-letter { text-transform: uppercase; }
-.wx__detail { overflow: hidden; color: var(--text-2); font-size: var(--fs-2); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.wx__detail { overflow: hidden; color: var(--text-2); font-size: var(--fs-1); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
 .wx__detail:empty { display: none; }
-.wx__pic { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: linear-gradient(180deg, #2f7fd6, #79b8ee); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18); }
+/* As large as the play button, and as round: the hour is set there, the weather here. */
+.wx__pic { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: linear-gradient(180deg, #2f7fd6, #79b8ee); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22), 0 2px 10px rgba(0, 0, 0, .3); }
 .wx__pic:is([data-wx="wx-night"], [data-wx="wx-partly-night"]) { background: linear-gradient(180deg, #111a3c, #32406f); }
 .wx__pic[data-wx="wx-cloud"] { background: linear-gradient(180deg, #56657c, #8794a8); }
 .wx__pic[data-wx="wx-rain"] { background: linear-gradient(180deg, #34445c, #5c7391); }
 .wx__pic[data-wx="wx-storm"] { background: linear-gradient(180deg, #1f2138, #4d4a70); }
 .wx__pic[data-wx="wx-snow"] { background: linear-gradient(180deg, #5b7596, #93acc7); }
 .wx__pic[data-wx="wx-fog"] { background: linear-gradient(180deg, #616a75, #8d959e); }
-/* On a phone it floats over the scene beside the height, its two lines one over the other. */
-.lift .wx { gap: 10px; height: auto; min-height: 44px; padding: 5px 12px 5px 6px; border-radius: var(--r-l); background: linear-gradient(180deg, rgba(255, 255, 255, .035), rgba(255, 255, 255, 0) 34%), var(--panel-solid); box-shadow: var(--shadow), inset 0 0 0 1px var(--line); }
-.lift .wx__words { flex-direction: column; align-items: stretch; gap: 0; }
-.lift .wx__pic { width: 34px; height: 34px; border-radius: 11px; }
+/* On a phone it floats over the scene beside the height. */
+.lift .wx { height: 44px; padding: 0 13px 0 2px; background: linear-gradient(180deg, rgba(255, 255, 255, .035), rgba(255, 255, 255, 0) 34%), var(--panel-solid); box-shadow: var(--shadow), inset 0 0 0 1px var(--line); }
 /* First it tightens: the place, the units and the long words go, and time and weather stay in one row. */
-@container timebar (max-width: 1120px) {
+@container timebar (max-width: 1050px) {
     .ui:not([data-layout="mobile"]) .tb-main:has(.wx:not([hidden])) :is(.stamp__zl, .btn--now__long, .tb-date__icon, .tb-step__unit) { display: none; }
     .ui:not([data-layout="mobile"]) .tb-main:has(.wx:not([hidden])) :is(.stamp__zs, .btn--now__short) { display: inline; }
 }
-@container timebar (max-width: 1220px) {
+@container timebar (max-width: 1140px) {
     .ui:lang(vi):not([data-layout="mobile"]) .tb-main:has(.wx:not([hidden])) :is(.stamp__zl, .btn--now__long, .tb-date__icon, .tb-step__unit) { display: none; }
     .ui:lang(vi):not([data-layout="mobile"]) .tb-main:has(.wx:not([hidden])) :is(.stamp__zs, .btn--now__short) { display: inline; }
 }
 /* A narrower bar: two rows, the scene's time over its weather, both filled from edge to edge. (shell.js measures the
    bar, so the toolbar above follows the taller height.) */
-@container timebar (max-width: 960px) {
+@container timebar (max-width: 875px) {
     .ui:not([data-layout="mobile"]) .tb-main:has(.wx:not([hidden])) { display: grid; grid-template: "steps when when live" auto "wx wx rate rate" auto / auto minmax(0, 1fr) auto auto; gap: 6px 10px; }
     .ui:not([data-layout="mobile"]) .tb-main:has(.wx:not([hidden])) > :is(.tb-zone--center, .tb-zone--right) { display: contents; }
     .tb-main > .tb-zone--left { grid-area: steps; }
@@ -1092,7 +1091,7 @@ body.is-coarse .tb-light::after { content: ""; position: absolute; inset: -10px 
     .tb-main:has(.wx:not([hidden])) .tb-live { grid-area: live; justify-self: end; }
 }
 /* (Vietnamese's longer words need the second row sooner.) */
-@container timebar (max-width: 1010px) {
+@container timebar (max-width: 940px) {
     .ui:lang(vi):not([data-layout="mobile"]) .tb-main:has(.wx:not([hidden])) { display: grid; grid-template: "steps when when live" auto "wx wx rate rate" auto / auto minmax(0, 1fr) auto auto; gap: 6px 10px; }
     .ui:lang(vi):not([data-layout="mobile"]) .tb-main:has(.wx:not([hidden])) > :is(.tb-zone--center, .tb-zone--right) { display: contents; }
     .ui:lang(vi) .tb-main > .tb-zone--left { grid-area: steps; }

@@ -24,7 +24,7 @@ export function createWeatherButton(ctx) {
     function draw(id) {
         if (id === drawn) return;
         drawn = pic.dataset.wx = id;
-        pic.replaceChildren(icon(id, { size: 20 }));
+        pic.replaceChildren(icon(id, { size: 27 }));
     }
     const choose = menu({
         button: el, label: t('Weather'), host: ui.root || document.body, items: () => TASTES.map(([id, title]) => ({

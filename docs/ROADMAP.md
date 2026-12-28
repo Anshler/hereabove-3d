@@ -374,5 +374,5 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
 - 2026-12-28, late: a calmer corner. Owner: "this whole region looks very cluster … all the time in day selection is just a more direct way of simply sliding the
   timeline below", and of the box over the picture that repeated the weather: "why is this a thing?". The hours stand on the time bar now, each over the time it comes
   at that place (`ui/day-lights.js`); the height is an upright pad, narrow enough to keep its place beside the toolbar in any window; the weather is a button with its
-  picture in the time bar beside the date (hour and weather make the look of the scene), and the only one to say when it is imagined;
+  picture, as large and round as the play button, in the time bar beside the date (hour and weather make the look of the scene), and the only one to say when it is imagined;
   the map's credit is small print in the corner. Chase the sunset stays in Explore.
