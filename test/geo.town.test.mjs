@@ -223,3 +223,17 @@ test('what the map has standing about is built in every region: whole, on the gr
         }
     }
 });
+
+test('what stands on a roof or hangs on a wall touches it, and its parts each other', () => {
+    const js = fs.readFileSync(new URL('../js/geo/town.js', import.meta.url), 'utf8');
+    // A tank's legs stand under it: within its radius also at the corners.
+    const under = Number(/\[R \* (0\.\d+), R \* \1\]/.exec(js)?.[1]);
+    assert.ok(under > 0.4 && under * Math.SQRT2 < 0.95, `legs at ${under} of the radius`);
+    // The posts of the tin roof end at its underside, which slopes from 2.4 to 2.9 m over 2.2 of its half depths, and all stand on the house.
+    const [, mid, rise] = /high = \(j\) => (\d\.\d+) \+ (0\.\d+) \* j \/ 1\.1/.exec(js).map(Number);
+    assert.ok(Math.abs(mid - rise - 2.4) < 1e-9 && Math.abs(mid + rise - 2.9) < 1e-9);
+    assert.match(js, /legs\(x, y, hx, hy, \(j\) => high\(j\) - 0\.03, 0\.04\)/);
+    assert.match(js, /stands\(\)\) \{/);
+    // Partitions between balconies end at the next floor, or at a man's height where there is none.
+    assert.match(js, /z \+ \(k < b\.floors - 1 \? fh - 0\.14 : 1\.7\), nx, ny, D \/ 2 - 0\.05/);
+});

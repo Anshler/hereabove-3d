@@ -715,6 +715,8 @@ body.tier-medium:not(.is-coarse) .glass {
 
 /* 7 ─ Top bar --------------------------------------------------------------------- */
 .topbar > * { pointer-events: auto; }
+/* Controls are no text to select (Ctrl+A, a drag that starts on one). */
+:is(.topbar, .viewbar, .timebar, .navbar, .lift) { -webkit-user-select: none; user-select: none; }
 .brand {
     display: flex;
     align-items: center;
@@ -1922,7 +1924,9 @@ body.is-still:not(.is-coarse) #scene { cursor: none !important; }
 
 /* The light of the day (ui/light-row.js): in the toolbar's row beside the height, on a phone over the sheet. */
 .light { margin-right: auto; margin-left: 146px; min-width: 0; }
-.light__row { display: flex; align-items: center; width: max-content; gap: 2px; padding: 4px; border-radius: var(--r-l); }
+/* (Only the row takes clicks, in every layout: beside it lies the ground one walks on.) */
+.viewbar > .light, .light { pointer-events: none; }
+.light__row { display: flex; align-items: center; width: max-content; gap: 2px; padding: 4px; border-radius: var(--r-l); pointer-events: auto; }
 .light__btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 11px 0 7px; border: 0; border-radius: var(--r-m); background: none; color: var(--text-2); font-size: var(--fs-2); font-weight: var(--fw-2); white-space: nowrap; cursor: pointer; transition: background-color var(--t1), color var(--t1); }
 .light__btn:hover { background: rgba(255, 255, 255, .07); color: var(--text); }
 .light__pic { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .2); }
@@ -2174,9 +2178,18 @@ body.is-touring .ui[data-layout="mobile"] .toasts { bottom: calc(var(--sheet-h, 
     .ui[data-layout="mobile"] .seg--view .seg__btn { height: 46px; }
     .ui[data-layout="mobile"] .vb-btn { width: 50px; height: 50px; }
     .ui[data-layout="mobile"] .navbar { height: 44px; }
-    .ui[data-layout="mobile"] :is(.sheet, .navbar) { width: min(530px, calc(100% - 32px)); }
+    /* (The height control keeps its corner on a small phone, too, and the credits theirs above it.) */
+    .ui[data-layout="mobile"] { --sheet-w: min(530px, calc(100vw - 180px - var(--safe-l) - var(--safe-r))); }
+    .ui[data-layout="mobile"] :is(.sheet, .navbar) { width: var(--sheet-w); }
+    .ui[data-layout="mobile"] :is(.lift__credit, .lift__wx) { max-width: calc(100vw - var(--sheet-w) - 40px - var(--safe-l) - var(--safe-r)); text-align: right; white-space: normal; }
     .ui[data-layout="mobile"] .navbar .tab { flex-direction: row; gap: 6px; min-height: 0; }
     .ui[data-layout="mobile"] .status-stack { top: calc(70px + var(--safe-t)); right: calc(12px + var(--safe-r)); }
+    /* (Notes in one line, side by side: a second line would lie on the light of the day. Advice gives way to a mode one is in.) */
+    .ui[data-layout="mobile"] .status-stack { flex-flow: row wrap; }
+    .ui[data-layout="mobile"] .status-stack:has(> .mode:not(.mode--note)) > .mode--note { display: none; }
+    .ui[data-layout="mobile"] .mode { flex-wrap: nowrap; }
+    .ui[data-layout="mobile"] .mode__text { flex: 0 1 auto; }
+    .ui[data-layout="mobile"] .mode--note .mode__acts { order: 0; flex: none; flex-wrap: nowrap; padding-bottom: 0; }
     .ui[data-layout="mobile"] .lift { right: calc(12px + var(--safe-r)); bottom: calc(12px + var(--safe-b)); left: auto; align-items: flex-end; }
     .ui[data-layout="mobile"] .light__row { width: fit-content; max-width: 100%; }
     .ui[data-layout="mobile"] .light__btn { flex: none; flex-direction: row; gap: 6px; height: 40px; padding: 0 9px 0 6px; white-space: nowrap; }

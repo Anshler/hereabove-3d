@@ -612,7 +612,7 @@ function clutter(m, f, b, st, reach, land) {
         }
         return null;
     };
-    const legs = (x, y, hx, hy, h, w) => { m.as(DARK); for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) m.rod(x + ux * i * hx - uy * j * hy, y + uy * i * hx + ux * j * hy, z, z + h, w); };
+    const legs = (x, y, hx, hy, h, w) => { m.as(DARK); for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) m.rod(x + ux * i * hx - uy * j * hy, y + uy * i * hx + ux * j * hy, z, z + h(j), w); };
     const s = big ? 2.6 : 1.5, head = (b.area > 55 || H > 14) && spot(s + 0.4);
     if (head) {
         const h = z + 2.3 + 0.7 * r() + (H > 25 ? 1.4 : 0);
@@ -622,15 +622,24 @@ function clutter(m, f, b, st, reach, land) {
     const wood = st.tank === 'wood', w = wood ? 1.7 : 0.7 + 0.5 * r() + (big ? 0.5 : 0), tank = st.tank && H > 6.5 && r() < 0.65 && spot(w + 0.3);
     if (tank) {
         const [x, y] = tank, z0 = z + (wood ? 2.6 : 0.5), z1 = z0 + (wood ? 3.4 : 1.1 + w * 0.7);
-        legs(x, y, w * 0.75, w * 0.75, z0 - z, 0.06);
+        // It stands on a frame, and that on legs, all of them under it.
+        const R = w * (wood ? 1 : 0.8), at = st.tank === 'panel' ? [w * 1.05, w * 0.75] : [R * 0.62, R * 0.62];
+        legs(x, y, ...at, () => z0 - z - 0.05, 0.06);
+        m.box(x, y, z0 - 0.08, z0, ux, uy, at[0] + 0.08, at[1] + 0.08, true);
         if (st.tank === 'panel') m.as([206, 204, 190], MAT.plain, 1).box(x, y, z0, z1, ux, uy, w * 1.15, w * 0.85, true);
         else m.as(...(wood ? [[112, 80, 58], MAT.skin, SKIN.boards] : st.tank === 'steel' ? [[196, 200, 204], MAT.mirror] : [[44, 48, 56]])).drum(x, y, z0, z1, w * (wood ? 1 : 0.8), wood ? 1.1 : 0.18);
     }
     if (st.name === 'seasia' && r() < 0.45) {                         // a tin roof over the washing
-        const hx = q.hx * 0.55, hy = q.hy * 0.72, x = q.x + ux * q.hx * 0.35, y = q.y + uy * q.hx * 0.35, P = (i, j, h) => [x + ux * hx * i - uy * hy * j, y + uy * hx * i + ux * hy * j, z + h];
-        if (fits(b.rings, x, y, Math.min(hx, hy) * 0.6)) {
-            legs(x, y, hx, hy, 2.5, 0.04);
-            m.as(pick(st.cover[1][1], r()), MAT.seam, 30).poly(P(-1.1, -1.1, 2.4), P(1.1, -1.1, 2.4), P(1.1, 1.1, 2.9), P(-1.1, 1.1, 2.9));
+        let hx = q.hx * 0.55, hy = q.hy * 0.72;
+        const x = q.x + ux * q.hx * 0.35, y = q.y + uy * q.hx * 0.35, P = (i, j, h) => [x + ux * hx * i - uy * hy * j, y + uy * hx * i + ux * hy * j, z + h], high = (j) => 2.65 + 0.25 * j / 1.1;
+        // (All four posts stand on the roof: an L-shaped house has no floor under one corner of its box.)
+        const stands = () => [[-1, -1], [1, -1], [1, 1], [-1, 1]].every(([i, j]) => fits(b.rings, ...P(i, j, 0).slice(0, 2), 0.15));
+        for (let t = 0; t < 4 && !stands(); t++) { hx *= 0.8; hy *= 0.8; }
+        const tin = pick(st.cover[1][1], r());
+        if (fits(b.rings, x, y, Math.min(hx, hy) * 0.6) && stands()) {
+            legs(x, y, hx, hy, (j) => high(j) - 0.03, 0.04);
+            for (const j of [-1, 1]) m.box(...P(0, j, 0).slice(0, 2), z + high(j) - 0.12, z + high(j) - 0.03, ux, uy, hx, 0.03);
+            m.as(tin, MAT.seam, 30).poly(P(-1.1, -1.1, 2.4), P(1.1, -1.1, 2.4), P(1.1, 1.1, 2.9), P(-1.1, 1.1, 2.9));
         }
     }
     if (H > 58 && b.min === 0) for (let i = 0, R = b.rings[0], n = R.length, step = Math.max(2, 2 * Math.floor(n / 8)); i < n; i += step) glow(f, R[i], R[i + 1], b.top + 0.8, 1.3, [255, 34, 20]);
@@ -639,12 +648,15 @@ function clutter(m, f, b, st, reach, land) {
         const p = spot(0.8), kind = r();
         if (!p) continue;
         const [x, y] = p, side = -((x - land.hx) * -uy + (y - land.hy) * ux) > 0 ? 1 : -1;
-        if (kind < 0.55) { unit(m, x, y, z + 0.12, 0.65, -uy * side, ux * side); if (kind < 0.25) unit(m, x, y, z + 0.78, 0.65, -uy * side, ux * side); } else if (kind < 0.75) m.as(STEEL).drum(x, y, z, z + 0.5 + 0.5 * r(), 0.16 + 0.14 * r(), 0.1);
+        if (kind < 0.55) { m.as(DARK).box(x, y, z, z + 0.12, ux, uy, 0.36, 0.13); unit(m, x, y, z + 0.12, 0.65, -uy * side, ux * side); if (kind < 0.25) unit(m, x, y, z + 0.78, 0.65, -uy * side, ux * side); } else if (kind < 0.75) m.as(STEEL).drum(x, y, z, z + 0.5 + 0.5 * r(), 0.16 + 0.14 * r(), 0.1);
         else if (big && kind < 0.9) for (let a = 0; a < 3 && (!a || fits(b.rings, x + ux * a * 2.9, y + uy * a * 2.9, 1.4)); a++) {      // cooling towers in a row
-            m.as([176, 180, 182], MAT.ribs).box(x + ux * a * 2.9, y + uy * a * 2.9, z + 0.2, z + 2.3, ux, uy, 1.3, 0.85).as(DARK).drum(x + ux * a * 2.9, y + uy * a * 2.9, z + 2.3, z + 2.55, 0.7);
+            m.as([176, 180, 182], MAT.ribs).box(x + ux * a * 2.9, y + uy * a * 2.9, z + 0.2, z + 2.3, ux, uy, 1.3, 0.85).as(DARK).box(x + ux * a * 2.9, y + uy * a * 2.9, z, z + 0.2, ux, uy, 1.15, 0.7).drum(x + ux * a * 2.9, y + uy * a * 2.9, z + 2.3, z + 2.55, 0.7);
         } else {
             const h = Math.min(6, q.hx * 0.3);
-            if (fits(b.rings, x + ux * h, y + uy * h, 0.3) && fits(b.rings, x - ux * h, y - uy * h, 0.3)) m.as([166, 170, 172]).box(x, y, z + 0.25, z + 0.75, ux, uy, h, 0.3);
+            if (fits(b.rings, x + ux * h, y + uy * h, 0.3) && fits(b.rings, x - ux * h, y - uy * h, 0.3)) {
+                m.as([166, 170, 172]).box(x, y, z + 0.25, z + 0.75, ux, uy, h, 0.3).as(DARK);
+                for (const s of [-0.75, 0.75]) m.box(x + ux * h * s, y + uy * h * s, z, z + 0.25, ux, uy, 0.07, 0.26);
+            }
         }
     }
     if (b.near < 210 && (b.face === FACE.flats || b.face === FACE.grid || st.name === 'seasia') && r() < 0.6 && b.rings[0].length < 24) {     // a railing on the parapet
@@ -715,12 +727,16 @@ function relief(m, f, b, st, plan, reach, ground, pots, land) {
                 for (const a of [0.16, L - 0.16]) m.box(...at(a, D / 2), z - 0.14, z1, nx, ny, D / 2, 0.04);
                 if (style === 2) bars(f, ...at(0.12, D - 0.04), ...at(L - 0.12, D - 0.04), z1, 1.04, iron);
                 for (let a = 1; a <= F[0] && d < 110; a++) {
-                    if (a % 2 === 0 && a < F[0]) m.as(PALE).box(...at(a * bay, D / 2), z, z + fh - 0.2, nx, ny, D / 2 - 0.08, 0.025);
+                    if (a % 2 === 0 && a < F[0]) m.as(PALE).box(...at(a * bay, D / 2 - 0.05), z, z + (k < b.floors - 1 ? fh - 0.14 : 1.7), nx, ny, D / 2 - 0.05, 0.025);
                     if (d < 80 && hash(a + k * 7.1, b.seed) < 0.3) unit(m, ...at((a - 0.18) * bay, 0.35), z + 0.02, 0.6, nx, ny);
                 }
             }
         } else if (d < 80 && st.balcony > 0.7 && (kind === FACE.house || kind === FACE.flats) && !(F[2] & BIT.painted)) {
-            for (let k = 0; k < Math.min(b.floors, 12); k++) for (let a = 1; a < F[0]; a++) if (hash(a * 3.3 + k, b.seed * 91 + i) < 0.22) unit(m, ...at(a * bay - 0.2, 0.24), k ? floor(k) + 0.3 : b.low + 0.12, 0.6, nx, ny);
+            for (let k = 0; k < Math.min(b.floors, 12); k++) for (let a = 1; a < F[0]; a++) if (hash(a * 3.3 + k, b.seed * 91 + i) < 0.22) {      // on a shelf
+                const z = k ? floor(k) + 0.3 : b.low + 0.12;
+                m.as(DARK).box(...at(a * bay - 0.2, 0.2), z - 0.05, z, ux, uy, 0.38, 0.2, true);
+                unit(m, ...at(a * bay - 0.2, 0.24), z, 0.6, nx, ny);
+            }
         }
         if (kind === FACE.classic && b.near < reach.relief && L > 4 && st.name !== 'britain' && b.floors > 3) for (const k of [2, b.floors - 1]) {      // iron balconies on the noble floor and under the roof
             const z = floor(k) + 0.1;
@@ -744,6 +760,7 @@ function relief(m, f, b, st, plan, reach, ground, pots, land) {
             const Q = (a, o) => { const p = at(a, o); return [...p, ground(...p) + 0.02]; };
             if (d < 130) f.as(kind !== FACE.house && kind !== FACE.flats && kind !== FACE.classic && own(b) > 0.55 ? [214, 226, 240] : [255, 200, 140], FINE.pool, Math.min(127, L * 4)).poly(Q(-1, 0.05), Q(L + 1, 0.05), Q(L + 1, 5), Q(-1, 5));
             const blade = bladeOf(b, S, L, r, st);
+            if (blade) for (const z of [blade.z0 + 0.25, blade.z1 - 0.3]) m.as(DARK).box(...at(blade.a, 0.1), z, z + 0.05, nx, ny, 0.1, 0.025, true);      // held by two arms
             if (blade) m.as(b.wares ? pick(SIGN_OF[b.wares[0].kind] ?? SIGNS, r(9)) : pick(SIGNS, r(9)), MAT.sign, 1 + Math.floor(r(10) * 126)).box(...at(blade.a, 0.6), blade.z0, blade.z1, nx, ny, 0.42, 0.12, true);     // tall signs standing out from the wall
         }
         if (kind === FACE.house && F[2] & BIT.painted) {               // a little roof over the door, a step before it
