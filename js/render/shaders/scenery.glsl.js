@@ -917,7 +917,7 @@ float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt, inout vec3 b
         s = vec4(0.15, 0.15, 0.004, 0.06); bond = 0.0;
         vec2 f = abs(fract(p / 0.30) - 0.5);
         float d = length(f), ink = max(1.0 - smoothstep(0.035, 0.045 + px * 3.0, abs(d - 0.33)), 1.0 - smoothstep(0.13, 0.15 + px * 3.0, abs(f.x - f.y) + 0.45 * d));
-        base = mix(base, seed < 90.0 ? vec3(0.075, 0.15, 0.33) : seed < 170.0 ? vec3(0.10, 0.23, 0.17) : vec3(0.36, 0.22, 0.07), mix(0.20, ink * 0.7, 1.0 - smoothstep(0.015, 0.055, px)));
+        base = mix(base, seed < 90.0 ? vec3(0.075, 0.15, 0.33) : seed < 170.0 ? vec3(0.10, 0.23, 0.17) : vec3(0.36, 0.22, 0.07), mix(0.17, ink * 0.48, 1.0 - smoothstep(0.015, 0.055, px)));
     } else if (skin == 14) {                           // sheets that rust from their edges down
         float a = p.x * 39.27, k = 1.0 - smoothstep(0.025, 0.07, px), m = 0.55 * grain(vec2(p.x * 1.7, p.y * 0.45) + seed, px, 1.0) + 0.45 * grain(p, px, 4.3) + 0.16 * (1.0 - fract(p.y / 2.2));
         tilt = vec2(cos(a) * 0.40 * k, 0.0);

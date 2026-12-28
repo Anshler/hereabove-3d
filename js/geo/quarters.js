@@ -24,7 +24,7 @@ export const OLD = 64;
 const TONES = {
     lime: 'efeade e6e1d3 dcd6c6', white: 'f5f3ed efece4 f8f6f2', cream: 'ecdfc2 e3d3b0 e9dcc0', sand: 'dccaa6 d2bd96 c9b28a', ochre: 'e3cda0 dbbf8c e0c6a4', rose: 'dfb09a d69f89 e3c1a9', mint: 'd0dac6 c2cfbe d9dfcc', sky: 'c6d3d6 b5c5ca d3dcdb', grey: 'd3cfc5 c5c1b6 b9b5aa',
     terra: 'c98a6c d09d7c b97b62', sun: 'd9b478 ddc290 cfa870', teal: 'a3bab4 94aca8 b3c4be',
-    red: '9e6854 915e4c a97661', dark: '7a4c40 8a5646 6c4a40 9b6650', buff: 'b98f66 c7a57c b09070', ash: '8b8680 7d7a75 99918a', raw: 'a47059 ae7b64 966654',
+    red: '9e6854 915e4c a97661', dark: '7a4c40 8a5646 6c4a40 9b6650', buff: 'b39672 c2a886 a99278', ash: '8b8680 7d7a75 99918a', raw: 'a47059 ae7b64 966654',
     oak: '7a6650 6b5946 8a7660', soot: '5f4e40 51443a 6d5a48', falu: '97503f a05a46 8a4838', honey: '8a6242 6f4c33 a27a52', conc: 'b7b3a8 a9a59a c4c0b5', zinc: 'a9b0b3 b9b8b0 98a3a7', iron: '8f8d86 9a9a94 84867f', brown: '7d5a48 8a6450 6f5142',
     pale: 'd2cec2 c5c0b3 d9d2c0', tint: 'd3c3a3 b9c0bb cdb49a', mud: 'b98a62 a97c57 c69a70', lias: 'd9cdb2 cdbf9f e2d8c3', granite: 'a39d92 948f86 b0a898', pink: 'd9a68a cf987c e0b79c',
     clay: 'a0634b 935842 ab7056', old: '80594a 755044 8a6250', ink: '48525f 3d4650 56616c', slate: '545a62 4a525a 61656a', tins: '8a5a48 7f8a8c 5f7f93 7d8a76', rust: '8a7a6c 7d5f50 968c80', paint: '5f7480 7a4a40 54655c 4c5356', straw: '8d7a58 7f7056',
@@ -55,7 +55,7 @@ slab: / slabs pale, slabs pale tint / / dish3 cloth3 / decks=tar+tar+any faces=7
 block: / / / dish2 garden1 /
 office: / concrete conc, stone lias, shuttered conc, panel zinc / / cloth0 dish0 garden2 rebar0 cage0 / decks=any+tar+green faces=33643 roofed=0 mansard=0 unit=0 balcony=.08 awnings=.1 blades=.1 wear=0
 works: sheet zinc / sheet zinc pale, concrete conc, rust iron / seam zinc iron, tin rust / garage8 cloth0 dish0 cage0 / decks=tar+tar+any faces=0603 roofed=0 mansard=0 unit=0 balcony=0 awnings=0 signs=.12 blades=0 chimneys=0 wear=2
-campus: / / / cloth0 dish0 garage0 rebar0 / decks=any+green+tar faces=6326 unit=0 awnings=0 signs=.04 blades=0 balcony=.1
+campus: / / / cloth0 dish0 garage0 rebar0 / decks=any+green+tar unit=0 awnings=0 signs=.04 blades=0 balcony=.1
 village: / / / garage3 post / signs=.06 blades=0
 farm: / / / garage2 post3 / signs=0 blades=0 wear=2`);
 /** Whose ways a place goes by: name, south, north, west, east. The first box that holds it. */
@@ -177,7 +177,7 @@ export function peopleOf(lat, lon, name) {
 /** The styles of a place's quarters: geo/town.js regionOf's, what its people have, what the quarter is like anywhere, and what these people make of it, each over the last. */
 export function stylesOf(st, lat, lon) {
     const who = peopleOf(lat, lon, st.name), names = who === 'yankee' ? ['america', who] : [who], none = [{}, {}];
-    const plain = { hw: st.houseSkin.map((s) => [s, st.houses]), mw: st.midSkin.map((s) => [s, st.mids]), decks: [0], unit: 0, wear: 1, barn: parts('boards oak, sheet zinc, rust iron', SKIN) };
+    const plain = { hw: st.houseSkin.map((s) => [s, st.houses]), mw: st.midSkin.map((s) => [s, st.mids]), decks: [0], unit: 0, wear: 1, barn: parts('boards oak, sheet zinc', SKIN) };
     return Object.fromEntries([...READ.keys()].map((q) => {
         const usual = READ.get(q), own = names.map((n) => LOOKS.get(n) ?? none), just = names.map((n) => LOOKS.get(`${n}.${q}`) ?? none), life = {};
         // (A quarter's usual life is a floor under the people's, except for what it says there is none of.)
@@ -186,6 +186,7 @@ export function stylesOf(st, lat, lon) {
         for (const [, l] of just) Object.assign(life, l);
         for (const k in LIFE) life[k] ??= 0;
         const out = Object.assign({ ...st, ...plain }, ...own.map(([o]) => o), usual[0], ...just.map(([o]) => o), { people: who, quarter: q, life });
+        if (out.wear > 1 && out.barn === plain.barn) out.barn = [...out.barn, ...parts('rust iron', SKIN)];
         if (q === 'works' && MILLS.test(who)) out.mw = parts('brick red dark, sheet zinc pale, concrete conc', SKIN);
         return [q, out];
     }));
@@ -202,7 +203,7 @@ const CELL = 70, PLOT = 8, PLOTS = 720;
 export function quarterOf({ n, share, mean, high, slabs, tall, sheds, use }) {
     if (use === 1 || (sheds > 0.6 && use < 2 && share > 0.1 && share < 0.55)) return 'works';
     if (use === 4) return 'campus';
-    if (tall > 0.3 || (use === 2 && high > 11)) return slabs > 0.6 && use !== 2 && share < 0.2 ? 'slab' : 'office';
+    if (tall > 0.3 || (use === 2 && high > 11 && share < 0.42)) return slabs > 0.6 && use !== 2 && share < 0.2 ? 'slab' : 'office';
     if (slabs > 0.45 && share < 0.30) return 'slab';
     if (n < 4.5 && share < 0.08) return 'farm';
     if (n < 22 && share < 0.13 && high < 9) return 'village';

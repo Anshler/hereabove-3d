@@ -105,6 +105,7 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/geo/tile-store.js` | The decoded tiles of the last place, for the next one close by; pure. |
 | | `js/geo/found.js`, `poi.js` | Pure, in the worker: buildings the map lacks and heights seen by satellite; the map's shops and street things. |
 | | `js/geo/pmtiles.js`, `cog.js` | Pure readers of parts of big files: a PMTiles archive, a cloud-optimised GeoTIFF; UTM and S2 cells. |
+| | `js/geo/quarters.js`, `life.js` | Pure, in the worker: which kind of quarter a house stands in (land use, what stands within 105 m of it), how each of some fifty peoples builds there (walls, roofs, wear), rows the map drew as one taken apart into houses; the small signs that somebody lives in them. |
 | | `js/geo/town.js`, `flora.js`, `detail.js` | Pure, in the worker: roofs, balconies, wires, road paint, shops and street furniture by region; trees, shrubs, grass and flowers by map, satellite green, climate and season; the street's own texture. All seeded from map coordinates. |
 | | `js/geo/seasons.js` | The mean year's snow and sea ice: the scale of `data/seasons.png`, `yearDay`, `seasonNow(t, out)` (days since the middle of the white season, land and sea, north and south) for `SEASON_CHUNK` in `shaders/earth.glsl.js`. |
 | | `js/geo/waves.js`, `surf.js` | Pure: how high and long waves are for a wind and its fetch, the usual swell, where they break; and, in the worker and only where there is open water, the shore map (how far, which way, sand or not), the fetch grid, the shape of the shore and the water's mesh. |
@@ -1312,6 +1313,11 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
 - *Parts.* Town detail (`render/town.js`) and plants (`render/flora.js`) are parts: `{object3d, standIns, casters, install,
   clear, setQuality, update, dispose}`, made with the scenery's `kit`. Detail is a function of the distance from the
   site's middle, so it is fixed when the place is built and nothing pops.
+- *Quarters* (`geo/quarters.js`). `giveQuarters` runs once the heights are known and gives every house `b.st`, the region's style as its people read it in that kind of quarter
+  (READ: what a quarter is like anywhere; LOOKS: `people` and `people.quarter`, walls / larger walls / roofs / life / the rest), and `b.key`, soft hills over the map by which
+  neighbours choose alike (`alike`). `dress`, `wallOf`, `relief` and `clutter` go by `b.st`. Where people build wall to wall (`unit`), an outline within 520 m is cut into houses that
+  wide (`b.row`); together they are the map's outline, at the map's height (a height nobody measured may differ by a storey). A new skin: `SKIN`, `skinOf` in the shader,
+  a word in a table. The wall's fourth byte: skin (bits 0-2, 4, 5), shutters (3), wear (6, 7); the eighth bits of bays and floors: bars before the windows, an empty house.
 - *The sea* (`geo/surf.js`, `render/sea.js`). Where the tiles hold open water (`openWater`) the worker imports `surf.js` and hands it to
   `buildSite`. `coastOf` first asks how high the usual waves are (the fetch from 16 sides): below `WORTH` it is null, and nothing of a sea is left in ground,
   houses, plants or water. The first glimpse and the whole place must agree: what the first found (`site.shore`) goes along as `was` and shifts the limit. Else it gives the
