@@ -131,7 +131,7 @@ The short version is the [README](../README.md). This is the long one.
   install, About). Every mode you enter (a viewpoint, the map, the telescope, following, the ruler,
   an exposure, a loop) shows a chip at the top of the view with its own way out, and
   <kbd>Esc</kbd> leaves the newest one first.
-- **Deep links.** Every view is a shareable URL: place, time, speed, selection, layers and camera.
+- **Deep links.** Every view is a shareable URL: place, time, speed, selection, layers, camera and the weather you imagined.
 - **Works offline after the first visit.** The deployed site installs as a whole: every module and
   the star, city and event data are cached in the background on the first visit, so it opens with
   no network the next time. A new version downloads only what changed, waits, and says "A new

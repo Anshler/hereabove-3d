@@ -136,8 +136,8 @@ export function cardWords(ctx) {
         }
     }
     const sun = snap?.observer?.sunAltDeg, street = st.view.mode === 'sky' && st.host?.id !== 'mars' && st.status?.webgl !== false && Number.isFinite(sun);
-    // (A clear night's picture is its sky.)
-    const words = street && (sun > -6 || hidesSky(ui.weather)) ? streetText({ light: lightNow(at, st.observer), sunAltDeg: sun, weather: ui.weather }) : upNowText(up);
+    // (A clear night's picture is its sky, and so is an eclipse's.)
+    const words = street && ((sun > -6 && !(snap.eclipse?.obscurationAtObserver > 0)) || hidesSky(ui.weather)) ? streetText({ light: lightNow(at, st.observer), sunAltDeg: sun, weather: ui.weather }) : upNowText(up);
     return { stamp, place, up: words, sentence };
 }
 

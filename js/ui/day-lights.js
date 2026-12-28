@@ -144,7 +144,7 @@ export function createDayLights(ctx, redraw) {
         const alt = sun = sunNow(s);
         ui.modes.set('chase', {
             icon: c.rising ? 'rise' : 'set', title: c.rising ? t('The Sun is rising over {place}', { place: ui.placeShort(s.observer) }) : t('The Sun is setting over {place}', { place: ui.placeShort(s.observer) }),
-            detail: alt > 0 ? t('Right now, {alt}° above the horizon', { alt }) : alt <= 0 ? t('Right now, on the horizon') : t('On the way'),
+            detail: alt > 0 ? t('Right now, {alt}° above the horizon', { alt }) : alt >= -1 ? t('Right now, on the horizon') : alt < -1 ? t('The Sun is below the horizon') : t('On the way'),
             actions: [{ label: t('Another one'), run: () => ui.act('chaseLight', { rising: c.rising }) }],
             exit: { label: t('Go home'), done: t('Back home'), run: () => ui.act('endChase') },
         });

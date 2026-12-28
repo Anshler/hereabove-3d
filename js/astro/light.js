@@ -54,7 +54,8 @@ export function nextLight(id, { latDeg, lonDeg }, fromMs) {
     if (L.dir) return best;
     // The very top or bottom of the day: a parabola through the best three.
     const y0 = alt(best - STEP), y1 = alt(best), y2 = alt(best + STEP), k = y0 - 2 * y1 + y2;
-    return k ? best + STEP * 0.5 * (y0 - y2) / k : best;
+    // (At a pole the Sun hardly climbs in a day: no farther than to the next sample.)
+    return k ? best + STEP * Math.max(-1, Math.min(1, 0.5 * (y0 - y2) / k)) : best;
 }
 
 /** Between which heights of the Sun a light is that light at all: under the midnight sun no night comes, nor a dawn. */

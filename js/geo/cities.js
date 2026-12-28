@@ -124,7 +124,7 @@ function boundedDistance(a, b, k) {
  * Builds the offline city index.
  * @param {unknown} json  parsed data/cities.json (anything else gives an empty, working index)
  * @param {{canonTz?:(tz:string)=>string|null}} [opts]  zone canonicaliser for byTz (default identity)
- *   (`search` marks a place whose name is only like the one asked for with `guess`)
+ *   (`search` marks a place whose name is only like the one asked for with `guess`: 'name', or 'start' where only its beginning is)
  * @returns {import('../core/types.js').CityIndex}
  */
 export function loadCities(json, { canonTz = (tz) => tz } = {}) {
@@ -221,7 +221,7 @@ export function loadCities(json, { canonTz = (tz) => tz } = {}) {
         const qf = foldText(raw);
         if (!qf || !entries.length) return [];
         /** @type {Map<object, number>} */
-        const scores = new Map(), guesses = new Set();
+        const scores = new Map(), guesses = new Map();
         const consider = (e, s) => {
             const prev = scores.get(e);
             if (prev === undefined || s > prev) scores.set(e, s);
@@ -246,7 +246,8 @@ export function loadCities(json, { canonTz = (tz) => tz } = {}) {
             else if (nq && !scores.size) splits.push([nq, '']);
         } else if (!strong) {
             const words = qf.split(' ');
-            for (let k = 1; k < words.length; k++) splits.push([words.slice(0, k).join(' '), words.slice(k).join(' ')]);
+            // (Two letters are no name: 'Da Lat' is not Daugavpils in Latvia.)
+            for (let k = 1; k < words.length; k++) { const nq = words.slice(0, k).join(' '); if (nq.length > 2) splits.push([nq, words.slice(k).join(' ')]); }
         }
         for (const [nq, qual] of splits) {
             for (const e of entries) {
@@ -272,7 +273,7 @@ export function loadCities(json, { canonTz = (tz) => tz } = {}) {
                 if (d <= k) {
                     consider(e, 10 - (d - 1) * 4 + e.popW);
                     // ('dalat' is Đà Lạt, no guess.)
-                    if (e.asciiF.replaceAll(' ', '') !== qf.replaceAll(' ', '')) guesses.add(e);
+                    if (e.asciiF.replaceAll(' ', '') !== qf.replaceAll(' ', '')) guesses.set(e, boundedDistance(qf, e.asciiF.slice(0, 63), k) <= k || boundedDistance(qf, e.nameF.slice(0, 63), k) <= k ? 'name' : 'start');
                 }
             }
         }
@@ -280,7 +281,7 @@ export function loadCities(json, { canonTz = (tz) => tz } = {}) {
         return [...scores.entries()]
             .sort((a, b) => b[1] - a[1] || b[0].place.pop - a[0].place.pop || a[0].place.name.localeCompare(b[0].place.name))
             .slice(0, lim)
-            .map(([e, s]) => ({ ...e.place, score: Math.round(s * 100) / 100, ...(guesses.has(e) && { guess: true }) }));
+            .map(([e, s]) => ({ ...e.place, score: Math.round(s * 100) / 100, ...(guesses.has(e) && { guess: guesses.get(e) }) }));
     }
 
     function nearest(lat, lon, maxKm = Infinity) {

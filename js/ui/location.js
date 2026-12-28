@@ -26,6 +26,8 @@ import { SKY_LUT, skyLutIndex } from './sky-palette.js';
 import { t, N_ } from '../core/i18n.js';
 
 const MAX_RECENT = 6;
+/** Enter waits at most this long for a better answer than a guess. */
+const PATIENCE_MS = 3000;
 const DEBOUNCE_MS = 400;
 const PROVIDER_LABEL = { 'open-meteo': 'Open-Meteo', photon: 'Photon', nominatim: 'OSM Nominatim', offline: N_('Offline') };
 const PROVIDER_TONE = { 'open-meteo': 'accent', nominatim: 'ok' };
@@ -66,16 +68,17 @@ export function rankSky(index, q, max = SKY_MAX) {
 }
 
 /**
- * The places found online that go before the offline ones: those called what was typed (or beginning with it), where the offline
- * list has only names like it (geo/cities.js `guess`: 'Orenburg' for 'Freiburg'). None where the service itself thinks of another
- * place first, or knows of nobody who lives there: who types 'Tokio' means Tokyo, not a hamlet in North Dakota. Pure.
- * @param {{guess?:boolean}[]} cities @param {{name:string, pop?:number, source?:string}[]} online @param {string} q @param {{name:string, pop?:number, source?:string}|null} [best] the service's first
+ * The places found online that go before the offline ones: those called what was typed (a word more may follow: Freiburg im
+ * Breisgau), the largest first, where the offline list has only names like it (geo/cities.js `guess`: 'Orenburg' for 'Freiburg').
+ * None where they are tiny beside a guess whose whole name is like it: who types 'Milano' means Milan, not 421 people in Texas. (Photon and Nominatim count
+ * nobody: beside a guess they lead nothing.) Pure.
+ * @param {{guess?:string, pop?:number}[]} cities best first @param {{name:string, pop?:number}[]} online @param {string} q
  */
-export function leadOnline(cities, online, q, best = online[0]) {
-    const fq = fold(q.split(',')[0]).trim(), called = (p) => fold(p?.name).startsWith(fq);
-    // (Only Open-Meteo counts people.)
-    if (!fq || !called(best) || (cities.length && best.source === 'open-meteo' && !best.pop)) return [];
-    return cities.every((c) => c.guess) ? online.filter(called) : [];
+export function leadOnline(cities, online, q) {
+    const fq = fold(q.split(',')[0]).trim(), called = (p) => { const n = fold(p?.name); return n.startsWith(fq) && !/^[\p{L}\p{N}]/u.test(n.slice(fq.length)); };
+    if (!fq || !cities.every((c) => c.guess)) return [];
+    const lead = online.filter(called).sort((a, b) => (b.pop || 0) - (a.pop || 0)), rival = cities.find((c) => c.guess === 'name');
+    return rival && !((lead[0]?.pop || 0) * 100 >= (rival.pop || 1)) ? [] : lead;
 }
 
 /** Splits `text` around the first diacritic-insensitive match of `q`, wrapping it in <mark>. */
@@ -231,10 +234,8 @@ export function mountLocation(root, ctx) {
     let onlineState = 'idle';   // idle | waiting | loading | done | error
     let onlineProvider = '';
     let enterRan = false;
-    /** @type {any} the service's first answer, listed here or (a city the offline list has) not */
-    let onlineBest = null;
     /** Enter was pressed before the right place was there: it goes when the answer is. */
-    let going = false;
+    let going = false, patience = 0;
     /** The active row is somebody's own choice (arrows, a moving mouse), not the first one by default. */
     let picked = false;
     let mouse = null;
@@ -339,7 +340,8 @@ export function mountLocation(root, ctx) {
         // Online search: debounced, never for coordinates.
         clearTimeout(debounce);
         searchCtl?.abort(); searchCtl = null;
-        online = []; onlineBest = null; onlineProvider = ''; enterRan = going = picked = false;
+        online = []; onlineProvider = ''; enterRan = picked = false;
+        stopWaiting();
         if (query.length >= 3 && !coords && ctx.services?.geocoder?.search && onlineAvailable()) {
             onlineState = 'waiting';
             debounce = setTimeout(() => searchOnline(false), DEBOUNCE_MS);
@@ -347,6 +349,16 @@ export function mountLocation(root, ctx) {
         active = -1;
         render();
     }
+
+    /** Enter waits for the online answer, but not for a network that gives none: then the guess is as good as it gets. */
+    function waitForAnswer() {
+        going = true;
+        clearTimeout(debounce);
+        patience = setTimeout(() => { if (going && options[active]?.type === 'city') { stopWaiting(); choose(options[active]); } }, PATIENCE_MS);
+        // (What is under way already is not begun again, unless there is nothing at all to fall back on.)
+        if (onlineState === 'waiting' || options[active]?.type !== 'city') searchOnline(true);
+    }
+    function stopWaiting() { going = false; clearTimeout(patience); }
 
     async function searchOnline(enter) {
         const geo = ctx.services?.geocoder;
@@ -361,14 +373,13 @@ export function mountLocation(root, ctx) {
         const arrive = () => {
             render(true);
             // (Without an answer the guess stays a guess: another Enter takes it.)
-            if (going) { going = false; if (onlineState === 'done') choose(options[active]); }
+            if (going) { stopWaiting(); if (onlineState === 'done') choose(options[active]); }
         };
         try {
             const res = await geo.search(q, { signal: ac.signal, enter });
             if (ac.signal.aborted || q !== query || res?.stale) return;
             const places = Array.isArray(res?.places) ? res.places : [];
             online = dedupe(places);
-            onlineBest = places[0] ?? null;
             onlineProvider = res?.provider || '';
             onlineState = res?.error && !places.length ? 'error' : 'done';
         } catch (err) {
@@ -480,7 +491,7 @@ export function mountLocation(root, ctx) {
                 sub: skySub(e), skyId: e.id }));
         }
         if (query) {
-            const lead = leadOnline(cities, online, query, onlineBest), cityTitle = section(t('Cities (offline)'));
+            const lead = leadOnline(cities, online, query), cityTitle = section(t('Cities (offline)'));
             const offline = () => {
                 if (!ctx.services?.cities || ctx.services.cities.ready === false) {
                     nodes.push(cityTitle, h('p', { class: 'note' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), t('Loading the city list…')));
@@ -590,17 +601,16 @@ export function mountLocation(root, ctx) {
     offs.push(on(input, 'keydown', (e) => {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
-            going = false; picked = true;
+            stopWaiting(); picked = true;
             if (options.length) setActive((active + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length);
         } else if (e.key === 'Enter') {
             e.preventDefault();
             // (Typed and sent off at once: only a name like it is here yet, and the right one on its way.)
             const top = options[active];
             if (!picked && (!top || top.type === 'more' || (top.type === 'city' && top.place.guess)) && !coords && (onlineState === 'waiting' || onlineState === 'loading') && ctx.services?.geocoder?.search) {
-                if (going) return;
-                going = true;
-                clearTimeout(debounce);
-                searchOnline(true);
+                // (Pressed again: the row that is there.)
+                if (!going) waitForAnswer();
+                else if (top && !e.repeat) { stopWaiting(); choose(top); }
             } else if (top) choose(top);
             else if (query) searchOnline(true);
         } else if (e.key === 'Escape') {
@@ -613,7 +623,7 @@ export function mountLocation(root, ctx) {
         // (Rows that appear under a resting mouse send this too: it has chosen nothing.)
         const was = mouse;
         mouse = [e.clientX, e.clientY];
-        if (!was || (was[0] === e.clientX && was[1] === e.clientY)) return;
+        if (going || !was || (was[0] === e.clientX && was[1] === e.clientY)) return;
         const el = /** @type {HTMLElement} */ (e.target).closest('[role="option"]');
         if (!el) return;
         picked = true;
@@ -722,10 +732,12 @@ export function mountLocation(root, ctx) {
             syncStatus();
             loadRecents();
             input.value = '';
+            mouse = null;
             runSearch();
             release = trapFocus(dialog, { initial: input });
         } else {
             clearTimeout(debounce);
+            stopWaiting();
             searchCtl?.abort(); searchCtl = null;
             release?.(); release = null;
         }
@@ -761,6 +773,7 @@ export function mountLocation(root, ctx) {
         destroy() {
             offs.forEach((off) => off());
             clearTimeout(debounce);
+            stopWaiting();
             searchCtl?.abort();
             release?.();
             layer.remove();

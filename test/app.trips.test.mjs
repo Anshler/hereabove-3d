@@ -42,6 +42,17 @@ test('the next light, asked for without a name, is one that comes there: under t
     const went = [];
     for (let k = 0; k < 4; k++) { went.push(trips.goToLight()); run(LIGHT_SWEEP_MS + 100); }
     assert.ok(went.every((id) => ['morning', 'noon', 'golden'].includes(id)) && new Set(went).size === 3, went.join(' '));
+    // Everywhere it goes on, by more than some minutes and less than two days: near the poles (noon to noon), in a white night, at a pole itself.
+    for (const lat of [78.2, 82.5, 64.1, 90, -90, 21, -33.9]) for (const day of [Date.UTC(2026, 2, 15), Date.UTC(2026, 5, 21, 6), Date.UTC(2027, 1, 1), Date.UTC(2026, 11, 21)]) {
+        store.set({ observer: { ...HOME, latDeg: lat, lonDeg: 15.6 } });
+        clock.setTime(day);
+        for (let k = 0; k < 7; k++) {
+            const from = clock.tMs, id = trips.goToLight();
+            run(LIGHT_SWEEP_MS + 100);
+            const h = (clock.tMs - from) / 36e5;
+            assert.ok(h > 0.16 && h < 48, `${lat} ${new Date(day).toISOString()} ${id}: ${h.toFixed(2)} h`);
+        }
+    }
 });
 
 test('goToLight sweeps evenly to the next golden hour here and goes on in real time', () => {

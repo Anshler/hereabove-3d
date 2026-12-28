@@ -40,10 +40,10 @@ export function createTrips({ store, clock, cities, rig, reducedMotion, setObser
     function goToLight(id, atMs) {
         const o = store.get().observer, at = Number.isFinite(lightTo) ? lightTo : clock.tMs;
         let want = id, to = Number.isFinite(atMs) ? atMs : id ? nextLight(id, o, clock.tMs) : NaN;
-        // The one after this, of those that come here today (noon always does).
-        for (let k = LIGHTS.findIndex((l) => l.id === lightNow(at, o)) + 1; !want; k++) {
-            const l = LIGHTS[k % LIGHTS.length].id, next = nextLight(l, o, at);
-            if (lightComes(l, o, next)) { want = l; to = next; }
+        // The one after this, of those that come here and are not as good as here already; where none is left today, tomorrow's (noon always comes).
+        for (let k = LIGHTS.findIndex((l) => l.id === lightNow(at, o)) + 1, end = k + LIGHTS.length; !want; k++) {
+            const l = LIGHTS[k % LIGHTS.length].id, next = nextLight(l, o, k < end ? at : at + 12 * 3600e3);
+            if (next - at > 10 * 60e3 && lightComes(l, o, next)) { want = l; to = next; }
         }
         if (!Number.isFinite(to)) return null;
         clock.setRate(1);

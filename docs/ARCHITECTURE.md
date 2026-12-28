@@ -505,8 +505,8 @@ critical CSS read them.
   always download. All offline, text mode included.
 - **Which place Enter takes** (`ui/location.js`). The offline list is short, so a name that is only *like* one of its
   cities is marked (`guess`, `geo/cities.js`). While nothing better is there and the online answer is on its way, Enter waits for
-  it (`going`); a town online that is called what was typed goes before the guess (`leadOnline`), unless it is a hamlet nobody is
-  counted in. Only a mouse that really moves chooses a row.
+  it (`going`, three seconds at most; a second Enter takes what is there); a town online that is called what was typed goes before
+  the guess (`leadOnline`), unless it is tiny beside it (Milano in Texas). Only a mouse that really moves chooses a row.
 - **The place search's sky preview** (ROADMAP picker-place-preview, `ui/location.js`). Every
   offline city, online result, coordinate entry and recent place gets a pill under its name: the
   local clock at the simulated time (`ui.fmtClock(t, {tzName})`; a result without a zone takes the

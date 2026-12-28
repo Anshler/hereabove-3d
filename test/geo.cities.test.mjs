@@ -100,7 +100,8 @@ test('typo tolerance', () => {
     assert.equal(idx.search('dalat')[0].name, 'Đà Lạt', 'missing space');
     assert.equal(idx.search('kathmandoo')[0].name, 'Kathmandu', 'two edits on a long query');
     assert.deepEqual(idx.search('xyzzy'), []);
-    assert.deepEqual(['tokio', 'tokyo', 'toky', 'dalat'].map((q) => !!idx.search(q)[0].guess), [true, false, false, false], 'only a name like it is a guess');
+    assert.deepEqual(['tokio', 'tokyo', 'toky', 'dalat'].map((q) => idx.search(q)[0].guess), ['name', undefined, undefined, undefined], 'only a name like it is a guess');
+    assert.deepEqual(idx.search('da fra').filter((p) => p.cc === 'FR' && !p.guess), [], 'two letters and a country are no name');
     assert.deepEqual(idx.search('tok').map((p) => p.name), ['Tokyo'], 'no fuzzy noise on short queries');
 });
 
