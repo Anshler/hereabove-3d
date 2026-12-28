@@ -255,8 +255,9 @@ export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE) {
         b.st = styles[quarterOf({ n: s[0], share: s[1] / (9 * CELL * CELL), mean: built / Math.max(s[0], 1), high, slabs: s[3] / built, tall: s[4] / built, sheds: s[5] / built, use: i >= 0 && j >= 0 && i < PLOTS && j < PLOTS ? use[j * PLOTS + i] : 0 })];
         b.key = hills(X, Y, 95, 3);
         b.row = null;
-        // (What rises high above low roofs, and is as large, is a church, a hall, and in an old town its tower: not flats.)
-        b.great = HALLOWED.test(st.name) && holy.has(b) || b.h > 17 && high < 13 && b.h > 1.8 * high && (b.area > 420 && /old|village|row|villa/.test(b.st.quarter) || b.area > 30 && b.h > (/old|village/.test(b.st.quarter) ? 21 : 2.4 * high));
+        // (A place of worship and the parts it is drawn in, and any slender tower over low roofs: not flats.)
+        b.great = HALLOWED.test(st.name) && (holy.has(b) || b.h > 17 && high < 13 && b.area > 30 && b.h > (/old|village/.test(b.st.quarter) ? Math.max(21, 1.8 * high) : 2.4 * high)
+            && (b.area < 160 || (map.pois ?? []).some((p) => p.kind === 'holy' && Math.hypot(b.ax - p.x, b.ay - p.y) < 25 + Math.sqrt(b.area))));
         if (!(b.st.unit && b.ax * b.ax + b.ay * b.ay < APART * APART && !(b.min > 0) && b.rings.length === 1 && b.rings[0].length < 44 && b.h < 21 && !holy.has(b) && apart(b, boxOf, out))) out.push(b);
     }
     map.buildings = out;

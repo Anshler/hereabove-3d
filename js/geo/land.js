@@ -146,10 +146,10 @@ const mixed = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const YOUNG = [0.120, 0.215, 0.050], GREEN = [0.072, 0.135, 0.036], GOLD = [0.400, 0.275, 0.085], STUBBLE = [0.300, 0.235, 0.130], OLD = [0.175, 0.150, 0.105], BROWN = [0.150, 0.105, 0.060];
 /** What a crop is at a time: `c` its colour from afar (linear), `share` of the ground it hides, `wet`: 1 where the field stands under water, `high` 0…1 of its full height, `ripe` 0…1. */
 const state = (c, share, high, ripe = 0, wet = 0) => ({ c, share: clamp(share, 0, 1), high: clamp(high, 0, 1), ripe: clamp(ripe, 0, 1), wet });
-/** An annual: bare, sown at `sow`, closed and high after `grow` days, ripe from `gold` on, cut at `cut`, its stubble fading till `plough`. */
+/** An annual: sown at `sow` (until then what the last year left), closed and high after `grow` days, ripe from `gold` on, cut at `cut`, its stubble fading till `plough`. */
 function annual(d, { sow, grow, gold, cut, plough, ripe = GOLD, green = GREEN }) {
+    if (d < sow) d += 365.2425;
     if (d >= cut) return d > plough ? state(BROWN, 0, 0, 1) : state(mixed(STUBBLE, OLD, smooth(cut + 20, cut + 120, d)), 0.62, 0.1, 1);
-    if (d < sow) return state(OLD, 0.15, 0.05, 1);
     const k = smooth(sow, sow + grow, d), r = smooth(gold - 16, gold + 6, d);
     return state(mixed(mixed(YOUNG, green, k), ripe, r), 0.10 + 0.95 * k, 0.12 + 0.88 * k, r);
 }
@@ -165,19 +165,19 @@ export function cropsOf(tMs, lat, zone, elevM = 0) {
     const year = 365.2425, a = abs(lat), day = tMs / 864e5 - 10957, d = ((day + (lat < 0 ? year / 2 : 0)) % year + year) % year, hot = zone === 'tropic' || (zone === 'warm' && a < 27), early = clamp((46 - a) * 2.6, -14, 34) - elevM * 0.012, u = d + early;
     // Rice: once a year from May to September; in the tropics three times, and the second kind half a round behind.
     const rice = (late) => {
-        const x = hot ? ((day + 59 * late) % 118 + 118) % 118 : d + clamp((36 - a) * 2, -8, 14) - 11 * late - 124, wet = hot ? x < 84 : x > -9 && x < 104, cut = hot ? 110 : 141;
+        const x0 = d + clamp((36 - a) * 2, -8, 14) - 11 * late - 124, x = hot ? ((day + 59 * late) % 118 + 118) % 118 : x0 < -9 ? x0 + year : x0, wet = hot ? x < 84 : x > -9 && x < 104, cut = hot ? 110 : 141;
         if (x > cut) return state(mixed(STUBBLE, OLD, hot ? 0 : smooth(cut + 15, cut + 90, x)), 0.45, 0.14, 1);
-        if (x < 0) return state(wet ? YOUNG : OLD, wet ? 0 : 0.3, wet ? 0.05 : 0.12, wet ? 0 : 1, wet ? 1 : 0);
+        if (x < 0) return state(YOUNG, 0, 0.05, 0, 1);
         const k = smooth(6, hot ? 52 : 72, x), r = smooth(hot ? 78 : 100, hot ? 100 : 128, x);
         return state(mixed(mixed(YOUNG, [0.090, 0.180, 0.034], k), GOLD, r), 0.10 + 0.95 * k, 0.16 + 0.84 * k, r, wet ? 1 : 0);
     };
     const wheat = u > 285 || u < 205 ? (() => { const k = u > 285 ? 0 : smooth(70, 145, u), r = u > 285 ? 0 : smooth(172, 196, u); return state(mixed(mixed(YOUNG, GREEN, 0.4 + 0.5 * k), GOLD, r), 0.42 + 0.6 * k, 0.10 + 0.9 * k, r); })() : annual(u, { sow: 0, grow: 1, gold: 180, cut: 205, plough: 248 });
     const flower = smooth(188, 196, u) * (1 - smooth(214, 226, u)), sun = annual(u, { sow: 118, grow: 62, gold: 232, cut: 262, plough: 330, ripe: [0.120, 0.088, 0.055] }), yellow = smooth(100, 108, u) * (1 - smooth(130, 140, u));
-    const rape = u > 245 || u < 186 ? state(mixed(mixed(GREEN, [0.560, 0.450, 0.020], yellow), GOLD, u > 245 ? 0 : smooth(160, 182, u)), u > 245 ? 0.6 : 1, u > 245 ? 0.15 : 0.2 + 0.8 * smooth(70, 110, u), u > 245 ? 0 : smooth(160, 182, u)) : state(STUBBLE, 0.62, 0.1, 1);
+    const rape = u > 245 || u < 186 ? state(mixed(mixed(GREEN, [0.560, 0.450, 0.020], yellow), GOLD, u > 245 ? 0 : smooth(160, 182, u)), u > 245 ? 0.6 : 0.6 + 0.4 * smooth(60, 100, u), u > 245 ? 0.15 : 0.15 + 0.85 * smooth(70, 110, u), u > 245 ? 0 : smooth(160, 182, u)) : state(STUBBLE, 0.62, 0.1, 1);
     const leaf = smooth(100, 135, u) * (1 - smooth(305, 328, u)), turn = smooth(268, 300, u), warm = zone === 'tropic' || zone === 'warm';
     const scent = smooth(166, 178, u) * (1 - smooth(204, 216, u)), mown = smooth(150, 156, u) * (1 - smooth(168, 184, u)) + smooth(212, 218, u) * (1 - smooth(232, 250, u));
     return [
-        rice(0), rice(1), wheat, annual(hot ? (day % 150 + 150) % 150 + 110 : u, { sow: 118, grow: 78, gold: hot ? 238 : 262, cut: hot ? 252 : 292, plough: 400 }), { ...sun, bloom: flower, leaf: sun.c, c: mixed(sun.c, [0.470, 0.300, 0.018], 0.7 * flower) },
+        rice(0), rice(1), wheat, annual(hot ? (day % 150 + 150) % 150 + 110 : u, { sow: 118, grow: 78, gold: hot ? 238 : 262, cut: hot ? 252 : 292, plough: 440 }), { ...sun, bloom: flower, leaf: sun.c, c: mixed(sun.c, [0.470, 0.300, 0.018], 0.7 * flower) },
         state(mixed([0.105, 0.160, 0.052], [0.270, 0.240, 0.110], 0.75 * mown), 1, 0.3 + 0.7 * smooth(80, 140, u) * (1 - mown), mown),
         state(mixed(YOUNG, GREEN, 0.4), warm ? 0.62 : 0.25 + 0.4 * smooth(110, 170, u) * (1 - smooth(290, 330, u)), 0.8), state(mixed(mixed(OLD, GREEN, leaf), [0.300, 0.150, 0.030], turn * leaf), 0.10 + 0.34 * leaf, leaf, turn),
         state(mixed([0.052, 0.104, 0.030], YOUNG, 0.55 * smooth(95, 112, u) * (1 - smooth(140, 165, u))), 0.80, 1), state(mixed([0.115, 0.125, 0.085], [0.130, 0.074, 0.270], scent), 0.62, 0.6 + 0.4 * scent, scent),

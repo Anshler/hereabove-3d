@@ -9,7 +9,7 @@ export const turned = (x, y, hx, hy, a) => { const c = Math.cos(a), s = Math.sin
 
 /**
  * @param {number} lat @param {number} lon the middle of the map
- * @param {{houses?:{h:number, ring:number[], holes?:number[][], min?:number}[], streets?:{cls:string, pts:number[], bridge?:boolean, sub?:string}[], squares?:{cls:string, ring:number[]}[],
+ * @param {{houses?:{h:number, ring:number[], holes?:number[][], min?:number}[], streets?:{cls:string, pts:number[], bridge?:boolean, sub?:string}[], squares?:{cls:string, ring:number[], bridge?:boolean}[],
  *   water?:number[][], sea?:number[][], green?:{cls:string, ring:number[]}[], sand?:number[][], points?:{kind:string, x:number, y:number}[], up?:(x:number, y:number) => number, seen?:(x:number, y:number) => number[]}} map
  *   metres east and north of it; `up`: the land's height, `seen`: its colour from above
  * @returns {(tier:string, at?:{lat:number, lon:number}) => object} the tiles (as buildSite wants them) for whoever stands there
@@ -29,7 +29,7 @@ export function madePlace(lat, lon, { houses = [], streets = [], squares = [], w
             building: area(t, houses, (q) => ({ render_height: q.h, ...(q.min && { render_min_height: q.min }) })),
             water: [...area(t, water, () => ({ class: 'river' })), ...area(t, sea, () => ({ class: 'ocean' }))],
             landcover: [...area(t, green, (q) => ({ class: q.cls, subclass: q.cls })), ...area(t, sand, () => ({ class: 'sand', subclass: 'beach' }))],
-            transportation: [...streets.filter((w) => touches(t, w.pts)).map((w) => ({ type: 2, tags: { class: w.cls, ...(w.bridge && { brunnel: 'bridge' }), ...(w.sub && { subclass: w.sub }) }, rings: [cut(t, w.pts)] })), ...area(t, squares, (q) => ({ class: q.cls }))],
+            transportation: [...streets.filter((w) => touches(t, w.pts)).map((w) => ({ type: 2, tags: { class: w.cls, ...(w.bridge && { brunnel: 'bridge' }), ...(w.sub && { subclass: w.sub }) }, rings: [cut(t, w.pts)] })), ...area(t, squares, (q) => ({ class: q.cls, ...(q.bridge && { brunnel: 'bridge' }) }))],
             poi: points.map((p) => ({ type: 1, tags: { class: p.kind, subclass: p.kind }, rings: [cut(t, [p.x, p.y])] })),
         } }));
         for (const t of plan.dem) once(t, 'dem', () => ({ size: 64, data: Float32Array.from(grid(t, 64, up)) }));

@@ -33,6 +33,14 @@ test('the crops keep their calendar: paddies under water in May and gold in Sept
     assert.ok(wet.length > 2, 'in the tropics neighbours are not at the same stage');
 });
 
+test('nothing in the fields happens at New Year, nor half a year later in the south', () => {
+    for (const [lat, zone] of [[36, 'east'], [47, 'temperate'], [52, 'north'], [-33, 'mild']]) for (const [m, d] of [[0, 1], [6, 2], [6, 3]]) {
+        if (m && lat > 0) continue;
+        const a = cropsOf(Date.UTC(2027, m, d - 1), lat, zone), b = cropsOf(Date.UTC(2027, m, d), lat, zone);
+        for (const k of ['rice', 'rice2', 'wheat', 'maize', 'sunflower', 'rape', 'vine']) { const p = a[CROP[k]], q = b[CROP[k]]; assert.ok(Math.abs(p.share - q.share) < 0.05 && Math.abs(p.high - q.high) < 0.05 && p.wet === q.wet && p.c.every((v, i) => Math.abs(v - q.c[i]) < 0.03), `${k} at ${lat}: ${JSON.stringify([p, q])}`); }
+    }
+});
+
 test('every country grows what belongs to it', () => {
     const use = (lat, lon, region) => useOf(lat, lon, region, climateOf(lat, lon, 50).zone);
     assert.ok(use(37.8, 138.9, 'japan').flat.filter((c) => c === CROP.rice).length > 5 && !use(48.4, 1.7, 'france').flat.some((c) => c < 2));

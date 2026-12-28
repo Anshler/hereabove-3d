@@ -55,15 +55,17 @@ export function sunkOf({ map, near, plan, st, soil, coast, fill, blur, soak, w =
             own.push(grownBand(q.line, q.half + 0.35));
         }
     }
+    /** Has the ground map a crop's code (geo/land.js till) here, which reads like paving? */
+    const tilled = (x, y) => { const p = 4 * (Math.floor(y / cell + n / 2 - 0.5) * n + Math.floor(x / cell + n / 2 - 0.5)); return [p, p + 4, p + 4 * n, p + 4 * n + 4].some((q) => cover[q] + cover[q + 1] > 281); };
     const paint = (list, v) => { for (const r of list) fill([r], N, C, (i) => { lay[i] = v; }); };
     if (wide.length) {
         paint(wide, 1);
-        for (const q of map.roads) if (!q.line && !q.foot) fill(q.rings, N, C, (i) => { lay[i] = 0; });
+        for (const q of map.roads) if (!q.line && !q.foot) fill(q.rings, N, C, (i) => { lay[i] = q.bridge ? 1 : 0; });      // (a bridge's deck has its kerb at the railing)
         paint(flush, 0);
         paint(own, 1);
         blur(lay, N, 2);
         const far = (KERB_M / C) ** 2, h = N / 2 - 0.5;
-        for (let j = 0, o = 0; j < N; j++) for (let i = 0; i < N; i++, o++) if ((i - h) ** 2 + (j - h) ** 2 > far) lay[o] = 0;
+        for (let j = 0, o = 0; j < N; j++) for (let i = 0; i < N; i++, o++) if ((i - h) ** 2 + (j - h) ** 2 > far || (lay[o] && tilled((i - h) * C, (j - h) * C))) lay[o] = 0;
     }
     const kerbed = (x, y) => soft(lay, N, x / C + N / 2 - 0.5, y / C + N / 2 - 0.5), read = (c, x, y) => soft(cover, n, x / cell + n / 2 - 0.5, y / cell + n / 2 - 0.5, 4, c) / 255;
     const road = (x, y) => (wide.length && x * x + y * y < 3900 ? Math.min(read(0, x, y), kerbed(x, y)) : 0);
@@ -231,6 +233,8 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
         along(line, w, (r) => (r < 60 ? 2 : r < 120 ? 4 : 8), (a, b, ux, uy) => { run.push([a, b, ux, uy, kind({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, nx: -uy, ny: ux })]); });
         const K = run.map((q) => q[4]), n = K.length;
         for (let i = 0; i < n; i++) if (K[i] < 2) { let s = 0, k = 0; for (let j = Math.max(0, i - 5); j <= Math.min(n - 1, i + 5); j++) if (K[j] < 2) { s += K[j]; k++; } run[i][4] = s * 2 > k ? 1 : 0; }
+        /** A railing or a parapet: on bridges always, along quays by stretches of some 40 m. */
+        const fencedAt = (q) => { if (!q || !q[4]) return false; const [a, b, , , k] = q; return k === 2 || (hash(Math.round(w.X((a.x + b.x) / 2) / 40), Math.round(w.Y((a.y + b.y) / 2) / 40), 77) < rails && Math.max(deep(a.x, a.y), deep(b.x, b.y)) > 0.6 && read(1, a.x - a.nx * 1.4, a.y - a.ny * 1.4) < 0.5); };
         run.forEach(([a, b, ux, uy, k], i) => {
             for (const p of [a, b]) { p.z = ground(p.x, p.y); p.d = deep(p.x, p.y); }
             const D = Math.max(a.d, b.d), r = Math.min(a.r, b.r), u0 = a.u % 300, u1 = u0 + b.u - a.u, x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, z = (a.z + b.z) / 2, half = Math.hypot(b.x - a.x, b.y - a.y) / 2, block = (c, q) => hash(Math.round(w.X(x) / c), Math.round(w.Y(y) / c), q);
@@ -249,8 +253,7 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
             // The coping, or a deck's edge.
             m.as(shade(TOP, 0.8 + 0.12 * lot(a, 76)), plain, 3); band(lip, top, -back, top, 0.05, 0.55);
             m.as(shade(TOP, 0.84), plain, 3); band(lip, -thick, lip, top, 0, thick + top); band(-back, -0.02, -back, top, 0, 0.1);
-            // A railing or a parapet, on bridges always, along quays by stretches of some 40 m.
-            const fenced = under || (block(40, 77) < rails && D > 0.6 && read(1, a.x - a.nx * 1.4, a.y - a.ny * 1.4) < 0.5);
+            const fenced = fencedAt(run[i]);
             if (fenced && r < 100) {
                 const low = Math.min(a.z, b.z) + top, [X, Y] = P(a, under ? 0 : -0.12, 0), [X2, Y2] = P(b, under ? 0 : -0.12, 0);
                 if (under && !iron) {
@@ -259,6 +262,7 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
                 } else {
                     rail(X, Y, X2, Y2, low, 1, iron ?? grey);
                     m.as(iron ?? grey).rod(X, Y, a.z + top - 0.02, low + 1.04, 0.03);
+                    if (!fencedAt(run[i + 1])) m.rod(X2, Y2, b.z + top - 0.02, low + 1.04, 0.03);
                 }
                 walls.push(X, Y, X2, Y2, 0.12, low + 0.95, 1);
             }

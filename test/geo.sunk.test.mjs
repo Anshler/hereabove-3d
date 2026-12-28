@@ -10,14 +10,15 @@ import { TERRAIN_VERT, TERRAIN_FRAG } from '../js/render/shaders/scenery.glsl.js
 
 const slab = (x0, y0, x1, y1) => [x0, y0, x1, y0, x1, y1, x0, y1], close = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b} ± ${tol}, got ${a}`);
 /** A town by a canal; the land rises 1 m in 50 to the east. `from`: metres from the place the viewer stands at. */
-function site(lat, lon, { tier = 'medium', from = [0, 0], houses = true, home } = {}) {
+function site(lat, lon, { tier = 'medium', from = [0, 0], houses = true, deck = false, home } = {}) {
     const spot = offsetToLatLon({ lat, lon }, ...from), at = [spot.lat, spot.lon], plan = tilePlan(...at, tier), k = 2 ** 14, s = Math.sin(lat * Math.PI / 180), wide = Math.cos(lat * Math.PI / 180) * 2 * Math.PI * 6378137, cx = (lon + 180) / 360, cy = 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
     const buildings = houses ? Array.from({ length: 60 }, (_, i) => slab(-190 + (i % 20) * 20, [-46, 22, 48][Math.floor(i / 20)], -173 + (i % 20) * 20, [-30, 36, 62][Math.floor(i / 20)])) : [];
     for (const t of plan.vec) {
         const to = (r) => r.map((v, i) => (i % 2 ? (cy - v / wide) * k - t.y : (cx + v / wide) * k - t.x));
         t.layers = {
             building: buildings.map((r) => ({ type: 3, tags: { render_height: 14 }, rings: [to(r)] })),
-            transportation: [['primary', [-300, 0, 300, 9]], ['service', [30, 0, 30, 80]], ['minor', [-60, -28, -60, 80]]].map(([c, p]) => ({ type: 2, tags: { class: c }, rings: [to(p)] })),
+            transportation: [...[['primary', [-300, 0, 300, 9]], ['service', [30, 0, 30, 80]], ['minor', [-60, -28, -60, 80]], ...(deck ? [['secondary', [0, -80, 0, 0]]] : [])].map(([c, p]) => ({ type: 2, tags: { class: c }, rings: [to(p)] })),
+                ...(deck ? [{ type: 3, tags: { class: 'bridge', brunnel: 'bridge' }, rings: [to(slab(-9, -32, 9, -8))] }] : [])],
             water: [{ type: 3, tags: { class: 'river' }, rings: [to([-300, -26, 300, -20, 300, -14, -300, -20])] }],
         };
     }
@@ -53,6 +54,12 @@ test('the carriageway lies a kerb lower than its pavement, the canal behind a wa
     assert.ok(d > 0.6 && d < 2, `the canal: ${d}`);
     assert.equal(site(...AMSTERDAM, { tier: 'low' }).sunk, null, 'nothing of it on low');
     assert.equal(site(...AMSTERDAM, { houses: false }).sunk.high, 0, 'no kerbs out of town');
+});
+
+test('a bridge the map draws as an area has its kerbs beside the street, not along the edge of a hole in the pavement', () => {
+    const s = site(...AMSTERDAM, { deck: true }), [e, n] = latLonToOffset({ lat: AMSTERDAM[0], lon: AMSTERDAM[1] }, s.at.lat, s.at.lon, [0, 0]);
+    const kerbed = (x, y) => s.soak[4 * (Math.floor(((y - n) / SOAK_M + 0.5) * SOAK_N) * SOAK_N + Math.floor(((x - e) / SOAK_M + 0.5) * SOAK_N)) + 2];
+    for (const x of [-7.5, -5, 0, 5, 7.5]) for (const y of [-26, -20, -14]) assert.ok(kerbed(x, y) > 240, `${x}, ${y}: ${kerbed(x, y)}`);
 });
 
 test('no gap: wherever the ground is left out, the sheet lies under it, as deep as the stones reach', () => {

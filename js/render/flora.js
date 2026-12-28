@@ -33,7 +33,7 @@ const LOOK = {
     // Crops (their season and their colour then: geo/land.js cropsOf) and what grows at the water.
     rice: ['3c6a2c', '96b84c', '7a6a4a', 0.15], rice2: ['3c6a2c', '96b84c', '7a6a4a', 0.15], wheat: ['37602e', '86a650', '7a6a4a', 0.1], maize: ['2c5428', '7fa044', '9a8250', 0.3],
     sunflower: ['2f5229', '7c9a46', 'dd9a14', 0.15], rape: ['39602c', '8aa84e', 'd9b81a', 0.2], vine: ['2f5428', '88a548', '4f4033', 0.3, '8a4a16', 'd8942c'], acacia: ['3a5130', '92a055', '6a5a4a', 0.2], eucalypt: ['34493c', '8fa07a', 'b9ae9e', 0.55], olive: ['3b4c3c', '95a183', '6f665a', 0.45], bamboo: ['2c5230', '8fae4e', '7f9152', 0.5],
-    reed: ['3f5c34', '7f9450', '9a8c6c', 0.1, '8a744c', 'd2bb88'], lily: ['2b5236', '6f9a55', 'd9a9b8', 0.5, '6a5a34', 'a08a50'],
+    reed: ['3f5c34', '7f9450', '6e5a4e', 0.1, '8a744c', 'd2bb88'], lily: ['2b5236', '6f9a55', 'd9a9b8', 0.5, '6a5a34', 'a08a50'],
 };
 const FRESH = ['527a38', 'bcd46e'], PINK = ['ad7389', 'f0dbe0'];      // (nearly white; the pink is what the petals do to the light among them)
 const cellOf = (name) => CELLS.findIndex((c) => c.name === name), id = (name) => PLANT_IDS.indexOf(name);

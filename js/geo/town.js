@@ -717,6 +717,8 @@ function storeysOf(b) {
 }
 /** How far (m) balconies and awnings stand out; over a shop's front, how high the awning begins. */
 const BALCONY_M = 1.25, AWNING_M = 1.35, awningAt = (b, { g, fh }) => b.low + Math.min(fh * g - 0.55, 3.1);
+/** Is there room to walk under an awning hung at z, hw to both sides of the wall's middle? (On a slope it would reach into the ground.) */
+const hangs = (at, L, hw, z, ground) => [-hw, 0, hw].every((s) => ground(...at(L / 2 + s, AWNING_M)) < z - 0.85 - 1.7);
 /** The tall sign that stands out from a shop's wall, if it has one: how far along, from where to where up. `r`: the wall's lots. */
 const bladeOf = (b, { H, floor }, L, r, st) => { const a = r(7) < 0.5 ? 0.7 : L - 0.7, z0 = floor(1) + 0.5; return r(6) < st.blades && H > 8 && L > 3 && z0 - b.low > 4 ? { a, z0, z1: Math.min(b.eaves - 0.8, z0 + 2.5 + 7 * r(8)) } : null; };
 /**
@@ -742,7 +744,7 @@ function overhangs(map, plan, region, reach, ground, far) {
             if (kind === FACE.classic && L > 4 && st.name !== 'britain' && b.floors > 3 && !b.great) put(0.3, L - 0.3, 0, 0.66, S.floor(2) - 0.1, S.floor(2) + 1.05);
             if (F[2] & BIT.shop) {
                 const z = awningAt(b, S), hw = Math.min(L / 2 - 0.25, 5), r = (k) => hash(b.seed * 311 + i, k), blade = bladeOf(b, S, L, r, st);
-                if (r(3) < st.awnings) put(L / 2 - hw, L / 2 + hw, 0, AWNING_M, z - 0.85, z);
+                if (r(3) < st.awnings && hangs(at, L, hw, z, ground)) put(L / 2 - hw, L / 2 + hw, 0, AWNING_M, z - 0.85, z);
                 if (blade) put(blade.a - 0.12, blade.a + 0.12, 0.18, 1.02, blade.z0, blade.z1);
             }
             if (kind === FACE.house && F[2] & BIT.painted) { const n = F[0] & 127, a = L / n * (0.5 + Math.floor(n / 2)); put(a - 0.8, a + 0.8, 0, 0.9, b.low + 2.35, b.low + 2.45); }
@@ -798,9 +800,9 @@ function relief(m, f, b, st, plan, reach, ground, pots, land, props) {
             }
         }
         if (F[2] & BIT.shop) {
-            const z = awningAt(b, S), hw = Math.min(L / 2 - 0.25, 5), P = (s, o, h) => [...at(L / 2 + s * hw, o), h];
-            if (r(3) < st.awnings) plan.dry.push([-1, 1].flatMap((s) => [...at(L / 2 + s * hw, s < 0 ? 0 : 1.3), ...at(L / 2 + s * hw, s < 0 ? 1.3 : 0)]));
-            if (r(3) < st.awnings) m.as(pick(CLOTH, r(4)), MAT.awning, Math.floor(r(5) * 127)).poly(P(-1, 0.05, z), P(1, 0.05, z), P(1, AWNING_M, z - 0.6), P(-1, AWNING_M, z - 0.6)).poly(P(-1, AWNING_M, z - 0.85), P(1, AWNING_M, z - 0.85), P(1, AWNING_M, z - 0.6), P(-1, AWNING_M, z - 0.6));
+            const z = awningAt(b, S), hw = Math.min(L / 2 - 0.25, 5), P = (s, o, h) => [...at(L / 2 + s * hw, o), h], awning = r(3) < st.awnings && hangs(at, L, hw, z, ground);
+            if (awning) plan.dry.push([-1, 1].flatMap((s) => [...at(L / 2 + s * hw, s < 0 ? 0 : 1.3), ...at(L / 2 + s * hw, s < 0 ? 1.3 : 0)]));
+            if (awning) m.as(pick(CLOTH, r(4)), MAT.awning, Math.floor(r(5) * 127)).poly(P(-1, 0.05, z), P(1, 0.05, z), P(1, AWNING_M, z - 0.6), P(-1, AWNING_M, z - 0.6)).poly(P(-1, AWNING_M, z - 0.85), P(1, AWNING_M, z - 0.85), P(1, AWNING_M, z - 0.6), P(-1, AWNING_M, z - 0.6));
             const Q = (a, o) => { const p = at(a, o); return [...p, ground(...p) + 0.02]; };
             if (d < 130) f.as(kind !== FACE.house && kind !== FACE.flats && kind !== FACE.classic && own(b) > 0.55 ? [214, 226, 240] : [255, 200, 140], FINE.pool, Math.min(127, L * 4)).poly(Q(-1, 0.05), Q(L + 1, 0.05), Q(L + 1, 5), Q(-1, 5));
             const blade = bladeOf(b, S, L, r, st);

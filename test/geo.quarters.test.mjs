@@ -39,6 +39,20 @@ test('quarterOf: what stands about a house says what kind of place it is', () =>
     assert.equal(useOf({ class: 'cemetery' }), 0);
 });
 
+test('a church is a church, whole and of stone; a block of flats among low houses stays one', () => {
+    const [lat, lon] = [47.6, -122.3], at = (x, y, w, d, h, i) => ({ rings: [slab(x, y, x + w, y + d)], h, min: 0, ax: x + w / 2, ay: y + d / 2, seed: (i * 0.37) % 1, area: w * d }), st = regionOf(lat, lon);
+    const homes = Array.from({ length: 200 }, (_, i) => at(-300 + 30 * (i % 20), -150 + 30 * Math.floor(i / 20), 11, 9, 6.5, i + 1));
+    for (const [place, great] of [[[lat, lon], true], [[37.55, 126.98], false]]) {
+        const flats = at(12, 14, 26, 14, 27, 301), church = at(-78, 14, 26, 14, 14, 302), spire = at(-84, 16, 6, 6, 30, 303), map = { buildings: [...homes, flats, church, spire].map((b) => ({ ...b })), uses: [], pois: [{ x: -65, y: 21, kind: 'holy' }] };
+        giveQuarters(map, great ? st : regionOf(...place), ...place, fillRings, boxOf, NOWHERE);
+        const of = (h) => map.buildings.filter((b) => b.h === h);
+        assert.ok(of(27).length === 1 && !of(27)[0].great, 'flats');
+        assert.ok(of(14).length === 1 && of(14)[0].great === great && of(30)[0].great === great, 'the church and its spire');
+        for (const b of map.buildings) { Object.assign(b, { top: b.h, low: 0, dist: 50, near: 40, cx: b.ax, cy: b.ay }); dress(b, st, REACH.high); }
+        if (great) assert.ok(of(14)[0].face === FACE.classic && [SKIN.stone, SKIN.brick].includes(of(14)[0].skin) && of(27)[0].face !== FACE.classic);
+    }
+});
+
 test('a row the map has drawn as one is taken apart: the same ground, the same outline, houses of their own', () => {
     const [lat, lon] = [52.37, 4.88], at = (x, y, w, d, i) => ({ rings: [slab(x, y, x + w, y + d)], h: 13, min: 0, ax: x + w / 2, ay: y + d / 2, seed: (i * 0.37) % 1, area: w * d });
     const map = { buildings: Array.from({ length: 30 }, (_, i) => at(-180 + (i % 3) * 120, -120 + 24 * Math.floor(i / 3), 117, 17, i + 1)), uses: [] }, before = map.buildings.reduce((s, b) => s + b.area, 0), st = regionOf(lat, lon);

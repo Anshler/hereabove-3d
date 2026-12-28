@@ -75,7 +75,7 @@ export function growShore({ deck, tier, w, on, ground, zone, soft, still, C, ID 
         for (const q of [1.2, 2.6, 4.8]) { for (let a = 0; a < 8 && !bank; a++) { const X = x + q * cos(a * PI / 4), Y = y + q * sin(a * PI / 4); if (!wet(X, Y)) bank = soft(X, Y) ? q : -q; } if (bank) break; }
         if (!bank) continue;
         const reeds = patch(I, J, 131) > 0.44, z = ground(x, y), tint = (k) => { const l = 118 + 26 * h(k); deck.hue[0] = l + 6; deck.hue[1] = l; deck.hue[2] = l * 0.94; };
-        if (bank > 0 && bank < 2 && reeds) {
+        if (bank > 0 && bank < 2 && reeds && w.off(x, y) > 4 + 4 * h(149)) {      // (not before the eyes of him who arrives)
             for (let q = 0, n = 6 * thick + h(140); q < n - 0.5; q++) { tint(141 + q); deck.add(x + h(150 + q) - 0.5, y + h(160 + q) - 0.5, z - 0.05, (h(170 + q) - 0.5) * 0.3, (h(180 + q) - 0.5) * 0.3, 1, h(190 + q) - 0.5, C.reed, ID.reed, h(200 + q), (1.25 + 0.75 * h(210 + q)) * (1 - 0.55 * smooth(0.8, 1, d / R)), 0.4, 0.5); }
         } else if (bank > 1.5 && patch(I + 400, J, 132) > 0.56 && still(x, y)) {      // (never at a quay: a canal between walls is kept clear)
             if (h(141) > 0.42 * thick + 0.08) continue;
