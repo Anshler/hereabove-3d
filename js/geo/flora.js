@@ -362,13 +362,13 @@ const SHRUBS_M = 90, PALMS_M = 330;
  * @returns {{cards:object, cast:object, wood:object|null, feet:Float32Array, kinds:Uint8Array, stems:number[], life:object, counts:object}|null} `feet`: x, y, z, crown radius
  *   and height of the trees within 200 m, `kinds`: their plants; `stems`: x, y and how near (m) one can come to them; `life` (0…1): how green it is close by, whether there is water, a cherry, trees that shed
  */
-export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, soil = null, town = null, within = Infinity, clear = () => true, az, side = 1 }) {
+export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, soil = null, town = null, within = Infinity, clear = () => true, az, side = 1, sunk = null }) {
     const props = town?.props;
     // (`within`: only the neighbourhood is being built; the slopes far off come with the rest. As many trees stand in it as there will be then.)
     const full = GROWTH[tier] ?? GROWTH.medium, G = within < full.tree ? { ...full, tree: within, row: 0 } : full, climate = climateOf(home.lat, home.lon, home.z, home.dry), high = climate.zone === 'north' || climate.zone === 'mountain';
     // Whole-number cells fixed to the map, not to the viewer.
     const { hx, hy } = w, spot = (x, y, k, m = 2) => w.at(x, y, k, m), blot = (x, y, m, k) => noise(w.X(x) / m, w.Y(y) / m, k);
-    const ground = (x, y) => elev(x, y) - z0 - (x * x + y * y) * DROP;
+    const ground = (x, y) => elev(x, y) - z0 - (x * x + y * y) * DROP - (sunk ? sunk.street(x, y) : 0);      // (what grows in a gutter lies a kerb lower: geo/sunk.js)
 
     // What lies where: 0 open or unknown, 1 street, 2 building, 3 water, 4 footway or square, 5 sand or bare rock, 10 + kind green.
     const plans = [[NEAR_N, 1], [FAR_N, FAR_CELL]].map(([n, c]) => ({ a: new Uint8Array(n * n), ...gridOf(w, n, c) })), greens = map.green.slice().sort((a, b) => a.kind - b.kind);

@@ -1475,7 +1475,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     const terrain = terrainMesh(elev, colour, z0, detail, soil, coast), near = groundMap(map, elev, z0, n, 512 / n, soil, w);
     // Carriageways between their kerbs and calm water lie lower than the ground (geo/sunk.js).
     const sunk = tier === 'low' ? null : sunkOf({ map, near, plan, st, soil, coast, fill: fillRings, blur: boxBlur, soak: { n: SOAK_N, m: SOAK_M }, w });
-    if (sunk) sunk.build = (sheet, ground, zebras) => buildEdges(sheet, sunk, ground, { map, soil, zebras, fill: fillRings, w });
+    if (sunk) sunk.build = (sheet, ground, more) => buildEdges(sheet, sunk, ground, { map, soil, fill: fillRings, w, ...more });
     const buildings = map.buildings.length ? buildingMesh(map.buildings, plan, st, reach) : null;
     const town = buildTown({ map, plan, st, reach, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk });
     // (What is judged by the country round about is judged once for a whole walk.)
@@ -1489,7 +1489,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
         near,
         far: groundMap(map, elev, z0, first ? 256 : n, 4800 / (first ? 256 : n), soil, w),
         rect, pave: st.pave,
-        flora: lat < -60 ? null : buildFlora({ map, elev, z0, home, tier, colour, fill: fillRings, rect, within: first ? detail.radius : Infinity, soil, town, clear, az, side, w }),
+        flora: lat < -60 ? null : buildFlora({ map, elev, z0, home, tier, colour, fill: fillRings, rect, within: first ? detail.radius : Infinity, soil, town, clear, az, side, w, sunk }),
         counts: { buildings: map.buildings.length, found: map.buildings.filter((b) => b.found).length, measured, lamps: map.lamps.length / 4 },
     };
     site.waterM = nearestWater(site.near);

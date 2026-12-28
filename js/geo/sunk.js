@@ -31,14 +31,14 @@ const KERB = {
 };
 export const kerbOf = (st) => KERB[st.name] ?? KERB.world;
 
-/** A region's quays: the wall's stone and skin, its coping, how much lower (m) the water of a canal or river lies in a town, whether a railing is usual. */
+/** A region's quays: the wall's stone and skin, its coping, how much lower (m) the water of a canal or river lies in a town, how many stretches have a railing, its iron; whether bridges have a parapet of stone. */
 const QUAY = {
-    world: { c: [166, 162, 152], skin: SKIN.concrete, top: [186, 183, 174], deep: 1.2, rail: 0.35 },
-    france: { c: [190, 179, 156], skin: SKIN.stone, top: [208, 199, 178], deep: 1.7, rail: 0 }, britain: { c: [146, 132, 116], skin: SKIN.stone, top: [176, 172, 164], deep: 1.5, rail: 0.3 },
-    north: { c: [138, 96, 78], skin: SKIN.brick, top: [176, 171, 162], deep: 1.1, rail: 0 }, mediterranean: { c: [178, 163, 140], skin: SKIN.stone, top: [218, 213, 202], deep: 0.75, rail: 0 },
-    aegean: { c: [196, 188, 172], skin: SKIN.stone, top: [222, 218, 208], deep: 0.9, rail: 0 }, alps: { c: [156, 154, 148], skin: SKIN.stone, top: [180, 178, 172], deep: 1.0, rail: 0.4 },
-    japan: { c: [150, 148, 140], skin: SKIN.stone, top: [178, 177, 170], deep: 1.6, rail: 0.7 }, korea: { c: [168, 164, 156], skin: SKIN.stone, top: [186, 184, 178], deep: 1.5, rail: 0.5 },
-    china: { c: [150, 146, 138], skin: SKIN.stone, top: [184, 181, 172], deep: 1.1, rail: 0.4 }, seasia: { c: [160, 156, 144], skin: SKIN.concrete, top: [184, 180, 168], deep: 1.0, rail: 0.5 },
+    world: { c: [166, 162, 152], skin: SKIN.concrete, top: [186, 183, 174], deep: 1.2, rail: 0.35, iron: [92, 98, 104] },
+    france: { c: [190, 179, 156], skin: SKIN.stone, top: [208, 199, 178], deep: 1.7, rail: 0, stone: true }, britain: { c: [146, 132, 116], skin: SKIN.stone, top: [176, 172, 164], deep: 1.5, rail: 0.3, iron: [44, 52, 50] },
+    north: { c: [138, 96, 78], skin: SKIN.brick, top: [176, 171, 162], deep: 1.1, rail: 0, iron: [52, 70, 62] }, mediterranean: { c: [178, 163, 140], skin: SKIN.stone, top: [218, 213, 202], deep: 0.75, rail: 0, stone: true },
+    aegean: { c: [196, 188, 172], skin: SKIN.stone, top: [222, 218, 208], deep: 0.9, rail: 0, stone: true }, alps: { c: [156, 154, 148], skin: SKIN.stone, top: [180, 178, 172], deep: 1.0, rail: 0.4, iron: [70, 72, 74] },
+    japan: { c: [150, 148, 140], skin: SKIN.stone, top: [178, 177, 170], deep: 1.6, rail: 0.7, iron: [176, 178, 174] }, korea: { c: [168, 164, 156], skin: SKIN.stone, top: [186, 184, 178], deep: 1.5, rail: 0.5, iron: [150, 152, 150] },
+    china: { c: [150, 146, 138], skin: SKIN.stone, top: [184, 181, 172], deep: 1.1, rail: 0.4, stone: true }, seasia: { c: [160, 156, 144], skin: SKIN.concrete, top: [184, 180, 168], deep: 1.0, rail: 0.5, iron: [104, 124, 116] },
 };
 /** How much lower (m) than its shore the water of a kind lies: in a town, out of one. */
 const DEEP = { ocean: [1.5, 0.8], dock: [1.5, 1.2], river: [1, 0.7], canal: [1, 0.8], lake: [0.7, 0.5], pond: [0.45, 0.4], stream: [0.6, 0.45], ditch: [0.5, 0.5], drain: [0.5, 0.5], swimming_pool: [0.18, 0.18] };
@@ -200,9 +200,10 @@ function along(p, w, stepOf, visit) {
 
 /**
  * Puts up what stands along the lines: kerb stones, lowered where one crosses (`zebras`: x, y, direction, half the street's width) and where a drive or a lane without pavement comes in; quays and banks.
+ * `rail`: puts up a railing in the fine mesh (town.js bars); `walls`: what is in the way of a foot there (town.js buildTown).
  * @param {object} m town.js Sheet, the solid one @param {(x:number, y:number) => number} ground the drawn terrain
  */
-export function buildEdges(m, sunk, ground, { map, soil, zebras = [], fill, w = NOWHERE }) {
+export function buildEdges(m, sunk, ground, { map, soil, zebras = [], walls = [], rail = () => {}, fill, w = NOWHERE }) {
     m.quiet = true;
     const { kerb: K, drop, deep, read } = sunk, P = (a, o, z) => [a.x + a.nx * o, a.y + a.ny * o, a.z + z], shade = (c, k) => c.map((v) => Math.min(255, v * k));
     const lot = (a, k) => hash(Math.round(w.X(a.x) / 2), Math.round(w.Y(a.y) / 2), k);
@@ -223,12 +224,12 @@ export function buildEdges(m, sunk, ground, { map, soil, zebras = [], fill, w = 
         m.as(shade(c, 1.06), MAT.plain, 3).stone(P(a, 0.03, 0.012), P(b, 0.03, 0.012), P(b, -g, 0.008), P(a, -g, 0.008), u0, u1, 0.08, 0.08 + g);
         m.as(shade(c, 0.98), MAT.plain, 3).stone(P(a, out(a), -a.h - 0.004), P(b, out(b), -b.h - 0.004), P(b, 0.03, 0.012), P(a, 0.03, 0.012), u0, u1, 0.1, 0.3, shade(c, 0.70 + 0.2 * low));
     });
-    if (deep) quays(m, sunk, ground, { map, soil, fill, w, P, shade, lot });
+    if (deep) quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot });
     m.quiet = false;
 }
 
 /** Walls, copings, steps and rings where the water lies in a town, banks elsewhere, the dark under a bridge. */
-function quays(m, sunk, ground, { map, soil, fill, w, P, shade, lot }) {
+function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot }) {
     const { quay: Q, deep, read } = sunk;
     // Where bridges are (cells of a metre).
     const B = 2 * QUAY_M + 8, deck = new Uint8Array(B * B);
@@ -262,7 +263,22 @@ function quays(m, sunk, ground, { map, soil, fill, w, P, shade, lot }) {
             m.as(shade(Q.top, 0.8 + 0.12 * lot(a, 76)), MAT.plain, 3).stone(P(a, lip, top), P(b, lip, top), P(b, -back, top), P(a, -back, top), u0, u1, 0.05, 0.55);
             m.as(shade(Q.top, 0.84), MAT.plain, 3).stone(P(a, lip, -thick), P(b, lip, -thick), P(b, lip, top), P(a, lip, top), u0, u1, 0, thick + top);
             if (r < 90) m.as(shade(Q.top, 0.8), MAT.plain).stone(P(b, -back, -0.02), P(a, -back, -0.02), P(a, -back, top), P(b, -back, top), u0, u1, 0, 0.1);
-            if (under) {                                                 // the dark under it, and a pier now and then
+            // A railing or a parapet, on bridges always, along quays by stretches of some 40 m.
+            const fenced = under || (Q.rail > 0 && hash(Math.round(w.X((a.x + b.x) / 2) / 40), Math.round(w.Y((a.y + b.y) / 2) / 40), 77) < Q.rail && D > 0.6 && read(1, a.x - a.nx * 1.4, a.y - a.ny * 1.4) < 0.5);
+            if (fenced && r < 100) {
+                const z = Math.min(a.z, b.z), high = 1.0, o = under ? 0 : -0.12, [x, y] = P(a, o, 0), [x2, y2] = P(b, o, 0);
+                if (under && Q.stone) {
+                    const c = shade(Q.top, 0.86), t = 0.84;
+                    for (const [q, dir] of [[0.09, 1], [-0.21, -1]]) { const [A, B] = dir > 0 ? [a, b] : [b, a]; m.as(c, MAT.skin, Q.skin).stone(P(A, q, top - 0.02), P(B, q, top - 0.02), P(B, q, t), P(A, q, t), dir > 0 ? u0 : u1, dir > 0 ? u1 : u0, 0, t); }
+                    m.as(shade(Q.top, 0.95), MAT.plain, 3).stone(P(a, 0.13, t + 0.08), P(b, 0.13, t + 0.08), P(b, -0.25, t + 0.08), P(a, -0.25, t + 0.08), u0, u1, 0.05, 0.4);
+                    for (const q of [0.13, -0.25]) m.stone(P(a, q, t - 0.01), P(b, q, t - 0.01), P(b, q, t + 0.08), P(a, q, t + 0.08), u0, u1, 0, 0.1);
+                } else {
+                    rail(x, y, x2, y2, z + top, high, Q.iron ?? [92, 98, 104]);
+                    m.as(Q.iron ?? [92, 98, 104]).rod(x, y, a.z + top - 0.02, z + top + high + 0.04, 0.03);
+                }
+                walls.push(x, y, x2, y2, 0.12, z + high, 1);
+            }
+            if (under) {                                                 // the dark under it
                 m.as([20, 22, 24]).stone(P(a, 0, -a.d - 0.3), P(b, 0, -b.d - 0.3), P(b, 0, -thick), P(a, 0, -thick), u0, u1, 0, 1, [10, 12, 13]);
                 return;
             }
@@ -272,6 +288,12 @@ function quays(m, sunk, ground, { map, soil, fill, w, P, shade, lot }) {
             m.as(shade(Q.c, 0.74), MAT.skin, Q.skin).stone(P(a, 0.03, -a.d - 0.4), P(b, 0.03, -b.d - 0.4), P(b, 0.02, wet - b.d), P(a, 0.02, wet - a.d), u0, u1, -D - 0.4, wet - D, dark);
             if (r > 90 || D < 0.6 || read(2, a.x + a.nx * 9, a.y + a.ny * 9) < 0.5) return;      // (nobody moors in a brook)
             // A ladder, a ring, a bollard: each at its own spot of the map.
+            // Now and then a flight of steps goes down to the water, wide enough to sit on.
+            if (!fenced && hash(Math.round(w.X((a.x + b.x) / 2) / 9), Math.round(w.Y((a.y + b.y) / 2) / 9), 78) < 0.07) {
+                const n = Math.max(3, Math.round(D / 0.17)), x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, z = (a.z + b.z) / 2, half = Math.hypot(b.x - a.x, b.y - a.y) / 2;
+                for (let k = 0; k < n; k++) { const o = (k + 1) * 0.16 + 0.02; m.as(shade(k > n - 4 ? Q.top.map((v, q) => v * [0.62, 0.68, 0.55][q]) : Q.top, 0.80 + 0.03 * (k % 2)), MAT.plain, 3).box(x - uy * o, y + ux * o, z - D - 0.4, z - (k + 0.55) * D / n, ux, uy, half, o); }
+                return;
+            }
             const l = lot(a, 75), iron = [52, 50, 48], mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, nx: -uy, ny: ux, z: (a.z + b.z) / 2 };
             if (Math.hypot(b.x - a.x, b.y - a.y) < 0.9) return;
             if (l < 0.035) {
