@@ -105,9 +105,9 @@ test('nothing stands in a wall, on a main street or in the viewer\'s face; the s
         for (const { ring } of buildings) assert.ok(X < ring[0] || X > ring[2] || Y < ring[1] || Y > ring[5], `(${X.toFixed(1)}, ${Y.toFixed(1)}) stands clear of the walls`);
         assert.ok(Math.abs(Y + 4) > 6.5 && Math.abs(X - 60) > 6.5, `(${X.toFixed(1)}, ${Y.toFixed(1)}) stands off the main streets`);
     }
-    // (But for the kerb he may stand on.)
+    // (But for the kerb he may stand on, and the washing overhead.)
     const at = surfaceOf(s.terrain);
-    for (let v = 0; v < t.solid.pos.length; v += 3) { const [x, y, z] = t.solid.pos.subarray(v, v + 3); assert.ok(Math.hypot(x, y) > 2 || Math.abs(z - at(x, y)) < 0.2); }
+    for (let v = 0; v < t.solid.pos.length; v += 3) { const [x, y, z] = t.solid.pos.subarray(v, v + 3); assert.ok(Math.hypot(x, y) > 2 || z > 5 || Math.abs(z - at(x, y)) < 0.2); }
     const again = site(...TOKYO, ...block()).town;
     for (const m of ['solid', 'fine']) for (const k of ['pos', 'nor', 'tone', 'uv', 'index']) assert.deepEqual(again[m][k], t[m][k], `${m}.${k}`);
 });
@@ -176,6 +176,7 @@ test('the pavement\'s things: benches, troughs, pots and hedges stand clear of s
         assert.equal(t.hedges.length % 7, 0);
         for (let i = 0; i < t.pots.length; i += 5) {
             const [x, y, z, h] = t.pots.slice(i, i + 4);
+            if (z - x / 50 > 1.2) { assert.ok(h > 0.2 && h < 1.5, 'on a sill or a roof'); continue; }
             assert.ok(Math.hypot(x, y) > 1.5 && Math.abs(y + t.n + 4) > 3 && h > 0.2 && h < 1.2 && Math.abs(z - x / 50) < 1.2, `${x}, ${y}, ${z}, ${h}`);
         }
         for (let i = 0; i < t.hedges.length; i += 7) { const [, , , , lo, hi, half] = t.hedges.slice(i, i + 7); assert.ok(hi > lo + 0.5 && hi < lo + 4 && half > 0.1); }

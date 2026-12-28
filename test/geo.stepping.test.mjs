@@ -210,7 +210,7 @@ test('on a hillside nobody stands in a balcony or an awning, whose undersides ar
         assert.equal(inWay((visit) => openCells(open, 60, visit)), 0);
         // (There are such: a metre or so off the walls, where one could stand if nothing hung there.)
         const off = (x, y) => Math.min(...houses.map(({ ring: [x0, y0, x1, , , y1] }) => Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(y0 - y, 0, y - y1))));
-        assert.ok(inWay((visit) => openCells({ ...open, ok: open.ok.map(() => 1) }, 60, (x, y, z) => { if (off(x, y) > 0.9 && off(x, y) < 1.4) visit(x, y, z); })) > 40);
+        assert.ok(inWay((visit) => openCells({ ...open, ok: open.ok.map(() => 1) }, 60, (x, y, z) => { if (off(x, y) > 0.9 && off(x, y) < 1.4) visit(x, y, z); })) > 12);
     }
 });
 

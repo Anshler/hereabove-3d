@@ -886,7 +886,10 @@ ${VIEW_CHUNK}
  */
 export const SKIN_CHUNK = /* glsl */`
 float rough(vec2 p) { return texture(uGrain, p * 0.0078125).r; }
-float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt) {
+// (In a branch the card cannot tell how wide a pixel is: k, what p was multiplied by.)
+float grain(vec2 p, float px, float k) { return textureLod(uGrain, p * k * 0.0078125, log2(max(px * k, 1.0))).r; }
+vec3 room = vec3(3.0, 2.9, 0.0);                       // of what is built storey by storey: a bay, a storey, how high the first floor lies above one (m)
+float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt, inout vec3 base) {
     // Rain runs down, dust stays: long upright stains over broad patches.
     float worn = rough(vec2(p.x * 1.3 + seed * 3.0, p.y * 0.09)) * 0.55 + rough(p * 0.21 + seed) * 0.45;
     float c = 0.80 + 0.40 * worn;
@@ -902,17 +905,69 @@ float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt) {
     else if (skin == 3) { s = vec4(1.8, 0.9, 0.014, 0.12); bond = 0.0; }
     else if (skin == 4) { s = vec4(3.7, 0.185, 0.012, 0.08); }
     else if (skin == 6) s = vec4(0.92, 0.44, 0.012, 0.09);
+    vec2 lay = p, cell = vec2(p.x / room.x, (p.y - room.z) / room.y);
+    float show = 1.0;
+    if (skin == 8) {                                   // timber: posts, rails and here and there a brace, and limewash between them
+        vec2 g = vec2(cell.x * 2.0, cell.y), f = fract(g), q = vec2(0.5 * room.x, room.y), at = (f - 0.5) * q;
+        float h = hash1(vec3(floor(g), seed)), a = max(px, 0.008);
+        float d = min(0.5 * q.x - abs(at.x) - 0.09, min(0.5 * q.y - abs(at.y) - 0.10, abs(at.y + 0.12 * q.y) - 0.07));
+        if (h < 0.45) d = min(d, abs(at.x * (h < 0.22 ? 1.0 : -1.0) * q.y - at.y * q.x) / length(q) - 0.07);
+        float wood = (1.0 - smoothstep(-a, a, d)) * step(0.35, p.y);
+        base = mix(base, mix(vec3(0.060, 0.042, 0.032), vec3(0.115, 0.075, 0.050), h) * (0.75 + 0.5 * grain(p, px, 9.0)), wood);
+        tilt = vec2(0.0);
+        c = mix(c, 1.0, 0.5 * wood);
+    } else if (skin == 9) s = vec4(0.17, 0.135, 0.007, 0.46);
+    else if (skin == 10) {                             // rubble: no two stones alike
+        lay += 0.20 * (vec2(grain(p, px, 4.7), grain(p.yx + 3.0, px, 4.7)) - 0.5);
+        s = vec4(0.47, 0.25, 0.020, 0.50);
+    } else if (skin == 11 || skin == 16) {
+        float open = 0.0;
+        if (skin == 11) {                              // limewash that comes off, and the bricks under it
+            float m = 0.52 * grain(p + seed * 7.0, px, 0.9) + (px < 0.12 ? 0.30 * grain(p, px, 3.7) + 0.18 * grain(p.yx, px, 11.0) : 0.24) + 0.16 * exp(-p.y * 0.8);
+            open = smoothstep(0.615, 0.632 + px, m);
+            c *= 1.0 - 0.16 * smoothstep(0.53, 0.61, m) * (1.0 - open);
+        } else {                                       // a frame of concrete filled in with bricks
+            vec2 e = (0.5 - abs(fract(cell) - 0.5)) * room.xy;
+            open = smoothstep(0.0, 0.03 + px, min(e.x - 0.15, e.y - 0.16));
+            base = mix(vec3(0.255, 0.245, 0.225), base, open);
+        }
+        s = skin == 11 ? vec4(0.25, 0.083, 0.011, 0.30) : vec4(0.34, 0.20, 0.016, 0.30);
+        if (skin == 11) base = mix(base, mix(base * 0.55, vec3(0.27, 0.165, 0.120), 0.6), open);
+        show = open;
+    } else if (skin == 12) { s = vec4(2.4, 0.115, 0.004, 0.17); bond = 0.37; }      // the grain of the boards it was cast in
+    else if (skin == 13) {                             // glazed tiles, two by two a flower
+        s = vec4(0.15, 0.15, 0.004, 0.06); bond = 0.0;
+        vec2 f = abs(fract(p / 0.30) - 0.5);
+        float d = length(f), ink = max(1.0 - smoothstep(0.035, 0.045 + px * 3.0, abs(d - 0.33)), 1.0 - smoothstep(0.13, 0.15 + px * 3.0, abs(f.x - f.y) + 0.45 * d));
+        base = mix(base, seed < 90.0 ? vec3(0.075, 0.15, 0.33) : seed < 170.0 ? vec3(0.10, 0.23, 0.17) : vec3(0.36, 0.22, 0.07), mix(0.17, ink * 0.48, 1.0 - smoothstep(0.015, 0.055, px)));
+    } else if (skin == 14) {                           // sheets that rust from their edges down
+        float a = p.x * 39.27, k = 1.0 - smoothstep(0.025, 0.07, px), m = 0.55 * grain(vec2(p.x * 1.7, p.y * 0.45) + seed, px, 1.0) + 0.45 * grain(p, px, 4.3) + 0.16 * (1.0 - fract(p.y / 2.2));
+        tilt = vec2(cos(a) * 0.40 * k, 0.0);
+        c *= 1.0 + 0.07 * sin(a) * k;
+        base = mix(base, mix(vec3(0.105, 0.045, 0.025), vec3(0.23, 0.105, 0.045), grain(p, px, 9.0)), 0.88 * smoothstep(0.52, 0.72, m));
+    } else if (skin == 15) {                           // earth, by hand
+        c *= 0.78 + 0.44 * grain(p, px, 1.3);
+        tilt = (vec2(grain(p, px, 3.1), grain(p.yx + 4.0, px, 3.1)) - 0.5) * 0.5 * (1.0 - smoothstep(0.05, 0.3, px));
+        c *= 1.0 - 0.22 * exp(-p.y * 1.6);
+    } else if (skin == 17) {                           // whole rooms' walls, cast, hung up and sealed with tar
+        vec2 e = (0.5 - abs(fract(cell) - 0.5)) * room.xy;
+        c *= (1.0 + 0.14 * (hash1(vec3(floor(cell), seed)) - 0.5)) * (1.0 - 0.50 * (1.0 - smoothstep(0.022, 0.030 + px, min(e.x, e.y))) * min(1.0, 0.06 / px));
+        c *= 1.0 - 0.10 * (1.0 - smoothstep(0.0, 0.5, e.y)) * grain(p, px, 2.0);
+    } else if (skin == 18) { s = vec4(6.0, 0.25, 0.014, 0.16); tilt.y = 0.0; }
     c *= 1.0 + (rough(p * 31.0) - 0.5) * 0.10 * (1.0 - smoothstep(0.008, 0.04, px));
     // The hand of whoever laid it on: a soft unevenness that a low or a dull light finds.
     float hand = max(uGold.x, uOver) * (1.0 - smoothstep(0.02, 0.09, px));
     vec2 uneven = hand > 0.0 ? (vec2(rough(p * 11.0 + 0.3), rough(p.yx * 11.0 + 5.7)) - 0.5) * 0.14 * hand : vec2(0.0);
     if (s.x > 0.0) {
-        float k = 1.0 - smoothstep(0.22 * s.y, 0.62 * s.y, px), row = floor(p.y / s.y);
-        vec2 q = vec2(p.x / s.x + bond * mod(row, 2.0), p.y / s.y), f = fract(q), d = min(f, 1.0 - f) * s.xy;
+        float k = 1.0 - smoothstep(0.22 * s.y, 0.62 * s.y, px), row = floor(lay.y / s.y);
+        k *= show;
+        vec2 q = vec2(lay.x / s.x + bond * mod(row, 2.0), lay.y / s.y), f = fract(q), d = min(f, 1.0 - f) * s.xy;
         c *= 1.0 + (hash1(vec3(floor(q), 5.0 + seed)) - 0.5) * s.w * k;
         float j = 1.0 - smoothstep(s.z, s.z + max(px, 0.004), min(d.x, d.y));
-        c *= 1.0 - (skin == 1 || skin == 6 ? 0.11 : 0.20) * j * k;
+        c *= 1.0 - (skin == 1 || skin == 6 || skin == 13 ? 0.11 : 0.20) * j * k;
         if (skin == 4) { tilt.y = -0.28 * k; c *= 1.0 - 0.30 * exp(-(1.0 - f.y) * 9.0) * k; }      // each board overhangs the one below
+        else if (skin == 9) c *= 1.0 - 0.34 * exp(-(1.0 - f.y) * 6.0) * k;
+        else if (skin == 18) { tilt.y = (f.y - 0.5) * 1.5 * k; c *= 1.0 - 0.45 * exp(-min(f.y, 1.0 - f.y) * 16.0) * k; }
         else tilt = (vec2(f.x < 0.5 ? -1.0 : 1.0, f.y < 0.5 ? -1.0 : 1.0) * (1.0 - smoothstep(s.z, s.z * 2.6, d))) * 0.35 * k;
         if (skin == 3) {                               // the holes the shuttering ties left
             vec2 h = abs(fract(p / vec2(0.6, 0.45) + 0.5) - 0.5) * vec2(0.6, 0.45);
@@ -953,7 +1008,8 @@ ${VIEW_CHUNK}
     if (dot(n, e) > 0.0) n = -n;
     // (Whole decimetres again: rounding must not move a window.)
     float seed = floor(vTone.a * 255.0 + 0.5), H = floor(vWall.z * 10.0 + 0.5) * 0.1, L = floor(vWall.w * 10.0 + 0.5) * 0.1, up = max(vWall.y, 0.0);
-    int bits = int(vFace.z + 0.5), kind = bits & 7, skinV = int(vFace.w + 0.5), skin = skinV & 7;
+    int bits = int(vFace.z + 0.5), kind = bits & 7, skinV = int(vFace.w + 0.5), skin = (skinV & 7) | ((skinV >> 1) & 24);
+    float wear = float(skinV >> 6);
     vec2 grid = max(vec2(length(vec2(dFdx(vWall.x), dFdy(vWall.x))), length(vec2(dFdx(vWall.y), dFdy(vWall.y)))), 1e-4);
     float px = max(grid.x, grid.y);
     vec3 wall = tinge(plaster(vTone.rgb) * 0.62, hash1(vec3(vTone.a * 91.0, 2.0, 8.0))), T = vec3(-n.y, n.x, 0.0), nb = n;
@@ -969,18 +1025,39 @@ ${VIEW_CHUNK}
         vec2 at = vP.xy + uWalk;
         vec3 deck = k < 0.35 ? vec3(0.27, 0.32, 0.29) : k < 0.7 ? vec3(0.33, 0.325, 0.31) : vec3(0.40, 0.39, 0.37);
         wall = mix(deck, wall * 0.6, 0.25) * (0.80 + 0.36 * rough(at * 0.35 + seed)) * (1.0 + (rough(at * 9.0) - 0.5) * 0.14 * (1.0 - smoothstep(0.05, 0.3, rx)));
+        if (bits > 0) {                                // bitumen in lanes, clay pavers, sedum, whitewash, earth
+            float a = grain(at, rx, 0.5), b = grain(at, rx, 3.0);
+            wall = bits == 1 ? vec3(0.115, 0.120, 0.125) * (0.7 + 0.35 * a + 0.25 * b) : bits == 2 ? vec3(0.40, 0.215, 0.145) * (0.7 + 0.5 * a) : bits == 3 ? mix(vec3(0.095, 0.135, 0.050), vec3(0.20, 0.13, 0.065), smoothstep(0.45, 0.7, a)) * (0.55 + 0.9 * b)
+                : bits == 4 ? vec3(0.40, 0.395, 0.37) * (0.80 + 0.30 * a) : vec3(0.33, 0.245, 0.165) * (0.72 + 0.5 * a);
+            vec2 g = bits == 1 ? vec2(1.0, 8.0) : vec2(0.33), f = abs(fract(at / g) - 0.5) * g;
+            if (bits < 3) wall *= 1.0 - (bits == 1 ? 0.30 : 0.22) * smoothstep(-0.012 - rx, 0.0, max(f.x - 0.5 * g.x + 0.012, f.y - 0.5 * g.y + 0.012)) * (1.0 - smoothstep(0.03, 0.4 * g.x, rx));
+        }
         vec2 j = abs(fract(at / 3.1 + seed) - 0.5) * 3.1;
-        wall *= 1.0 - 0.13 * smoothstep(1.55 - max(0.03, rx), 1.55, max(j.x, j.y)) * (1.0 - smoothstep(0.1, 0.8, rx));
+        if (bits == 0) wall *= 1.0 - 0.13 * smoothstep(1.55 - max(0.03, rx), 1.55, max(j.x, j.y)) * (1.0 - smoothstep(0.1, 0.8, rx));
         drench = uWet;
         wall = mix(wall, vec3(0.60, 0.64, 0.71), max(uSnow, 0.5 * uHoar.x * hoarLeft(key)));
         if (uFrost.x > 0.0) { vec3 h = carved(vP.xy, rx); wall = mix(wall, packed(h.z), uFrost.x); nb = normalize(n - vec3(h.xy * 0.7 * uFrost.x * (1.0 - smoothstep(0.6, 3.0, rx)), 0.0)); }
     } else {
         bool tall = (bits & 8) != 0, shop = (bits & 16) != 0, built = (bits & 32) != 0, painted = (bits & 64) != 0 && kind == 2, pitched = (bits & 128) != 0;
+        // (Bars before the windows, an empty house: the eighth bits of its bays and floors.)
+        bool caged = vFace.x > 127.5, dead = kind != 4 && vFace.y > 127.5;
+        float bays = caged ? vFace.x - 128.0 : vFace.x, floors = dead ? vFace.y - 128.0 : vFace.y;
+        float cap = pitched ? 0.25 : clamp(0.05 * H, 0.35, 0.9) + 0.25, top = H - up, g = tall ? 1.3 : 1.0, fh = (H - cap) / (floors - 1.0 + g);
+        room = vec3(bays > 0.5 ? L / bays : 3.0, fh, (g - 1.0) * fh);
         vec2 tilt;
-        float laid = skinOf(skin, vec2(vWall.x, up), px, seed, tilt);
+        float laid = skinOf(skin, vec2(vWall.x, up), px, seed, tilt, wall);
         wall *= laid;
         nb = normalize(n + T * tilt.x + vec3(0.0, 0.0, tilt.y));
-        float cap = pitched ? 0.25 : clamp(0.05 * H, 0.35, 0.9) + 0.25, top = H - up;
+        if (kind == 0 && (bits & 64) != 0) {
+            // What was once advertised on the bare side of the house: a field of paint, a disc, bands, tall strokes nobody can read any more.
+            float h1 = hash1(vec3(seed, 1.0, 44.0)), foot = max(H * 0.34, 2.6);
+            vec2 f = vec2((vWall.x - 0.5 * L) / (0.40 * L), 2.0 * (up - foot) / max(H - cap - 0.5 - foot, 1.0) - 1.0), a = grid / vec2(0.40 * L, 0.5 * H);
+            float in1 = within(f, 1.0, -1.0, 1.0, a), id = floor((f.x + 1.0) * 4.0), stroke = within(vec2(fract((f.x + 1.0) * 4.0) - 0.5, f.y), 0.18 + 0.16 * hash1(vec3(id, seed, 1.0)), -0.62, -0.12 + 0.18 * hash1(vec3(id, seed, 2.0)), a * vec2(4.0, 1.0));
+            float ink = max(max(stroke * step(0.15, hash1(vec3(id, seed, 3.0))), within(f, 0.92, -0.86, -0.76, a)), within(vec2(f.x, f.y), 0.92, 0.82, 0.9, a));
+            ink = max(ink, 1.0 - smoothstep(0.30, 0.32 + a.y, length(vec2((f.x - 0.55 * (h1 - 0.5)) * 0.8 * L / max(H - foot, 1.0), f.y - 0.46))));
+            vec3 field = h1 < 0.3 ? vec3(0.10, 0.17, 0.27) : h1 < 0.55 ? vec3(0.42, 0.28, 0.10) : h1 < 0.8 ? vec3(0.34, 0.10, 0.07) : vec3(0.10, 0.20, 0.15);
+            wall = mix(wall, mix(field, vec3(0.60, 0.56, 0.46), ink) * (0.7 + 0.6 * wall / max(max(wall.r, wall.g), 1e-3)), in1 * (0.25 + 0.45 * smoothstep(0.32, 0.62, grain(vec2(vWall.x, up), px, 0.9))));
+        }
         wall *= 1.0 - 0.18 * exp(-up / 0.5) * rough(vec2(vWall.x * 2.0, seed));     // splashes at the foot
         // What years of weather do: damp climbs from the foot, and rain drags the roof's dirt down the wall in runs that part and thin out.
 #if SHADOW_STEPS > 16
@@ -990,7 +1067,13 @@ ${VIEW_CHUNK}
         float runs = 0.7 * smoothstep(1.00, 1.14, laid), stale = exp(-up / 0.9) * smoothstep(0.92, 1.06, laid);
 #endif
         float under = max(top - (pitched ? 0.0 : cap), 0.0);
-        wall *= mix(vec3(1.0), vec3(0.66, 0.68, 0.64), clamp(runs * (0.16 + 0.50 * exp(-under / 2.2)) * (1.0 - smoothstep(0.1, 0.5, px)) + 0.75 * stale, 0.0, 1.0));
+        wall *= mix(vec3(1.0), vec3(0.66, 0.68, 0.64), clamp((runs * (0.16 + 0.50 * exp(-under / 2.2)) * (1.0 - smoothstep(0.1, 0.5, px)) + 0.75 * stale) * (0.35 + 0.65 * wear), 0.0, 1.0));
+        // (Damp blackens the top of what nobody paints.)
+#if SHADOW_STEPS > 16
+        if (wear > 2.5 && px < 0.4) wall *= mix(vec3(1.0), vec3(0.50, 0.53, 0.46), smoothstep(0.40, 0.75, grain(vec2(vWall.x + seed, up * 0.7), px, 0.8)) * (0.25 + 0.75 * exp(-under / 1.6)));
+#else
+        if (wear > 2.5) wall *= mix(vec3(1.0), vec3(0.50, 0.53, 0.46), smoothstep(0.98, 1.16, laid) * (0.25 + 0.75 * exp(-under / 1.6)));
+#endif
         if (pitched) { ao *= 0.62 + 0.38 * smoothstep(0.0, 1.3, top); sun *= smoothstep(-0.03 - grid.y, 0.03 + grid.y, top * l.z / max(l.y, 0.04) - 0.5); }
         else {
             // The parapet's band, and the streaks that run from its coping.
@@ -1006,7 +1089,6 @@ ${VIEW_CHUNK}
             drench = uWet * max(foot, max(max(face, 0.85 * run), smoothstep(0.75, 0.95, uWet) * (0.18 + 0.62 * broad)) * (pitched ? smoothstep(0.3, 1.5, top) : smoothstep(0.0, 0.25, under)));
         }
         if (uFrost.x > 0.0) wall = rimed(wall, n, min(up, top * 1.6), vec2(vWall.x, up) + seed);
-        float bays = vFace.x, g = tall ? 1.3 : 1.0, fh = (H - cap) / (vFace.y - 1.0 + g);
         if (bays > 0.5 && top > cap - 0.05) {
             float fl = up < g * fh ? 0.0 : floor(up / fh - g) + 1.0, base = fl < 0.5 ? 0.0 : (fl - 1.0 + g) * fh, hh = fl < 0.5 ? g * fh : fh;
             float bw = L / bays, bay = clamp(floor(vWall.x / bw), 0.0, bays - 1.0);
@@ -1014,7 +1096,7 @@ ${VIEW_CHUNK}
             float one = hash1(vec3(bay, fl, seed)), two = hash1(vec3(fl + 3.0, bay, seed + 9.0)), col = hash1(vec3(bay, seed, 4.0)), own = hash1(vec3(seed, 3.1, 1.7));
             // The opening: half width, sill, head; how deep the glass lies; upright divisions.
             float w = 0.8, b = 0.85, t = min(2.1, hh - 0.35), deep = 0.10, split = 2.0, frame = 0.045;
-            bool front = fl < 0.5 && shop, homes = kind == 1 || kind == 2 || kind == 5, door = false;
+            bool front = fl < 0.5 && shop, homes = kind == 1 || kind == 2 || kind == 5 || kind == 7, door = false, lodge = false;
             if (front) { w = bw * 0.5 - 0.09; b = own < 0.5 ? 0.30 : 0.05; t = min(hh - 0.85, 3.05); deep = 0.16; split = max(floor(bw / 1.3), 1.0); }
             else if (kind == 1) {
                 if (col < 0.32) { w = 0.36; b = 1.15; split = 1.0; } else { w = min(0.88, bw * 0.34); if (fl < 0.5 && col > 0.62) { w = min(1.2, bw * 0.38); b = 0.08; } }
@@ -1026,13 +1108,18 @@ ${VIEW_CHUNK}
             else if (kind == 4) { w = bw * 0.5 - 0.035; b = 0.0; t = hh; split = 2.0; deep = 0.05; frame = 0.03; }
             else if (kind == 5) { w = min(0.58, bw * 0.3); b = 0.42; t = min(2.75, hh - 0.5); deep = 0.26; }
             else if (kind == 6) { w = bw * 0.5 - 0.30; b = 0.75; t = hh - 0.32; deep = 0.38; }
+            else if (kind == 7) {                      // cast room by room: broad low windows, every few bays a loggia, all the way up
+                lodge = fl > 0.5 && mod(bay + floor(own * 4.0), 4.0) < 0.5 && bays > 3.5;
+                if (lodge) { w = bw * 0.5 - 0.14; b = 1.02; t = hh - 0.16; deep = 0.95; } else if (col < 0.25) { w = 0.42; b = 0.95; split = 1.0; } else w = min(0.98, bw * 0.36);
+                t = lodge ? t : 2.25;
+            }
             t = max(t, b + 0.3);
             float fine = 1.0 - smoothstep(0.15, 0.45, max(q.x, q.y)), mean = w > 0.0 ? 2.0 * w * (t - b) / (bw * hh) : 0.0;
             vec2 a = grid * 0.7;
             // Slabs overhead: their shade on the wall, sharp from the Sun and soft from the sky.
             if ((built || painted) && !front) {
                 float hang = built ? 1.22 : 0.9;
-                sun *= fl > vFace.y - 1.5 ? 1.0 : mix(1.0, smoothstep(-0.04 - grid.y, 0.04 + grid.y, (hh - c.y) * l.z / max(l.y, 0.04) - hang), fine);
+                sun *= fl > floors - 1.5 ? 1.0 : mix(1.0, smoothstep(-0.04 - grid.y, 0.04 + grid.y, (hh - c.y) * l.z / max(l.y, 0.04) - hang), fine);
                 ao *= mix(0.72, 0.50 + 0.50 * smoothstep(0.0, 2.4, hh - c.y), fine);
                 drench *= mix(0.5, 0.15 + 0.85 * smoothstep(1.2, 2.6, hh - c.y), fine);
             }
@@ -1060,12 +1147,13 @@ ${VIEW_CHUNK}
             }
             // Who is in: more windows early in the evening, a few after midnight.
             float some = front ? uLit.z : homes ? uLit.x * (0.55 + 0.9 * own) : uLit.y * (own < 0.25 ? 0.25 : 1.0);
+            if (dead) some = 0.0;
             if (!front) some *= 1.0 - 0.95 * uFogL.a;                                      // (in fog the fronts are dead)
             float lit1 = step(hash1(vec3(bay, fl * 1.7 + 0.5, seed + 21.0)), some) * smoothstep(0.0, 0.30, uNightK - 0.5 * two);
             if (uFogL.a > 0.0 && !front && fl > 1.5) {
                 // But high up in one of them somebody has a light on. Now and then it is out.
                 float who = hash1(vec3(seed, H, 57.0));
-                lit1 = max(lit1, uFogL.a * step(who, 0.36) * step(abs(bay - floor(who * 2.77 * bays)), 0.5) * step(abs(fl - vFace.y + 1.0 + step(0.18, who)), 0.5) * step(0.22, fract(floor(uSignal) / 41.0 + who * 9.0)));
+                lit1 = max(lit1, uFogL.a * step(who, 0.36) * step(abs(bay - floor(who * 2.77 * bays)), 0.5) * step(abs(fl - floors + 1.0 + step(0.18, who)), 0.5) * step(0.22, fract(floor(uSignal) / 41.0 + who * 9.0)));
             }
             vec3 bulb = homes ? mix(vec3(1.0, 0.56, 0.22), vec3(1.0, 0.78, 0.50), one) : mix(vec3(1.0, 0.84, 0.62), vec3(0.80, 0.92, 1.0), step(0.55, own));
             if (homes && two > 0.93) bulb = vec3(0.35, 0.60, 1.0);                         // someone's screen
@@ -1126,7 +1214,16 @@ ${VIEW_CHUNK}
                 }
                 glass = mix(glass, rail, bars * (1.0 - smoothstep(0.02, 0.10, px)));
                 if (door) glass = (own < 0.5 ? vec3(0.12, 0.075, 0.045) : metal * 0.5) * (0.85 + 0.15 * step(0.1, abs(p1.x))) * (uKeyCol * max(l.z, 0.0) * key * sunIn + sky * 0.8);
-                if (front && hash1(vec3(bay, seed, 31.0)) > uLit.z) {      // closed: a rolled-down shutter
+                if ((skinV & 8) != 0 && homes && kind != 5 && !front && !door && !lodge) {
+                    // Rolled shutters, some way down.
+                    float way = hash1(vec3(bay, fl, seed + 41.0)), down = t - (t - b) * clamp((way - 0.35) * 1.9, 0.0, 1.0);
+                    glass = mix(glass, (own < 0.5 ? vec3(0.46, 0.45, 0.41) : vec3(0.27, 0.19, 0.12)) * (1.0 - 0.30 * step(0.72, fract(p1.y * 19.0)) * (1.0 - smoothstep(0.01, 0.03, px))) * (uKeyCol * max(l.z, 0.0) * key * sunIn + sky * 0.8), smoothstep(-a.y, a.y, p1.y - down) * step(0.36, way));
+                }
+                if (caged && !front && !door) {        // bars before the glass
+                    float bars2 = max(bar(abs(fract(c.x / 0.13) - 0.5) * 0.13 - 0.065, 0.007, a.x), bar(abs(fract((c.y - b) / 0.45) - 0.5) * 0.45, 0.010, a.y)) * (1.0 - smoothstep(0.02, 0.06, px));
+                    glass = mix(glass, (hash1(vec3(seed, 8.0, 8.0)) < 0.5 ? vec3(0.50) : vec3(0.07)) * (uKeyCol * max(l.z, 0.0) * key * sun + sky * 0.8), bars2);
+                }
+                if ((front && hash1(vec3(bay, seed, 31.0)) > uLit.z) || (dead && !door && one < 0.6)) {      // closed: a rolled-down shutter
                     float rib = fract(p1.y * 11.0), k = 1.0 - smoothstep(0.012, 0.05, grid.y);
                     glass = vec3(0.38, 0.39, 0.39) * (0.9 + 0.2 * own) * (1.0 + (0.28 * rib - 0.14) * k) * (uKeyCol * max(l.z, 0.0) * key * sunIn + sky * 0.9);
                 }
