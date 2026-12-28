@@ -7,6 +7,7 @@
  * @module app/sound
  */
 import { basePlace } from '../core/store.js';
+import { GUSTS } from '../core/gusts.js';
 
 /** At least this long between two changes of the scene (ms). */
 const STEP_MS = 700;
@@ -55,7 +56,7 @@ export function bindSound({ store, bus, getSnap, getScenery, win = window, load 
         const s = store.get();
         if (!wanted()) { if (scape?.on) scape.stop(); return; }
         try {
-            scape ??= await (loading ??= load().then((m) => m.createSoundscape()));
+            scape ??= await (loading ??= load().then((m) => m.createSoundscape({ gusts: GUSTS, clock: () => performance.now() / 1000 })));
         } catch (err) { loading = null; onError(err); return; }
         if (!wanted() || scape.on) return;
         scape.setMusic(s.display.music);

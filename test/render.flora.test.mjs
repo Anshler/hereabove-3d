@@ -108,8 +108,17 @@ test('the wind keeps its own time, whatever the screen, and a gale lays the crow
     for (let i = 0; i < 30; i++) frame(iso, 33);             // (drawn thirty times a second on a screen of 165 Hz: fi.dtMs is one of its ticks)
     assert.ok(Math.abs(clock() - from - 0.99 * 0.95) < 0.01, `${clock() - from} in a second`);
     const far = (windMs) => { f.setWeather({ ...W, windMs }); frame(iso); return u.uWind.value.z; };
-    assert.ok(far(2) < 0.08 && far(6) < 0.35 && far(16) > 1.2 && far(40) < 2, 'how far a loose tip moves (m)');
-    assert.match(S.CARD_VERT, /v \+= uWind\.xy \* uWind\.z \* 0\.40;/, 'it leans, and the more the harder it blows');
+    assert.ok(far(0) === 0 && far(1.2) > 0.5 && far(2.3) < 1 && far(8) > 1.6 && far(16) > 2 && far(40) < 2.3, 'how far a loose tip moves (m)');
+    assert.match(S.CARD_VERT, /v \+= uWind\.xy \* \(min\(uWind\.z, 1\.2\) \* 0\.40 \+ 0\.9 \* B/, 'it leans, the more the harder it blows, and with every gust');
+    // The gusts are those of the sound (core/gusts.js); in a calm, when nothing is drawn for them, there are none.
+    let most = 0;
+    f.setWeather({ ...W, windMs: 9 });
+    for (let i = 0; i < 2400; i++) { frame(iso, 33); most = Math.max(most, u.uGustV.value.x + u.uGustV.value.y); assert.ok(u.uWind.value.z > 0.2 && Number.isFinite(u.uGustAt.value.x)); }
+    assert.ok(most > 0.4);
+    f.setWeather({ ...W, windMs: 0.3 }); frame(iso);
+    assert.ok(u.uGustV.value.length() === 0 && !f.animating);
+    f.setWeather({ ...W, windMs: 1 }); frame(iso);
+    assert.ok(f.animating, 'a light air moves something: one hears it, too');
     assert.match(S.CARD_VERT, /sqrt\(max\(1\.0 - dot\(h, h\), 0\.0\)\) - 1\.0/, 'grass bends, it does not stretch');
     f.dispose();
 });

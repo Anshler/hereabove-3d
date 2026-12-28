@@ -398,5 +398,10 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   - *Left:* names of stars over a lit street at night (layers can hide them) · larger type for a projector · the browser's own date box · the clock of a bare coordinate is a guess by longitude.
 - 2026-12-29: buildings that hung in the sky. Owner, in Shinjuku: "i'm seeing floating buildings". The map had the top of the NS Building as a part of its own and the tower itself only as an
   outline marked not to be drawn; sixteen city centres had some 1,600 such parts. What is raised is asked now what holds it (`geo/parts.js`): outlines come back, towers reach the ground, and
-  what really hangs (Marina Bay Sands, the Umeda Sky Building, the CCTV Headquarters, Address Sky View, the Berlin television tower) stays and is closed from below. Costs up to 80 ms of the
-  building of a place, in the worker, where there are many parts. Open: a part without anything near it and no outline is a guess (its walls go down); landmarks are still dressed as offices.
+  what really hangs (Marina Bay Sands, the Umeda Sky Building, the CCTV Headquarters, Address Sky View, the Berlin television tower) stays and is closed from below. A review on real tiles found where the first rule did harm (Euromast,
+  the Space Needle's ring, the London Eye, the arch in Pyongyang), all repaired: shafts that go on through their pods, pillars, wheels, parts that only hold each other, one answer
+  from wherever one looks. Costs up to 0.1 s of the building of a place, in the worker, where there are many parts. Open: a part without anything near it and no outline is a guess
+  (its walls go down); landmarks are still dressed as offices.
+- 2026-12-29: a wind one can see. Owner: "can we make the tree swing harder? the music make the wind sound very strong, and the scene, almost static, doesn't convey that". Below 1.5 m/s nothing had moved at
+  all, and half of all hours have less than 2.3. Trees sway from 0.4 m/s on, several times as far, branch against branch; the gusts one hears are the gusts one sees (`core/gusts.js`), they
+  come from upwind and run through trees and grass, and before something far off is heard the trees stand still too. The nearest shadows move with the leaves. Open: wires, washing and awnings hang still.

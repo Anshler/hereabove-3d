@@ -22,14 +22,21 @@ const OPEN = `#if SHADOW_STEPS <= 16
 /** One wind for trunks, branches, leaves and grass: gusts travel over the land, and a strong one lays everything over and holds it there. */
 const WIND_CHUNK = /* glsl */`
 uniform vec4 uWind;        // the way it blows (xy), how far it moves a loose tip (m), its clock (s)
+uniform vec3 uGustAt, uGustV;      // the last gusts (core/gusts.js): how far each has come, in its own rise; how hard it is
 #ifdef CAST
 uniform vec2 uWalk;
 #endif
+// How hard it blows at p on top of the steady wind: a gust is where the wind comes from first, and runs over the land at some 9 m/s.
+float blown(vec2 p) {
+    vec3 a = uGustAt - dot(p, uWind.xy) * 0.048;
+    return dot(smoothstep(0.0, 1.0, a) * exp(-0.75 * max(a - 1.0, 0.0)), uGustV);
+}
 vec3 gust(vec2 p) {
+    float B = blown(p);
     p += uWalk;
     float t = uWind.w, g = 0.55 + 0.45 * sin(t * 0.9 - dot(p, uWind.xy) * 0.10 + 1.7 * sin(t * 0.23 + p.x * 0.021));
-    vec2 v = uWind.xy * g * (0.75 + 0.30 * sin(t * 2.1 + p.x * 0.35 + p.y * 0.28)) + vec2(-uWind.y, uWind.x) * 0.20 * sin(t * 3.7 + p.y * 0.8 - p.x * 0.5);
-    v += uWind.xy * uWind.z * 0.40;
+    vec2 v = uWind.xy * g * (0.75 + 0.42 * sin(t * 2.1 + p.x * 0.45 + p.y * 0.36)) * (0.7 + 0.6 * B) + vec2(-uWind.y, uWind.x) * 0.32 * sin(t * 3.3 + p.y * 0.8 - p.x * 0.5) * (0.7 + 0.9 * B);      // (branch against branch)
+    v += uWind.xy * (min(uWind.z, 1.2) * 0.40 + 0.9 * B / (1.0 + 0.6 * uWind.z));
     return vec3(v, -0.12 * length(v)) * uWind.z;
 }
 `;
@@ -82,8 +89,9 @@ void main() {
     B.z = mod(B.z, 2.0);
     vec3 to = normalize(uEye.xyz - aPos), Y = normalize(aAxis.xyz), X, Z;
     bool row = kind == 2.0 && B.x > 2.0;                     // a row of far trees: its fourth number is the slope it stands on
-    float roll = (row ? 0.0 : aAxis.w * 3.14159265) + (kind < 0.5 ? 0.22 * sin(uWind.w * 5.3 + rnd * 50.0) * min(uWind.z * 1.6, 1.0) + 0.3 * sin(uWind.w * 13.0 + rnd * 90.0) * smoothstep(0.4, 1.3, uWind.z) : 0.0);
-    if (kind < 1.5) Y = normalize(Y + vec3(uWind.xy, 0.0) * 0.45 * smoothstep(0.3, 1.5, uWind.z));     // (leaves stream out)
+    float airy = blown(aPos.xy);
+    float roll = (row ? 0.0 : aAxis.w * 3.14159265) + (kind < 0.5 ? (0.26 * min(uWind.z * 1.6, 1.0) + 0.16 * airy) * sin(uWind.w * 5.3 + rnd * 50.0) + 0.3 * sin(uWind.w * 13.0 + rnd * 90.0) * smoothstep(0.4, 1.3, uWind.z * (0.8 + 0.7 * airy)) : 0.0);
+    if (kind < 1.5) Y = normalize(Y + vec3(uWind.xy, 0.0) * 0.45 * smoothstep(0.3, 1.5, uWind.z * (0.7 + 0.8 * airy)));     // (leaves stream out)
     // A whole tree seen from above leans back a little: its card has no other side to show.
     if (kind == 2.0) Y = normalize(Y - vec3(normalize(to.xy + 1e-4), 0.0) * max(to.z, 0.0) * 0.75);
     X = normalize((B.z > 0.5 ? cross(Y, vec3(0.0, 0.0, 1.0)) : cross(to, Y)) + vec3(1e-4, 1e-4, 0.0));
@@ -91,7 +99,7 @@ void main() {
     if (B.z < 0.5 && dot(Z, to) < 0.0) Z = -Z;
     X = X * cos(roll) + Z * sin(roll);
     vec2 c = position.xy;                                    // across -0.5 to 0.5, up 0 to 1
-    vec3 g = gust(aPos.xy) * (kind > 2.5 ? c.y * c.y * size * 2.0 * aCrown.w : kind > 1.5 ? c.y * c.y * 0.35 : aCrown.w);
+    vec3 g = gust(aPos.xy) * (kind > 2.5 ? c.y * c.y * size * 2.0 * aCrown.w : kind > 1.5 ? c.y * c.y * 0.8 : aCrown.w);
     // Grass bends, it does not stretch.
     if (kind > 2.5 && size > 0.0) { vec2 h = g.xy / (size + length(g.xy)); g = vec3(h, sqrt(max(1.0 - dot(h, h), 0.0)) - 1.0) * c.y * size; }
     vP = aPos + X * (c.x * size * B.x) + Y * ((c.y - B.y - (kind < 0.5 ? 0.36 * bare : 0.0)) * size) + g;     // (bare twigs reach back to their branch)

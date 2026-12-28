@@ -3,7 +3,7 @@
  *
  * The shadows stay valid until the light has moved or the viewer has gone some way off: they are drawn into
  * one depth atlas of four nested squares about him (a hand's breadth fine underfoot, metres fine far
- * out) and redrawn only then. A frame just reads them. Beside the depth the atlas keeps how high the caster
+ * out) and redrawn only then, but for the nearest ones while the wind moves the trees (`sway`). A frame just reads them. Beside the depth the atlas keeps how high the caster
  * stands toward the light, so a shadow is sharp at the wall's foot and softens with the caster's distance.
  * Mountains are not in it: the hill map (geo/scenery.js hillMap) knows them.
  *
@@ -22,6 +22,9 @@ const SIZE = { low: 1024, medium: 2048, high: 3072, max: 4096 };
 export const SUN_TAPS = { low: 1, medium: 6, high: 10, max: 18 };
 /** The light may move this far (degrees) before they are drawn again; farther while time runs fast. */
 const MOVED = 0.07, MOVED_FAST = { low: 1.2, medium: 0.8, high: 0.3, max: 0.15 };
+
+/** While leaves move: every how many frames the two nearest squares are drawn again (0: never), by tier. One costs 2 to 3 ms of an integrated GPU at medium. */
+const SWAY = { low: [0, 0], medium: [3, 0], high: [2, 4], max: [1, 2] };
 
 const UP = new THREE.Vector3(0, 0, 1);
 
@@ -59,6 +62,7 @@ export function createSunShadow(rc, uniforms) {
         uCastE: { value: new THREE.Vector4(...REACH) }, uCastPx: { value: 512 }, uSunSoft: { value: 0.008 },
     });
     const materials = new Map();
+    let swayed = 0;
     function bind() {
         const { X, Y, S, O, target } = now, u = uniforms;
         u.uCastX.value = X; u.uCastY.value = Y; u.uCastS.value = S; u.uCastO.value = O;
@@ -172,6 +176,16 @@ export function createSunShadow(rc, uniforms) {
             face(dir);
             draw(0, 4);
             now.stale = now.bare = false;
+            return true;
+        },
+        /** The trees are moving in the wind, and what they throw on the ground near by moves with them. Once a frame. @returns {boolean} whether something was drawn */
+        sway() {
+            const [near, next] = SWAY[tier];
+            swayed = (swayed + 1) % 60;
+            if (now.stale || now.bare || !now.casters.length || now.S.z < 0.02) return false;
+            if (near && swayed % near === 0) draw(0, 1);
+            else if (next && swayed % next === 1) draw(1, 2);
+            else return false;
             return true;
         },
         /** One square (0 to 3) of a place that is not shown yet, one a frame: after the last it needs no other for a while. */

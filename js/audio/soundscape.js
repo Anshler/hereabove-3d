@@ -22,6 +22,7 @@
  */
 import { MOODS, compose, moodFor } from './music.js';
 import { nextAfar, play } from './afar.js';
+import { createGusts, gustiness } from '../core/gusts.js';
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -41,7 +42,7 @@ export function mixFor(s = {}) {
     return {
         // (A calm is nearly silent: only so can one hear how empty it is.)
         wind: clamp(0.035 + 0.030 * wind + 0.0034 * wind * wind + 0.22 * high),
-        gust: clamp(0.05 + 0.03 * wind + 0.0035 * wind * wind),
+        gust: gustiness(wind),
         leaves: clamp(0.15 + green) * lush * smooth(0.4, 6, wind) * low * (1 - 0.8 * snow),
         scuttle: clamp(0.35 + 0.65 * green) * (0.25 + 0.75 * fallen) * smooth(1.8, 7, wind) * dry * low * (1 - snow),
         rain: rain > 0.02 ? clamp(0.16 + 0.34 * Math.sqrt(rain / 4)) : 0,
@@ -76,10 +77,13 @@ export const STEP_AIR = Object.freeze({ charge: [0.12, 480, 0.8], go: [0.30, 780
 /** The steps of the key on which one arrives, one after the other, and the key while no music plays. */
 const STEP_NOTES = [2, 0, 3, 4], STEP_KEY = { key: 50, scale: [0, 2, 7, 9, 11] };
 
-/** @param {{Ctx?:any, random?:() => number}} [deps] for tests */
-export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.webkitAudioContext, random = Math.random } = {}) {
+/** @param {{Ctx?:any, random?:() => number, gusts?:any, clock?:() => number}} [deps] gusts, clock: the wind the eye sees too (core/gusts.js), and the time it goes by (s); without them one of its own */
+export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.webkitAudioContext, random = Math.random, gusts = createGusts({ random }), clock: time = null } = {}) {
+    const clock = time ?? (() => ctx?.currentTime ?? 0);
+    /** The last gust that was heard. */
+    let felt = 0;
     let ctx = null, out = null, wet = null, voices = null, scene = {}, mix = mixFor(), on = false, music = true, volume = 0.7, timer = 0, built = null, asked = 0;
-    const due = { drop: 0, chime: 0, wave: 0, scuttle: 0, gust: 0 };
+    const due = { drop: 0, chime: 0, wave: 0, scuttle: 0 };
     /** The piece that plays or played last, when it began, how many of its notes are out, when the next begins; what comes from afar, and when. */
     let piece = null, began = 0, out1 = 0, nextPiece = 0, afar = null, afarAt = 0, afarFrom = 0, afarEnd = 0, tape = null, wish = '';
 
@@ -326,7 +330,7 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
         const g = voices.air.gain;
         g.setTargetAtTime(0.22, t, 0.9);
         g.setTargetAtTime(1, t + s, 1.8);
-        due.gust = Math.max(due.gust, t + s + 5);
+        gusts.hold(t + clock() - ctx.currentTime, s);
     }
     /** Is there a tune in the air at t, or about to be: a piece, or something far off? (Nothing else that has a pitch sounds with it.) */
     const tuneAt = (t) => t < afarEnd || (!!afar && t > afarAt - 1) || (music && ((!!piece && t > began - 1 && t < began + piece.length) || (nextPiece > 0 && t > nextPiece - 3)));
@@ -372,12 +376,17 @@ export function createSoundscape({ Ctx = globalThis.AudioContext ?? globalThis.w
             tone(pan(random() * 1.6 - 0.8, voices.drops), t, f, 0.05 + random() * 0.09, (0.2 + 0.8 * random()) * k, { bend: [[0.03, f * 1.5]], attack: 0.002 });
         }, (k) => 0.02 + random() * 0.24 / k);
         // A gust: all that the air moves swells with it, and lets go more slowly than it came.
-        each('gust', mix.gust, (t, k) => {
-            const g = voices.air.gain, up = 1.4 + 1.8 * random(), v = 1.25 + 1.5 * k * (0.4 + 0.6 * random()) * (1 - 0.65 * mix.wind);      // (a gale has no room left above it)
+        // (The same that the trees feel: core/gusts.js.)
+        const wall = clock(), ms = num(scene.windMs, 2);
+        gusts.plan(wall + 0.7, ms);
+        for (const { id, at, up, v: hard } of gusts.after(felt, wall + 0.7)) {
+            felt = id;
+            if (at < wall - 1) continue;
+            const t = Math.max(now, now + at - wall), k = mix.gust, g = voices.air.gain, v = 1.25 + 1.5 * k * hard * (1 - 0.65 * mix.wind);      // (a gale has no room left above it)
             g.setTargetAtTime(v, t, up / 2); g.setTargetAtTime(0.75 + 0.35 * random(), t + up + 0.8, 1.6 + 1.6 * random());
             // One in three goes through the leaves, a breath after one has heard it come.
             if (random() < 0.35) { const c = voices.crowns.gain; c.setTargetAtTime(0.5 + 0.5 * random(), t + 0.7, up * 0.6); c.setTargetAtTime(0, t + 0.7 + 1.6 * up, 1.1 + random()); }
-        }, (k) => (7 + random() * 20) / (0.55 + k));
+        }
         // Seldom, a dry leaf runs a little way over the stones, and lies still.
         each('scuttle', mix.scuttle, (t, k) => {
             const n = 5 + Math.floor(random() * 11), from = random() * 1.4 - 0.7, way = (random() - 0.5) * 0.9, far = 0.25 + 0.75 * random() ** 2;

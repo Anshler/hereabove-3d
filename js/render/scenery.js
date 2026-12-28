@@ -1289,7 +1289,10 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         if (place.close[0]) place.close[0].userData.depth.visible = opaque;
         // (Not while a place is changing over: the old one's casters are half gone, its shadows stay till the new ones come.)
         // (Nor while a bolt burns, whose own they are: between its strokes nothing is drawn that has the Sun's.)
-        if (!jobs.length && !rc.rain?.flash?.throws) shadows.update(own.uKeyDir.value, Math.abs(fi.simRate ?? 1) > 120, own.uKeyCol.value.x + own.uKeyHigh.value.x > 1e-4);
+        if (!jobs.length && !rc.rain?.flash?.throws) {
+            const lit = own.uKeyCol.value.x + own.uKeyHigh.value.x > 1e-4;
+            if (!shadows.update(own.uKeyDir.value, Math.abs(fi.simRate ?? 1) > 120, lit) && lit && parts.some((p) => p.animating)) shadows.sway();
+        }
         if (light.update()) rc.invalidate();
         cull(cam, axes.east, axes.north, axes.up);
         setStreaks(cam, axes.east, axes.north, axes.up);

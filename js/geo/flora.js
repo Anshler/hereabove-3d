@@ -181,7 +181,7 @@ class Deck {
 }
 
 /** How freely a plant's part sways, from its place (m from the foot): wood and leaves alike, so they stay together. */
-const flexOf = (dx, dy, z) => min(1, 0.012 * max(z, 0) ** 1.5 + 0.035 * hypot(dx, dy));
+const flexOf = (dx, dy, z) => min(1, 0.018 * max(z, 0) ** 1.5 + 0.05 * hypot(dx, dy));
 
 /** One indexed mesh of trunks and branches: `normal` (w: plant), `bark` (sway, seed, round the stem, girth). */
 class Wood {

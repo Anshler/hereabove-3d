@@ -11,6 +11,7 @@ import { CELLS, GROWTH, PLANT_IDS, VIEWS, climateOf, seasonOf } from '../geo/flo
 import { atlasSteps } from './flora-atlas.js';
 import { CROP, cropsOf } from '../geo/land.js';
 import { seenFrom } from './town.js';
+import { GUSTS, blown } from '../core/gusts.js';
 import { CARD_VERT, CARD_FRAG, CARD_CAST_FRAG, WOOD_VERT, WOOD_FRAG, DRIFT_VERT, DRIFT_FRAG } from './shaders/flora.glsl.js';
 
 /** Pixels per atlas unit (8 × 4 of them), and things in the air at most, per tier. */
@@ -18,6 +19,11 @@ const UNIT = { low: 128, medium: 128, high: 256, max: 256 }, DRIFT = { low: 160,
 const DEG = 180 / Math.PI;
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const num = (x, d = 0) => (Number.isFinite(x) ? x : d);
+/** With less wind (m/s) nothing here is worth a frame of its own. (Low: what one hears one wants to see, and most days have but a metre or two.) */
+const CALM_MS = 0.4;
+/** How far a wind of `ms` moves the loosest twig (m), before gusts, which double it: more than nature's. Half of all hours have less than
+ * 2.3 m/s, and one hears that wind as if one stood under the tree: it has to be seen from across the street. */
+export const swayOf = (ms) => 2.2 * (1 - Math.exp(-(0.30 + 0.32 * ms + 0.01 * ms * ms) / 2.2)) * smooth(0, 1, ms);
 
 /**
  * The plants' colours (sRGB): in the shade and in the light in summer, bark, gloss; for those that turn, the same
@@ -48,7 +54,7 @@ const GROWN = { rice: CROP.rice, rice2: CROP.rice2, wheat: CROP.wheat, maize: CR
 export function createFlora(kit) {
     const { rc, reducedMotion } = kit, V4 = (...v) => new THREE.Vector4(...v), colours = () => ({ value: PLANT_IDS.map(() => new THREE.Color()) }), seasoned = () => ({ value: PLANT_IDS.map(() => V4()) });
     const own = {
-        uAtlas: { value: null }, uCut: { value: 0.5 }, uBloom: { value: 0 }, uWind: { value: V4(1, 0, 0, 0) }, uLawnM: { value: 1 },
+        uAtlas: { value: null }, uCut: { value: 0.5 }, uBloom: { value: 0 }, uWind: { value: V4(1, 0, 0, 0) }, uGustAt: { value: new THREE.Vector3(-9, -9, -9) }, uGustV: { value: new THREE.Vector3() }, uLawnM: { value: 1 },
         uCell: { value: CELLS.map((c) => V4(c.x / 8, c.y / 4, c.w / 8, c.h / 4)) }, uCellB: { value: CELLS.map((c) => V4(c.aspect, c.at, c.set + 2 * (1 + bareOf(c.name)), kindOf(c.name))) },
         uSeason: seasoned(), uPlant: seasoned(), uDark: colours(), uLight: colours(), uTurnD: colours(), uTurnL: colours(), uBarkC: colours(),      // (uDark … uTurnL reach the shader in uPlant)
         uShare: { value: V4() }, uAir: { value: new THREE.Vector3() }, uDriftC: { value: [new THREE.Color('#e6bccb'), new THREE.Color('#c67f28')] },
@@ -236,8 +242,13 @@ export function createFlora(kit) {
         // The wind's clock runs only while frames are drawn, so nothing jumps when they start again. (Not fi.dtMs: see drift() in scenery.js.)
         const now = num(fi.timeS), dt = Math.min(Math.max(now - lastS, 0), 0.1), a = num(weather?.windDeg, 240) * Math.PI / 180, p = own.uAir.value;
         lastS = now;
-        wind.set(-Math.sin(a), -Math.cos(a), Math.min(1.9, 0.03 * ms + 0.0032 * ms * ms), (wind.w + dt * (0.75 + 0.05 * ms)) % 7200);
-        p.set(p.x + wind.x * ms * 0.35 * dt, p.y + wind.y * ms * 0.35 * dt, (p.z + dt) % 7200);
+        wind.set(-Math.sin(a), -Math.cos(a), swayOf(ms) * GUSTS.breath(now), (wind.w + dt * (0.75 + 0.05 * ms)) % 7200);
+        // (The gusts one hears. In a calm nothing is drawn for them, so none is shown: what stands still would jump.)
+        GUSTS.plan(now + 6, ms);
+        GUSTS.read(now, own.uGustAt.value, own.uGustV.value);
+        if (ms <= CALM_MS) own.uGustV.value.set(0, 0, 0);
+        const hard = ms * 0.35 * (1 + 0.8 * blown(own.uGustAt.value, own.uGustV.value)) * dt;
+        p.set(p.x + wind.x * hard, p.y + wind.y * hard, (p.z + dt) % 7200);
         const key = U.uKeyCol.value;
         stir(ms, num(U.uSunAltDeg.value, 90), smooth(0.4, 1.4, Math.max(key.x, key.y)) * smooth(0.30, 0.70, look.dot(U.uSunDir.value)));
         drift.visible = stirring;
@@ -251,7 +262,7 @@ export function createFlora(kit) {
         setWeather(sample) { weather = sample; },
         setQuality(name) { tier = name; edges(); if (site) draw(); },
         /** True while something here is worth a frame of its own: a wind one can see in plants close by, or things in the air. */
-        get animating() { return !reducedMotion && !!site && !!own.uAtlas.value && ((num(weather?.windMs, 2) > 1.5 && site.life.green > 0.02) || stirring); },
+        get animating() { return !reducedMotion && !!site && !!own.uAtlas.value && ((num(weather?.windMs, 2) > CALM_MS && site.life.green > 0.02) || stirring); },
         get counts() { return site?.counts ?? null; },
         dispose() {
             gone = true;

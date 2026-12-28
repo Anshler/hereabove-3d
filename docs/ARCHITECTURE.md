@@ -79,6 +79,7 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/app/wake-lock.js` | `createWakeLock({nav, doc, win})`: the one screen wake lock, held while any named reason holds it (`'red'` night vision, `'sky'` the sky view on a touch-first device, `'aim'` 'Point at the sky') and the page is visible; asked again when the page shows, quiet on a refusal, let go after 20 min without a tap or key. `R.wake` in `main.js`. |
 | | `js/app/extras-setup.js` | `registerExtras(extras, {fetchJson, onDso})`: registers the guest-star and comet providers at boot, the spacecraft once `data/craft.json` arrives and the deep-sky objects once `data/dso.json` does; `registerStars(extras, {getCatalog, fetchJson})`: the catalogue-star provider once `sky.json` is decoded, following the selection and fetching `data/starinfo.json` on the first star (§4, Extra objects). |
 | Core | `js/core/store.js` | Immutable slices, selector subscriptions, `DEFAULT_STATE`. |
+| | `js/core/gusts.js` | One wind for the eye and the ear: `GUSTS`, the page's gusts in real time, which `audio/soundscape.js` makes heard and `render/flora.js` runs through the trees (`uGustAt`, `uGustV`), and the breath it holds before something far off is heard. |
 | | `js/core/bus.js` | Fixed event types: `readout`, `toast`, `announce`, `almanac`, `events`, `intro` (`'start'`, `'launch'`, `'done'`), `scenery` (the ground's real surroundings: `{state, maxEyeM}`), `eye` (the lift while it moves), `weather` (the sky view's weather sample, or null), `flash` (lightning has just struck: `{km, bolt, seed, …}`, for its thunder). |
 | | `js/core/clock.js` | Simulated time: Live mode, the signed rate ladder, steps, log-time tweens, range loops, clamping to 1000–3000. |
 | | `js/core/url-state.js` | `parseHash`, `serializeHash` and `bindUrl`, which keeps the URL hash in sync (throttled `replaceState`; held while `suspended()`, i.e. during a tour). |
@@ -1516,7 +1517,9 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
   Sun's disc) and `uHalo`. Snowflakes and ice crystals are the instanced quads of `weather.fall`, at their true depth.
   Spindrift and crystals ask for frames through `ground.alive`, falling snow through `falling`.
 - *Living motion.* While leaves or water near the viewer move in the wind (`ground.alive`), the loop draws at the same
-  pace and blends each frame into the last few (`SS_ALIVE_WEIGHT`), which also calms edges and grain. A machine that cannot
+  pace and blends each frame into the last few (`SS_ALIVE_WEIGHT`), which also calms edges and grain. Plants move from 0.4 m/s on (`swayOf`): half of all hours have
+  less than 2.3 m/s, one hears that wind, and what one hears should be seen. The gusts are those of the sound. The nearest shadows are drawn again every few frames for it
+  (`sunshadow.sway`; not on the low tier). A machine that cannot
   keep up (40 late frames, each wanted since the tick before: a rest between two looks is none) lets the world stand still until the tier changes; `display.lively` false and reduced
   motion switch it off. What nobody can see must ask for nothing: stars under a closed deck (`weather.shut`) do not twinkle, and an aurora is
   `alive` only while a curtain of it stands in the picture and above the skyline (`curtainsAt`), else for one frame in four seconds, to look again.
