@@ -218,10 +218,10 @@ export function buildEdges(m, sunk, ground, { map, soil, zebras = [], fill, w = 
         }
         const tone = 0.93 + 0.14 * hash(Math.floor(Math.min(a.u, b.u) + 0.01), Math.round(w.X(x) / 8) + Math.round(w.Y(y) / 8), 71), low = (a.low + b.low) / 2;
         const painted = K.paint && low < 0.5 && hash(Math.round(w.X(x) / 60), Math.round(w.Y(y) / 60), 72) < 0.4 && Math.floor(Math.min(a.u, b.u) + 0.01) % 2 === 0, c = shade(painted ? K.paint : K.c, 0.84 * tone);      // (street stone is never clean)
-        const out = (p) => 0.05 + 0.5 * p.low, u0 = (a.u % 300) * 0.6, u1 = u0 + (b.u - a.u) * 0.6;
+        const out = (p) => 0.05 + 0.5 * p.low, u0 = a.u % 300, u1 = u0 + b.u - a.u;
         // The stone's top, a bevel, its face. (Dirt gathers along its foot.)
-        m.as(shade(c, 1.06), MAT.plain, 1).stone(P(a, 0.03, 0.012), P(b, 0.03, 0.012), P(b, -g, 0.008), P(a, -g, 0.008), u0, u1, 0.08, 0.08 + g);
-        m.as(shade(c, 0.98), MAT.plain, 1).stone(P(a, out(a), -a.h - 0.004), P(b, out(b), -b.h - 0.004), P(b, 0.03, 0.012), P(a, 0.03, 0.012), u0, u1, 0.1, 0.3, shade(c, 0.70 + 0.2 * low));
+        m.as(shade(c, 1.06), MAT.plain, 3).stone(P(a, 0.03, 0.012), P(b, 0.03, 0.012), P(b, -g, 0.008), P(a, -g, 0.008), u0, u1, 0.08, 0.08 + g);
+        m.as(shade(c, 0.98), MAT.plain, 3).stone(P(a, out(a), -a.h - 0.004), P(b, out(b), -b.h - 0.004), P(b, 0.03, 0.012), P(a, 0.03, 0.012), u0, u1, 0.1, 0.3, shade(c, 0.70 + 0.2 * low));
     });
     if (deep) quays(m, sunk, ground, { map, soil, fill, w, P, shade, lot });
     m.quiet = false;
@@ -234,15 +234,17 @@ function quays(m, sunk, ground, { map, soil, fill, w, P, shade, lot }) {
     const B = 2 * QUAY_M + 8, deck = new Uint8Array(B * B);
     for (const q of map.roads) if (q.bridge) fill(q.line ? [grownBand(q.line, q.half + 1)] : q.rings, B, 1, (i) => { deck[i] = 1; });
     const bridge = (x, y) => { const i = Math.floor(x + B / 2), j = Math.floor(y + B / 2); return i >= 0 && j >= 0 && i < B && j < B && deck[j * B + i] === 1; };
-    const GRASS = [92, 104, 62], EARTH = [98, 84, 64], MUD = [54, 48, 38];
+    const GRASS = [106, 122, 78], EARTH = [92, 86, 62], MUD = [56, 51, 42];
+    /** (A harbour's own ground has few houses: those behind it count.) */
+    const built = (x, y) => soil.town(x, y) > 0.3 || [[45, 0], [-45, 0], [0, 45], [0, -45]].some(([u, v]) => soil.town(x + u, y + v) > 0.42);
     /** What the shore is made of at p: 0 a bank … 1 a wall; 2 a bridge. */
-    const kind = (p) => { const x = p.x - p.nx * 1.4, y = p.y - p.ny * 1.4; return bridge(x, y) ? 2 : read(1, x, y) > 0.5 || read(1, x - p.nx * 2, y - p.ny * 2) > 0.6 ? 0 : soil.town(x, y) > 0.3 || read(0, x, y) > 0.5 ? 1 : 0; };
+    const kind = (p) => { const x = p.x - p.nx * 1.4, y = p.y - p.ny * 1.4; return bridge(x, y) ? 2 : read(1, x, y) > 0.5 && read(1, x - p.nx * 2, y - p.ny * 2) > 0.5 ? 0 : built(x, y) || read(0, x, y) > 0.5 ? 1 : 0; };
     for (const line of sunk.shores) {
         // (Its own stretch of one kind: single stones of another would look like teeth.)
         const run = [];
         along(line, w, (r) => (r < 60 ? 2 : r < 120 ? 4 : 8), (a, b, ux, uy) => { run.push([a, b, ux, uy, kind({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, nx: -uy, ny: ux })]); });
         const K = run.map((q) => q[4]), n = K.length;
-        for (let i = 0; i < n; i++) if (K[i] < 2) { let s = 0, k = 0; for (let j = Math.max(0, i - 3); j <= Math.min(n - 1, i + 3); j++) if (K[j] < 2) { s += K[j]; k++; } run[i][4] = s * 2 > k ? 1 : 0; }
+        for (let i = 0; i < n; i++) if (K[i] < 2) { let s = 0, k = 0; for (let j = Math.max(0, i - 5); j <= Math.min(n - 1, i + 5); j++) if (K[j] < 2) { s += K[j]; k++; } run[i][4] = s * 2 > k ? 1 : 0; }
         run.forEach(([a, b, ux, uy, k], i) => {
             for (const p of [a, b]) { p.z = ground(p.x, p.y); p.d = deep(p.x, p.y); }
             const D = Math.max(a.d, b.d), r = Math.min(a.r, b.r), u0 = a.u % 300, u1 = u0 + b.u - a.u;
@@ -251,15 +253,15 @@ function quays(m, sunk, ground, { map, soil, fill, w, P, shade, lot }) {
             if (k === 0) {
                 // A bank: grass over its edge, earth, mud at the water.
                 const wide = (p) => 0.25 + p.d * (0.9 + 0.5 * lot(p, 73)), t = 0.88 + 0.24 * lot(a, 74), T = 0.88 + 0.24 * lot(b, 74), t0 = (t + T) / 2;
-                m.as(shade(GRASS, t0)).stone(P(a, 0.35 * wide(a), -0.35 * a.d), P(b, 0.35 * wide(b), -0.35 * b.d), P(b, -0.35, 0.02), P(a, -0.35, 0.02), u0, u1, 0.6, 1.2, shade(EARTH, t0));
-                m.as(shade(EARTH, t0)).stone(P(a, wide(a), -a.d - 0.12), P(b, wide(b), -b.d - 0.12), P(b, 0.35 * wide(b), -0.35 * b.d), P(a, 0.35 * wide(a), -0.35 * a.d), u0, u1, 0, 0.6, MUD);
+                const rows = [[-0.35, -0.02], [0.16, 0.12], [0.55, 0.62], [1, 1.12]], at = (p, [o, z]) => P(p, o < 0 ? o : o * wide(p), z < 0 ? 0.02 : -z * p.d - 0.02), tint = [GRASS, GRASS, EARTH, MUD].map((c) => shade(c, t0));
+                for (let q = 1; q < 4; q++) m.as(tint[q - 1], MAT.plain, 4).stone(at(a, rows[q]), at(b, rows[q]), at(b, rows[q - 1]), at(a, rows[q - 1]), u0, u1, 1.8 - 0.5 * q, 2.3 - 0.5 * q, tint[q]);
                 return;
             }
             const under = k === 2, top = 0.05, lip = under ? 0.10 : 0.07, back = under ? 0.25 : 0.42, thick = Math.min(under ? 0.45 : 0.22, 0.4 * D);
             // The coping, or a deck's edge.
-            m.as(Q.top, MAT.plain, 1).stone(P(a, lip, top), P(b, lip, top), P(b, -back, top), P(a, -back, top), u0 * 0.5, u1 * 0.5, 0.05, 0.55);
-            m.as(shade(Q.top, 0.97), MAT.plain).stone(P(a, lip, -thick), P(b, lip, -thick), P(b, lip, top), P(a, lip, top), u0, u1, 0, thick + top);
-            if (r < 90) m.as(shade(Q.top, 0.9), MAT.plain).stone(P(b, -back, -0.02), P(a, -back, -0.02), P(a, -back, top), P(b, -back, top), u0, u1, 0, 0.1);
+            m.as(shade(Q.top, 0.8 + 0.12 * lot(a, 76)), MAT.plain, 3).stone(P(a, lip, top), P(b, lip, top), P(b, -back, top), P(a, -back, top), u0, u1, 0.05, 0.55);
+            m.as(shade(Q.top, 0.84), MAT.plain, 3).stone(P(a, lip, -thick), P(b, lip, -thick), P(b, lip, top), P(a, lip, top), u0, u1, 0, thick + top);
+            if (r < 90) m.as(shade(Q.top, 0.8), MAT.plain).stone(P(b, -back, -0.02), P(a, -back, -0.02), P(a, -back, top), P(b, -back, top), u0, u1, 0, 0.1);
             if (under) {                                                 // the dark under it, and a pier now and then
                 m.as([20, 22, 24]).stone(P(a, 0, -a.d - 0.3), P(b, 0, -b.d - 0.3), P(b, 0, -thick), P(a, 0, -thick), u0, u1, 0, 1, [10, 12, 13]);
                 return;
@@ -268,7 +270,7 @@ function quays(m, sunk, ground, { map, soil, fill, w, P, shade, lot }) {
             const wet = Math.min(0.38, 0.5 * D), dark = shade(Q.c, 0.50).map((v, q) => v * [0.86, 0.98, 0.76][q]);
             m.as(Q.c, MAT.skin, Q.skin).stone(P(a, 0.02, wet - a.d), P(b, 0.02, wet - b.d), P(b, 0.02, -thick), P(a, 0.02, -thick), u0, u1, wet - D, -thick, shade(Q.c, 0.74));
             m.as(shade(Q.c, 0.74), MAT.skin, Q.skin).stone(P(a, 0.03, -a.d - 0.4), P(b, 0.03, -b.d - 0.4), P(b, 0.02, wet - b.d), P(a, 0.02, wet - a.d), u0, u1, -D - 0.4, wet - D, dark);
-            if (r > 90 || D < 0.6 || i % 1) return;
+            if (r > 90 || D < 0.6 || read(2, a.x + a.nx * 9, a.y + a.ny * 9) < 0.5) return;      // (nobody moors in a brook)
             // A ladder, a ring, a bollard: each at its own spot of the map.
             const l = lot(a, 75), iron = [52, 50, 48], mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, nx: -uy, ny: ux, z: (a.z + b.z) / 2 };
             if (Math.hypot(b.x - a.x, b.y - a.y) < 0.9) return;
@@ -277,7 +279,7 @@ function quays(m, sunk, ground, { map, soil, fill, w, P, shade, lot }) {
                 for (const s of [-0.22, 0.22]) m.box(mid.x + ux * s - uy * 0.13, mid.y + uy * s + ux * 0.13, mid.z - D - 0.3, mid.z + 0.05, ux, uy, 0.022, 0.03);
                 for (let h = -D + 0.15; h < -0.05; h += 0.28) m.box(mid.x - uy * 0.13, mid.y + ux * 0.13, mid.z + h, mid.z + h + 0.03, ux, uy, 0.22, 0.02, true);
             } else if (l < 0.10) m.as(iron).box(mid.x - uy * 0.06, mid.y + ux * 0.06, mid.z - 0.5, mid.z - 0.34, ux, uy, 0.07, 0.035, true);
-            else if (l < 0.13 && D > 0.9) m.as(iron).drum(mid.x + uy * 0.2, mid.y - ux * 0.2, mid.z + top, mid.z + top + 0.34, 0.10, 0.04).drum(mid.x + uy * 0.2, mid.y - ux * 0.2, mid.z + top + 0.30, mid.z + top + 0.40, 0.15, 0.03);
+            else if (l < 0.13 && D > 0.9 && !/japan|korea/.test(sunk.st.name)) m.as(iron).drum(mid.x + uy * 0.2, mid.y - ux * 0.2, mid.z + top, mid.z + top + 0.34, 0.10, 0.04).drum(mid.x + uy * 0.2, mid.y - ux * 0.2, mid.z + top + 0.30, mid.z + top + 0.40, 0.15, 0.03);
         });
     }
 }

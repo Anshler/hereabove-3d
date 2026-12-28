@@ -143,6 +143,10 @@ ${VIEW_CHUNK}
         base *= patches;
         if (vMat.y == 1) base *= 1.0 - 0.28 * max(line(vUv.x, 0.6, 0.012, px), line(vUv.y, 0.6, 0.012, px)) * (1.0 - smoothstep(0.05, 0.2, px));
         if (vMat.y == 2) mir = 0.10;
+        // Cut stones in a row, a metre each: a thin joint, specks, the dirt of feet (geo/sunk.js).
+        if (vMat.y == 3) base *= (1.0 - 0.55 * line(vUv.x, 1.0, 0.004, px) * min(1.0, 0.014 / px)) * (0.80 + 0.26 * rough(vUv * vec2(3.1, 9.0)) + 0.14 * rough(vUv * 61.0));
+        // A bank: tufts, clods and stones.
+        if (vMat.y == 4) { float c = rough(vUv * 7.0), s = rough(vUv * 19.0 + 0.3); base *= 0.45 + 0.65 * c + 0.5 * s; base = mix(base, vec3(0.14, 0.13, 0.115) * (0.6 + 0.8 * s), 0.75 * smoothstep(0.62, 0.70, rough(vUv * 5.3 + 0.7)) * smoothstep(1.1, 0.5, vUv.y)); }
     }
     vec3 nb = normalize(n + T * tilt.x + B * tilt.y);
     if (uFrost.x > 0.0 && mat < 16 && mat != 8 && mat != 10) base = rimed(base, n, 1.2, vUv + par);
