@@ -54,7 +54,7 @@ The short version is the [README](../README.md). This is the long one.
   stands the rainbow. Under the aurora oval the northern or southern lights hang over the snow, the same curtains the globe shows
   at that moment. On an open coast the swell breaks and runs up the sand.
 - **Weather to taste.** If you would rather see your street in rain, fog, snow or a thunderstorm, choose it; it is
-  marked as imagined on the weather button, whose first choice brings the real weather back.
+  marked as imagined on the weather button beside the date, whose first choice brings the real weather back.
 - **The sound of the place.** Wind, rain as hard as it falls, thunder, waves, birds at dawn, crickets on warm nights
   and a few slow notes, all made in code. It starts with your first click in the sky view; the speaker button turns it off,
   and off it stays.

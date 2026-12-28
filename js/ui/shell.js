@@ -26,6 +26,7 @@ import { mountTopbar } from './topbar.js';
 import { mountTimebar } from './timebar.js';
 import { mountViewSwitch } from './view-switch.js';
 import { mountLift } from './lift.js';
+import { createWeatherButton } from './weather-button.js';
 import { mountSkyNow } from './sky-now.js';
 import { mountLocation } from './location.js';
 import { lazyPart, forget, restAfter, SAY_AFTER_MS } from './lazy.js';
@@ -124,6 +125,8 @@ export function mountShell(root, ctx) {
     const timebar = mountTimebar(timebarEl, ctx);
     children.push(timebar);
     children.push(mountViewSwitch(viewbarEl, ctx), mountLift(liftEl, ctx));
+    const weather = createWeatherButton(ctx);
+    children.push(weather);
     let gone = false;
     const hud = lazyPart(() => import('./eclipse-hud.js').then((m) => m.mountEclipseHud(hudEl, ctx)), { name: 'the Eclipse Companion' });
     const help = lazyPart(() => import('./help.js').then((m) => m.mountHelp(overlay, ctx)), { bus: ctx.bus, name: 'the help' });
@@ -459,6 +462,8 @@ export function mountShell(root, ctx) {
             sheet.remove();
             nav.remove();
         }
+        // The weather beside the date; a phone's bar is full: beside the height.
+        (mode === 'mobile' ? liftEl : timebar.slot).append(weather.el);
         ui.emit('layout', mode);
         requestAnimationFrame(() => {
             if (mode === 'mobile') { measureSheet(); setSnap(store.get().ui?.sheet || currentSnap, { animate: false, fromStore: true }); }

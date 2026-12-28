@@ -263,6 +263,8 @@ export function mountTimebar(root, ctx) {
         icon('live', { size: 18 }), h('span', { class: 'btn--now__long' }, t('Return to now')), h('span', { class: 'btn--now__short' }, t('Now')));
     const liveWrap = h('div', { class: 'tb-live' }, livePill, nowBtn);
     const rowMain = h('div', { class: 'tb-row tb-main' });
+    /** The weather's place (ui/weather-button.js; ui/shell.js puts it in). */
+    const slot = h('div', { class: 'tb-wx' });
 
     // ================================================================ scrubber
     const canvas = h('canvas', { class: 'tb-scrub__canvas', 'aria-hidden': 'true' });
@@ -358,9 +360,9 @@ export function mountTimebar(root, ctx) {
             rowMain.replaceChildren(btnPlay, dateBtn, badge, rateGroup, liveWrap);
             stepRow.replaceChildren(btnBack, btnFwd);
         } else {
-            // Three zones: transport · date and zone · speed and live.
+            // Three zones: transport · date and zone, and the weather · speed and live.
             rowMain.replaceChildren(h('div', { class: 'tb-zone tb-zone--left' }, btnBack, btnPlay, btnFwd),
-                h('div', { class: 'tb-zone tb-zone--center' }, dateBtn, badge), h('div', { class: 'tb-zone tb-zone--right' }, rateGroup, liveWrap));
+                h('div', { class: 'tb-zone tb-zone--center' }, h('div', { class: 'tb-when' }, dateBtn, badge), slot), h('div', { class: 'tb-zone tb-zone--right' }, rateGroup, liveWrap));
         }
         stepRow.hidden = layout !== 'mobile';
         geomDirty = true;
@@ -1231,6 +1233,7 @@ export function mountTimebar(root, ctx) {
     kick();
 
     return {
+        slot,
         update() { if (!raf) { syncControls(); kick(); } },
         destroy() {
             offs.forEach((off) => off());
