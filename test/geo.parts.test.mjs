@@ -70,3 +70,59 @@ test('a platform and what stands on it may begin at one height; and where nothin
     const plain = [part(slab(0, 0, 10, 10), 0, 9), part(slab(20, 0, 30, 10), 0, 5)];
     assert.equal(stand(plain), plain, 'the very same list');
 });
+
+test('famous shapes stay: a shaft that goes on through its pod, a ring about its deck, the legs of an arch, the capsules of a wheel', () => {
+    // Euromast, Seoul Tower: the shaft is higher than the head it carries.
+    const shaft = part(slab(-4, -4, 4, 4), 0, 109), pod = part(slab(-10, -10, 10, 10), 88, 93);
+    stand([shaft, pod]);
+    assert.deepEqual([pod.min, pod.under], [88, true]);
+    // The Space Needle's halo: what carries it stands in its yard.
+    const core = part(slab(-3, -3, 3, 3), 0, 153), deck = part(slab(-14, -14, 14, 14), 149, 153), halo = part(slab(-18, -18, 18, 18), 154, 155);
+    halo.rings.push(slab(-15, -15, 15, 15));
+    stand([core, deck, halo]);
+    assert.ok(halo.min > 150);
+    // The Arch of Triumph in Pyongyang: the layer over the passage is only an outline, and it does not swallow the legs.
+    const legs = [[-25, -20], [15, -20], [-25, 10], [15, 10]].map(([x, y]) => part(slab(x, y, x + 10, y + 10), 0, 45)), top = part(slab(-20, -15, 20, 15), 50, 60), layer = part(slab(-25, -20, 25, 20), 45, 50);
+    const out = stand([...legs, top], [layer]);
+    assert.ok(legs.every((l) => out.includes(l)) && out.includes(layer) && layer.min === 45 && top.min === 50);
+    // Temple Bar: a room on two slim legs is an arch, and its outline stays hidden.
+    const west = part(slab(-6, -2, -4, 6), 0, 7), east = part(slab(4, -2, 6, 6), 0, 7), room = part(slab(-4, -2, 4, 6), 6, 14), whole = part(slab(-6, -2, 6, 6), 0, 6);
+    assert.deepEqual(stand([west, east, room], [whole]), [west, east, room]);
+    assert.equal(room.min, 6);
+    // A capsule on the rim of a wheel, which begins higher than its foot.
+    const pier = part(slab(-2, -2, 2, 2), 0, 72), rim = part(slab(2, -1, 30, 1), 60, 64), capsule = part(slab(28, 1, 33, 6), 57, 62);
+    stand([pier, rim, capsule]);
+    assert.deepEqual([rim.min, capsule.min], [60, 57]);
+});
+
+test('parts that only hold each other come down together, a bridge in three pieces does not; and a returned outline is asked what holds it', () => {
+    const inner = part(slab(5, 5, 55, 55), 121, 130), outer = part(slab(0, 0, 60, 60), 121, 134);
+    stand([inner, outer]);
+    assert.deepEqual([inner.min, outer.min], [0, 0]);
+    const half = (x0, x1) => part(slab(x0, 0, x1, 60), 121, 134), [a, b] = [half(0, 30), half(30, 60)];
+    stand([a, b]);
+    assert.deepEqual([a.min, b.min], [0, 0], 'one hat, cut by the border of a tile');
+    const left = part(slab(-20, 0, 0, 20), 0, 40), right = part(slab(60, 0, 80, 20), 0, 40), span = [0, 20, 40].map((x) => part(slab(x, 8, x + 20, 12), 20, 24));
+    stand([left, right, ...span]);
+    assert.deepEqual(span.map((p) => p.min), [20, 20, 20]);
+    const block = part(slab(0, 0, 30, 25), 14, 40);
+    assert.deepEqual([stand([], [block]).length, block.min], [1, 0]);
+    // A slab high over a road with nothing at its sides is no passage.
+    const slabs = part(slab(0, 0, 80, 80), 28, 34);
+    stand([slabs], [], [street(40, -50, 40, 130)]);
+    assert.equal(slabs.min, 0);
+});
+
+test('the same from wherever one looks: moved and shuffled, every part comes out alike', () => {
+    let s = 77;
+    const r = () => (s = (s * 48271) % 2147483647) / 2147483647, list = [];
+    for (let k = 0; k < 160; k++) { const x = 400 * r(), y = 400 * r(), w = 8 + 40 * r(), d = 8 + 40 * r(), min = r() < 0.5 ? 0 : 5 + 60 * r(); list.push({ ring: slab(x, y, x + w, y + d), min, h: min + 4 + 60 * r() ** 2, seed: r() }); }
+    const look = (dx, dy, turn) => {
+        const made = list.map((q, i) => part(q.ring.map((v, j) => v + (j % 2 ? dy : dx)), q.min, q.h, { seed: q.seed, i }));
+        stand(turn ? made.slice().reverse() : made);
+        return made.map((p) => `${p.min.toFixed(3)} ${p.h.toFixed(3)} ${(p.ax - dx).toFixed(2)} ${(p.ay - dy).toFixed(2)} ${p.why ?? ''}`);
+    };
+    const here = look(0, 0, false);
+    assert.deepEqual(look(-61.3, 24.9, false), here);
+    assert.deepEqual(look(7.1, -43.7, true), here);
+});

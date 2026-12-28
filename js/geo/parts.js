@@ -4,7 +4,8 @@
  * their word, those hang in the sky: a hat without its tower, a tower without its ground floors. So what is up in the air is asked
  * what holds it, and gets what the map knows of the rest: the outline, or its own walls down to what lies below.
  *
- * What does hang stays where it is: a bridge between two houses, a passage over a street, a canopy on a wall.
+ * What does hang stays where it is: a bridge between two houses, a passage over a street, the head of a tower on its stem, the
+ * capsules of a big wheel, a canopy on a wall.
  *
  * Pure.
  * @module geo/parts
@@ -14,7 +15,7 @@
 const LOW = 0.6, REST = 1.6;
 const CELL = 48;
 
-/** @typedef {{rings:number[][], whole?:number[], h:number, min:number, ax:number, ay:number, why?:string, under?:boolean}} Part metres about the viewer */
+/** @typedef {{rings:number[][], whole?:number[], h:number, min:number, ax:number, ay:number, seed?:number, why?:string, under?:boolean}} Part metres about the viewer */
 
 const boxOf = (r) => {
     const b = [Infinity, Infinity, -Infinity, -Infinity];
@@ -50,86 +51,156 @@ function spots(p, n) {
     (p.spots ??= {})[n] = out;
     return out;
 }
-/** Does most of c stand within the plan of p? */
-const mostly = (c, p) => { const a = c.bounds, b = p.bounds; if (a[0] > b[2] || a[2] < b[0] || a[1] > b[3] || a[3] < b[1]) return false; const s = spots(c, 3); return s.filter(([x, y]) => within(p, x, y)).length > s.length / 2; };
 const areaOf = (r) => { let a = 0; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) a += r[j] * r[i + 1] - r[i] * r[j + 1]; return Math.abs(a / 2); };
+const apart = (a, b, m) => a[0] > b[2] + m || a[2] < b[0] - m || a[1] > b[3] + m || a[3] < b[1] - m;
+/** How much of c stands within the outline of p, 0…1 (`yards`: those count as outside). */
+const inside = (c, p, yards) => { if (apart(c.bounds, p.bounds, 0)) return 0; const s = spots(c, 3); return s.filter(([x, y]) => (yards ? within(p, x, y) : inRing(p.rings[0], x, y))).length / s.length; };
+/** Do the outlines of the two touch? */
+const touching = (c, b) => {
+    if (apart(c.bounds, b.bounds, 1)) return false;
+    const to = (r, o) => { for (let i = 0; i < r.length; i += 2) if (gap2(o, r[i], r[i + 1]) < 0.64) return true; return false; };
+    return to(c.rings[0], b.rings[0]) || to(b.rings[0], c.rings[0]);
+};
+/** So much of a plan is enough of a stem to stand on; less high up, where towers are slim. */
+const enough = (from) => (from > 40 ? 0.015 : 0.08);
+
+/** What b, which begins at `from`, stands on though it covers little of it: the shaft of a tower's head, columns, the core in the middle of a ring. */
+function stemsOf(b, list, from) {
+    const area = areaOf(b.rings[0]), out = [];
+    let sum = 0;
+    for (const c of list) {
+        if (c.h < from - REST) continue;
+        const share = inside(c, b, false), a = areaOf(c.rings[0]);
+        // (A slim one on the very edge counts for what of it is under.)
+        if (share > 0.5 || (share > 0 && a < 0.1 * area)) { out.push(c); sum += share > 0.5 ? a : a * share; }
+    }
+    return sum > enough(from) * area ? out : [];
+}
+/** Slim pillars from the ground that touch b at both ends: an arch, a house on masts. */
+function pillarsOf(b, list, from) {
+    const area = areaOf(b.rings[0]), out = list.filter((c) => c.min <= LOW && c.h >= from - REST && !apart(c.bounds, b.bounds, 1) && areaOf(c.rings[0]) < 0.6 * area && touching(c, b));
+    if (out.length < 2) return [];
+    const mid = out.map(({ bounds: o }) => [(o[0] + o[2]) / 2, (o[1] + o[3]) / 2]);
+    let span = 0;
+    for (const p of mid) for (const q of mid) span = Math.max(span, Math.hypot(p[0] - q[0], p[1] - q[1]));
+    return span > 0.55 * lengthOf(b) && out.reduce((a, c) => a + areaOf(c.rings[0]), 0) > enough(from) * area ? out : [];
+}
+const lengthOf = ({ bounds: b }) => Math.hypot(b[2] - b[0], b[3] - b[1]);
+/** Points along the outline of b, some 4 m apart. */
+function edgeOf(b) {
+    const r = b.rings[0], out = [];
+    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+        const dx = r[i] - r[j], dy = r[i + 1] - r[j + 1], n = Math.min(12, Math.ceil(Math.hypot(dx, dy) / 4 - 1e-3));
+        for (let k = 0; k < n; k++) out.push([r[j] + dx * k / n, r[j + 1] + dy * k / n]);
+    }
+    return out;
+}
 
 /**
  * Lets the buildings stand. Changes `min`, `h` and the anchor (`ax`, `ay`: all of a building stands on one height of ground) of
  * parts, says of those that hang with reason what holds them (`why`), and marks what can be seen from below (`under`).
+ * The same wherever the viewer stands: what could go either way is settled by `seed`, never by the order things are found in.
  * @param {Part[]} buildings what is drawn @param {Part[]} outlines what the map would hide
  * @param {{line:number[]|null, foot:boolean, half:number}[]} roads @param {number} unknown the height that means nobody has measured it
  * @returns {Part[]} what to draw
  */
 export function standParts(buildings, outlines, roads, unknown) {
-    const raised = buildings.filter((b) => b.min > LOW).sort((a, b) => a.min - b.min || a.h - b.h);
-    if (!raised.length && !outlines.length) return buildings;
+    const up = buildings.filter((b) => b.min > LOW), order = (a, b) => (a.seed ?? 0) - (b.seed ?? 0) || a.h - b.h;
+    if (!up.length && !outlines.length) return buildings;
     // Only what lies about them is looked at.
     const bins = new Map(), each = (b, visit) => { for (let i = Math.floor((b[0] - 1) / CELL); i <= Math.floor((b[2] + 1) / CELL); i++) for (let j = Math.floor((b[1] - 1) / CELL); j <= Math.floor((b[3] + 1) / CELL); j++) visit(i * 65536 + j); };
-    for (const p of [...raised, ...outlines]) each(p.bounds = boxOf(p.rings[0]), (k) => { if (!bins.has(k)) bins.set(k, { houses: [], ways: [] }); });
+    for (const p of [...up, ...outlines]) each(p.bounds = boxOf(p.rings[0]), (k) => { if (!bins.has(k)) bins.set(k, { houses: [], ways: [] }); });
     const add = (b) => { b.bounds ??= boxOf(b.rings[0]); each(b.bounds, (k) => bins.get(k)?.houses.push(b)); };
     buildings.forEach(add);
     for (const q of roads) if (q.line && !q.foot) { const [ax, ay, bx, by] = q.line; each([Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)], (k) => bins.get(k)?.ways.push(q)); }
-    const about = (p, kind) => { const out = new Set(); each(p.bounds, (k) => { for (const q of bins.get(k)?.[kind] ?? []) out.add(q); }); return out; };
-    const gone = new Set(), back = [];
+    const gone = new Set(), back = [], found = (p, kind) => { const out = new Set(); each(p.bounds, (k) => { for (const q of bins.get(k)?.[kind] ?? []) out.add(q); }); return [...out]; };
+    const about = (p) => found(p, 'houses').filter((c) => c !== p && !gone.has(c) && !apart(c.bounds, p.bounds, 1)).sort(order);
+    /** The highest thing of `list` at (x, y). */
+    const highest = (list, x, y) => list.reduce((best, c) => ((!best || c.h > best.h) && within(c, x, y) ? c : best), null);
 
     for (const u of outlines) {
-        const at = spots(u, 7), own = [...about(u, 'houses')].filter((c) => mostly(c, u));
-        const share = (list) => at.filter(([x, y]) => list.some((c) => within(c, x, y))).length / at.length;
+        const at = spots(u, 7), near = about(u), own = near.filter((c) => inside(c, u, true) > 0.5), share = (list) => at.filter(([x, y]) => list.some((c) => within(c, x, y))).length / at.length;
         if (!own.length) {
             // Nothing of it is drawn anywhere: then it is drawn itself. (Half a house at a tile's border may have its parts on the other side.)
-            if (!u.whole && share([...about(u, 'houses')]) < 0.1) { back.push(u); add(u); }
+            if (!u.whole && share(near) < 0.1) { back.push(u); add(u); }
             continue;
         }
         // Parts begin where it ends, and none of the others carries them: then it is the house they stand on. (A television tower's outline is as high
         // as its mast, and its shaft is drawn.)
-        const above = own.filter((c) => c.h > u.h + 2), on = above.filter((c) => c.min > LOW && c.min > u.h - 4);
-        if (!on.length || on.length < above.length || share(own.filter((c) => c.min <= LOW)) >= 0.5) continue;
-        if (!on.some((c) => { const s = spots(c, 5); return s.filter(([x, y]) => own.some((d) => d !== c && d.min < c.min - 0.01 && d.h >= c.min - REST && within(d, x, y))).length < 0.3 * s.length; })) continue;
+        const above = own.filter((c) => c.h > u.h + 2), on = above.filter((c) => c.min > LOW && c.min > u.h - 4), feet = own.filter((c) => c.min <= LOW);
+        if (!on.length || on.length < above.length || share(feet) >= 0.5) continue;
+        const carried = (c) => { const s = spots(c, 5), low = own.filter((d) => d !== c && d.min < c.min - 0.01 && d.h >= c.min - REST); return s.filter(([x, y]) => low.some((d) => within(d, x, y))).length >= 0.3 * s.length || stemsOf(c, feet, c.min).length > 0 || pillarsOf(c, feet, c.min).length > 0; };
+        if (on.every(carried)) continue;
         for (const c of on) u.h = Math.min(u.h, c.min);
-        for (const c of own) if (c.h <= u.h + 2) gone.add(c);
+        // (What it swallows goes. An outline that begins in the air itself has its legs drawn below it.)
+        for (const c of own) if (c.h <= u.h + 2 && !(u.min > LOW && c.h <= u.min + REST)) gone.add(c);
         back.push(u);
         add(u);
     }
 
-    const settled = new Set();
-    for (const b of raised) {
+    /** What stays up, and what it leans on. */
+    const leans = new Map(), settled = new Set();
+    for (const b of [...up.filter((c) => !gone.has(c)), ...back.filter((c) => c.min > LOW)].sort((p, q) => p.min - q.min || p.h - q.h || order(p, q))) {
         // (A platform may begin where what stands on it does.)
-        const from = b.min, at = spots(b, 5), near = [...about(b, 'houses')].filter((c) => c !== b && !gone.has(c)), below = near.filter((c) => c.min < from - 0.01 || (settled.has(c) && c.min <= from));
+        const from = b.min, tall = b.h - from, area = areaOf(b.rings[0]), at = spots(b, 5), near = about(b), below = near.filter((c) => c.min < from - 0.01 || (settled.has(c) && c.min <= from));
         settled.add(b);
-        /** What each spot rests on: the highest thing there that begins lower. */
-        const under = at.map(([x, y]) => below.reduce((best, c) => ((!best || c.h > best.h) && within(c, x, y) ? c : best), null));
-        const main = under.map((c) => [c, under.filter((d) => d === c).length]).filter(([c]) => c).sort((p, q) => q[1] - p[1])[0];
+        const under = at.map(([x, y]) => highest(below, x, y)), counts = new Map();
+        for (const c of under) if (c) counts.set(c, (counts.get(c) ?? 0) + 1);
+        const [main, much] = [...counts].sort((p, q) => q[1] - p[1] || order(p[0], q[0]))[0] ?? [null, 0], stand = (c) => { if (c) { b.ax = c.ax; b.ay = c.ay; } };
         // (A house of unknown height that carries most of it is as high as where it begins.)
-        if (main && main[0].h === unknown && b.min > unknown && main[1] > 0.6 * at.length) main[0].h = b.min;
-        const rests = under.filter((c) => c && c.h >= from - REST), area = areaOf(b.rings[0]);
-        // A head on its stem, a house on its columns: what carries it stands within its plan, however slim.
-        const stems = rests.length >= 0.3 * at.length ? 0 : below.reduce((a, c) => (c.h >= from - REST && c.h <= b.h && mostly(c, b) ? a + areaOf(c.rings[0]) : a), 0);
-        const rested = rests.length >= 0.3 * at.length || stems > (from > 40 ? 0.015 : 0.08) * area, r = b.rings[0], edge = [], tall = b.h - from;
-        for (let i = 0, j = r.length - 2; !rested && i < r.length; j = i, i += 2) { const l = Math.hypot(r[i] - r[j], r[i + 1] - r[j + 1]), n = Math.min(12, Math.ceil(l / 4)); for (let k = 0; k < n; k++) edge.push([r[j] + (r[i] - r[j]) * k / n, r[j + 1] + (r[i + 1] - r[j + 1]) * k / n]); }
-        const wider = [b.bounds[0] - 1, b.bounds[1] - 1, b.bounds[2] + 1, b.bounds[3] + 1], beside = rested ? [] : near.filter(({ min, h, bounds: o }) => min < from + 1 && h > from - REST && o[0] < wider[2] && o[2] > wider[0] && o[1] < wider[3] && o[3] > wider[1]), touch = (c, [x, y]) => within(c, x, y) || gap2(c.rings[0], x, y) < 0.8, held = edge.filter((p) => beside.some((c) => touch(c, p)));
-        if (rested || held.length > (rests.length ? 0.5 : 0.75) * edge.length) {
+        if (main?.h === unknown && from > unknown && much > 0.6 * at.length) main.h = from;
+        const rests = under.filter((c) => c && c.h >= from - REST);
+        let holds = rests.length >= 0.3 * at.length ? rests : stemsOf(b, below, from), edge = [], beside = [], held = [];
+        if (!holds.length) holds = pillarsOf(b, below, from);
+        const touch = (c, [x, y]) => within(c, x, y) || gap2(c.rings[0], x, y) < 0.8;
+        if (!holds.length) {
+            // (The capsule of a wheel hangs on a rim that begins above its foot.)
+            const least = area < 40 && tall < 8 ? b.h : from + 1;
+            edge = edgeOf(b);
+            beside = near.filter((c) => c.min < least && c.h > from - REST);
+            held = edge.filter((p) => beside.some((c) => touch(c, p)));
+            if (held.length > (rests.length ? 0.5 : 0.75) * edge.length) holds = [...rests, ...beside.filter((c) => held.some((p) => touch(c, p)))];
+        }
+        if (holds.length) {
             b.min = rests.reduce((h, c) => Math.min(h, c.h), from);
-            if (main) { b.ax = main[0].ax; b.ay = main[0].ay; }
+            stand(main);
             b.under = rests.length < at.length;
+            leans.set(b, holds);
             continue;
         }
         let span = 0;
         for (const p of held) for (const q of held) span = Math.max(span, Math.hypot(p[0] - q[0], p[1] - q[1]));
-        const long = Math.hypot(b.bounds[2] - b.bounds[0], b.bounds[3] - b.bounds[1]), wide = area / long, both = span > 0.55 * long;
+        const long = lengthOf(b), wide = area / long, both = span > 0.55 * long;
         // Two towers of its own height, one at each end: what lies between them is as thick as it likes.
         const towers = both && beside.filter((c) => c.min <= LOW && c.h > b.h - 6 && edge.some((p) => touch(c, p))).length > 1;
-        const crossed = [...about(b, 'ways')].some(({ line: [ax, ay, bx, by, l] }) => { for (let s = 0, n = Math.ceil(l / 3); s <= n; s++) if (within(b, ax + (bx - ax) * s / n, ay + (by - ay) * s / n)) return true; return false; });
+        const crossed = found(b, 'ways').some(({ line: [ax, ay, bx, by, l] }) => { for (let s = 0, n = Math.ceil(l / 3); s <= n; s++) if (within(b, ax + (bx - ax) * s / n, ay + (by - ay) * s / n)) return true; return false; });
         // (A bridge is a few storeys, slim or high up, or at least far thinner than the air below it. A shaft of a hundred metres that touches a podium is a tower whose foot nobody has drawn.)
         b.why = both && (tall < (towers ? 0.6 : 0.3) * from || (tall <= 12.5 && (wide < 0.22 * long || wide < 10))) && (area < 1500 || from > 30) ? 'held at both ends'
-            : crossed && (held.length ? tall < 25 : tall < 12) ? 'over a street' : held.length && (tall < 3.5 || (!both && (tall < 5 || area < 40 || (from > 40 && tall < 0.15 * from)))) ? 'canopy' : '';
-        const on = main?.[0] ?? beside[0];
-        if (on) { b.ax = on.ax; b.ay = on.ay; }
-        if (b.why) { b.under = true; continue; }
+            : crossed && (held.length ? tall < 25 : tall < 12 && from < 20) ? 'over a street'
+                : held.length && (tall < 3.5 || (!both && (tall < 5 || area < 40 || (from > 40 && tall < 0.15 * from)))) ? 'canopy'
+                    : area < 100 && beside.some((c) => c.min > LOW && c.min < from && c.h > b.h && areaOf(c.rings[0]) < 2 * area && touching(c, b)) ? 'a step of a round outline' : '';
+        stand(main ?? beside[0]);
+        if (b.why) {
+            b.under = true;
+            if (held.length) leans.set(b, beside.filter((c) => held.some((p) => touch(c, p))));
+            continue;
+        }
         // Nothing holds it: its walls go down to what lies below, or to the ground.
-        const floor = under.reduce((h, c) => Math.min(h, c ? c.h : 0), from);
-        b.min = floor > LOW ? floor : 0;
+        down(b, under);
     }
-    for (const p of [...raised, ...outlines]) each(p.bounds, (k) => { for (const c of bins.get(k).houses) c.spots = undefined; });
+    // Parts that only hold each other (a hat in two pieces, one cut by a tile's border) hang all the same: down with them.
+    for (let some = true; some;) { some = false; for (const [b, on] of leans) if (on.some((c) => !leans.has(c))) { leans.delete(b); some = true; } }
+    for (const b of leans.keys()) {
+        const low = about(b).filter((c) => !leans.has(c) && c.min < b.min - 0.01);
+        down(b, spots(b, 5).map(([x, y]) => highest(low, x, y)));
+        b.why = ''; b.under = false;
+    }
+    for (const p of [...up, ...outlines]) each(p.bounds, (k) => { for (const c of bins.get(k).houses) c.spots = undefined; });
     return gone.size || back.length ? [...buildings.filter((b) => !gone.has(b)), ...back] : buildings;
+}
+
+/** Lets the walls of b down to the lowest of what lies under it (`under`: the highest thing at each of its spots), or to the ground. */
+function down(b, under) {
+    const floor = under.reduce((h, c) => Math.min(h, c ? c.h : 0), b.min);
+    b.min = floor > LOW ? floor : 0;
 }
