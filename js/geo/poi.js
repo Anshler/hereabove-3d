@@ -1,7 +1,7 @@
 /**
  * The map's points that show in the street: shops, cafés and banks, which light the ground floor of the house they are
  * in, and the things that stand on the pavement (bus stops, bins, bollards, bicycle racks, post boxes, statues …), which
- * geo/town.js puts where they are. They come with the tiles the buildings are in.
+ * geo/town.js puts where they are; and houses of worship, which geo/quarters.js keeps from becoming flats. They come with the tiles the buildings are in.
  *
  * Pure.
  * @module geo/poi

@@ -112,10 +112,12 @@ const MB = 1e6, KB = 1e3;
 // and leaner programs (render/lean.js) had already taken the line to 988 KB; the rings, the way there and the change-over (render/steps.js, shaders/step.glsl.js, a place as one object in scenery.js)
 // add 71 KB, some 24 of them gzipped: measured 1059 KB, budget + ~2 %. Opening the page takes 10 KB more (where the eye is, the last pass).
 // The rules of a step (app/step.js: when one goes, the pointer, the words, who one is afterwards) add 18 KB, 7 of them gzipped: measured 1077 KB, budget 1100.
+// 2026-12-28, more variety: raised streets and quays (geo/sunk.js), quarters and how fifty peoples build in them (quarters.js, life.js), fields, shores, boats and graves (land.js, sown.js, things.js),
+// with their share of the shaders: + 192 KB, measured 1269 KB, budget + ~2 %.
 export const TIER_BUDGETS = { low: 4930 * KB, medium: 5450 * KB, high: 8 * MB };
 export const SKY_ENTRIES = ['js/render/scenery.js', 'js/render/weather.js', 'js/render/aurora-sky.js', 'js/geo/weather.js', 'js/audio/soundscape.js',
     'js/render/sky-cube.js', 'js/geo/scenery-source.js', 'js/render/steps.js', 'js/app/step.js'];
-export const SKY_BUDGET = 1100 * KB;
+export const SKY_BUDGET = 1295 * KB;
 /** What a visit fetches by itself soon after the start, besides the boot's own lists. */
 export const SOON_ENTRIES = ['js/app/sw-client.js', 'js/astro/satellites.js'];
 /** What comes later, all of it together. */

@@ -356,3 +356,12 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   walls while one arrived; one landed with one's face against a shop window; the grass changed after one had come to rest (the places now change over
   on the way); a place asked for again after a failure pulled the street away from under the next step. Open: narrow lanes, where every spot is near a
   wall; piers the map draws as houses; a real phone; the sound of a step by ear.
+- 2026-12-28, evening: more variety. Owner: "since these are facade, not depending on api but on processing, can we add more variety and diversity?
+  more complex biome/city/inhabitation generation, raised pedestrian street, raised land against water surface, different material". Three teams, one
+  each for the ground, the houses and the land. Pavements stand a kerb above the street and quays, walls and banks above still water (`geo/sunk.js`:
+  what is lower is drawn lower, nothing that stands on the ground moved). Every house belongs to a quarter (ten kinds) as one of some fifty peoples
+  builds it: eleven new walls, long blocks taken apart into houses, wear, washing, dishes, awnings (`quarters.js`, `life.js`). Fields have plots, crops
+  and a calendar; shores have reeds, boats and jetties; cemeteries, pitches and pastures have what belongs there (`land.js`, `sown.js`, `things.js`).
+  Cost: about 1 ms a frame on the integrated GPU at medium, building a place up to a quarter slower among fields, 192 KB more for the sky view.
+  Open: harbours and markets as quarters of their own; scaffolds; heath, maquis, mangroves; boats lie still; sea coasts keep their old shape; kerbs
+  reach 60 m, lowered water 200 m; not on the low tier.
