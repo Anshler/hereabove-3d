@@ -23,10 +23,12 @@
 
 ## ✨ At a glance
 
-| | | |
-|:---:|:---:|:---:|
-| 🌍 **Any street**<br>real buildings, terrain and water in 3D | ⏳ **2,000 years**<br>of sky, from the year 1000 to 3000 | ⛈️ **Real weather**<br>back to 1940, and 15 days ahead |
-| 🪐 **~1 arcminute**<br>precision for Sun, Moon and planets, 1800–2200 | 🎧 **Living sound**<br>wind, rain, birds and thunder, made in code | 🔒 **0 trackers**<br>no account, no install, no cookie banner |
+- 🌍 **Any street on Earth**, with its real buildings, terrain and water in 3D
+- ⏳ **2,000 years of sky**, from the year 1000 to 3000
+- ⛈️ **Real weather**, back to 1940 and 15 days ahead
+- 🪐 **About 1 arcminute of precision** for the Sun, the Moon and the planets (years 1800–2200)
+- 🎧 **Living sound**: wind, rain, birds and thunder, all made in code
+- 🔒 **0 trackers**: no account, no install, no cookie banner
 
 **Made for** stargazers, photographers chasing the golden hour, teachers, travellers, and anyone who misses a place.
 
