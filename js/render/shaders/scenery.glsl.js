@@ -611,7 +611,7 @@ ${VIEW_CHUNK}
     if (uSunk.x + uSunk.y > 0.0) {
         float off = length(vP.xy);
         vec2 on = off < max(uSunk.y, 64.0) ? textureLod(uCoverN, vP.xy / uMapM.x + 0.5, 0.0).rb : vec2(0.0);
-        if (uSunk.x > 0.0 && off < 64.0) kerbed = textureLod(uSoak, vP.xy / 128.0 + 0.5, 0.0).b;
+        if (uSunk.x > 0.0 && off < 64.0 && on.x > 0.2) kerbed = textureLod(uSoak, vP.xy / 128.0 + 0.5, 0.0).b;
         float way = min(on.x, kerbed);
         if (vSink.x < 0.5 ? way > 0.47 || (off < uSunk.y && on.y > 0.47) : vSink.x < 1.5 ? way < 0.38 : on.y < 0.35) discard;
         kerbed = smoothstep(0.3, 0.5, kerbed) * (1.0 - smoothstep(50.0, 58.0, off));
@@ -623,7 +623,7 @@ ${VIEW_CHUNK}
     // Streets, water and lawns are known only as far as the vector tiles reach.
     vec2 inset = min(vP.xy - uRect.xy, uRect.zw - vP.xy);
     float onMap = (1.0 - smoothstep(0.44, 0.49, max(abs(vP.x), abs(vP.y)) / uMapM.z)) * smoothstep(0.0, 60.0, min(inset.x, inset.y));
-    vec4 cover = onMap > 0.0 ? coverAt(vP.xy) * onMap : vec4(0.0);
+    vec4 cover = onMap > 0.0 ? (nearK(vP.xy) >= 1.0 ? texture(uCoverN, vP.xy / uMapM.x + 0.5) : coverAt(vP.xy)) * onMap : vec4(0.0);      // (near by the far map says nothing: its look, slanting, is a dear one)
     vec2 relief = onMap > 0.0 ? reliefAt(vP.xy, 0.0) : vec2(0.0);
     float px = max(length(dFdx(vP.xy)), length(dFdy(vP.xy)));
     float fine = 1.0 - smoothstep(0.012, 0.05, px), close = 1.0 - smoothstep(0.15, 0.9, px);
