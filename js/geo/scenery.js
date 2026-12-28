@@ -22,6 +22,7 @@ import { giveShops, poiKind } from './poi.js';
 import { dipDeg } from './horizon.js';
 import { NOWHERE, anchorOf, cellKey, column, gridOf, hash as lots } from './anchor.js';
 import { openGround } from './open-ground.js';
+import { sunkOf, sunkSheet, buildEdges } from './sunk.js';
 
 const DEG = Math.PI / 180;
 const TAU = 2 * Math.PI;
@@ -709,11 +710,11 @@ function leafyAir({ ground, n, cell }, feet) {
     for (let i = 0; i < near.length; i++) if (near[i] > 0) ground[2 * i + 1] = toHalf(1 - Math.exp(-1.3 * near[i]));
 }
 
-/** The soak map, two bytes a texel: what something overhead keeps dry, and the tracks wheels have worn into the street. Texels and metres across (the shader has both). */
+/** The soak map, four bytes a texel: what something overhead keeps dry, the tracks wheels have worn into the street, where that has kerbs (`kerbs`: geo/sunk.js), nothing. Texels and metres across (the shader has both). */
 export const SOAK_N = 512, SOAK_M = 128;
-export function soakMap(dry, roads) {
-    const N = SOAK_N, cell = SOAK_M / N, out = new Uint8Array(2 * N * N), lay = new Float32Array(N * N);
-    const keep = (c, blur) => { for (let i = 0; i < blur; i++) boxBlur(lay, N, 1); for (let i = 0; i < N * N; i++) { out[2 * i + c] = 255 * Math.min(1, lay[i]); lay[i] = 0; } };
+export function soakMap(dry, roads, kerbs = null) {
+    const N = SOAK_N, cell = SOAK_M / N, out = new Uint8Array(4 * N * N), lay = new Float32Array(N * N);
+    const keep = (c, blur) => { for (let i = 0; i < blur; i++) boxBlur(lay, N, 1); for (let i = 0; i < N * N; i++) { out[4 * i + c] = 255 * Math.min(1, lay[i]); lay[i] = 0; } };
     for (const r of dry) fillRings([r], N, cell, (i) => { lay[i] = 1; });
     keep(0, 1);
     for (const { line, foot, half, way } of roads) if (line && !foot && half > 1.4 && Math.hypot(line[0], line[1]) < SOAK_M + line[4]) {
@@ -725,6 +726,7 @@ export function soakMap(dry, roads) {
         }
     }
     keep(1, 1);
+    if (kerbs) for (let i = 0; i < N * N; i++) out[4 * i + 2] = kerbs[i];
     return out;
 }
 
@@ -1179,7 +1181,7 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
             if (f.type !== 2 || !half || f.tags.brunnel === 'tunnel' || f.tags.brunnel === 'culvert' || f.tags.intermittent || !near(f)) continue;
             for (const r of projectRings(frame, tile, f.rings.flatMap(clipLine))) for (let i = 0; i + 3 < r.length; i += 2) {
                 const l = Math.hypot(r[i + 2] - r[i], r[i + 3] - r[i + 1]);
-                if (l > 0.05) map.water.push(band(r[i], r[i + 1], r[i + 2], r[i + 3], l, half));
+                if (l > 0.05) map.water.push(Object.assign(band(r[i], r[i + 1], r[i + 2], r[i + 3], l, half), { cls: f.tags.class }));
             }
         }
         for (const f of L.poi ?? []) {
@@ -1470,9 +1472,12 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
         const { town, green, lawn } = soil;
         Object.assign(soil, { town: (x, y) => town(x, y) * (1 - sand.at(x, y)), green: (x, y) => green(x, y) * (1 - sand.at(x, y)), lawn: (x, y) => sand.at(x, y) < 0.5 && lawn(x, y) });
     }
-    const terrain = terrainMesh(elev, colour, z0, detail, soil, coast);
+    const terrain = terrainMesh(elev, colour, z0, detail, soil, coast), near = groundMap(map, elev, z0, n, 512 / n, soil, w);
+    // Carriageways between their kerbs and calm water lie lower than the ground (geo/sunk.js).
+    const sunk = tier === 'low' ? null : sunkOf({ map, near, plan, st, soil, coast, fill: fillRings, blur: boxBlur, soak: { n: SOAK_N, m: SOAK_M }, w });
+    if (sunk) sunk.build = (sheet, ground, more) => buildEdges(sheet, sunk, ground, { map, soil, fill: fillRings, w, ...more });
     const buildings = map.buildings.length ? buildingMesh(map.buildings, plan, st, reach) : null;
-    const town = buildTown({ map, plan, st, reach, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w });
+    const town = buildTown({ map, plan, st, reach, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk });
     // (What is judged by the country round about is judged once for a whole walk.)
     home = { ...home, z: home.z ?? (w.off(0, 0) ? elev(hx, hy) : z0), dry: home.dry ?? barren(colour, hx, hy), ...(sure && home.shore === !!coast ? {} : { shore: !!coast, judged: [e0, n0] }) };
     const site = {
@@ -1481,10 +1486,10 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
         terrain, buildings,
         town,
         lamps: Float32Array.from(map.lamps),
-        near: groundMap(map, elev, z0, n, 512 / n, soil, w),
+        near,
         far: groundMap(map, elev, z0, first ? 256 : n, 4800 / (first ? 256 : n), soil, w),
         rect, pave: st.pave,
-        flora: lat < -60 ? null : buildFlora({ map, elev, z0, home, tier, colour, fill: fillRings, rect, within: first ? detail.radius : Infinity, soil, town, clear, az, side, w }),
+        flora: lat < -60 ? null : buildFlora({ map, elev, z0, home, tier, colour, fill: fillRings, rect, within: first ? detail.radius : Infinity, soil, town, clear, az, side, w, sunk }),
         counts: { buildings: map.buildings.length, found: map.buildings.filter((b) => b.found).length, measured, lamps: map.lamps.length / 4 },
     };
     site.waterM = nearestWater(site.near);
@@ -1497,8 +1502,9 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     Object.assign(site.counts, { trees: site.flora?.counts.trees ?? 0, waterM: Number.isFinite(site.waterM) ? Math.round(site.waterM) : null });
     if (site.flora) leafyAir(site.near, site.flora.feet);
     site.walls = tier === 'low' ? null : wallMap(map.buildings);
-    site.soak = soakMap(plan.dry, map.roads);
-    site.open = openGround({ map, coast, z0, town, stems: site.flora?.stems, lamps: map.lamps, arm: armOf(st), ground: surfaceOf(terrain), fill: fillRings, w });
+    site.soak = soakMap(plan.dry, map.roads, sunk?.mask());
+    site.sunk = sunk && { ...sunkSheet(terrain, sunk), high: sunk.high, far: sunk.far, most: sunk.far ? 2 : 0.2 };
+    site.open = openGround({ map, coast, z0, town, stems: site.flora?.stems, lamps: map.lamps, arm: armOf(st), ground: surfaceOf(terrain), fill: fillRings, w, sunk });
     for (const part of [town, site.flora]) if (part) { delete part.walls; delete part.stems; delete part.hung; }
     return site;
 }

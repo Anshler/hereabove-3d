@@ -173,7 +173,7 @@ function send(id, s, missing, partial) {
     const alt = skyline(current, 1.7, new Float32Array(HORIZON_SAMPLES));
     const hills = skyline({ ...current, edges: null }, 1.7, new Float32Array(360));
     const buffers = new Set([alt.buffer, hills.buffer, s.lamps.buffer, s.soak.buffer, ...(s.walls ? [s.walls.buffer] : [])]);
-    const parts = [s.terrain, s.buildings, s.near, s.far, s.town?.solid, s.town?.fine, s.flora?.cards, s.flora?.cast, s.flora?.wood, s.coast, s.coast?.mesh, s.open];
+    const parts = [s.terrain, s.buildings, s.near, s.far, s.town?.solid, s.town?.fine, s.flora?.cards, s.flora?.cast, s.flora?.wood, s.coast, s.coast?.mesh, s.open, s.sunk];
     for (const part of parts) for (const v of Object.values(part ?? {}).flat()) if (ArrayBuffer.isView(v)) buffers.add(v.buffer);
     if (!sent) { s.detail = detailTile(); buffers.add(s.detail.buffer); sent = true; }
     postMessage({ id, site: s, skyline: alt, hills, missing, partial }, [...buffers]);

@@ -26,7 +26,7 @@ const YARD = 2500;
  *   surface); `top`: how high what stands there blocks the sight, z where nothing does (crowns do not: one sees the ground under them); `ok`: 1 where one can stand. Where something hangs over
  *   open ground (a gateway, a house on stilts) `top` is z − 1 − k, and `hang[2k]`, `hang[2k + 1]` are its underside and its top
  */
-export function openGround({ map, coast, z0, town, stems = [], lamps, arm, ground, fill: fillAt, w = NOWHERE }) {
+export function openGround({ map, coast, z0, town, stems = [], lamps, arm, ground, fill: fillAt, w = NOWHERE, sunk = null }) {
     const n = OPEN_N, N = n * n, { cell, u: U, v: V } = gridOf(w, n, OPEN_M), half = n / 2, fill = (r, visit) => fillAt(r, n, cell, visit, U, V), z = new Float32Array(N), top = new Float32Array(N), ok = new Uint8Array(N).fill(1), hang = [];
     // The ground, its slope and the sea's edge, on a coarser grid and even between.
     const m = n / Q + 1, H = new Float32Array(m * m), wet = coast ? new Float32Array(m * m) : null;
@@ -47,6 +47,8 @@ export function openGround({ map, coast, z0, town, stems = [], lamps, arm, groun
         const o = j * m + i, dx = H[o + 1] - H[o], dy = H[o + m] - H[o], steep = dx * dx + dy * dy > (STEEP * Q * cell) ** 2;
         spread(H, i, j, (k, h) => { z[k] = h; if (steep) ok[k] = 0; });
     }
+    // A carriageway lies a kerb lower, calm water behind its quay (geo/sunk.js): cell by cell, for these are steps.
+    if (sunk) for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) z[k] -= sunk.at((i + 0.5 - U) * cell, (j + 0.5 - V) * cell);
     top.set(z);
     // Water; but whatever way the map leads over it is ground: bridges, piers, quays. (Not over the sea, where only what is paved stands above the waves.)
     const way = new Uint8Array(N), solid = new Uint8Array(N);

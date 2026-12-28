@@ -366,6 +366,23 @@ export class Sheet {
         return this;
     }
 
+    /** A face through four points that is one of many along a line, stone by stone: `u`, `v` its texture's from and to (m), `foot` the colour of its first two corners. */
+    stone(A, B, C, D, u0, u1, v0, v1, foot = this.c) {
+        const c = this.c, x = B[0] - A[0], y = B[1] - A[1], z = B[2] - A[2], p = D[0] - A[0], q = D[1] - A[1], r = D[2] - A[2], i = this.n;
+        let nx = y * r - z * q, ny = z * p - x * r, nz = x * q - y * p;
+        const l = Math.hypot(nx, ny, nz) || 1;
+        nx /= l; ny /= l; nz /= l;
+        this.c = foot;
+        this.vert(...A, nx, ny, nz, u0, v0);
+        this.vert(...B, nx, ny, nz, u1, v0);
+        this.c = c;
+        this.vert(...C, nx, ny, nz, u1, v1);
+        this.vert(...D, nx, ny, nz, u0, v1);
+        this.tri(i, i + 1, i + 2);
+        this.tri(i, i + 2, i + 3);
+        return this;
+    }
+
     /** An upright face from (x, y) to (x2, y2), between two heights, if the origin sees it (its outside is on the right). */
     face(x, y, x2, y2, z0, z1, any = false) {
         return any || (y2 - y) * x < (x2 - x) * y ? this.poly([x, y, z0], [x2, y2, z0], [x2, y2, z1], [x, y, z1]) : this;
@@ -1016,6 +1033,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
     });
 
     for (const draw of later) draw();
+    green.zebras = zebras;
 
     // A wide square is never quite empty: troughs of flowers with a bench beside them, well apart, at most one to a cell of the map.
     const far = RP - 12, [I0, I1, J0, J1] = [land.X(-far), land.X(far), land.Y(-far), land.Y(far)].map((v) => Math.floor(v / SQUARE));
@@ -1329,10 +1347,12 @@ const BARE = { town: () => 1, lawn: () => false };
  * (x, y, z, height, a number 0…1): where geo/flora.js lets leaves grow; `hung`: overhangs, as far as one can step.
  * @returns {{solid:object, fine:object, props:Float64Array, walls:number[], hedges:number[], pots:number[], hung:number[]}|null}
  */
-export function buildTown({ map, plan, st, reach, terrain, fill, tri, soil = BARE, clear = () => true, az, side, w: land = NOWHERE }) {
-    const m = new Sheet(), f = new Sheet(), ground = surfaceOf(terrain), green = { hedges: [], pots: [], walls: [], blink: 0 };
+export function buildTown({ map, plan, st, reach, terrain, fill, tri, soil = BARE, clear = () => true, az, side, w: land = NOWHERE, sunk = null }) {
+    const m = new Sheet(), f = new Sheet(), bare = surfaceOf(terrain), ground = sunk?.high ? (x, y) => bare(x, y) - sunk.street(x, y) : bare, green = { hedges: [], pots: [], walls: [], blink: 0 };
     f.run = f.runs[1];
     const props = reach.street ? streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, az, side, land) : [];
+    sunk?.build(m, bare, { zebras: green.zebras, walls: green.walls, rail: (...a) => { f.quiet = true; bars(f, ...a); f.quiet = false; } });
+    delete green.zebras;
     lampPosts(m, map.lamps, st, ground, reach);
     for (const b of map.buildings.slice().sort((p, q) => p.near - q.near)) {
         if (b.dist > reach.roofs && b.near > reach.parapet) continue;

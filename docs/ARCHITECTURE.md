@@ -1326,6 +1326,12 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
   shoreline's own cells, and the sand the waves run up, by a cheaper variant (`FILM`) that only darkens and mirrors. Weather and hour change a
   64² texture of heights and a dozen uniforms (`seaState`, `trainOf`), at most once an hour of the clock or 0.1 m/s; phases are summed up, never computed from the time, so the waves go on
   when their period changes. `shaders/sea.glsl.js` reckons with the numbers of `waves.js`; `test/geo.surf.test.mjs` holds the two together.
+- *What lies lower than the ground* (`geo/sunk.js`, `site.sunk`; not on low): the carriageways of a town's streets, a kerb of 10 to 18 cm (`KERB`, by region) under their pavements, within 60 m; and water that waves do not
+  reach (`coast` null), 0.4 to 1.7 m under its shore (`QUAY`, `DEEP`), within 200 m. The ground itself does not move, so whatever stands on it stays where it was, and the terrain's mesh is not cut: that gave saw teeth. Three things go by one line,
+  the half of the painted cover, and so close without a gap: `TERRAIN_FRAG` leaves out of the ground what is sunk, pixel by pixel; a second sheet of the same mesh and material (`sunkSheet`, `aSink`: which of the two, how deep) lies that much lower and shows only it, reaching a
+  little under the edge; and along the line (`contours`: marching squares on the cover, straightened to 5 cm) `buildEdges` lays stones into the town's solid mesh: kerbs, let down to the street at crossings and where a drive comes in; walls with their coping, wet at the foot, with ladders,
+  rings, steps, railings; a bank of grass and earth beside lawns and out of town; under a bridge the dark. As it is real depth, the mirrors, the Sun's shadows and the lamps' streaks need to know nothing of it. Which streets have kerbs is the soak map's third byte (`paved`: judged once for a whole
+  street). The terrain's depth goes ahead (`AHEAD`) lower than anything sunk, or it would hide it. Whoever puts something on the ground asks `sunk.street(x, y)` or `sunk.at(x, y)` how much lower it is there; `town.js`' `ground` and `site.open` do.
 - *State.* `ground.scenery` is `{state, maxEyeM}`, also sent as the bus event `scenery`: `off` (layer
   off, globe, Mars), `loading`, `ready` or `none` (offline, no data, past ±85°). In every state but
   `ready` the plain ground shows. `problem` says what could not be had; `main.js` puts it on screen once

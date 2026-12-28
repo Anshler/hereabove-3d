@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { SECTORS, tilePlan, buildSite } from '../js/geo/scenery.js';
+import { kerbLeft } from '../js/geo/sunk.js';
 import { FACE, MAT, FINE, BIT, REACH, armOf, regionOf, boxOf, inset, dress, surfaceOf, litAt, solarHour } from '../js/geo/town.js';
 
 const close = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b} ± ${tol}, got ${a}`);
@@ -104,7 +105,9 @@ test('nothing stands in a wall, on a main street or in the viewer\'s face; the s
         for (const { ring } of buildings) assert.ok(X < ring[0] || X > ring[2] || Y < ring[1] || Y > ring[5], `(${X.toFixed(1)}, ${Y.toFixed(1)}) stands clear of the walls`);
         assert.ok(Math.abs(Y + 4) > 6.5 && Math.abs(X - 60) > 6.5, `(${X.toFixed(1)}, ${Y.toFixed(1)}) stands off the main streets`);
     }
-    for (let v = 0; v < t.solid.pos.length; v += 3) assert.ok(Math.hypot(t.solid.pos[v], t.solid.pos[v + 1]) > 2);
+    // (But for the kerb he may stand on.)
+    const at = surfaceOf(s.terrain);
+    for (let v = 0; v < t.solid.pos.length; v += 3) { const [x, y, z] = t.solid.pos.subarray(v, v + 3); assert.ok(Math.hypot(x, y) > 2 || Math.abs(z - at(x, y)) < 0.2); }
     const again = site(...TOKYO, ...block()).town;
     for (const m of ['solid', 'fine']) for (const k of ['pos', 'nor', 'tone', 'uv', 'index']) assert.deepEqual(again[m][k], t[m][k], `${m}.${k}`);
 });
@@ -142,15 +145,17 @@ test('no lamp or pole stands between the two carriageways of one road, whichever
 });
 
 test('road paint lies on the drawn ground, and a crossing\'s stripes stay clear of other marks', () => {
-    const s = site(...TOKYO, ...block()), { fine } = s.town, at = surfaceOf(s.terrain);
-    let marks = 0;
+    // (The main streets lie a kerb lower than their pavements: geo/sunk.js.)
+    const s = site(...TOKYO, ...block()), { fine } = s.town, bare = surfaceOf(s.terrain), at = (x, y) => bare(x, y) - s.sunk.high * kerbLeft(Math.hypot(x, y));
+    let marks = 0, low = 0;
     for (let i = 0; i < fine.groups[0][1]; i++) {
         const v = fine.index[i];
         assert.ok([FINE.paint, FINE.lid].includes(fine.tone[4 * v + 3]));
-        close(fine.pos[3 * v + 2], at(fine.pos[3 * v], fine.pos[3 * v + 1]) + 0.012, 1e-3);
+        const [x, y, z] = fine.pos.subarray(3 * v, 3 * v + 3), up = z - bare(x, y);
+        if (Math.abs(up - 0.012) > 1e-3) { close(z, at(x, y) + 0.012, 1e-3); low++; }
         marks++;
     }
-    assert.ok(marks > 300);
+    assert.ok(marks > 300 && low > 200, `${marks} ${low}`);
 });
 
 test('regions of roofs and walls: tiles over Rome\'s tall houses, white cubes in the Aegean, earthen Maghreb, slates in Paris', () => {
