@@ -209,17 +209,19 @@ test('buildSite: a building crossing four tiles is drawn once, faces outward and
     assert.equal(b.groups.reduce((a, [, n]) => a + n, 0), b.index.length, 'the groups cover the index');
 });
 
-test('buildSite: hidden outlines are left out, stilted roofs keep their gap, junk heights are clamped', () => {
+test('buildSite: hidden outlines are left out, a gallery between two houses keeps its gap and has an underside, junk heights are clamped', () => {
     const s = site([
-        { h: 30, rings: [slab(100, 100, 120, 120)], tags: { hide_3d: true } },
-        { h: 12, rings: [slab(-120, 100, -100, 120)], tags: { render_min_height: 8 } },
+        { h: 30, rings: [slab(100, 100, 120, 120)], tags: { hide_3d: true } }, { h: 30, rings: [slab(100, 100, 120, 110)] }, { h: 20, rings: [slab(100, 110, 120, 120)] },
+        { h: 12, rings: [slab(-120, 100, -90, 104)], tags: { render_min_height: 8 } }, { h: 14, rings: [slab(-140, 95, -120, 110)] }, { h: 14, rings: [slab(-90, 95, -70, 110)] },
         { h: 99999, rings: [slab(200, -120, 220, -100)] },
     ]);
-    assert.equal(s.counts.buildings, 2);
-    let low = Infinity, high = 0;
-    const p = s.buildings.pos;
-    for (let i = 0; i < p.length; i += 3) { if (p[i] < 0) low = Math.min(low, p[i + 2]); high = Math.max(high, p[i + 2]); }
-    close(low, 8, 0.01, 'the stilted roof starts 8 m up');
+    assert.equal(s.counts.buildings, 6);
+    let low = Infinity, high = 0, sole = 0;
+    const p = s.buildings.pos, ix = s.buildings.index;
+    for (let i = 0; i < p.length; i += 3) { if (Math.abs(p[i] + 105) < 15.5 && Math.abs(p[i + 1] - 102) < 2.5) low = Math.min(low, p[i + 2]); high = Math.max(high, p[i + 2]); }
+    for (let i = 0; i < ix.length; i += 3) { const [a, b, c] = [ix[i], ix[i + 1], ix[i + 2]].map((k) => [p[3 * k], p[3 * k + 1], p[3 * k + 2]]); if ([a, b, c].every((q) => Math.abs(q[2] - 8) < 0.01 && Math.abs(q[0] + 105) < 15.5)) sole += ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2; }
+    close(low, 8, 0.01, 'the gallery starts 8 m up');
+    close(sole, -30 * 4, 0.6, 'and is closed from below, once, facing down');
     assert.equal(high, 900);
 });
 

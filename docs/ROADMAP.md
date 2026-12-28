@@ -396,3 +396,7 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
     only "Weather", with a Sun at midnight · after a chase the chip gave the Sun's height of the hour one had left · the year tour spoke of the equinox while the date ran to June, and looked at
     a house wall from noon to noon · the postcard spoke of Jupiter whatever it showed, and in portrait its credit was cut off.
   - *Left:* names of stars over a lit street at night (layers can hide them) · larger type for a projector · the browser's own date box · the clock of a bare coordinate is a guess by longitude.
+- 2026-12-29: buildings that hung in the sky. Owner, in Shinjuku: "i'm seeing floating buildings". The map had the top of the NS Building as a part of its own and the tower itself only as an
+  outline marked not to be drawn; sixteen city centres had some 1,600 such parts. What is raised is asked now what holds it (`geo/parts.js`): outlines come back, towers reach the ground, and
+  what really hangs (Marina Bay Sands, the Umeda Sky Building, the CCTV Headquarters, Address Sky View, the Berlin television tower) stays and is closed from below. Costs up to 80 ms of the
+  building of a place, in the worker, where there are many parts. Open: a part without anything near it and no outline is a guess (its walls go down); landmarks are still dressed as offices.

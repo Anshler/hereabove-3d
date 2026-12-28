@@ -15,12 +15,13 @@
  * @module geo/scenery
  */
 import { polygonsOf, ringArea2 } from './mvt.js';
-import { between, chooseSides, hash, armOf, sideOf, isWired, LAMP_M, REACH, regionOf, groundPlan, band, fitStreets, boxOf, dress, wallOf, areaOf, surfaceOf, buildTown } from './town.js';
+import { FACE, between, chooseSides, hash, armOf, sideOf, isWired, LAMP_M, REACH, regionOf, groundPlan, band, fitStreets, boxOf, dress, wallOf, areaOf, surfaceOf, buildTown } from './town.js';
 import { barren, buildFlora, climateOf, kindOf, KIND } from './flora.js';
 import { cutsOf, landOf, useOf, wayOf } from './land.js';
 import { addFound, measure } from './found.js';
 import { giveShops, poiKind } from './poi.js';
 import { giveQuarters, useOf as quarterUse } from './quarters.js';
+import { standParts } from './parts.js';
 import { dipDeg } from './horizon.js';
 import { NOWHERE, anchorOf, cellKey, column, gridOf, hash as lots } from './anchor.js';
 import { openGround } from './open-ground.js';
@@ -966,6 +967,8 @@ function buildingMesh(buildings, plan, st, reach) {
     for (const b of list) {
         b.tris = b.roof === 'flat' ? triangulate(b.rings) : [];
         ni += b.tris.length;
+        // (What hangs over a street has an underside.)
+        if (b.under && b.near < UNDER_M) { b.sole = b.roof === 'flat' ? b.tris : triangulate(b.rings); ni += b.sole.length; for (const r of b.rings) nv += r.length / 2; }
         for (const r of b.rings) { const m = r.length / 2; nv += (b.roof === 'flat' ? 5 : 4) * m; ni += 6 * m; ne += m; }
         b.group = b.street && b.near < NEAR_GROUP_M ? SECTORS : Math.floor((((Math.atan2(b.cx, b.cy) / TAU) % 1 + 1) % 1) * SECTORS) % SECTORS;
     }
@@ -1007,6 +1010,13 @@ function buildingMesh(buildings, plan, st, reach) {
                     edges.set([x, y, x2, y2, b.top], q);
                     q += 5;
                 }
+            }
+            if (b.sole) {
+                // (A plain wall that lies on its back: far from any foot or top.)
+                const sole = v, [x0, y0] = b.rings[0];
+                F[0] = 0; F[1] = 1; F[2] = FACE.blank; F[3] = (b.skin & 7) | ((b.skin & 24) << 1) | ((b.wear ?? 1) << 6);
+                for (const r of b.rings) for (let i = 0; i < r.length; i += 2) vert(r[i], r[i + 1], ground, 1500 + r[i] - x0, 1500 + r[i + 1] - y0, 3000, 3000, t);
+                for (let i = 0; i < b.sole.length; i += 3) { index[k++] = sole + b.sole[i]; index[k++] = sole + b.sole[i + 2]; index[k++] = sole + b.sole[i + 1]; }
             }
             if (b.roof !== 'flat') continue;
             const roof = v;
@@ -1151,7 +1161,7 @@ function mapRect(frame, vec) {
 
 /** Reads the wanted features of every vector tile into the local frame, and the buildings those lack from `feet`, `found` metres round. `w`: its anchor, once the viewer's spot is chosen; `sea`: the shorelines are wanted, and all of the water, near or not. */
 function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = null, sea = false) {
-    const map = { buildings: [], water: [], shore: [], sand: [], rock: [], green: [], pitches: [], roads: [], ways: [], pois: [], uses: [] };
+    const map = { buildings: [], outlines: [], water: [], shore: [], sand: [], rock: [], green: [], pitches: [], roads: [], ways: [], pois: [], uses: [] };
     for (const tile of vec) {
         const L = tile.layers;
         if (!L) continue;
@@ -1164,7 +1174,7 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
             return x0 - ox < away && ox - x1 < away && y0 - oy < away && oy - y1 < away;
         };
         for (const f of L.building ?? []) {
-            if (f.type !== 3 || f.tags.hide_3d || !near(f)) continue;
+            if (f.type !== 3 || !near(f)) continue;
             const h = clamp(Number(f.tags.render_height) || 5, 2.5, 900), min = clamp(Number(f.tags.render_min_height) || 0, 0, h - 0.5);
             for (const p of polygonsOf(f.rings)) {
                 const cut = p.map(clipToTile), rings = projectRings(frame, tile, cut.filter((r) => r.length >= 6));
@@ -1174,7 +1184,7 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
                 const [cu, cv] = middle(p[0]), [[ax, ay]] = projectRings(frame, tile, [[cu, cv]]);
                 const seed = hash(Math.round((column(tile) + cu) * 700), Math.round((tile.y + cv) * 700));
                 if (ringArea2(rings[0]) < 0) for (const r of rings) reverseRing(r);
-                map.buildings.push({ rings, whole, h, min, ax, ay, seed, colour: f.tags.colour });
+                (f.tags.hide_3d ? map.outlines : map.buildings).push({ rings, whole, h, min, ax, ay, seed, colour: f.tags.colour });
             }
         }
         for (const f of L.water ?? []) if (f.type === 3 && f.tags.brunnel !== 'tunnel' && (sea || near(f))) {
@@ -1223,6 +1233,7 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
             }
         }
     }
+    map.buildings = standParts(map.buildings, map.outlines, map.roads, NO_HEIGHT);
     map.found = addFound(map, feet, vec, {
         project: (tile, rings) => projectRings(frame, tile, rings), clip: clipToTile, fill: fillRings, middle, limit: Math.min(limit, found), noHeight: NO_HEIGHT, home: w,
         half: (t) => (t.brunnel === 'tunnel' || t.class === 'path' || t.class === 'pedestrian' || t.class === 'rail' ? 0 : ROAD_HALF[t.class] ?? 0),
@@ -1323,6 +1334,8 @@ function reverseRing(r) {
     }
 }
 
+/** How far off one still sees what hangs from below (m). */
+const UNDER_M = 1500;
 /** The tiles' height for a building nobody has measured. */
 const NO_HEIGHT = 5;
 /**
