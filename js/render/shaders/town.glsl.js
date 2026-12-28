@@ -73,17 +73,31 @@ ${VIEW_CHUNK}
         base *= patches * (1.0 + (id - 0.5) * 0.24 * k) * (1.0 - 0.42 * k * (1.0 - smoothstep(0.03, 0.12 + px * 2.0, f))) * (1.0 + 0.12 * cos(a * 6.2832) * k);
         base *= 1.0 - 0.10 * line(vUv.y, 1.0, 0.10, 0.1 + px) * (1.0 - k) * (1.0 - smoothstep(0.15, 0.6, px));
         mir = 0.05;
+        if (par > 63.5) {                              // old ones: moss on the shady courses, a few laid new
+            float m = 0.6 * grain(vUv + par, px, 0.7) + 0.4 * grain(vUv, px, 5.0);
+            base = mix(base * (1.0 + 0.35 * step(0.96, id) * k), vec3(0.060, 0.075, 0.030), 0.75 * smoothstep(0.50, 0.70, m));
+        }
+    } else if (mat == 2 && par > 63.5) {               // corrugated iron, rusting from its laps
+        float k = 1.0 - smoothstep(0.025, 0.08, px), a = vUv.x * 78.5, lap = fract(vUv.y / 1.9), m = 0.5 * grain(vec2(vUv.x * 1.3, vUv.y * 0.5) + par, px, 1.0) + 0.5 * grain(vUv + par, px, 3.7) + 0.14 * lap;
+        base *= patches * (1.0 + 0.10 * sin(a) * k) * (0.86 + 0.28 * hash1(vec3(floor(vUv.x / 0.8), floor(vUv.y / 1.9), par)));
+        base = mix(base, mix(vec3(0.085, 0.036, 0.020), vec3(0.20, 0.088, 0.038), grain(vUv, px, 9.0)), 0.88 * smoothstep(0.50, 0.68, m));
+        base *= 1.0 - 0.3 * smoothstep(0.02 + px, 0.0, lap) * (1.0 - smoothstep(0.05, 0.3, px));
+        tilt.x = cos(a) * 0.45 * k;
     } else if (mat == 2) {                             // sheet with standing seams
         float k = 1.0 - smoothstep(0.04, 0.22, px), s = line(vUv.x, 0.45, 0.018, 0.012 + px);
         base *= patches * (1.0 + 0.16 * s * k);
         tilt.x = (fract(vUv.x / 0.45 + 0.5) - 0.5) * 0.9 * s * k;
         mir = 0.03;
+    } else if (mat == 3 && par > 63.5) {               // thatch: combed down the slope, trimmed in steps
+        float k = 1.0 - smoothstep(0.02, 0.12, px), f = fract(vUv.y / 1.1);
+        base *= patches * (0.62 + 0.55 * grain(vec2(vUv.x * 34.0, vUv.y * 2.2) + par, px * 34.0, 1.0) * k + 0.27 * (1.0 - k)) * (1.0 - 0.30 * (1.0 - smoothstep(0.0, 0.10 + px, f)));
+        tilt.x = (grain(vec2(vUv.x * 21.0, vUv.y * 1.3), px * 21.0, 1.0) - 0.5) * 0.8 * k;
     } else if (mat == 3) {                             // slates and shingles
         float k = 1.0 - smoothstep(0.045, 0.12, px), row = floor(vUv.y / 0.19), f = fract(vUv.y / 0.19), id = hash1(vec3(floor(vUv.x / 0.30 + 0.5 * mod(row, 2.0) + 0.2 * hash1(vec3(row, 1.0, 2.0))), row, par));
         base *= patches * (1.0 + (id - 0.5) * 0.40 * k) * (1.0 - 0.34 * k * (1.0 - smoothstep(0.02, 0.10 + px * 3.0, f)));
         tilt.y = -0.10 * k;
         mir = 0.04;
-    } else if (mat == 4) base *= skinOf(vMat.y & 7, vUv, px, 3.0, tilt);
+    } else if (mat == 4) base *= skinOf(vMat.y & 31, vUv, px, 3.0, tilt, base);
     else if (mat == 5) {                               // a sign: blocks of flat colour, no words; lit from within
         // (Cells of a few strokes: a script nobody can read; some signs carry only a disc and a band.)
         vec2 q = vec2(vUv.x - 0.42, vUv.y) / 0.62, id = vec2(0.0, floor(q.y)), f = vec2(q.x, fract(q.y) - 0.5);

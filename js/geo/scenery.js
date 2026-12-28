@@ -15,10 +15,11 @@
  * @module geo/scenery
  */
 import { polygonsOf, ringArea2 } from './mvt.js';
-import { between, chooseSides, hash, armOf, sideOf, isWired, LAMP_M, REACH, regionOf, groundPlan, band, fitStreets, dress, wallOf, areaOf, surfaceOf, buildTown } from './town.js';
+import { between, chooseSides, hash, armOf, sideOf, isWired, LAMP_M, REACH, regionOf, groundPlan, band, fitStreets, boxOf, dress, wallOf, areaOf, surfaceOf, buildTown } from './town.js';
 import { barren, buildFlora, kindOf, KIND } from './flora.js';
 import { addFound, measure } from './found.js';
 import { giveShops, poiKind } from './poi.js';
+import { giveQuarters, useOf } from './quarters.js';
 import { dipDeg } from './horizon.js';
 import { NOWHERE, anchorOf, cellKey, column, gridOf, hash as lots } from './anchor.js';
 import { openGround } from './open-ground.js';
@@ -1004,6 +1005,7 @@ function buildingMesh(buildings, plan, st, reach) {
             }
             if (b.roof !== 'flat') continue;
             const roof = v;
+            F[0] = F[1] = 0; F[2] = b.flat ?? 0; F[3] = b.wear ?? 1;
             for (const r of b.rings) for (let i = 0; i < r.length; i += 2) vert(r[i], r[i + 1], b.deck, 0, 0, -1, 0, t);
             for (const i of b.tris) index[k++] = roof + i;
         }
@@ -1143,7 +1145,7 @@ function mapRect(frame, vec) {
 
 /** Reads the wanted features of every vector tile into the local frame, and the buildings those lack from `feet`, `found` metres round. `w`: its anchor, once the viewer's spot is chosen; `sea`: the shorelines are wanted, and all of the water, near or not. */
 function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = null, sea = false) {
-    const map = { buildings: [], water: [], shore: [], sand: [], rock: [], green: [], roads: [], ways: [], pois: [] };
+    const map = { buildings: [], water: [], shore: [], sand: [], rock: [], green: [], roads: [], ways: [], pois: [], uses: [] };
     for (const tile of vec) {
         const L = tile.layers;
         if (!L) continue;
@@ -1193,6 +1195,7 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
             if (kind) map.green.push(Object.assign(projectRings(frame, tile, f.rings), { kind }));
             else if (f.type === 3 && /^(sand|rock)$/.test(f.tags.class) && near(f)) (f.tags.class === 'sand' ? map.sand : map.rock).push(projectRings(frame, tile, f.rings));
         }
+        for (const f of L.landuse ?? []) { const use = f.type === 3 ? useOf(f.tags) : 0; if (use && near(f)) map.uses.push(Object.assign(projectRings(frame, tile, f.rings), { use })); }
         for (const f of L.transportation ?? []) {
             if (f.tags.brunnel === 'tunnel' || !near(f)) continue;
             const cls = f.tags.class === 'path' && f.tags.subclass === 'pedestrian' ? 'pedestrian' : f.tags.class;
@@ -1439,6 +1442,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
 
     const measured = measure(map.buildings, tall, (e, n) => placeAt(frame, e, n), (b) => b.h === NO_HEIGHT && !(b.min > 0));
     guessHeights(map.buildings, w);
+    giveQuarters(map, st, home.lat, home.lon, fillRings, boxOf, w);
     let tallest = 0;
     map.buildings = map.buildings.filter((b) => {
         const r = b.rings[0], m = r.length / 2;
