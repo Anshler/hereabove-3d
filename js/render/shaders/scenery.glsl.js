@@ -901,7 +901,7 @@ float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt, inout vec3 b
     } else if (skin == 11 || skin == 16) {
         float open = 0.0;
         if (skin == 11) {                              // limewash that comes off, and the bricks under it
-            float m = 0.52 * grain(p + seed * 7.0, px, 0.9) + (px < 0.15 ? 0.29 * grain(p, px, 3.7) + 0.19 * grain(p.yx, px, 11.0) : 0.24) + 0.16 * exp(-p.y * 0.8);
+            float m = 0.52 * grain(p + seed * 7.0, px, 0.9) + (px < 0.12 ? 0.30 * grain(p, px, 3.7) + 0.18 * grain(p.yx, px, 11.0) : 0.24) + 0.16 * exp(-p.y * 0.8);
             open = smoothstep(0.615, 0.632 + px, m);
             c *= 1.0 - 0.16 * smoothstep(0.53, 0.61, m) * (1.0 - open);
         } else {                                       // a frame of concrete filled in with bricks
@@ -1047,7 +1047,11 @@ ${VIEW_CHUNK}
         float under = max(top - (pitched ? 0.0 : cap), 0.0);
         wall *= mix(vec3(1.0), vec3(0.66, 0.68, 0.64), clamp((runs * (0.16 + 0.50 * exp(-under / 2.2)) * (1.0 - smoothstep(0.1, 0.5, px)) + 0.75 * stale) * (0.35 + 0.65 * wear), 0.0, 1.0));
         // (Damp blackens the top of what nobody paints.)
+#if SHADOW_STEPS > 16
         if (wear > 2.5 && px < 0.4) wall *= mix(vec3(1.0), vec3(0.50, 0.53, 0.46), smoothstep(0.40, 0.75, grain(vec2(vWall.x + seed, up * 0.7), px, 0.8)) * (0.25 + 0.75 * exp(-under / 1.6)));
+#else
+        if (wear > 2.5) wall *= mix(vec3(1.0), vec3(0.50, 0.53, 0.46), smoothstep(0.98, 1.16, laid) * (0.25 + 0.75 * exp(-under / 1.6)));
+#endif
         if (pitched) { ao *= 0.62 + 0.38 * smoothstep(0.0, 1.3, top); sun *= smoothstep(-0.03 - grid.y, 0.03 + grid.y, top * l.z / max(l.y, 0.04) - 0.5); }
         else {
             // The parapet's band, and the streaks that run from its coping.
