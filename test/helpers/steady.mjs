@@ -12,6 +12,8 @@ export function noted(build, sheet = Sheet) {
     // (A box makes faces, a face a polygon: only the first of them is written down.)
     const wrap = (name, note) => { old[name] = P[name]; P[name] = function (...a) { if (!this.deep) note(this, ...a); this.deep = (this.deep ?? 0) + 1; try { return old[name].apply(this, a); } finally { this.deep--; } }; };
     wrap('rod', (s, x, y, z0, z1, r0) => { keep(s, 'rod', [x, y, z0], [r0], [z1 - z0]); if (s.mat === MAT.icicle) made.at(-1).lod = 'icicle'; });
+    // (A railing close by is of round bars, farther off of a rod and ribbons: written down as those.)
+    wrap('pipe', (s, A, B, r) => { if (Math.hypot(B[0] - A[0], B[1] - A[1]) < 0.01) keep(s, 'rod', [...A], [r], [B[2] - A[2]]); else made.push({ kind: 'wire', at: [...A], to: [...B], what: `${s.c.join('.')}/${r > 0.03 ? '0.750' : '0.450'}` }); });
     wrap('drum', (s, x, y, z0, z1, r) => keep(s, 'drum', [x, y, z0], [r], [z1 - z0]));
     wrap('box', (s, x, y, z0, z1, ux, uy, hx, hy) => keep(s, 'box', [x, y, z0], [hx, hy, ux, uy], [z1 - z0]));
     wrap('turned', (s, x, y, z, rows) => keep(s, 'turned', [x, y, z], [rows.length]));

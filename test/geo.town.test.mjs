@@ -300,3 +300,16 @@ test('regionOf: on which side of the Himalaya, and of the Red River\'s hills', (
         china: 'Lhasa 29.65 91.1,Shigatse 29.27 88.9,Kashgar 39.47 76,Kunming 25 102.7,Hong Kong 22.3 114.2,Guangzhou 23.13 113.3,Nanning 22.8 108.3,Sanya 18.25 109.5,Xiamen 24.48 118.1', seasia: 'Hanoi 21 105.8,Lao Cai 22.49 103.97,Cao Bang 22.67 106.26,Mong Cai 21.53 107.97,Lang Son 21.85 106.76,Da Nang 16.06 108.2,Quy Nhon 13.77 109.22,Mandalay 21.97 96.08,Manila 14.6 121' };
     for (const [name, list] of Object.entries(of)) for (const row of list.split(',')) { const [, city, lat, lon] = /^(.+) ([-\d.]+) ([-\d.]+)$/.exec(row); assert.equal(regionOf(+lat, +lon).name, name, city); }
 });
+
+test('a railing close by is a round bar that takes light and throws a shadow; farther off, and on Medium, a ribbon', () => {
+    // (Wide ribbons at a railing's height; thin ones are cables and spokes.)
+    const rails = (tier, from, to) => {
+        const { town: { fine } } = site(...TOKYO, ...block(), tier);
+        let n = 0;
+        for (let i = 0; i < fine.pos.length / 3; i++) { const d = Math.hypot(fine.pos[3 * i], fine.pos[3 * i + 1]); if (fine.tone[4 * i + 3] === FINE.wire && Math.abs(fine.uv[2 * i] / 32767 * 32.767 - 0.075) < 1e-3 && d >= from && d < to) n++; }
+        return n;
+    };
+    assert.ok(rails('medium', 0, REACH.max.foot - 8) > 0, 'there are some');
+    assert.equal(rails('max', 0, REACH.max.foot - 8), 0);
+    assert.ok(rails('max', REACH.max.foot + 8, 400) > 0);
+});

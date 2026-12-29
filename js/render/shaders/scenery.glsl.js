@@ -265,13 +265,13 @@ float hillShade(vec3 p) {
 #ifndef RIM_TAPS
 #define RIM_TAPS 0
 #endif
-float gRim = 0.0, gNear = 0.5;
+float gRim = 0.0, gNear = 0.5, gVeil = 1.0;      // (gVeil: what clouds and hills let through, which take light away everywhere and have no edge here)
 #if RIM_TAPS > 0
 vec3 rimOf(vec3 n, float s) {
-    float k = max(uNoon, 0.7 * uGold.x), nl = max(dot(n, uKeyDir), 0.0);
+    float k = max(uNoon, 0.7 * uGold.x) * gVeil, nl = max(dot(n, uKeyDir), 0.0);
+    s = min(s / max(gVeil, 1e-3), 1.0);                      // what stands near by leaves of the light: under a cloud all the ground round a railing would be a rim
     // (In the half shade itself the three colours end one after the other; on the sunny side of it the light is already a little of peach.)
     vec3 ends = vec3(pow(max(s, 1e-4), 0.62), pow(max(s, 1e-4), 1.45), pow(max(s, 1e-4), 1.05)) - s, peach = -vec3(0.0, 0.10, 0.17) * s * (1.0 - gRim);
-    // (Thin cloud takes light away everywhere, and is no edge.)
     return uKeyCol * nl * k * (0.6 * ends * (1.0 - gRim * gRim) + peach + vec3(0.175, 0.058, 0.098) * gRim * (1.0 - s) * (1.0 - smoothstep(0.7, 1.0, gRim)));
 }
 #else
@@ -328,7 +328,8 @@ float sunOn(vec3 p, vec3 n, bool free) {
     float s = uHilly > 0.0 ? hillShade(p) : 1.0;
     if (s <= 0.0 || dot(n, uKeyDir) <= 0.0) return 0.0;
     // (A Sun this low shines in under the clouds.)
-    return s * (free ? 1.0 : castShade(p, n)) * mix(cloudShade(p.xy - uEye.xy), 1.0, 0.7 * uGold.x);
+    gVeil = s * mix(cloudShade(p.xy - uEye.xy), 1.0, 0.7 * uGold.x);
+    return gVeil * (free ? 1.0 : castShade(p, n));
 }
 float sunAt(vec3 p, vec3 n) { return sunOn(p, n, false); }
 // How much of the light the hills and the clouds let through to p, whatever stands near by.

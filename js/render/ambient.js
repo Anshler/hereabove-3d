@@ -21,9 +21,8 @@ const LOOKS = { high: [2, 4, 0], max: [3, 8, 1] };
 const VERT = /* glsl */`
 void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }
 `;
-const LOOK_FRAG = /* glsl */`
+const METRES = /* glsl */`
 uniform highp sampler2D tDepth;
-uniform vec4 uProj;        // P00, P11, P20, P21
 uniform vec2 uRes;         // this size, and the picture's
 uniform vec2 uFull;
 const float A = (160000.0 + 0.25) / (160000.0 - 0.25), B = 2.0 * 160000.0 * 0.25 / (160000.0 - 0.25);
@@ -33,6 +32,10 @@ float metres(ivec2 p) {
 }
 // The pixel of the picture one here stands for.
 ivec2 home(vec2 p) { return ivec2(floor(p) * uFull / uRes); }
+`;
+const LOOK_FRAG = /* glsl */`
+${METRES}
+uniform vec4 uProj;        // P00, P11, P20, P21
 uniform vec3 uUpV, uEastV, uNorthV, uMist;
 uniform float uSeed, uOver, uNightK;
 #ifdef BOUNCE
@@ -78,7 +81,12 @@ void main() {
             vec2 at = gl_FragCoord.xy + go * ((j & 1) == 0 ? t : -t);
             if (min(at.x, at.y) < 0.0 || at.x >= uRes.x || at.y >= uRes.y) continue;
             ivec2 q = home(at);
+#ifdef BOUNCE
+            vec4 has = texelFetch(tNear, ivec2(at), 0);      // (light and distance in one look, and of a quarter of the texels: the looks lie far apart)
+            float wq = has.a;
+#else
             float wq = metres(q);
+#endif
             if (wq > FAR) continue;
             vec3 D = viewAt(vec2(q) + 0.5, wq) - P;
             float far = length(D), near = 1.0 - smoothstep(0.30 * R, R, far);
@@ -97,7 +105,7 @@ void main() {
             float share = float(filled(fresh)) / 32.0 * near * len;
             hidden += share * max(high.x + high.y * dot(D, uUpV) / max(far, 1e-3), 0.15);
 #ifdef BOUNCE
-            light += share * texelFetch(tNear, ivec2(at), 0).rgb;
+            light += share * has.rgb;
 #endif
         }
         all += len;
@@ -121,9 +129,9 @@ void main() {
 
 const NEAR_FRAG = /* glsl */`
 ${FINITE_CHUNK}
+${METRES}
 uniform sampler2D tScene;
-uniform vec2 uRes;
-void main() { gl_FragColor = vec4(clamp(pcFinite(textureLod(tScene, gl_FragCoord.xy / uRes, 0.0).rgb), vec3(0.0), vec3(5.0)), 1.0); }
+void main() { gl_FragColor = vec4(clamp(pcFinite(textureLod(tScene, gl_FragCoord.xy / uRes, 0.0).rgb), vec3(0.0), vec3(5.0)), min(metres(home(gl_FragCoord.xy)), 6e4)); }
 `;
 
 // Five wide, the outermost by half: the mean over the four the directions repeat in. What lies off the surface's slope does not count.
@@ -180,7 +188,7 @@ export class NearLight {
             ...shared(air, 'tDepth uProj uSeed uUpV uEastV uNorthV uEye uMist'), ...shared(cast, 'uGiR uGiG uGiB uGiOn uGroundN uCoverN uMapM uAmbient uNightK uNoon uOver uDisplay'),
             tNear: { value: null }, uRes, uFull: { value: this._full },
         }, { SLICES: slices, STEPS: steps, ...(bounce ? { BOUNCE: 1 } : {}) });
-        this._near = bounce ? make('ambient.near', NEAR_FRAG, { tScene: { value: null }, uRes }) : null;
+        this._near = bounce ? make('ambient.near', NEAR_FRAG, { ...shared(air, 'tDepth'), tScene: { value: null }, uRes, uFull: { value: this._full } }) : null;
         this._even = make('ambient.even', EVEN_FRAG, { tRaw: { value: null } });
         this._quad = new FullScreenQuad(this._look);
     }

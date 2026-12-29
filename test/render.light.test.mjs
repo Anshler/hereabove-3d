@@ -174,3 +174,17 @@ test('leaves and wood take the low Sun\'s gold pixel by pixel, and nothing takes
 test('a shop front has its house\'s own metal, whatever kind of house stands on it', () => {
     assert.match(glsl, /vec3 metal = kind == 5 && !front \? /);
 });
+
+test('the rose at a shadow\'s edge is of what stands near by: a cloud has no edge there and only weakens it', () => {
+    const rim = glsl.slice(glsl.indexOf('vec3 rimOf('), glsl.indexOf('vec3 rimOf(', glsl.indexOf('vec3 rimOf(') + 9));
+    assert.match(rim, /\* gVeil, nl/);
+    assert.match(rim, /s = min\(s \/ max\(gVeil, 1e-3\), 1\.0\);/);
+    assert.match(glsl, /gVeil = s \* mix\(cloudShade\(p\.xy - uEye\.xy\), 1\.0, 0\.7 \* uGold\.x\);\s*return gVeil \* \(free \? 1\.0 : castShade\(p, n\)\);/);
+});
+
+test('rails and bars throw shadows on High and Max, cables and lights none', async () => {
+    const { FINE_VERT, FINE_CAST_FRAG } = await import('../js/render/shaders/town.glsl.js'), cast = FINE_VERT.slice(FINE_VERT.lastIndexOf('#ifdef CAST'), FINE_VERT.lastIndexOf('#else'));
+    assert.match(cast, /if \(w < 0\.04\) kind = -1;/);
+    assert.match(cast, /kind == 0 \|\| kind == 2 \? sceneryClip\(p\)/);
+    assert.match(FINE_CAST_FRAG, /discard;[\s\S]*gl_FragColor = vec4\(vCastH/);
+});

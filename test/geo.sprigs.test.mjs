@@ -84,6 +84,18 @@ test('only High and Max grow leaves one by one, and keep to their triangles in t
     }
 });
 
+test('of the sprigs that throw shadows those with leaves lie first in their run, so that the card need not ask the others', () => {
+    const { sprigs: s } = plant(wood, { green: true }), { cast } = s;
+    let at = 0, leafy = 0;
+    for (const [kind, far, from, n, some] of cast.runs) {
+        assert.ok(from === at && some > 0 && some <= n && KINDS[kind].sort === SORT.leaf && typeof far === 'boolean');
+        at += n; leafy += some;
+    }
+    assert.equal(at, cast.n);
+    assert.ok(cast.n > 0.5 * s.n && cast.pos.length === 3 * at && cast.tint.length === 4 * at);
+    assert.ok(leafy / at > 0.38 && leafy / at < 0.52, `${(leafy / at).toFixed(2)} of them`);
+});
+
 test('nobody arrives with his nose in a tree: the nearest trunk is seven metres off, and a low crown keeps clear of him', () => {
     for (const [lat, lon] of [[48.85, 2.35], [10.7769, 106.7009], [35.66, 139.7], [40.72, -74], [51.5, -0.1]]) for (const map of [street, wood]) {
         const f = plant(map, { lat, lon, tier: 'high', green: map === wood });

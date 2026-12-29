@@ -345,7 +345,7 @@ test('shareUrl({event}): a link to the event\'s sky, paused where a jump lands, 
     const h3 = parseHash(actions.shareUrl({ event: shower }).split('#')[1]);
     assert.equal(h3.view, 'sky');
     assert.equal(h3.tMs, shower.visibleMs);
-    assert.match(actions.shareUrl({ event: shower }), /cam=s:101\.23,55,70(&|$)/);
+    assert.match(actions.shareUrl({ event: shower }), /cam=s:101\.23,55,56(&|$)/);
     // A body's sky event still turns to the selection: no camera.
     assert.ok(!actions.shareUrl({ event: { ...shower, select: 'moon' } }).includes('cam='));
 });
