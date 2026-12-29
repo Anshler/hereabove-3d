@@ -73,7 +73,7 @@ test('one may step right beside a lamp, a bench, a tree: they do not make room f
 });
 
 test('a walk of several steps, on another tier and in other countries, goes through one and the same world', () => {
-    for (const [place, tier] of [[[37.4419, -122.143], 'high'], [[48.8583, 2.3375], 'medium']]) {
+    for (const [place, tier] of [[[37.4419, -122.143], 'high'], [[48.8583, 2.3375], 'max']]) {
         const tiles = madePlace(...place, map), first = site(tiles, tier, { lat: place[0], lon: place[1] }), walk = [first];
         for (let i = 0, at = first; i < 2; i++) walk.push(at = site(tiles, tier, away(at, 60, 1.2), { exact: true, home: first.home }));
         const last = noted(() => site(tiles, tier, away(walk[1], 60, 1.2), { exact: true, home: first.home })), back = noted(() => site(tiles, tier, { lat: first.at.lat, lon: first.at.lon }, { exact: true, home: first.home })), once = noted(() => site(tiles, tier, { lat: place[0], lon: place[1] }));

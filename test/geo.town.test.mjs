@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { SECTORS, tilePlan, buildSite } from '../js/geo/scenery.js';
 import { kerbLeft } from '../js/geo/sunk.js';
 import { FACE, MAT, FINE, BIT, REACH, armOf, regionOf, boxOf, inset, dress, surfaceOf, litAt, solarHour } from '../js/geo/town.js';
+import { trimWall } from '../js/geo/trim.js';
 
 const close = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b} ± ${tol}, got ${a}`);
 const slab = (x0, y0, x1, y1) => [x0, y0, x1, y0, x1, y1, x0, y1];
@@ -253,4 +254,16 @@ test('what stands on a roof or hangs on a wall touches it, and its parts each ot
     assert.match(js, /stands\(\)\) \{/);
     // Partitions between balconies end at the next floor, or at a man's height where there is none.
     assert.match(js, /z \+ \(k < b\.floors - 1 \? fh - 0\.14 : 1\.7\), nx, ny, D \/ 2 - 0\.05/);
+});
+
+test('trimWall: what stands out from a wall lies on it, out of it by a hand and no more, beside its windows and never before them', () => {
+    const boxes = [], m = { as() { return this; }, box(...a) { boxes.push(a); return this; } }, L = 14, at = (a, o) => [a, -o];
+    for (const [lat, lon] of [[48.85, 2.35], [43.3, 11.3], [35.7, 139.7]]) for (const face of [FACE.house, FACE.flats, FACE.classic, FACE.office, FACE.tower]) for (let i = 0; i < 12; i++) {
+        const st = regionOf(lat, lon), kind = face, b = { seed: (i + 0.5) / 12, rgb: [200, 180, 150], skin: 0, floors: 4, low: 0, eaves: 12.9, roof: 'hip', rings: [[]] }, F = [5, 4, kind | (i & 1 ? BIT.shop : 0), 8], g = i & 1 ? 1.3 : 1, fh = 12.65 / (3 + g);
+        boxes.length = 0;
+        trimWall(m, b, st, { at, L, kind, F, S: { g, fh, floor: (k) => (k ? (k - 1 + g) * fh : 0) }, ux: 1, uy: 0 });
+        assert.ok(boxes.length > 3, `${kind}: ${boxes.length}`);
+        for (const [x, y, z0, z1, , , hx, hy] of boxes) assert.ok(x - hx > -0.35 && x + hx < L + 0.35 && -y - hy > -1e-9 && -y + hy < 0.25 && z1 > z0 && z1 < 13.2, JSON.stringify([kind, x, y, z0, z1, hx, hy]));
+        if (kind === FACE.classic) for (let a = 0; a < 5; a++) { const c = (a + 0.5) * L / 5, z = (1 - 1 + g) * fh + 1.5; assert.ok(!boxes.some(([x, , z0, z1, , , hx]) => Math.abs(x - c) < hx && z0 < z && z1 > z), 'the pane is free'); }
+    }
 });

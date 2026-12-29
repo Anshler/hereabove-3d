@@ -163,6 +163,9 @@ ${VIEW_CHUNK}
         if (vMat.y == 4) { float c = rough(vUv * 7.0), s = rough(vUv * 19.0 + 0.3); base *= 0.45 + 0.65 * c + 0.5 * s; base = mix(base, vec3(0.14, 0.13, 0.115) * (0.6 + 0.8 * s), 0.75 * smoothstep(0.62, 0.70, rough(vUv * 5.3 + 0.7)) * (1.0 - smoothstep(0.5, 1.1, vUv.y))); }
     }
     vec3 nb = normalize(n + T * tilt.x + B * tilt.y);
+#if WALLS > 0
+    nb = bumped(n, nb);
+#endif
     if (uFrost.x > 0.0 && mat < 16 && mat != 8 && mat != 10) base = rimed(base, n, 1.2, vUv + par);
     if (uWet > 0.0 && (mat < 5 || mat == 12 || mat == 14)) {
         // Rain: clay, slate, stone and cloth drink it, paint and sheet hardly; all of them shine. What faces the wind and the sky gets it.
