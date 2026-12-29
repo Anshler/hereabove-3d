@@ -11,7 +11,7 @@
 import { NOWHERE, hash as lots } from './anchor.js';
 import { BIT, FACE, between, hash, pick } from './town.js';
 import { Shape, stuff } from './solids.js';
-import { windowAt } from './life.js';
+import { opening } from './trim.js';
 import { CHROME, COAT, GLASS, RUBBER } from './vehicles.js';
 
 const { min, max, floor, sin, cos, hypot, PI } = Math, TAU = 2 * PI;
@@ -51,6 +51,8 @@ const MAKE = {
         S.tube([[0, 0.0, 3.2], [0, 0.06, 3.16], [0, 0.07, 3.05], [0.01, 0.06, 1.7], [0.0, 0.06, 0.5], [0.02, 0.08, 0.22], [0.10, 0.12, 0.14]], 0.030, 8, PALE).tube([[0.07, 0.0, 3.1], [0.07, 0.04, 3.05], [0.065, 0.035, 1.2], [0.075, 0.045, 0.30], [0.085, 0.10, 0.03]], 0.010, 6, GREY).block([0.02, 0.035, 2.2], [0.06, 0.03, 0.012], ZINC, { r: 0.004 }).block([0.02, 0.035, 0.95], [0.06, 0.03, 0.012], ZINC, { r: 0.004 });
         for (const z of [2.75, 1.4, 1.36]) S.turned([0.006, 0.062, z], [0, 0, 1], [[0, 0.031], [0.004, 0.034], [0.045, 0.034], [0.05, 0.031]], 8, WHITE);
     },
+    /** One letter box beside a door: a lid with a lip over its slot, a keyhole, a name. */
+    post(S) { S.block([0, 0.055, -0.03], [0.135, 0.055, 0.13], OWN, { r: 0.010 }); S.grid([-0.14, 0.14].map((x) => [[x, -0.002, 0.10], [x, -0.002, 0.185], [x, 0.03, 0.187], [x, 0.09, 0.160], [x, 0.128, 0.110], [x, 0.128, 0.095]]), { of: OWN, flip: true }); for (const x of [-0.14, 0.14]) S.flat([[x, 0, 0.10], [x, 0.128, 0.095], [x, 0.09, 0.160], [x, 0.03, 0.187], [x, 0, 0.185]].slice()[x < 0 ? 'reverse' : 'slice'](), OWN); S.block([0, 0.111, 0.055], [0.10, 0.003, 0.010], VOID, { r: 0 }).block([0, 0.112, -0.02], [0.05, 0.002, 0.016], WHITE, { r: 0 }).block([0.085, 0.113, -0.085], [0.008, 0.004, 0.012], ZINC, { r: 0.002 }); },
     /** Letter boxes in two rows. */
     letters(S) { for (let j = 0; j < 2; j++) for (let i = 0; i < 4; i++) { const x = (i - 1.5) * 0.27, z = 1.14 + j * 0.34; S.block([x, 0.075, z], [0.128, 0.075, 0.158], OWN, { r: 0.008 }).block([x, 0.152, z + 0.09], [0.095, 0.004, 0.012], VOID, { r: 0.002 }).block([x, 0.153, z + 0.045], [0.045, 0.003, 0.014], WHITE, { r: 0.002 }).block([x + 0.09, 0.154, z - 0.04], [0.008, 0.005, 0.011], ZINC, { r: 0.002 }); } },
     /** A lamp in its cage beside a back door. */
@@ -79,7 +81,7 @@ const MAKE = {
     },
     /** Cardboard, folded flat and leant there; a box or two that still stand. */
     card(S, k) {
-        for (let i = 0; i < 4 + k % 3; i++) { const h = 0.42 + 0.10 * ((i * 7 + k) % 4), w = 0.36 + 0.07 * ((i * 5 + k) % 4), y = 0.30 - i * 0.045; S.flat([[-w - 0.05 * i, y, 0], [w - 0.05 * i, y, 0], [w - 0.05 * i, y - h * 0.32, h * 1.9 * 0.5], [-w - 0.05 * i, y - h * 0.32, h * 1.9 * 0.5]].reverse(), i % 2 ? CARD : CARD2); }
+        for (let i = 0; i < 4 + k % 3; i++) { const h = 0.42 + 0.10 * ((i * 7 + k) % 4), w = 0.36 + 0.07 * ((i * 5 + k) % 4), y = 0.30 - i * 0.045; S.flat([[-w - 0.05 * i, y, 0], [w - 0.05 * i, y, 0], [w - 0.05 * i, 0.07 - 0.009 * i, h * 0.95], [-w - 0.05 * i, 0.07 - 0.009 * i, h * 0.95]].reverse(), i % 2 ? CARD : CARD2); }
         S.block([0.62, 0.25, 0.17], [0.24, 0.18, 0.17], CARD, { r: 0.004, yaw: 0.15 }).block([0.62, 0.25, 0.342], [0.235, 0.024, 0.001], PALE, { r: 0, yaw: 0.15 });
         if (k % 2) S.block([0.60, 0.23, 0.455], [0.17, 0.14, 0.11], CARD2, { r: 0.004, yaw: -0.2 });
     },
@@ -128,6 +130,14 @@ const MAKE = {
         for (let i = 0; i < 3; i++) for (let j = 0; j < 8; j++) S.block([-0.385 + j * 0.102, 0.376, 0.93 + i * 0.293], [0.020, 0.006, 0.008], j * 7 % 5 ? WHITE : RED, { r: 0.002 });
     },
     // ---- in the street ----
+    /** An open umbrella, its stick along x from the top on: cloth drawn tight between eight ribs, their stays, a crooked handle. */
+    umbrella(S) {
+        const R = 0.54, D = 0.24, cloth = stuff([255, 255, 255], 14, 1), at = (q, a, d = 0) => { const f = (a / TAU * 8) % 1, sag = sin(f * PI) ** 2 * q * q, r = R * q * (1 - 0.085 * sag), x = D * (1 - cos(q * 1.22)) / (1 - cos(1.22)) + d - 0.012 * sin(f * PI) ** 2 * q; return [x, cos(a) * r, sin(a) * r]; };
+        S.grid([0, 0.2, 0.42, 0.64, 0.84, 1].map((q) => Array.from({ length: 40 }, (_, i) => at(q, -i * TAU / 40))), { of: cloth, wrap: true });
+        for (let i = 0; i < 8; i++) { const a = i * TAU / 8, rib = (q, d) => at(q, a, d); S.tube([rib(0.04, 0.012), rib(0.35, 0.010), rib(0.7, 0.008), rib(1.0, 0.004)], 0.0032, 4, ZINC).tube([[0.33, cos(a) * 0.012, sin(a) * 0.012], rib(0.50, 0.012)], 0.0028, 3, ZINC, false).tube([rib(0.985, 0.0), rib(1.03, 0.006)], 0.005, 5, IRON); }
+        const crook = [0, 1, 2, 3, 4, 5, 6].map((i) => { const a = i / 6 * PI * 1.05; return [0.80 + sin(a) * 0.048, 0, -0.048 + cos(a) * 0.048]; });
+        S.tube([[-0.055, 0, 0], [0.70, 0, 0]], 0.0055, 7, ZINC).turned([-0.06, 0, 0], [1, 0, 0], [[-0.02, 0.0015], [0.0, 0.004], [0.05, 0.008], [0.062, 0.02], [0.066, 0.02]], 10, IRON).turned([0.31, 0, 0], [1, 0, 0], [[0, 0.007], [0.0, 0.014], [0.03, 0.014], [0.034, 0.008], [0.07, 0.008]], 8, IRON).tube([[0.68, 0, 0], ...crook], 0.010, 8, stuff([96, 62, 42], RUBBER));
+    },
     /** A bench: slats on two feet of cast iron, arms at its ends; one sits looking along y. */
     bench(S) {
         for (const x of [-0.72, 0.72]) S.tube([[x, 0.24, 0], [x, 0.21, 0.20], [x, 0.20, 0.40], [x, 0.05, 0.415], [x, -0.17, 0.40], [x, -0.24, 0.62], [x, -0.29, 0.86]], [0.026, 0.020, 0.022, 0.022, 0.022, 0.018, 0.016], 8, IRON).tube([[x, -0.27, 0], [x, -0.22, 0.20], [x, -0.17, 0.40]], [0.026, 0.020, 0.020], 8, IRON).tube([[x, 0.215, 0.22], [x, 0.0, 0.17], [x, -0.215, 0.22]], 0.013, 6, IRON).tube([[x, 0.20, 0.40], [x, 0.23, 0.56], [x, 0.18, 0.64], [x, 0.0, 0.645], [x, -0.24, 0.63]], 0.016, 8, IRON);
@@ -187,29 +197,30 @@ const TINT = { crates: PLASTIC, wheelie: BIN, bucket: TUB, stools: rgb('9a3a34 3
 
 /**
  * What is on one wall and at its foot (town.js relief): `at` (a, o): a metres along it, o out of it; (ux, uy) along, (nx, ny) out of it. `busy` (x, y, r): does something stand there?
- * @param {object} m the solid mesh
+ * @param {object} m the solid mesh @returns {boolean} whether the down-pipe has its shoe
  */
 export function footOf(m, b, st, { at, L, d, i, kind, F, S, ux, uy, nx, ny, ground, plan, land, busy, pots, potted, far }) {
-    if (kind === FACE.tower || b.great || L < 2.2) return;
+    if (kind === FACE.tower || b.great || L < 2.2) return false;
     const own = (k) => hash(b.seed * 653 + 17 * i, k), bays = F[0] & 127, bw = bays ? L / bays : 1.5, n = bays || floor(L / 1.5), shop = F[2] & BIT.shop, low = b.low, name = st.name, worn = (b.wear ?? 1) / 3, F3 = [ny, -nx, 0], L3 = [nx, ny, 0], U3 = [0, 0, 1], turn = F3[0] * ux + F3[1] * uy;
     const put = (what, k, a, z, paint, par = 0) => { const [x, y] = at(a, 0); m.at(x, y, 1.4); m.set(thingOf(what, k), [x, y, z], F3, L3, U3, paint, par); };
+    let shod = false;
     // The down-pipe's own end (relief draws the pipe).
-    if (d < 60 && S.H > 3.5 && hash(b.seed * 311 + i, 1) < 0.5 && d < far * 0.8) { const [x, y] = at(0.22, 0.2), z = ground(x, y); if (Math.abs(z - low) < 0.7 && !(plan.way(x, y) > 1)) put('shoe', 0, 0.22, z, hash(b.seed * 311 + i, 2) < 0.5 ? b.rgb.map((c) => c * 0.85) : [120, 122, 122]); }
-    /** The clear stretch of wall about the line between two bays: [where, how much]. */
-    const between = (k) => { const side = (a) => { if (!bays || a < 0 || a >= bays) return 9; const w = windowAt(b, kind, a, 0, bw, S.g * S.fh, !!(F[2] & BIT.painted) && kind === FACE.flats), door = kind === FACE.house && F[2] & BIT.painted && a === floor(bays / 2); return door ? bw / 2 - 1.0 : shop ? 0.10 : w ? bw / 2 - w[0] - 0.16 : bw / 2; }; const l = min(side(k - 1), k * bw), r = min(side(k), L - k * bw); return [k * bw + (r - l) / 2, (l + r) / 2]; };
+    if (d < 60 && S.H > 3.5 && hash(b.seed * 311 + i, 1) < 0.5 && d < far * 0.8) { const [x, y] = at(0.22, 0.2), z = ground(x, y); if (Math.abs(z - low) < 0.7 && !(plan.way(x, y) > 1) && (shod = true)) put('shoe', 0, 0.22, z, hash(b.seed * 311 + i, 2) < 0.5 ? b.rgb.map((c) => c * 0.85) : [120, 122, 122]); }
+    /** The clear stretch of wall about the line between two bays, folded shutters left out: [where, how much]. */
+    const between = (k) => { const side = (a) => { if (!bays || a < 0 || a >= bays) return 9; const w = opening(b, kind, a, 0, bw, S.g * S.fh, F[2], bays), door = kind === FACE.house && F[2] & BIT.painted && a === floor(bays / 2); return door ? bw / 2 - 1.0 : shop ? 0.10 : w ? bw / 2 - w[0] - (kind === FACE.classic && F[3] & 8 ? 0.62 : 0.16) : bw / 2; }; const l = min(side(k - 1), k * bw), r = min(side(k), L - k * bw); return [k * bw + (r - l) / 2, (l + r) / 2]; };
     const on = `${ON[name] ?? ON['*']} ${ON['*']}`.split(' '), foot = (AT[name] ?? AT['*']).split(' ');
-    let left = d < far * 0.5 ? 7 : 4, last = -9;
+    let left = d < far * 0.5 ? 11 : 6, last = -9;
     for (let k = 0; k <= n && left > 0; k++) {
         const [a, room] = between(k), lot = own(10 + k), [x, y] = at(a, 0.3), wide = { bottles: 0.46, junction: 0.3, letters: 0.55, meter: 0.2, gas: 0.2, pipes: 0.14, lamp: 0.1 };
         if (a < 0.35 || a > L - 0.35) continue;
         const z = ground(x, y), steep = Math.abs(ground(...at(a - 0.4, 0.3)) - ground(...at(a + 0.4, 0.3)));
         // On the wall, where there is a hand's breadth of it.
-        if (lot < 0.20 + 0.22 * worn && !shop) {
+        if (lot < 0.32 + 0.30 * worn && !shop) {
             const what = pick(on, own(60 + k));
             if (room > wide[what] && !(what === 'bottles' && (busy(x, y, 0.45) || plan.way(x, y) > 1 || land.off(x, y) < 2.4 || steep > 0.1)) && !(what === 'letters' && kind !== FACE.flats && kind !== FACE.classic) && !(/pipes|junction/.test(what) && S.H < 3.6)) { put(what, 0, a, z, pick(POST, own(110 + k))); left--; if (what === 'bottles') continue; }
         }
         // … and at its foot, a little apart from one another.
-        if (potted || a - last < 1.5 || own(160 + k) > (shop ? 0.10 : 0.14) + 0.20 * worn + (st.quarter === 'old' || st.quarter === 'row' ? 0.06 : 0)) continue;
+        if (potted || a - last < 1.5 || own(160 + k) > (shop ? 0.14 : 0.22) + 0.26 * worn + (st.quarter === 'old' || st.quarter === 'row' ? 0.08 : 0)) continue;
         const what = pick(foot, own(210 + k)), v = floor(4 * own(260 + k)), need = { wheelie: 0.36, broom: 0.35, chair: 0.28, cellar: 0.7, ladder: 0.3 }[what] ?? 0.5;
         if ((bays && !shop && kind !== FACE.classic && room < need) || a < need || a > L - need - 0.3 || land.off(x, y) < 2.4 + need || plan.way(...at(a, 0.6)) > 1 || steep > 0.12 || (what === 'cellar' ? z > low + 0.35 : busy(x, y, need)) || (what === 'ladder' && S.H < 3.4)) continue;
         last = a; left--;
@@ -219,6 +230,7 @@ export function footOf(m, b, st, { at, L, d, i, kind, F, S, ux, uy, nx, ny, grou
     }
     // Before a shop its board, at the pavement's inner edge.
     if (shop && d < far && own(5) < 0.22 && b.wares && !b.sale) { const a = 0.8 + (L - 1.6) * own(6), [x, y] = at(a, 0.62), z = ground(x, y); if (L > 2.6 && land.off(x, y) > 3 && !busy(x, y, 0.5) && !(plan.way(...at(a, 1.0)) > 1) && Math.abs(z - low) < 0.5) { m.at(x, y, 1); m.set(thingOf('board', floor(5 * own(7))), [x + nx * -0.1, y + ny * -0.1, z], [nx, ny, 0], [-ny, nx, 0], U3, [0, 0, 0]); } }
+    return shod;
 }
 
 /**

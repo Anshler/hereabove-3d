@@ -42,7 +42,7 @@ export const BIT = Object.freeze({ tall: 8, shop: 16, balcony: 32, painted: 64, 
 /** How far each kind of detail reaches (m), per tier. `cars`: how far each of a vehicle's shapes, from the finest on (geo/vehicles.js); a tier with fewer of them begins further down. `foot`: the small things at the foot of a wall and at the kerb (geo/kerbside.js). */
 export const REACH = Object.freeze({
     low: Object.freeze({ roofs: 420, parapet: 300, clutter: 0, relief: 0, street: 0, posts: 90, trim: 0 }),
-    medium: Object.freeze({ roofs: 640, parapet: 420, clutter: 230, relief: 85, street: 110, posts: 160, trim: 0, cars: [40, 110] }),
+    medium: Object.freeze({ roofs: 640, parapet: 420, clutter: 230, relief: 85, street: 110, posts: 160, trim: 0, cars: [9, 40, 110] }),
     high: Object.freeze({ roofs: 900, parapet: 640, clutter: 480, relief: 170, street: 175, posts: 220, trim: 24, cars: [9, 24, 75, 175], foot: 26 }),
     max: Object.freeze({ roofs: 1300, parapet: 900, clutter: 700, relief: 230, street: 230, posts: 260, trim: 85, cars: [15, 42, 105, 230], foot: 52 }),
 });
@@ -780,6 +780,7 @@ function overhangs(map, plan, region, reach, ground, far) {
     }
     return out;
 }
+const postOf = (m, x, y, z, nx, ny, c) => m.set(thingOf('post'), [x, y, z], [ny, -nx, 0], [nx, ny, 0], [0, 0, 1], c, 3);
 /** What hangs on the walls near by: balconies, machines, pipes, awnings and signs, and the light shops throw on the pavement. */
 function relief(m, f, b, st, plan, reach, ground, pots, land, props, busy) {
     const F = [0, 0, 0, 0], ring = b.rings[0], n = ring.length, S = storeysOf(b), { H, g, fh, floor } = S;
@@ -790,9 +791,10 @@ function relief(m, f, b, st, plan, reach, ground, pots, land, props, busy) {
         if (d > reach.relief * 1.4) continue;
         wallOf(b, x, y, x2, y2, L, plan, st, reach, F);
         const kind = F[2] & 7, bays = F[0] & 127, bay = L / bays;
-        if (st.life && !b.great && d < reach.relief) wallLife(m, f, b, st, { at, L, d, i, kind, F, S, nx, ny, ux, uy, r, ground, plan, land, pots, props });
+        if (st.life && !b.great && d < reach.relief) wallLife(m, f, b, st, { at, L, d, i, kind, F, S, nx, ny, ux, uy, r, ground, plan, land, pots, props, fine: d < reach.foot ? postOf : null });
         if (d < reach.trim) trimWall(m, b, st, { at, L, d, kind, F, S, ux, uy });
-        if (d < reach.foot + L / 2) { const run = m.run; footOf(m, b, st, { at, L, d, i, kind, F, S, ux, uy, nx, ny, ground, plan, land, busy, pots, potted: L > 2.5 && !(F[2] & BIT.shop) && r(20) < st.pots, far: reach.foot }); m.run = run; }      // (each of its things is in a group by itself)
+        let shod = false;
+        if (d < reach.foot + L / 2) { const run = m.run; shod = footOf(m, b, st, { at, L, d, i, kind, F, S, ux, uy, nx, ny, ground, plan, land, busy, pots, potted: L > 2.5 && !(F[2] & BIT.shop) && r(20) < st.pots, far: reach.foot }); m.run = run; }      // (each of its things is in a group by itself)
         if (F[2] & BIT.balcony && !b.rings[1]) {
             const D = BALCONY_M, style = Math.floor(hash(b.seed, 30) * 3), hx = L / 2 - 0.12, c = style === 1 ? [186, 202, 208] : shade(b.rgb, 1.07), mid = at(L / 2, D / 2), iron = [96, 92, 90], mat = style ? MAT.plain : MAT.skin;
             for (let k = b.shop || F.front ? 1 : 0; k < Math.min(b.floors, 28); k++) {
@@ -819,7 +821,7 @@ function relief(m, f, b, st, plan, reach, ground, pots, land, props, busy) {
             m.as(shade(b.rgb, 1.02)).box(...at(L / 2, 0.32), z - 0.2, z, ux, uy, L / 2 - 0.3, 0.34, true);
             bars(f, ...at(0.3, 0.6), ...at(L - 0.3, 0.6), z, 0.95, [30, 31, 34], 1);
         }
-        if (d < 75 && H > 3.5 && r(1) < 0.5) m.as(r(2) < 0.5 ? shade(b.rgb, 0.85) : [120, 122, 122]).rod(...at(0.22, 0.07), b.low, b.eaves - 0.1, 0.055);
+        if (d < 75 && H > 3.5 && r(1) < 0.5) m.as(r(2) < 0.5 ? shade(b.rgb, 0.85) : [120, 122, 122]).rod(...at(0.22, 0.07), b.low + (shod ? 0.6 : 0), b.eaves - 0.1, 0.055);
         if (d < 60 && L > 2.5 && !(F[2] & BIT.shop) && kind !== FACE.office && kind !== FACE.tower && r(20) < st.pots) {
             // Plants in pots along the foot of the wall, a few together, never at the door.
             for (let k = 0, n = 2 + Math.floor(5 * r(21)), a = 0.4 + r(22) * Math.max(0, L - 0.5 * n - 0.6); k < n && a < L - 0.3; k++, a += 0.34 + 0.3 * r(23 + k)) {
@@ -1230,6 +1232,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
     /** An open umbrella on its rim and the end of its handle, which points along angle `a`. */
     function umbrella(x, y, z, a) {
         const R = 0.54, D = 0.24, t = Math.atan2(R, 0.66), c = Math.cos(t), s = Math.sin(t), col = st.name === 'japan' ? [226, 232, 234] : pick([[184, 40, 34], [206, 150, 44], [40, 66, 112]], land.at(x, y, 17));
+        if (reach.foot) { const u = Math.cos(a), v = Math.sin(a); m.set(thingOf('umbrella'), [x, y, z + D * s + R * c], [u * c, v * c, -s], [-v, u, 0], [u * s, v * s, c], col, 40); return; }
         const P = (d, r = 0, k = 0) => { const p = r * Math.cos(k * TAU / 8), q = r * Math.sin(k * TAU / 8), h = c * d + s * q; return [x + Math.cos(a) * h - Math.sin(a) * p, y + Math.sin(a) * h + Math.cos(a) * p, z + D * s + R * c - s * d + c * q]; };
         for (let k = 0; k < 8; k++) {
             m.as(col, MAT.awning).poly(P(0.09, 0.32, k), P(0.09, 0.32, k + 1), P(0)).poly(P(D, R, k), P(D, R, k + 1), P(0.09, 0.32, k + 1), P(0.09, 0.32, k));
@@ -1429,7 +1432,7 @@ export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri,
     plan.size = size;
     const props = reach.street ? streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, az, side, land, used) : [];
     // What is parked goes by the street's own things; those of the walls go by it.
-    const parked = reach.cars ? park({ map, plan, st, reach, ground, m, f, props, zebras: green.zebras, walls: green.walls, soil, clear, w: land, who, most: reach.cars.length > 2 ? 1 : 0.35 }) : [];
+    const parked = reach.cars ? park({ map, plan, st, reach, ground, m, f, props, zebras: green.zebras, walls: green.walls, soil, clear, w: land, who, most: reach.foot ? 1 : 0.35 }) : [];
     const busy = reach.foot ? takenBy(props, parked) : null;
     if (reach.foot) kerbsideOf({ map, plan, ground, m, soil, clear, busy, parked, w: land, far: reach.foot, kerbs: !!sunk?.high });
     sunk?.build(m, bare, { zebras: green.zebras, walls: green.walls, rail: (...a) => { f.quiet = true; bars(f, ...a); f.quiet = false; } });

@@ -46,6 +46,7 @@ const TWICE = 1.8;
 /**
  * @param {{map:object, plan:object, st:object, reach:object, ground:(x:number, y:number) => number, m:object, f:object, props:number[][], zebras?:number[][], walls?:number[], soil:object, clear:Function, w?:object, who?:string, parks?:object[]}} o
  *   buildTown's own (geo/town.js); `reach.cars`: how far (m) each distance's shape goes, the last as far as any is drawn; `who`: whose streets they are, where the region does not say
+ *   `most`: the share of them a tier shows
  * @returns {number[]} the places they take on the ground: x, y, radius each
  */
 export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], walls = [], soil, clear, w = NOWHERE, who = '', most = 1 }) {
@@ -161,7 +162,7 @@ export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], w
         const STRETCH = 13;
         for (const side of [1, -1]) for (let i = 0; (i + 1) * STRETCH < all; i++) {
             const k = (j) => hash(i, H, 1000 + 100 * (side + 2) + j), s0 = i * STRETCH + 2 + 4 * k(1), [X, Y] = on(s0);
-            if (k(0) > use.two * (0.35 + 0.65 * much) * (main ? 0.75 : 0.9) || hypot(X, Y) > NEAR + 12 || soil.town(X, Y) < 0.35) continue;
+            if (k(0) > use.two * (0.35 * most + 0.65 * much) * (main ? 0.75 : 0.9) || hypot(X, Y) > NEAR + 12 || soil.town(X, Y) < 0.35) continue;
             const count = 2 + floor(k(2) ** 1.4 * 11 * min(use.two + 0.25, 1)), nose = k(3) < 0.5 ? 1 : -1, slant = (k(4) < 0.4 ? 0.5 : 0) * (k(5) < 0.5 ? 1 : -1);
             // How far the wall is from the kerb, at the row's middle: judged once for the whole row.
             const [mx, my, mu, mv, h] = on(min(s0 + count * RIDE / 2, all)), wall = (() => { for (let d = h - 0.6; d < h + 7; d += 0.3) if (plan.height(mx - mv * side * d, my + mu * side * d)) return d; return h + 7; })(), room = wall - h;
@@ -171,6 +172,8 @@ export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], w
                 const K = (q) => hash(i * 64 + j, H, 2000 + 100 * (side + 2) + q), s = s0 + j * RIDE + 0.12 * (K(1) - 0.5);
                 if (K(0) < 0.16 || s > all - 1.5) continue;
                 const [x0, y0, u0, v0] = on(s), a = slant + 0.16 * (K(2) - 0.5), nx = -v0 * side * nose, ny = u0 * side * nose, u = nx * cos(a) - ny * sin(a), v = ny * cos(a) + nx * sin(a), e = o + 0.14 * (K(3) - 0.5), x = x0 - v0 * side * e, y = y0 + u0 * side * e;
+                // (On the pavement, or with a wall at its back: where the street bends or the houses end the row does.)
+                if (room > 2.3 ? plan.way(x, y) > 1 : ![1.2, 1.7, 2.2].some((q) => plan.height(x - v0 * side * q, y + u0 * side * q))) continue;
                 if (hypot(x, y) > NEAR || w.off(x, y) < ROOM || crossing(x, y, 0.4) || underTree(way, x, y) || !free(x, y, u, v, 0.88, 0.28, way, 2.5)) continue;
                 ride(pick(rides, K(21)), x, y, u, v, K);
             }
@@ -212,7 +215,7 @@ export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], w
             stall(x0 - v0 * side * o, y0 + u0 * side * o, v0 * side, -u0 * side, k, full, way);
         }
     }
-    /** One stall about (x, y), its mouth toward (u, v): its lines, and perhaps a car. */
+    /** One stall about (x, y), its mouth toward (u, v): the line between it and the last, and perhaps a car. */
     function stall(x, y, u, v, k, full, way) {
         const [B, L] = STALL;
         if (!free(x, y, u, v, L / 2 - 0.2, B / 2 - 0.15, null, 0.6) || soil.lawn(x, y)) return false;
@@ -220,7 +223,7 @@ export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], w
         if (hypot(x, y) < min(R, 120)) {
             const run = f.run;
             f.run = f.runs[0];
-            for (const t of [-1, 1]) { const P = (a, b) => { const X = x + u * a - v * b, Y = y + v * a + u * b; return [X, Y, ground(X, Y) + 0.012]; }, b = t * B / 2; f.as([222, 222, 214], FINE.paint).poly(P(-L / 2, b - 0.05), P(L / 2, b - 0.05), P(L / 2, b + 0.05), P(-L / 2, b + 0.05)); }
+            { const P = (a, b) => { const X = x + u * a - v * b, Y = y + v * a + u * b; return [X, Y, ground(X, Y) + 0.012]; }, b = -B / 2; f.as([222, 222, 214], FINE.paint).poly(P(-L / 2, b - 0.05), P(L / 2, b - 0.05), P(L / 2, b + 0.05), P(-L / 2, b + 0.05)); }
             f.run = run;
         }
         // (A stop of concrete at its end.)
