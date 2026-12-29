@@ -218,6 +218,16 @@ export function inset(ring, d, any = false) {
 
 export const pick = (list, k) => list[Math.min(list.length - 1, Math.floor(k * list.length))];
 const STOREY = [3, 2.85, 2.95, 3.7, 3.9, 3.35, 3.35, 2.8], BAY = [3, 3.4, 3.3, 3.6, 3.0, 2.7, 3.4, 3.2];
+/** Colours people write by name on a map (building:colour), those that come up; the names are the web's. */
+const NAMED = new Map('white fff,black 000,gray 808080,grey 808080,brown a52a2a,red f00,beige f5f5dc,yellow ff0,maroon 800000,tan d2b48c,silver c0c0c0,green 008000,blue 00f,orange ffa500,pink ffc0cb,olive 808000,lightgray d3d3d3,lightgrey d3d3d3,darkgray a9a9a9,darkgrey a9a9a9,dimgray 696969,dimgrey 696969,slategray 708090,slategrey 708090,lightslategray 789,gainsboro dcdcdc,whitesmoke f5f5f5,ivory fffff0,linen faf0e6,cream fffdd0,cornsilk fff8dc,wheat f5deb3,bisque ffe4c4,antiquewhite faebd7,navajowhite ffdead,moccasin ffe4b5,peachpuff ffdab9,khaki f0e68c,palegoldenrod eee8aa,lemonchiffon fffacd,lightyellow ffffe0,gold ffd700,goldenrod daa520,darkgoldenrod b8860b,sandybrown f4a460,burlywood deb887,peru cd853f,chocolate d2691e,sienna a0522d,saddlebrown 8b4513,rosybrown bc8f8f,firebrick b22222,indianred cd5c5c,darkred 8b0000,lightcoral f08080,salmon fa8072,darksalmon e9967a,lightsalmon ffa07a,coral ff7f50,tomato ff6347,darkgreen 006400,seagreen 2e8b57,lightblue add8e6,steelblue 4682b4,skyblue 87ceeb'
+    .split(',').map((s) => s.split(' ')));
+/** A mapped colour as bytes, or null. */
+export function colourOf(v) {
+    if (!v) return null;
+    let c = NAMED.get(String(v).toLowerCase().replace(/[ _-]/g, '')) ?? (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v)?.[1]);
+    if (c?.length === 3) c = [...c].map((x) => x + x).join('');
+    return c ? rgb(c)[0] : null;
+}
 /** Skins of wood, earth and rubble. */
 const WILD = [4, 8, 9, 10, 14, 15, 18].reduce((s, k) => s | (1 << k), 0);
 const ZINC = rgb('666b72 73787e 5e646b 7d8186'), TOWERS = rgb('c9d2d8 b8c3cb d9dcdb 9fb0bd a8a49c e0ddd4 8794a0');
@@ -250,11 +260,13 @@ export function dress(b, st, reach) {
     let c = b.face === FACE.tower ? pick(TOWERS, r(3)) : alike(tones, (key * 2.9) % 1, r(3));
     b.wear = clamp((st.wear ?? 1) + (r(13) < 0.2 ? -1 : r(13) > 0.82 ? 1 : 0), 0, 3);
     b.sale = !!st.life && !barn && !b.great && b.min === 0 && r(15) < st.life.sale;
-    if (/^#[0-9a-f]{6}$/i.test(b.colour)) c = rgb(b.colour.slice(1))[0].map((v, i) => c[i] + (v - c[i]) * 0.55);   // leaning toward a mapped colour
+    // Leaning toward a mapped colour; what somebody has drawn in parts has very much his.
+    const said = colourOf(b.colour);
+    if (said) c = said.map((v, i) => c[i] + (v - c[i]) * (b.part ? 0.85 : 0.55));
     b.rgb = shade(c, 0.90 + 0.16 * r(4));
-    // Shops where the map has them; made up only in districts whose shops nobody has mapped (geo/poi.js).
+    // Shops where the map has them; made up only in districts whose shops nobody has mapped (geo/poi.js), and never in what somebody has drawn part by part: a palace has no shop windows.
     const trade = b.quiet || (b.trade && !/^(old|row|block)$/.test(st.quarter)) ? 0.03 : b.trade ? Math.min(b.trade * st.signs / 0.4, 0.3) : house ? st.signs * 0.15 : b.st ? st.signs * (b.row ? 1.2 : 0.9) : 0.35 + 0.6 * st.signs;
-    b.shop = !shed && !b.great && b.min === 0 && (b.wares ? H0 > 3.3 : H0 > 5.5 && r(5) < trade);
+    b.shop = !shed && !b.great && b.min === 0 && !(b.part && (!b.wares || H0 < 8)) && (b.wares ? H0 > 3.3 : H0 > 5.5 && r(5) < trade);
     b.roof = 'flat';
     b.eaves = b.deck = b.top;
     let q = b.box = b.dist < (b.area < 700 ? reach.roofs : reach.clutter) ? boxOf(ring, b.area) : null;
@@ -303,7 +315,7 @@ export function wallOf(b, x, y, x2, y2, L, plan, st, reach, out) {
     const nx = (y2 - y) / L, ny = (x - x2) / L, mx = (x + x2) / 2, my = (y + y2) / 2;
     let kind = b.face, bits = (b.shop ? BIT.tall : 0) | (b.roof === 'flat' ? 0 : BIT.pitched), front = 0, party = 0;
     if (b.dist < FAR && kind !== FACE.blank) {
-        for (const t of [-0.3, 0, 0.3]) if (plan.height(mx + (x2 - x) * t + nx * 1.8, my + (y2 - y) * t + ny * 1.8) > 0.6 * b.h) party++;
+        for (const t of [-0.3, 0, 0.3]) if (plan.height(mx + (x2 - x) * t + nx * 1.8, my + (y2 - y) * t + ny * 1.8) > (b.on ? 0.4 * b.on.h : 0) + 0.6 * b.h) party++;
         for (let d = 2.5; d < 16 && party < 2; d += 1.5) {
             if (plan.height(mx + nx * d, my + ny * d) > 3) break;
             front = Math.max(front, plan.way(mx + nx * d, my + ny * d));
@@ -315,7 +327,7 @@ export function wallOf(b, x, y, x2, y2, L, plan, st, reach, out) {
     if (kind === FACE.blank && b.face !== FACE.blank && L > 6 && b.eaves - b.low > 6.5 && life && hash(b.seed, 8.3) < life.ad * 1.6) bits |= BIT.painted;
     if (kind !== FACE.blank) {
         if (b.shop && L > (b.wares ? 2.4 : 3.2) && (b.wares ? front > 0 || b.wares.some((p) => near(p, x, y, x2, y2, L) < 2.5) : front === 3 || (front && b.seed < 0.5))) bits |= BIT.shop;
-        if (kind === FACE.flats && L > 4.5 && hash(b.seed, 6.6) < st.balcony && (ny * st.south > 0.3 || front > 1)) bits |= b.near < reach.relief ? BIT.balcony : BIT.painted;
+        if (kind === FACE.flats && L > 4.5 && hash(b.seed, 6.6) < st.balcony && (ny * st.south > 0.3 || front > 1)) bits |= b.near < reach.relief && !b.on ? BIT.balcony : BIT.painted;
         // A house's way in: in the first of its walls that faces a street.
         if (kind === FACE.house && front && L > 3 && !(bits & BIT.shop) && (b.door ??= x) === x) bits |= BIT.painted;      // (a shop has a door of its own)
     }
@@ -735,7 +747,7 @@ function overhangs(map, plan, region, reach, ground, far) {
     const out = [], F = [0, 0, 0, 0];
     for (const b of reach.relief ? map.buildings : []) {
         const st = b.st ?? region;
-        if (b.near > far || b.min !== 0 || b.area <= 14) continue;
+        if (b.near > far || b.min !== 0 || b.on || b.area <= 14) continue;
         const ring = b.rings[0], n = ring.length, S = storeysOf(b);
         for (let i = 0; i < n; i += 2) {
             const j = (i + 2) % n, x = ring[i], y = ring[i + 1], x2 = ring[j], y2 = ring[j + 1], L = Math.hypot(x2 - x, y2 - y), ux = (x2 - x) / L, uy = (y2 - y) / L;
@@ -1400,8 +1412,8 @@ export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri,
         if (b.base) roofOf(m, f, b, own, plan, tri, reach.clutter > 0, land);
         if (b.par) parapet(m, b, b.near < reach.relief, land);
         if (b.roof === 'flat' && b.near < reach.clutter) clutter(m, f, b, own, reach, land, green.pots);
-        if (b.near < Math.min(reach.relief, 75) && b.min === 0) drifts(m, b, ground, land);
-        if (b.near < reach.relief && b.min === 0 && b.area > 14) relief(m, f, b, own, plan, reach, ground, green.pots, land, props);
+        if (b.near < Math.min(reach.relief, 75) && b.min === 0 && !b.on) drifts(m, b, ground, land);
+        if (b.near < reach.relief && b.min === 0 && !b.on && b.area > 14) relief(m, f, b, own, plan, reach, ground, green.pots, land, props);
     }
     // (Double numbers: a tree keeps off by the very cell they are in.)
     return m.n || f.n || props.length ? { solid: m.done(), fine: f.done(), props: new Float64Array(props.flat()), hung: overhangs(map, plan, st, reach, ground, 108), ...green } : null;

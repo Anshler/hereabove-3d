@@ -15,7 +15,8 @@
 const LOW = 0.6, REST = 1.6;
 const CELL = 48;
 
-/** @typedef {{rings:number[][], whole?:number[], h:number, min:number, ax:number, ay:number, seed?:number, why?:string, under?:boolean}} Part metres about the viewer */
+/** @typedef {{rings:number[][], whole?:number[], h:number, min:number, ax:number, ay:number, seed?:number, why?:string, under?:boolean, known?:boolean, part?:boolean, on?:object, bears?:boolean}} Part metres about the viewer;
+ * `known`: its height is meant, though it be the one of those nobody has measured; `part`: of a building drawn in parts */
 
 const boxOf = (r) => {
     const b = [Infinity, Infinity, -Infinity, -Infinity];
@@ -98,7 +99,7 @@ function edgeOf(b) {
 
 /**
  * Lets the buildings stand. Changes `min`, `h` and the anchor (`ax`, `ay`: all of a building stands on one height of ground) of
- * parts, says of those that hang with reason what holds them (`why`), and marks what can be seen from below (`under`).
+ * parts, says of what carries them how high it is (`known`), of those that hang with reason what holds them (`why`), and marks what can be seen from below (`under`).
  * The same wherever the viewer stands: what could go either way is settled by `seed`, never by the order things are found in.
  * @param {Part[]} buildings what is drawn @param {Part[]} outlines what the map would hide
  * @param {{line:number[]|null, foot:boolean, half:number}[]} roads @param {number} unknown the height that means nobody has measured it
@@ -119,7 +120,10 @@ export function standParts(buildings, outlines, roads, unknown) {
     const highest = (list, x, y) => list.reduce((best, c) => ((!best || c.h > best.h) && within(c, x, y) ? c : best), null);
 
     for (const u of outlines) {
-        const at = spots(u, 7), near = about(u), own = near.filter((c) => inside(c, u, true) > 0.5), share = (list) => at.filter(([x, y]) => list.some((c) => within(c, x, y))).length / at.length;
+        const at = spots(u, 7), near = about(u), own = near.filter((c) => inside(c, u, true) > 0.5);
+        // (Who draws a house in parts has said how high they are.)
+        for (const c of own) { c.part = true; if (c.h === unknown) c.known = true; }
+        const share = (list) => at.filter(([x, y]) => list.some((c) => within(c, x, y))).length / at.length;
         if (!own.length) {
             // Nothing of it is drawn anywhere: then it is drawn itself. (Half a house at a tile's border may have its parts on the other side.)
             if (!u.whole && share(near) < 0.1) { back.push(u); add(u); }
@@ -132,6 +136,7 @@ export function standParts(buildings, outlines, roads, unknown) {
         const carried = (c) => { const s = spots(c, 5), low = own.filter((d) => d !== c && d.min < c.min - 0.01 && d.h >= c.min - REST); return s.filter(([x, y]) => low.some((d) => within(d, x, y))).length >= 0.3 * s.length || stemsOf(c, feet, c.min).length > 0 || pillarsOf(c, feet, c.min).length > 0; };
         if (on.every(carried)) continue;
         for (const c of on) u.h = Math.min(u.h, c.min);
+        u.known = true;
         // (What it swallows goes. An outline that begins in the air itself has its legs drawn below it.)
         for (const c of own) if (c.h <= u.h + 2 && !(u.min > LOW && c.h <= u.min + REST)) gone.add(c);
         back.push(u);
@@ -147,8 +152,9 @@ export function standParts(buildings, outlines, roads, unknown) {
         const under = at.map(([x, y]) => highest(below, x, y)), counts = new Map();
         for (const c of under) if (c) counts.set(c, (counts.get(c) ?? 0) + 1);
         const [main, much] = [...counts].sort((p, q) => q[1] - p[1] || order(p[0], q[0]))[0] ?? [null, 0], stand = (c) => { if (c) { b.ax = c.ax; b.ay = c.ay; } };
-        // (A house of unknown height that carries most of it is as high as where it begins.)
-        if (main?.h === unknown && from > unknown && much > 0.6 * at.length) main.h = from;
+        // (A house of unknown height that carries most of it, or lies for the most part under it, is as high as where it begins: 5 m may be what the tiles say of what nobody has measured,
+        // but with a roof that begins at 5 m on it, it has been. Guessed higher, its walls would swallow the roof, and stand in one plane with it.)
+        for (const c of counts.keys()) if (c.h === unknown && !c.known && c.min <= LOW && from > 2.4 && ((c === main && much > 0.6 * at.length) || inside(c, b, false) > 0.6)) { c.h = from; c.known = true; }
         const rests = under.filter((c) => c && c.h >= from - REST);
         let holds = rests.length >= 0.3 * at.length ? rests : stemsOf(b, below, from), edge = [], beside = [], held = [];
         if (!holds.length) holds = pillarsOf(b, below, from);
@@ -203,4 +209,86 @@ export function standParts(buildings, outlines, roads, unknown) {
 function down(b, under) {
     const floor = under.reduce((h, c) => Math.min(h, c ? c.h : 0), b.min);
     b.min = floor > LOW ? floor : 0;
+}
+
+/**
+ * Which buildings stand within the plan of another: [the inner, the outer], …. The map draws a house twice, the whole and what it is made of, a tower and the hall it rises from.
+ * @param {Part[]} buildings @returns {[Part, Part][]}
+ */
+export function nestsOf(buildings) {
+    const bins = new Map(), out = [];
+    const span = (b, visit) => { for (let i = Math.floor(b[0] / CELL); i <= Math.floor(b[2] / CELL); i++) for (let j = Math.floor(b[1] / CELL); j <= Math.floor(b[3] / CELL); j++) visit(i * 65536 + j); };
+    for (const b of buildings) { b.bounds = boxOf(b.rings[0]); b.plan = areaOf(b.rings[0]); span(b.bounds, (k) => { const l = bins.get(k); if (l) l.push(b); else bins.set(k, [b]); }); }
+    for (const c of buildings) {
+        const o = c.bounds;
+        // (The outer one is in every cell the inner one is in.)
+        for (const d of bins.get(Math.floor(o[0] / CELL) * 65536 + Math.floor(o[1] / CELL)) ?? []) {
+            const q = d.bounds;
+            if (c === d || o[0] < q[0] - 0.4 || o[1] < q[1] - 0.4 || o[2] > q[2] + 0.4 || o[3] > q[3] + 0.4 || c.plan > 1.02 * d.plan) continue;
+            const at = spots(c, 5);
+            if (at.filter(([x, y]) => within(d, x, y)).length >= 0.92 * at.length) out.push([c, d]);
+        }
+    }
+    return out;
+}
+
+/** Houses of unknown height that have measured ones within them, enough to tell, are as high as those. @param {[Part, Part][]} nests nestsOf @param {number} unknown the height that means nobody has measured it */
+export function tellHeights(nests, unknown) {
+    const told = new Map();
+    for (const [c, d] of nests) if (d.h === unknown && !d.known && !d.seen && d.min <= LOW && c.min <= LOW && (c.h !== unknown || c.known)) { const t = told.get(d) ?? [0, 0]; t[0] += c.plan; t[1] += c.plan * c.h; told.set(d, t); }
+    for (const [d, [a, ah]] of told) if (a > 0.25 * d.plan) { d.h = ah / a; d.known = true; }
+}
+
+/**
+ * Two walls in one plane flicker, or cut through each other in bands. So what stands within another and is no higher goes; what rises out of it is drawn from its roof on (`on`: the other
+ * one; geo/scenery.js buildingMesh); a house under one that hangs over all of it ends where that begins. And of two that only share a part of their plans, with walls in one plane, the
+ * smaller draws back by a hand's breadth.
+ * @param {Part[]} buildings with their heights, `nests`: nestsOf them @param {(ring:number[], d:number) => number[]|null} inset geo/town.js
+ * @returns {Part[]} what is left
+ */
+export function untangle(buildings, nests, inset) {
+    const gone = new Set(), more = (a, b) => (a.storeys ? 0 : 1) - (b.storeys ? 0 : 1) || a.h - a.min - b.h + b.min || a.plan - b.plan || (a.seed ?? 0) - (b.seed ?? 0), both = new Set(nests.map(([c, d]) => d));
+    for (const [c, d] of nests) {
+        if (gone.has(c) || gone.has(d)) continue;
+        const guessed = !!c.storeys && c.min <= LOW && d.min <= LOW;                 // (no two guesses stand in one another)
+        // The same house twice: the one that says more stays.
+        if (both.has(c) && Math.abs(c.plan - d.plan) < 0.04 * d.plan && c.min >= d.min - 0.1 && c.h <= d.h + 0.3 && more(c, d) > 0 && d.min >= c.min - 0.1 && d.h <= c.h + 0.3) continue;
+        if (guessed || (c.min >= d.min - 0.1 && c.h <= d.h + 0.3)) {
+            if (c.plan > 0.7 * d.plan) d.colour ??= c.colour;
+            gone.add(c);
+        } else if (c.min < d.min && c.h > d.min + 0.05 && c.h <= d.h + 0.3 && d.min > LOW) { c.h = Math.max(d.min, c.min + 0.3); c.known = true; c.storeys = undefined; }
+    }
+    // (Of several it rises out of, the highest.)
+    for (const [c, d] of nests) if (!gone.has(c) && !gone.has(d) && c.h > d.h && c.min < d.h && d.min <= Math.max(c.min, LOW) && !(c.on?.h >= d.h)) { c.on = d; d.bears = true; }
+    const left = gone.size ? buildings.filter((b) => !gone.has(b)) : buildings;
+    // Walls in one plane that look the same way, over the same height.
+    const bins = new Map();
+    for (const b of left) for (let i = Math.floor(b.bounds[0] / CELL); i <= Math.floor(b.bounds[2] / CELL); i++) for (let j = Math.floor(b.bounds[1] / CELL); j <= Math.floor(b.bounds[3] / CELL); j++) { const k = i * 65536 + j, l = bins.get(k); if (l) l.push(b); else bins.set(k, [b]); }
+    const back = new Set();
+    for (const l of bins.values()) for (let i = 0; i < l.length; i++) for (let j = i + 1; j < l.length; j++) {
+        const p = l[i], q = l[j], o = p.bounds, u = q.bounds;
+        if (o[0] > u[2] - 0.5 || u[0] > o[2] - 0.5 || o[1] > u[3] - 0.5 || u[1] > o[3] - 0.5 || Math.min(p.h, q.h) - Math.max(p.on ? p.on.h : p.min, q.on ? q.on.h : q.min) < 0.3 || back.has(p) || back.has(q)) continue;
+        const least = p.plan < q.plan || (p.plan === q.plan && (p.seed ?? 0) < (q.seed ?? 0)) ? p : q;
+        if (flush(p.rings[0], q.rings[0])) back.add(least);
+    }
+    for (const b of back) {
+        const o = b.bounds, mid = [(o[0] + o[2]) / 2, (o[1] + o[3]) / 2];
+        b.rings = b.rings.map((ring) => inset(ring, 0.06) ?? ring.map((v, i) => v + Math.sign(mid[i % 2] - v) * 0.06));
+    }
+    for (const b of left) b.spots = b.plan = undefined;
+    return left;
+}
+/** Do two outlines have walls in one plane, side over side (0.8 m or more), that look the same way? */
+function flush(r, o) {
+    for (let i = 0, n = r.length; i < n; i += 2) {
+        const x = r[i], y = r[i + 1], dx = r[(i + 2) % n] - x, dy = r[(i + 3) % n] - y, L = Math.hypot(dx, dy);
+        if (L < 0.8) continue;
+        for (let j = 0, m = o.length; j < m; j += 2) {
+            const u = o[j] - x, v = o[j + 1] - y, a = (u * dy - v * dx) / L;
+            if (a > 0.05 || a < -0.05) continue;
+            const ex = o[(j + 2) % m] - o[j], ey = o[(j + 3) % m] - o[j + 1], l = Math.hypot(ex, ey), s = (u * dx + v * dy) / L;
+            if (dx * ex + dy * ey > 0.9995 * L * l && Math.min(L, s + l) - Math.max(0, s) > 0.8) return true;
+        }
+    }
+    return false;
 }

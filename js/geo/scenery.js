@@ -15,14 +15,14 @@
  * @module geo/scenery
  */
 import { polygonsOf, ringArea2 } from './mvt.js';
-import { FACE, between, chooseSides, hash, armOf, sideOf, isWired, LAMP_M, REACH, regionOf, groundPlan, band, fitStreets, boxOf, dress, wallOf, areaOf, surfaceOf, buildTown } from './town.js';
+import { FACE, between, chooseSides, hash, armOf, sideOf, inset, isWired, LAMP_M, REACH, regionOf, groundPlan, band, fitStreets, boxOf, dress, wallOf, areaOf, surfaceOf, buildTown } from './town.js';
 import { barren, buildFlora, climateOf, kindOf, KIND } from './flora.js';
 import { cutsOf, landOf, useOf, wayOf } from './land.js';
 import { addFound, measure } from './found.js';
 import { giveShops, poiKind } from './poi.js';
 import { giveQuarters, peopleOf, useOf as quarterUse } from './quarters.js';
 import { NO_HEIGHT, guessHeights } from './heights.js';
-import { standParts } from './parts.js';
+import { nestsOf, standParts, tellHeights, untangle } from './parts.js';
 import { dipDeg } from './horizon.js';
 import { NOWHERE, anchorOf, cellKey, column, gridOf, hash as lots } from './anchor.js';
 import { openGround } from './open-ground.js';
@@ -997,7 +997,8 @@ function buildingMesh(buildings, plan, st, reach) {
             }
             t.set(b.rgb);
             t[3] = b.seed * 255;
-            const ground = b.min > 0 ? b.top - b.h + b.min : b.low, sunk = b.min > 0 ? 0 : 1.5;
+            // (What rises out of another is drawn from its roof on, or from where that begins to slope: geo/parts.js untangle.)
+            const ground = b.min > 0 ? b.top - b.h + b.min : b.low, roofs = b.on ? (b.on.roof === 'flat' ? b.on.deck : b.on.eaves) - ground - 0.1 : 0, sunk = roofs > 0 ? -roofs : b.min > 0 ? 0 : 1.5;
             for (const r of b.rings) {
                 const m = r.length / 2, top = b.roof === 'flat' ? b.top : b.eaves, high = top - ground;
                 for (let i = 0; i < m; i++) {
@@ -1215,7 +1216,8 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
         };
         for (const f of L.building ?? []) {
             if (f.type !== 3 || !near(f)) continue;
-            const h = clamp(Number(f.tags.render_height) || 5, 2.5, 900), min = clamp(Number(f.tags.render_min_height) || 0, 0, h - 0.5);
+            // (A terrace is a metre high.)
+            const h = clamp(Number(f.tags.render_height) || 5, 0.4, 900), min = clamp(Number(f.tags.render_min_height) || 0, 0, h - 0.3);
             for (const p of polygonsOf(f.rings)) {
                 const cut = p.map(clipToTile), rings = projectRings(frame, tile, cut.filter((r) => r.length >= 6));
                 if (!rings.length) continue;
@@ -1465,9 +1467,12 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     const elev = coast ? coast.shape : bare, z0 = coast?.at(0, 0) > 0 ? coast.level : elev(0, 0);      // (afloat one stands on the water, not on the ground under it)
     const colour = coast ? (e, n, out) => { dry(e, n, out); const k = coast.spray(e, n); if (k > 0) out[1] += (Math.min(out[1], 0.49 * (out[0] + out[2])) - out[1]) * k; } : dry;
 
-    const measured = measure(map.buildings, tall, (e, n) => placeAt(frame, e, n), (b) => b.h === NO_HEIGHT && !(b.min > 0));
+    const nests = nestsOf(map.buildings);
+    tellHeights(nests, NO_HEIGHT);
+    const measured = measure(map.buildings, tall, (e, n) => placeAt(frame, e, n), (b) => b.h === NO_HEIGHT && !b.known && !(b.min > 0));
     // (How large the place is and how high it is built, those say who have measured something there: once for a whole walk.)
     const size = home.size ?? as?.size ?? placeAbout(map, hx, hy, NAMES * frame.mpp / 2 ** Z_VEC), scale = guessHeights(map.buildings, w, { size, people: peopleOf(home.lat, home.lon, st.name), scale: home.scale ?? as?.scale, x: hx, y: hy });
+    map.buildings = untangle(map.buildings, nests, inset);
     giveQuarters(map, st, home.lat, home.lon, fillRings, boxOf, w, detail.radius + 250, size);
     let tallest = 0;
     map.buildings = map.buildings.filter((b) => {

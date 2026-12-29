@@ -430,3 +430,7 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   Djenné, Galena; Paris, Siena, Seville, Yanaka, Hoi An, Galata. A review on real tiles found where the first version did harm, all repaired: houses that grew when the far tiles came, between tiers and after a
   reload (the size of a place and its scale go from the first glimpse to the whole, and into the address); Istanbul's districts and Soviet towns of slabs taken for less than they are; American main streets, barns,
   town halls and suburbs turned into cottages or old towns; Korea built like northern China. Open: no desert was measured by anybody, so Merzouga's level is that of the towns nearest to it; the ground plan of a hotel round its court counts as one large house.
+- 2026-12-30: surfaces that cut through each other. Owner, in the Forbidden City: "some surface overlap i notice". A hall there has walls of 5 m and a roof of its own on them; 5 m is also what the tiles say of what nobody has
+  measured, so the walls were guessed at three storeys and swallowed their roof, a dark band through the façade. A count of walls lying in one plane showed it was no single case: 95,000 m² within 420 m in New York, 7,400 in
+  the Forbidden City, from houses the map draws twice, and towers inside their halls (`geo/parts.js` `untangle`): 1,600 and 39 now. Colours written by name (indianred, firebrick) are read, terraces of a metre are a metre high,
+  and what is drawn in parts has no made-up shops. Open: the roofs of such halls are flat boxes, for the tiles leave out their shape.

@@ -1,7 +1,8 @@
 // Tests for js/geo/parts.js — buildings the map draws in parts, some of them missing: what stands, what hangs with reason, and what gets its walls down to the ground.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { standParts } from '../js/geo/parts.js';
+import { nestsOf, standParts, tellHeights, untangle } from '../js/geo/parts.js';
+import { colourOf, inset } from '../js/geo/town.js';
 
 const slab = (x0, y0, x1, y1) => [x0, y0, x1, y0, x1, y1, x0, y1];
 const part = (ring, min, h, more = {}) => ({ rings: [ring], min, h, ax: ring[0], ay: ring[1], ...more });
@@ -125,4 +126,57 @@ test('the same from wherever one looks: moved and shuffled, every part comes out
     const here = look(0, 0, false);
     assert.deepEqual(look(-61.3, 24.9, false), here);
     assert.deepEqual(look(7.1, -43.7, true), here);
+});
+
+const sort = (list) => { const nests = nestsOf(list); tellHeights(nests, 5); return untangle(list, nests, inset); };
+
+test('5 m are what the tiles say of what nobody has measured, and what a wall under a roof that begins at 5 m has: that one is known (Forbidden City)', () => {
+    const wall = part(slab(0, 0, 39, 8), 0, 5), roof = part(slab(0, 0, 39, 8), 5, 7), gallery = part(slab(60, 0, 100, 4), 0, 5), eaves = part(slab(59, -1, 101, 12), 5, 8), lone = part(slab(200, 0, 210, 10), 0, 5);
+    stand([wall, roof, gallery, eaves, lone]);
+    assert.deepEqual([wall, gallery, lone].map((b) => [b.h, !!b.known]), [[5, true], [5, true], [5, false]]);
+    // Whoever draws a house in parts has said how high they are.
+    const side = part(slab(0, 0, 10, 10), 0, 5), main = part(slab(10, 0, 40, 10), 0, 12), whole = part(slab(0, 0, 40, 10), 0, 12);
+    stand([side, main], [whole]);
+    assert.ok(side.known && side.part && main.part && !lone.part);
+});
+
+test('what stands within another goes where one cannot see it, and is drawn from its roof on where it rises out of it', () => {
+    const hall = part(slab(0, 0, 60, 30), 0, 12), tower = part(slab(0, 0, 8, 8), 0, 40), shed = part(slab(20, 0, 30, 8), 0, 6), attic = part(slab(40, 5, 50, 15), 8, 12.2), left = sort([hall, tower, shed, attic]);
+    assert.deepEqual(left, [hall, tower]);
+    assert.ok(tower.on === hall && hall.bears && tower.min === 0 && tower.h === 40, 'the tower itself stays what it is, down to its door');
+    // Out of two, the higher; one that is gone holds nothing.
+    const low = part(slab(-20, -20, 90, 60), 0, 9), mid = part(slab(0, 0, 60, 30), 0, 12), top = part(slab(0, 0, 8, 8), 0, 40), gone = part(slab(0, 0, 60, 30), 0, 11.9);
+    assert.deepEqual(sort([gone, top, mid, low]), [top, mid, low]);
+    assert.equal(top.on, mid);
+    // In a yard one stands in the open.
+    const block = { ...part(slab(0, 0, 60, 60), 0, 20), rings: [slab(0, 0, 60, 60), [20, 20, 20, 40, 40, 40, 40, 20]] }, inYard = part(slab(25, 25, 35, 35), 0, 5);
+    assert.equal(sort([block, inYard]).length, 2);
+    assert.ok(!inYard.on);
+});
+
+test('one house drawn twice is one: the measured one, else the one that says more; of two guesses the outer', () => {
+    const guess = part(slab(0, 0, 20, 10), 0, 13.7, { storeys: 4 }), told = part(slab(0, 0, 20.1, 10), 0, 9);
+    assert.deepEqual(sort([guess, told]), [told]);
+    const outer = part(slab(0, 0, 40, 20), 0, 10.5, { storeys: 3 }), inner = part(slab(5, 0, 25, 20), 0, 16.9, { storeys: 5 });
+    assert.deepEqual(sort([inner, outer]), [outer], 'no two guesses stand in one another');
+    // Nobody has measured the whole, but most of what is in it.
+    const whole = part(slab(0, 0, 40, 20), 0, 5), a = part(slab(0, 0, 20, 20), 0, 19), b = part(slab(20, 0, 40, 20), 0, 15);
+    assert.deepEqual([sort([whole, a, b]).includes(whole), whole.h, whole.known], [true, 17, true]);
+});
+
+test('no two walls lie in one plane: the lower ends where another begins over it, and neighbours draw apart by a hand', () => {
+    const under = part(slab(0, 0, 20, 20), 0, 20), over = part(slab(-5, 0, 40, 20), 5, 30);
+    assert.equal(sort([under, over]).length, 2);
+    assert.ok(under.h === 5 && under.known);
+    const one = part(slab(0, 0, 30, 20), 0, 25), two = part(slab(20, 0, 45, 12), 0, 18), far = part(slab(0, 40, 30, 60), 0, 25), wall = part(slab(30, 20, 60, 40), 0, 25), before = [...two.rings[0]];
+    sort([one, two, far, wall]);
+    assert.ok(two.rings[0].every((v, i) => Math.abs(v - before[i]) > 0.03 && Math.abs(v - before[i]) < 0.09), 'the smaller, by six centimetres');
+    assert.deepEqual([one, far, wall].map((b) => b.rings[0]), [slab(0, 0, 30, 20), slab(0, 40, 30, 60), slab(30, 20, 60, 40)], 'who only stands beside another stays');
+});
+
+test('a mapped colour may be a name', () => {
+    assert.deepEqual(colourOf('indianred'), [205, 92, 92]);
+    assert.deepEqual(colourOf('Light Coral'), [240, 128, 128]);
+    assert.deepEqual([colourOf('#d48741'), colourOf('#fff')], [[212, 135, 65], [255, 255, 255]]);
+    assert.deepEqual([colourOf('constructor'), colourOf('#12'), colourOf(undefined), colourOf('')], [null, null, null, null]);
 });

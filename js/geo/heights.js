@@ -38,7 +38,7 @@ export function usualStoreys(size, share, people = '') {
 }
 
 /** Whether a building without a height is guessed at. */
-const lacks = (b) => !b.seen && b.h === NO_HEIGHT && !(b.min > 0);
+const lacks = (b) => !b.seen && !b.known && b.h === NO_HEIGHT && !(b.min > 0);
 
 /**
  * Gives buildings without a mapped height an estimate (`storeys`, `h`); a shed stays a shed. A mapped height is never touched. Everything's `area` is set.
@@ -77,9 +77,9 @@ export function guessHeights(buildings, w, { size = '', people = '', scale, x = 
         const off = [];
         let all = 0;
         for (const b of buildings) {
-            if (b.min > 0 || b.found || b.area < HOUSE[0] || b.area > HOUSE[1] || Math.hypot(b.mx - x, b.my - y) > ROUND_M) continue;
+            if (b.min > 0 || b.found || b.part || b.area < HOUSE[0] || b.area > HOUSE[1] || Math.hypot(b.mx - x, b.my - y) > ROUND_M) continue;
             all++;
-            if (!b.seen && b.h !== NO_HEIGHT && b.h < 12 * STOREY_M) off.push(Math.log(b.h / STOREY_M / usual(b)));
+            if (!b.seen && !b.part && b.h !== NO_HEIGHT && b.h < 12 * STOREY_M) off.push(Math.log(b.h / STOREY_M / usual(b)));
         }
         const m = off.length;
         // (Two decimals: as an address keeps it.)
