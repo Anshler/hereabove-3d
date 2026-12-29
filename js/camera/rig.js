@@ -97,7 +97,7 @@ import {
 
 const DEG = Math.PI / 180;
 const ORBIT_FOV = 45;
-const SKY_FOV = 70;
+const SKY_FOV = 56;
 /**
  * Sky-view field-of-view floor: the telescope zoom (Mars at 14″ is ~175 px across on 900 px). A pixel
  * is 0.08″ there, near what float32 directions hold (~0.01″).

@@ -70,8 +70,8 @@ const HOURS = [
     [0.5, 0.300, 0.318, 0.490, 0.020, 0.011, 0.008, 0.600, 0.240, 0.090, 0.80, 0.93, 1.27, 1.17, 0.97, 0.76, 0.0020, 0.0024, 0.0066, 1.34, 0.9],
     [7, 0.520, 0.560, 0.840, 0.022, 0.012, 0.004, 0.440, 0.190, 0.065, 0.86, 0.91, 1.22, 1.17, 0.98, 0.76, 0.0024, 0.0030, 0.0080, 1.38, 0.8],
     // (By day the shade is blue, but wood in it stays brown and a warm wall warm: blue has less than twice the red's share of all that lights it.)
-    [22, 0.530, 0.585, 0.800, 0, 0, 0, 0, 0, 0, 0.95, 0.96, 1.07, 1.09, 1.00, 0.88, 0.0010, 0.0014, 0.0034, 1.22, 0.56],
-    [60, 0.535, 0.590, 0.815, 0, 0, 0, 0, 0, 0, 0.95, 0.96, 1.07, 1.08, 1.00, 0.89, 0.0010, 0.0014, 0.0034, 1.20, 0.54],
+    [22, 0.330, 0.420, 0.690, 0, 0, 0, 0, 0, 0, 0.93, 0.95, 1.12, 1.07, 1.00, 0.90, 0.0010, 0.0016, 0.0050, 1.24, 0.56],
+    [60, 0.335, 0.425, 0.700, 0, 0, 0, 0, 0, 0, 0.93, 0.95, 1.12, 1.06, 1.00, 0.91, 0.0010, 0.0016, 0.0050, 1.22, 0.54],
 ];
 function hourAt(alt, out) {
     let i = 0;
@@ -954,7 +954,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         // (Ice clouds up high soften a noon's light, they do not put it out: its shadows stay.)
         // The low Sun's hours.
         const ex = L.sun.dot(L.east), dawn = smooth(-0.4, 0.4, ex / (Math.hypot(ex, L.sun.dot(L.north)) || 1));
-        goldAt(weights, s, dawn, gold);
+        goldAt(weights, s, dawn, gold, tier === 'high' || tier === 'max');
         own.uGold.value.set(gold.k * L.dayGain, dawn);
         own.uGoldCol.value.fromArray(gold.glow).multiplyScalar(L.dayGain);
         // (From a summit the Sun sets below eye level.)
@@ -974,11 +974,11 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         // What of it reaches the viewer (glitter, the beam in the mist); every other spot asks the hill map itself.
         let here = 1, hid = 0;
         if (key === L.sun) {
-            const e = L.sunExt, k = 5.7 * sunK * (0.55 + 0.45 * smooth(0, 18, s)) * (1 + 0.30 * noon), warm = 0.24 + 0.76 * (1 - smooth(3, 32, s));
+            const e = L.sunExt, k = 5.7 * sunK * (0.55 + 0.45 * smooth(0, 18, s)) * (1 + 0.85 * noon), warm = 0.24 + 0.76 * (1 - smooth(3, 32, s));
             here = clear(L.sun, s) * (1 - 0.94 * L.sunVeil) / (1 - 0.94 * L.sunThin);
             own.uKeyCol.value.set(k, k * (1 + (e[1] / e[0] - 1) * warm), k * (1 + (e[2] / e[0] - 1) * warm));
             // By day it is cream, whatever the air takes out of it: the shade beside it is blue.
-            own.uKeyCol.value.multiply(tmp.set(1, 1 - 0.03 * noon, 1 - 0.16 * noon));
+            own.uKeyCol.value.multiply(tmp.set(1, 1 - 0.01 * noon, 1 - 0.04 * noon));
             // (A Sun this low shines in under the clouds.)
             // … but what the water mirrors is the disc itself: none behind a cloud.
             const bare = clear(L.sun, s) * (1 - L.sunVeil) / (1 - 0.94 * thin);

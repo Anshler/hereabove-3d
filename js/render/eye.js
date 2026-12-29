@@ -7,7 +7,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 
 const W = 32, H = 18, EVERY_MS = 220;
 /** The light (log2) a day's picture has where it needs no help; how much of what is missing the eye makes up for; how far it closes and opens (stops). */
-export const EYE = Object.freeze({ at: -2.85, gives: 0.66, least: -0.22, most: 1.25, seconds: 0.55 });
+export const EYE = Object.freeze({ at: -2.75, gives: 0.5, least: -0.3, most: 0.9, seconds: 0.55 });
 
 /**
  * How far the eye opens for a picture, from the light of its points: what is bright does not count, or the sky would decide.

@@ -321,7 +321,7 @@ float overRoofs(vec3 p, vec2 dir) {
 // (open: how open the low sky is there, for what faces n.)
 vec3 gild(vec3 n, float open) {
     float to = dot(n.xy, uGlow.xy), face = max(0.36 + 0.64 * to, 0.0);
-    return (uGoldCol * face * face + dot(uGoldCol, vec3(0.3)) * vec3(0.58, 0.27, 0.44) * smoothstep(0.45, 1.0, -to)) * (0.10 + 0.90 * open);
+    return (uGoldCol * face * face + dot(uGoldCol, vec3(0.3)) * mix(vec3(0.58, 0.27, 0.44), vec3(0.17, 0.25, 0.50), uNoon) * smoothstep(0.45, 1.0, -to)) * (0.10 + 0.90 * open);
 }
 float gildOpen(vec3 p, vec3 n) { return overRoofs(p + vec3(n.xy * 1.6, 0.0), dot(n.xy, uGlow.xy) > -0.45 ? uGlow.xy : n.xy); }
 vec3 gilded(vec3 p, vec3 n) {
@@ -330,7 +330,7 @@ vec3 gilded(vec3 p, vec3 n) {
 }
 ${PROBES_CHUNK}#ifndef GI_PASS
 // By day what the Sun does not reach is blue and violet, whatever the walls across the street send back.
-vec3 cool() { return mix(vec3(1.0), vec3(1.14, 1.16, 1.21), uNoon); }
+vec3 cool() { return mix(vec3(1.0), vec3(0.98, 1.10, 1.46), uNoon); }
 // But noon's shade is full of thrown light. Where the Sun lies on the ground before a wall, that ground lights the wall from
 // below: cream from paving, green from a lawn, blue from the road; and under and beside leaves the shade itself is green. So a wall
 // in shade goes from warm at its foot to cool at its top.
@@ -464,7 +464,7 @@ vec3 planes(vec3 c, float r, vec3 d) {
     }
     vec3 back = mix(mistBack, dot(mistBack, Y) * vec3(0.62, 0.98, 1.56), 0.5);
     float h = max(vP.z, 1.0) / 350.0, thick = uMist.z * 19.0 * (1.0 - exp(-h)) / h;
-    return mix(c, back * mix(vec3(0.58, 0.72, 0.86), vec3(0.94, 0.96, 0.98), smoothstep(1000.0, 24000.0, r)), uNoon * 0.68 * (1.0 - exp((100.0 - r) * thick)));
+    return mix(c, back * mix(vec3(0.80, 0.87, 0.95), vec3(0.95, 0.97, 0.98), smoothstep(600.0, 12000.0, r)), uNoon * 0.68 * (1.0 - exp((100.0 - r) * thick)));
 }
 float soft = 1.0;
 // (hard: what of its colour c is no soft light.)

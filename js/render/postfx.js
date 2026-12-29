@@ -628,7 +628,7 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
                 bloomPass.strength = bloomCfg.strength + 0.10 * s;
                 // By day what bleeds is warm, the more so the farther it goes, and stays close: the halation of film.
                 const t = bloomPass.bloomTintColors, n = k * (mood?.noon ?? 0);
-                bloomPass.threshold += 1.5 * n;                // (white in the Sun is white, no lamp)
+                bloomPass.threshold += 0.7 * n;                // (white in the Sun is white, no lamp)
                 bloomPass.radius = bloomCfg.radius + (0.85 - bloomCfg.radius) * s * (1 - n) - 0.10 * n;
                 for (let i = 0; i < t.length; i++) t[i].set(1, 1 - 0.07 * n * (i + 1), 1 - 0.13 * n * (i + 1)).multiplyScalar(1 + n * (0.45 - 0.22 * i));
             }
