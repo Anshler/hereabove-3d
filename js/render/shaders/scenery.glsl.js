@@ -19,6 +19,7 @@ import { CLOUD_SHADE_CHUNK } from './cloudscape.glsl.js';
 import { RINGS_CHUNK } from './rain.glsl.js';
 import { WINTER_CHUNK } from './winter.glsl.js';
 import { CODE, CONTOUR, RISE, ROW, WAY, WAYS } from '../../geo/land.js';
+import { MATTER_CHUNK } from './matter.glsl.js';
 
 /**
  * Local metres → clip space. Only the view's rotation applies (the globe's camera sits kilometres up);
@@ -329,7 +330,7 @@ vec3 gilded(vec3 p, vec3 n) {
 }
 ${PROBES_CHUNK}#ifndef GI_PASS
 // By day what the Sun does not reach is blue and violet, whatever the walls across the street send back.
-vec3 cool() { return mix(vec3(1.0), vec3(1.26, 1.33, 1.50), uNoon); }
+vec3 cool() { return mix(vec3(1.0), vec3(1.14, 1.16, 1.21), uNoon); }
 // But noon's shade is full of thrown light. Where the Sun lies on the ground before a wall, that ground lights the wall from
 // below: cream from paving, green from a lawn, blue from the road; and under and beside leaves the shade itself is green. So a wall
 // in shade goes from warm at its foot to cool at its top.
@@ -616,7 +617,7 @@ vec4 wavesAt(vec2 p, vec2 gx, vec2 gy, float px, vec3 wave, float fetch, float s
 float sparks(vec3 p, vec3 e, vec3 h, vec3 wave, float px, float t) {
     vec2 d = h.xy / max(h.z, 0.05) - wave.xy, cell = vec2(atan(p.x - uEye.x, p.y - uEye.y + 1e-5), -e.z) * exp2(floor(log2(max(uPxPerRad, 1.0)) + 0.4)) / 128.0;
     float v = wave.z * mix(0.4, 1.0, smoothstep(0.1, 2.0, px)) + 3e-5, l = 0.006 * exp(-dot(d, d) / v) / (v * max(-e.z, 0.05));
-    if (l > 0.002) l = glitter(l, fract(textureLod(uGrain, cell, 0.0).r * 3.0 + floor(t * 6.0 + textureLod(uGrain, cell * 0.37, 0.0).r * 9.0) * 0.618034));
+    if (l > 0.002) l = glitter(l, fract(GRAIN_AT(cell, 0.0).r * 3.0 + floor(t * 6.0 + GRAIN_AT(cell * 0.37, 0.0).r * 9.0) * 0.618034));
     return l;
 }
 `;
@@ -681,7 +682,7 @@ varying vec2 vSink;
 uniform vec3 uSunk;        // whether streets have kerbs; how far off (m) calm water lies lower; so low at most (geo/sunk.js)
 uniform vec2 uOpenSea;     // 1: the ground draws a shore that waves come to (geo/surf.js); the far map's level of 1200 m to a texel
 ${FRAG_HEAD}
-${WET_CHUNK}${SEA_CHUNK}${FIELD_CHUNK}
+${WET_CHUNK}${SEA_CHUNK}${FIELD_CHUNK}${MATTER_CHUNK}
 void main() {
     vec4 tone = clamp(vTone, 0.0, 1.0);                      // (see plaster)
 ${VIEW_CHUNK}
@@ -727,6 +728,14 @@ ${VIEW_CHUNK}
     sq.x += uPave.w * mod(floor(sq.y), 2.0);
     vec2 slab = mod(floor(sq), floor(500.0 / uPave.xy + 0.5));      // (its own number, the same from every place)
     vec3 base = vec3(0.0);
+#ifdef MATTER
+    // The photographed ground (render/matter.js): to some hundred metres, laid on the map like all that is drawn here.
+    vec2 mX = dFdx(vP.xy), mY = dFdy(vP.xy), gTilt = vec2(0.0);
+    float mk = uMatterK * onMap * (1.0 - smoothstep(0.25, 0.9, px)), gRough = 0.92;
+    #define LAY(f, l, q) f(l, (q) * M_WIDE[l] * floor(500.0 / M_WIDE[l] + 0.5) / 500.0, mX, mY)
+#else
+    const float mk = 0.0;
+#endif
     // (Each kind of ground only where there is some of it.)
     if (road < 1.0) {
         // Beyond the maps the satellite colour. In town: pale paving, worn asphalt, grass; out of town the bare earth.
@@ -737,6 +746,13 @@ ${VIEW_CHUNK}
         float dune = onMap * (1.0 - town) * smoothstep(0.03, 0.09, tone.r - tone.b) * smoothstep(0.42, 0.55, tone.r);      // (pale sand: finer than any stones)
         base *= (0.74 + 0.50 * d2.g + mix(1.3, 0.25, dune) * grit) * mix(vec3(1.08, 0.98, 0.84), vec3(1.0), town);
         base = mix(base, vec3(0.150, 0.146, 0.070) * (0.75 + 0.6 * d1.r), 0.55 * smoothstep(0.44, 0.66, d3.g * 0.5 + d2.g * 0.5) * smoothstep(0.0, 0.04, green + 0.02) * onMap);
+#ifdef MATTER
+        if (mk > 0.0 && town < 0.98) {
+            vec3 t = mix(LAY(matterWild, M_soil, map), LAY(matter, M_gravel, map), smoothstep(0.52, 0.72, d3.g * 0.6 + d2.g * 0.4) * 0.8);
+            base *= mix(vec3(1.0), t, mk * (1.0 - dune));
+            gTilt = mTilt; gRough = mRough;
+        }
+#endif
         if (onMap * town > 0.0) {
             // The region's paving (uPave: a stone's length and width, how the tones spread, the shift of every other row),
             // each cut from another stone, moss and dirt in the joints; a course of dark stones every few metres.
@@ -745,11 +761,27 @@ ${VIEW_CHUNK}
             joint = max(smoothstep(wide.x, 0.5, inSlab.x), smoothstep(wide.y, 0.5, inSlab.y)) * (1.0 - smoothstep(0.03, 0.15, px / uPave.y));
             pave *= 1.0 + (hash1(vec3(slab, 3.0)) - 0.5) * uPave.z * (1.0 - smoothstep(0.08, 0.40, px / uPave.y));
             pave *= 1.0 - 0.20 * smoothstep(2.88 - px, 2.88 + px, max(course.x, course.y)) * (1.0 - smoothstep(0.1, 0.5, px));
-            base = mix(base, mix(pave * (1.0 + 0.45 * grit + 0.75 * stain), vec3(0.082, 0.090, 0.060), joint * (0.45 + 0.4 * d2.g)), 0.92 * onMap * town);
+#ifdef MATTER
+            if (mk > 0.0) {
+                // Each slab is cut from a stone of its own; where stones are small they are setts, with their own joints.
+                float setts = step(uPave.x, 0.27);
+                vec3 t = setts > 0.5 ? LAY(matter, M_setts, map * 0.72) : matter(fract(slab.x * 0.37 + slab.y * 0.61) < 0.5 ? M_limestone : M_concrete, fract(sq) * uPave.xy + rnd2(slab + 1.0) * 3.1, mX, mY);
+                vec2 lean = setts > 0.5 ? vec2(0.0) : (rnd2(slab + 7.0) - 0.5) * 0.05 + sign(fract(sq) - 0.5) * smoothstep(wide - 0.035 / uPave.xy, wide, inSlab) * 0.35 * (1.0 - smoothstep(0.004, 0.02, px));
+                pave *= mix(vec3(1.0), t, mk);
+                joint *= 1.0 - setts * mk;
+                stain *= 1.0 - 0.4 * mk;
+                gTilt = mix(gTilt, mTilt + lean, town); gRough = mix(gRough, mRough, town);
+            }
+#endif
+            base = mix(base, mix(pave * (1.0 + 0.45 * grit * (1.0 - mk) + 0.75 * stain), vec3(0.082, 0.090, 0.060), joint * (0.45 + 0.4 * d2.g)), 0.92 * onMap * town);
         }
         if (lawn > 0.0) {
             vec3 grass = mix(vec3(0.080, 0.120, 0.044), vec3(0.150, 0.184, 0.072), clamp(d2.g * 0.9 + d3.g * 0.7 - 0.35, 0.0, 1.0)) * (0.82 + 0.5 * d1.r * fine);
-            base = mix(base, mix(grass, vec3(0.235, 0.190, 0.092) * (0.7 + 0.5 * d2.g), 0.8 * uStraw), lawn);
+            grass = mix(grass, vec3(0.235, 0.190, 0.092) * (0.7 + 0.5 * d2.g), 0.8 * uStraw);
+#ifdef MATTER
+            if (mk > 0.0) { grass *= mix(vec3(1.0), LAY(matterWild, M_grass, map), mk); gTilt = mix(gTilt, mTilt, lawn); gRough = mix(gRough, 0.95, lawn); }
+#endif
+            base = mix(base, grass, lawn);
         }
         base = mix(base, crop.rgb * (0.80 + 0.5 * d1.r * fine) * (0.82 + 0.36 * d2.g), crop.w);
     }
@@ -758,9 +790,28 @@ ${VIEW_CHUNK}
         vec3 tar = mix(vec3(0.150, 0.150, 0.157), vec3(0.200, 0.194, 0.185), clamp(d3.g * 1.5 - 0.28, 0.0, 1.0));
         mended = smoothstep(0.45, 0.55, old) * close;
         crack = (1.0 - d2.b) * smoothstep(0.42, 0.62, d3.g) * close;
-        // (By day the road is what most pictures are made of: blue and violet in slow turns, not grey.)
-        tar = mix(tar, mix(vec3(0.082, 0.105, 0.140), vec3(0.130, 0.135, 0.150), slow) * (0.92 + 0.18 * d3.g), uNoon);
-        base = mix(base, tar * (1.0 + (0.75 - 0.35 * uNoon) * grit + 0.7 * stain) * (1.0 - 0.07 * mended) * (1.0 - 0.50 * crack), road);
+        // (By day the road is what most pictures are made of: warm grey where the Sun lies on it, and what blue it has comes from the shade.)
+        tar = mix(tar, mix(vec3(0.098, 0.099, 0.104), vec3(0.152, 0.146, 0.138), slow) * (0.92 + 0.18 * d3.g), uNoon);
+#ifdef MATTER
+        if (mk > 0.0) {
+            // Coarse where it is new or mended, split and patched where it is old.
+            float aged = smoothstep(0.40, 0.62, d3.g * 0.7 + old * 0.3) * (1.0 - 0.8 * mended);
+            vec3 t = LAY(matterWild, M_asphalt, map);
+            vec2 a = mTilt; float ra = mRough;
+            if (aged > 0.0) { t = mix(t, LAY(matterWild, M_asphaltOld, map), aged); a = mix(a, mTilt, aged); ra = mix(ra, mRough, aged); }
+            tar *= mix(vec3(1.0), t, mk);
+            stain *= 1.0 - 0.35 * mk;
+            // What years leave on it: tracks the wheels have polished, drips between them, patches of new tar with a sealed rim, cracks run full of bitumen, and spots where cars stood.
+            vec2 worn = abs(vP.x) < 63.0 && abs(vP.y) < 63.0 ? textureLod(uSoak, vP.xy / 128.0 + 0.5, 0.0).gb : vec2(0.0);
+            float rim = smoothstep(0.40, 0.47, old) * (1.0 - smoothstep(0.49, 0.56, old)) * close, seal = smoothstep(0.35, 0.8, crack) * (1.0 - smoothstep(0.01, 0.06, px));
+            float drip = smoothstep(0.70, 0.84, 0.6 * GRAIN_AT(map * 0.0068, 0.0).r + 0.4 * d2.g), spot = smoothstep(0.80, 0.90, GRAIN_AT(map * 0.0116 + 0.37, 0.0).r);
+            tar *= 1.0 - mk * (0.13 * worn.x + 0.20 * mended + 0.34 * rim + 0.30 * seal + 0.24 * spot + 0.12 * drip);
+            tar *= mix(vec3(1.0), vec3(1.10, 1.07, 1.01), mk * smoothstep(0.55, 0.85, d3.g) * (1.0 - mended));      // (dust, where nobody drives)
+            ra = clamp(ra - 0.22 * worn.x - 0.45 * max(seal, rim) - 0.25 * spot, 0.25, 1.0);
+            gTilt = mix(gTilt, a, road); gRough = mix(gRough, ra, road);
+        }
+#endif
+        base = mix(base, tar * (1.0 + (0.75 - 0.35 * uNoon) * grit * (1.0 - 0.8 * mk) + 0.7 * stain) * (1.0 - 0.07 * mended) * (1.0 - (0.50 - 0.25 * mk) * crack), road);
     }
     // The kerb stone: a pale top, its face lit or in shade by where the light stands.
     vec2 toRoad = vec2(dFdx(cover.r), dFdy(cover.r)), down = vec2(0.0);
@@ -839,12 +890,19 @@ ${VIEW_CHUNK}
         float cell = exp2(ceil(log2(max(px * 2.2, 0.004)))), h1 = hash1(vec3(floor(walk / cell), 9.0));
         spark = step(0.9975, h1) * smoothstep(0.6, 1.0, sin(h1 * 9e4 + 60.0 * dot(e, uKeyDir))) * snow * close;
     }
+#ifdef MATTER
+    float mSeen = mk * (1.0 - snow) * (1.0 - water) * (1.0 - frozen) * (1.0 - film * mix(0.5, 1.0, stand));
+    ns = normalize(ns + vec3(gTilt * mSeen * 0.9, 0.0));
+#endif
     vec3 sunny = mix(uKeyCol, uKeyHigh, smoothstep(200.0, 2000.0, vP.z)) * max(dot(ns, uKeyDir), 0.0) * shadow, c = base * (sunny + round * clamp(vSeen, 0.0, 1.0) * max(1.0 + (0.7 + 0.5 * uFrost.x) * dot(ns - n, vec3(uGlow.xy * 0.6, 1.0)), 0.45)) + uKeyCol * shadow * spark * 1.6;
     c += base / (1.0 + 3.0 * snow) * LAMP * (uFrost.x > 0.0 ? pow(max(cover.a, 0.0), 1.0 + 0.9 * uFrost.x) : cover.a) * uNightK * 2.3;   // the eye settles on snow's own brightness
     c += LAMP * cover.a * uNightK * 0.22 * damp * (0.5 + d1.r);     // (damp, it takes a gleam from every lamp)
     // A dry street has only a dull sheen toward the light at grazing angles.
     vec3 hv = normalize(uKeyDir - e);
-    c += uKeyCol * shadow * ao * (0.035 * road * (1.0 - film) + 0.30 * damp) * pow(max(dot(hv, n), 0.0), 24.0);
+    c += uKeyCol * shadow * ao * (0.035 * road * (1.0 - film) * (1.0 - mk) + 0.30 * damp) * pow(max(dot(hv, n), 0.0), 24.0);
+#ifdef MATTER
+    if (mSeen > 0.0) c += sheen(vP, ns, e, gRough, shadow, aroundAt(vP, reflect(e, ns), gRough)) * ao * mSeen * (1.0 - film);
+#endif
     // Seen along it a dry street takes on the sky it leads to: dark and cool underfoot, falling away to light.
     float skim = street * (0.24 + 0.26 * road) * (1.0 - water) * (1.0 - snow) * (1.0 - film) * pow(clamp(1.0 + e.z, 0.0, 1.0), 13.0) * (0.55 + 0.45 * shadow);
     if (skim > 0.004) c = mix(c, skyAt(dW + uUp * 0.16, 1.6) * vec3(0.84, 0.88, 0.92) + uKeyCol * shadow * 0.05, skim);
@@ -889,7 +947,7 @@ ${VIEW_CHUNK}
         if (film > 0.0) {
             float K = exp2(floor(log2(max(uPxPerRad, 1.0)) + 0.4));
             vec2 cell = vec2(atan(v.x, v.y + 1e-5), -e.z) * K;
-            grains = textureLod(uGrain, r > 0.011 * K ? cell / 128.0 : walk / 0.93, 0.0).r * 0.85 + 0.15 * textureLod(uGrain, cell * vec2(0.0013, 0.0035), 0.0).r;
+            grains = GRAIN_AT(r > 0.011 * K ? cell / 128.0 : walk / 0.93, 0.0).r * 0.85 + 0.15 * GRAIN_AT(cell * vec2(0.0013, 0.0035), 0.0).r;
             slope = (vec2(d1.r - 0.515, grains - 0.5) * mix(0.10, 0.20, road) * fine + (rnd2(slab + 3.0) - 0.5) * 0.07 * paved * fine) * (1.0 - 0.6 * brim) * (1.0 - still);
             matte = mix(mix(0.085, 0.13, road), 0.028, max(still, 0.5 * brim));
             k *= mix(0.55 + 0.90 * grains, 1.0, still);
@@ -969,15 +1027,16 @@ ${VIEW_CHUNK}
  * px: metres a pixel spans there; whatever is finer than a pixel fades into its mean.
  */
 export const SKIN_CHUNK = /* glsl */`
-float rough(vec2 p) { return texture(uGrain, p * 0.0078125).r; }
+${MATTER_CHUNK}
+float rough(vec2 p) { return GRAIN(p * 0.0078125).r; }
 // (In a branch the card cannot tell how wide a pixel is: k, what p was multiplied by.)
-float grain(vec2 p, float px, float k) { return textureLod(uGrain, p * k * 0.0078125, log2(max(px * k, 1.0))).r; }
+float grain(vec2 p, float px, float k) { return GRAIN_AT(p * k * 0.0078125, log2(max(px * k, 1.0))).r; }
 // relief: how far (m) an edge stands out (bumped: its slope); lumps: the slope of what is only uneven.
 float relief = 0.0;
 #if WALLS > 0
 float lump(vec2 p, float px, float k) {
     vec2 q = p * k - 0.5, i = floor(q), f = q - i;
-    return textureLod(uGrain, (i + f * f * (3.0 - 2.0 * f) + 0.5) * 0.0078125, log2(max(px * k * 1.6, 1.0))).r;
+    return GRAIN_AT((i + f * f * (3.0 - 2.0 * f) + 0.5) * 0.0078125, log2(max(px * k * 1.6, 1.0))).r;
 }
 vec2 lumps(vec2 p, float px, float k, float high) {
     float e = max(0.35 / k, px), h = lump(p, px, k);
@@ -990,12 +1049,36 @@ vec3 bumped(vec3 n, vec3 nb) {
     return normalize(nb - g * min(1.0, 0.7 / max(length(g), 1e-4)));
 }
 #endif
+#ifdef MATTER
+vec2 mDx = vec2(0.0), mDy = vec2(0.0);                 // how far a pixel reaches on the wall (m): said before skinOf is asked
+/** The photographed surface of a skin, and how its courses are fitted to ours (along, up). */
+int scanOf(int skin, float seed, out vec2 fit) {
+    fit = vec2(1.0);
+    if (skin == 0 || skin == 8) return seed < 100.0 ? M_plaster : seed < 200.0 ? M_render : M_plasterOld;
+    if (skin == 2 || skin == 16) { fit = vec2(1.07, 1.80); return M_brick; }
+    if (skin == 3 || skin == 7) return seed < 128.0 ? M_concrete : M_concreteOld;
+    if (skin == 4 || skin == 9) { fit = vec2(1.0, skin == 4 ? 1.283 : 1.76); return seed < 128.0 ? M_boards : M_boardsDark; }
+    if (skin == 18) return M_boards;
+    if (skin == 6) return M_limestone;
+    if (skin == 10) return M_rubble;
+    if (skin == 11) return M_peeled;
+    if (skin == 14) return M_rust;
+    if (skin == 15) return M_soil;
+    if (skin == 12 || skin == 17) return M_concreteOld;
+    return skin == 1 ? M_render : M_stains;
+}
+#endif
 vec3 room = vec3(3.0, 2.9, 0.0);                       // of what is built storey by storey: a bay, a storey, how high the first floor lies above one (m)
 float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt, inout vec3 base) {
     // Rain runs down, dust stays: long upright stains over broad patches.
     float worn = rough(vec2(p.x * 1.3 + seed * 3.0, p.y * 0.09)) * 0.55 + rough(p * 0.21 + seed) * 0.45;
     float c = 0.80 + 0.40 * worn;
     vec4 s = vec4(0.0);                                // course: length, height, joint, spread of tones
+    float drawn = 1.0;                                 // (what a photograph brings along need not be drawn: bricks, rubble, flaking lime)
+#ifdef MATTER
+    drawn = skin == 2 || skin == 10 || skin == 11 ? 1.0 - uMatterK * (1.0 - smoothstep(0.03, 0.12, px)) : 1.0;
+    c = mix(c, 0.90 + 0.20 * worn, uMatterK);
+#endif
     float bond = 0.5;
     tilt = vec2(0.0);
     if (skin == 5) {
@@ -1008,7 +1091,7 @@ float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt, inout vec3 b
     else if (skin == 4) { s = vec4(3.7, 0.185, 0.012, 0.08); }
     else if (skin == 6) s = vec4(0.92, 0.44, 0.012, 0.09);
     vec2 lay = p, cell = vec2(p.x / room.x, (p.y - room.z) / room.y);
-    float show = 1.0;
+    float show = drawn;
     if (skin == 8) {                                   // timber: posts, rails and here and there a brace, and limewash between them
         vec2 g = vec2(cell.x * 2.0, cell.y), f = fract(g), q = vec2(0.5 * room.x, room.y), at = (f - 0.5) * q;
         float h = hash1(vec3(floor(g), seed)), a = max(px, 0.008);
@@ -1030,7 +1113,7 @@ float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt, inout vec3 b
         float open = 0.0;
         if (skin == 11) {                              // limewash that comes off, and the bricks under it
             float m = 0.52 * grain(p + seed * 7.0, px, 0.9) + (px < 0.12 ? 0.30 * grain(p, px, 3.7) + 0.18 * grain(p.yx, px, 11.0) : 0.24) + 0.16 * exp(-p.y * 0.8);
-            open = smoothstep(0.615, 0.632 + px, m);
+            open = smoothstep(0.615, 0.632 + px, m) * drawn;
             c *= 1.0 - 0.16 * smoothstep(0.53, 0.61, m) * (1.0 - open);
         } else {                                       // a frame of concrete filled in with bricks
             vec2 e = (0.5 - abs(fract(cell) - 0.5)) * room.xy;
@@ -1104,6 +1187,15 @@ float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt, inout vec3 b
         }
     }
     tilt += uneven;
+#ifdef MATTER
+    vec2 fit;
+    int l = scanOf(skin, seed, fit);
+    vec2 from = vec2(seed * 0.37, seed * 0.11);        // (no house begins where its neighbour does)
+    vec3 t = matter(l, p * fit + from, mDx * fit, mDy * fit);
+    base *= mix(vec3(1.0), t, uMatterK);
+    tilt = mix(tilt, tilt * 0.5 + mTilt * (skin == 5 || skin == 14 ? 0.3 : 0.9), uMatterK);
+    mRough = mix(0.95, mRough, uMatterK);
+#endif
     return c;
 }
 `;
@@ -1219,6 +1311,10 @@ ${VIEW_CHUNK}
     float wear = float(skinV >> 6);
     vec2 grid = max(vec2(length(vec2(dFdx(vWall.x), dFdy(vWall.x))), length(vec2(dFdx(vWall.y), dFdy(vWall.y)))), 1e-4);
     float px = max(grid.x, grid.y);
+#ifdef MATTER
+    mDx = dFdx(vWall.xy); mDy = dFdy(vWall.xy);
+    if (roof) { mDx = dFdx(vP.xy); mDy = dFdy(vP.xy); }
+#endif
     vec3 wall = tinge(plaster(vTone.rgb) * 0.62, hash1(vec3(vTone.a * 91.0, 2.0, 8.0))), T = vec3(-n.y, n.x, 0.0), nb = n;
     vec3 glass = vec3(0.0), glowing = vec3(0.0);
     float pane = 0.0, ao = 1.0, sun = 1.0, drench = 0.0;
@@ -1296,7 +1392,7 @@ ${VIEW_CHUNK}
         }
         if (uWet > 0.0) {
             // Rain: dark from the foot as high as it splashes, in runs under the coping, in patches where the wind drives it; dry under eaves.
-            float to = max(-dot(n.xy, uBlow.xy), 0.0), broad = textureLod(uGrain, vec2(vWall.x * 0.9 + seed, up * 0.45) / 128.0, log2(max(px, 1.0))).r, slim = textureLod(uGrain, vec2(vWall.x * 7.0 + seed, up * 0.16) / 128.0, log2(max(px * 7.0, 1.0))).r;
+            float to = max(-dot(n.xy, uBlow.xy), 0.0), broad = GRAIN_AT(vec2(vWall.x * 0.9 + seed, up * 0.45) / 128.0, log2(max(px, 1.0))).r, slim = GRAIN_AT(vec2(vWall.x * 7.0 + seed, up * 0.16) / 128.0, log2(max(px * 7.0, 1.0))).r;
             float high = (0.22 + 0.85 * broad) * (0.8 + 0.5 * uRain.x + 0.4 * to), foot = 1.0 - smoothstep(0.65 * high, 1.15 * high, up + 0.18 * (slim - 0.5));
             float hit = to * (0.62 + 0.55 * uRain.x), face = smoothstep(0.95 - hit, 1.20 - hit, 0.55 * broad + 0.45 * slim + 0.12) * smoothstep(0.75, 0.95, uWet);
             float run = smoothstep(0.52, 0.72, slim) * exp(-under / (1.2 + 3.5 * to)) * (1.0 - smoothstep(0.2, 0.7, px));
@@ -1388,7 +1484,7 @@ ${VIEW_CHUNK}
             vec3 behind = sky * 0.10;
             if (fine > 0.0) {
                 vec3 indoors = bulb * (front ? 0.85 : 0.55 + 0.5 * two);
-                float work = front ? max((0.18 + 0.75 * uGold.x) * uLit.z, lit1) : max(lit1, homes ? 0.0 : 0.05 * step(two, 0.7));
+                float work = front ? max((0.42 + 0.51 * uGold.x) * uLit.z, lit1) : max(lit1, homes ? 0.0 : 0.05 * step(two, 0.7));
 #if SHADOW_STEPS > 16
                 // The room: a box behind the glass, its walls, a lamp, and what stands at the back.
                 float D = homes ? 3.6 : 6.5, hr = hh - 0.22;
@@ -1413,6 +1509,22 @@ ${VIEW_CHUNK}
                 vec3 bulbAt = vec3(0.0, hr - 0.25, D * 0.45), v2 = at - bulbAt;
                 float lum = 0.34 + 1.5 / (1.0 + 1.1 * dot(v2, v2)), day = exp(-at.z / (homes ? 1.5 : 2.6));
                 behind = paper * (sky * (0.09 + 0.42 * day) + uKeyCol * sunIn * key * 0.10 * day + indoors * lum * work);
+#ifdef MATTER
+                if (uMatterK > 0.0) {
+                    // A photographed room on the walls of a box: a shop's as wide as its board, a home's a bay. By day its lamps are on, and what comes in at the window lights its front.
+                    float W0 = front ? max(bw * 2.0, 5.0) : bw, run = floor(vWall.x / W0), W1 = front ? min(W0, L - run * W0) : W0, x0 = front ? vWall.x - (run + 0.5) * W0 + 0.5 * (W0 - W1) + p1.x - c.x : p1.x;
+                    float D1 = front ? 7.0 : homes ? 4.2 : 8.0, H1 = max(hr, 2.7), lot = hash1(vec3(front ? run : bay + fl * 13.0, seed, 71.0)), turn = floor(fract(lot * 57.0) * 4.0) * 1.5708 + 0.3 * (fract(lot * 91.0) - 0.5);
+                    vec2 s2 = max((vec2(dd.x > 0.0 ? W1 * 0.5 : -W1 * 0.5, dd.y > 0.0 ? H1 : 0.0) - vec2(x0, p1.y)) / dd, 0.0);
+                    float k1 = min(min(s2.x, s2.y), D1 / d.z), ct = cos(turn), st = sin(turn);
+                    vec3 on = vec3(vec2(x0, p1.y) + d.xy * k1, d.z * k1), v = on - vec3(0.0, 1.5, 0.45 * D1);
+                    v.xz = vec2(ct * v.x - st * v.z, st * v.x + ct * v.z);
+                    vec3 photo = roomSeen(roomOf(front ? 0 : homes ? 1 : 2, lot), v, max(log2(px * (1.0 + k1 / max(r, 1.0)) / (0.0025 * length(v))), 0.0));
+                    float day1 = exp(-on.z / 2.2), lamps = front ? max(1.15 * uLit.z, lit1) : max(lit1, homes ? 0.0 : 0.35 * step(two, 0.6));
+                    photo *= sky * (0.30 + 0.55 * day1) + uKeyCol * sunIn * key * 0.20 * day1 + mix(vec3(1.0), bulb, 0.45) * lamps * mix(0.62, 1.05, uNightK);
+                    photo /= 1.0 + 0.45 * dot(photo, vec3(0.2126, 0.7152, 0.0722));      // (a lamp in there is no second Sun)
+                    behind = mix(behind, photo, uMatterK);
+                }
+#endif
                 if (lev && d.y > 0.0) behind += indoors * lit1 * 1.7 * (homes ? bar(length((at - bulbAt).xz), 0.2, 0.05 + px) : bar(abs(at.x) - bw * 0.22, 0.07, px + 0.02) * step(0.25, fract(at.z * 0.45)));
 #else
                 behind = sky * (0.07 + 0.08 * two) + indoors * work * (0.30 + 0.35 * smoothstep(b, t, p1.y));
@@ -1428,7 +1540,14 @@ ${VIEW_CHUNK}
                 vec3 dye = homes ? mix(vec3(0.66, 0.64, 0.58), one < 0.5 ? vec3(0.50, 0.44, 0.34) : vec3(0.42, 0.50, 0.52), step(0.6, two)) : vec3(0.58, 0.58, 0.55);
                 behind = mix(behind, dye * fold * (sky * 0.62 + uKeyCol * max(l.z, 0.0) * sunIn * key * 0.75 + indoors * lit1 * near), cloth * 0.92);
             }
-            behind *= 1.0 - 0.45 * uNoon;                                                    // (from the bright street rooms are dark)
+#ifdef MATTER
+            // Clear glass: looked straight at, one sees through it; along it, it is a mirror. Only offices and towers have theirs coated.
+            if (kind != 4) mir = mix(mir, clamp(F * 1.05 + (kind == 3 && !front ? 0.26 : 0.045), 0.0, 1.0), uMatterK * fine);
+            behind *= 1.0 - (0.45 - 0.45 * uMatterK * fine) * uNoon;
+#else
+            behind *= 1.0 - 0.45 * uNoon;
+#endif
+            //                                                    // (from the bright street rooms are dark)
             vec3 lum2 = bulb * (homes ? 0.62 : 0.72) * (0.55 + 0.9 * two);
             glass = behind * (1.0 - mir * 0.9) + refl * mir + uKeyCol * key * sunIn * min(pow(max(dot(R, uKeyDir), 0.0), 900.0) * 26.0, 2.6) * (0.12 + 0.88 * fine);      // (a sparkle, not a second Sun)
             if (fine > 0.0) {
@@ -1563,9 +1682,15 @@ ${VIEW_CHUNK}
     vec3 sunny = wall * uKeyCol * max(dot(nb, uKeyDir), 0.0) * step(0.0, l.z + (roof ? 1.0 : 0.0)) * key * sun, c = sunny + wall * (sky * ao * leans);
     if (roof && uWet > 0.0) {
         // Water stands on flat roofs too.
-        float lies = smoothstep(0.60 - 0.16 * uPool, 0.63 - 0.16 * uPool, textureLod(uGrain, ((vP.xy + uWalk) * 0.35 + seed) / 128.0, 0.0).r) * smoothstep(0.05, 0.25, uPool), dull = pow(max(1.0 + e.z, 0.0), 5.0);
+        float lies = smoothstep(0.60 - 0.16 * uPool, 0.63 - 0.16 * uPool, GRAIN_AT(((vP.xy + uWalk) * 0.35 + seed) / 128.0, 0.0).r) * smoothstep(0.05, 0.25, uPool), dull = pow(max(1.0 + e.z, 0.0), 5.0);
         c = mix(c, skyToward(vec3(e.xy, max(-e.z, 0.004))), (0.03 + 0.90 * dull) * uWet * (1.0 - uSnow) * mix(0.45, 1.0, lies));
     }
+#ifdef MATTER
+    if (uMatterK > 0.0) {
+        vec3 R = reflect(e, nb);
+        c += sheen(vP, nb, e, mix(mRough, 0.35, drench), key * sun * step(0.0, l.z + (roof ? 1.0 : 0.0)), aroundAt(vP, R, mRough)) * ao * uMatterK;
+    }
+#endif
     c = mix(c, glass, pane) + glowing;
     harden(mix(sunny, glass * 0.7, pane) + glowing, c);           // (a window has its depth painted on)
 #if SHADOW_STEPS > 16

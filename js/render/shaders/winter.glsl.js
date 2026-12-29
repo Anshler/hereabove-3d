@@ -3,13 +3,14 @@
  * ground (WINTER_CHUNK, for every surface: scenery.glsl.js FRAG_HEAD). (Ice in the air: rain.glsl.js.)
  * All of it is behind uFrost, uHoar and uBlow, 0 in any other weather.
  */
+import { GRAIN_CHUNK } from './matter.glsl.js';
+
 export const WINTER_CHUNK = /* glsl */`
 uniform vec4 uFrost;       // how deep the winter is, 0…1; the ice on fresh water and on the sea, 0…1; the sea's level (local m)
 uniform vec4 uHoar;       // white frost, 0…1; how far up snow lies (local m); how far the water on the streets is ice, 0…1; how deep the snow is (m)
 uniform vec4 uBlow;        // downwind (xy); how far the wind has run (m); how much snow it drives along the ground
 uniform sampler2D uDetail; // geo/detail.js; g: soft noise, 8 to 64 cells a tile
-uniform sampler2D uGrain;  // smooth noise, 128 cells a tile (render/town.js); its mips fade it to the mean
-// One steps from place to place, and each has metres of its own: what is only drawn lies on the map, or it would leap with every step.
+${GRAIN_CHUNK}// One steps from place to place, and each has metres of its own: what is only drawn lies on the map, or it would leap with every step.
 uniform vec3 uMapO;        // p.xy * uMapO.z + uMapO.xy: metres on the map, which begin again every 500 m; what lies there repeats a whole number of times in them
 uniform vec2 uWalk;        // p.xy + uWalk: metres from where the walk began, for what does not repeat
 uniform vec2 uLay;         // the same along and across the wind
@@ -42,7 +43,7 @@ vec3 iceBody(vec2 p, vec3 e, float px) {
     return mix(c, vec3(0.62, 0.78, 0.84), 0.85 * max(min(2.2 * cracks(p + thick * 2.0, 34.0, px, 2.0), 1.0), 0.55 * cracks(p + 2.7, 9.1, px, 0.9) * (1.0 - smoothstep(0.1, 0.6, px))));
 }
 // Rime: a wall gives up its colour, and what the wind threw at it sticks, most at its foot and on the side it blows from. (at: metres on it)
-float crumb(vec2 p) { return texture(uGrain, p * 0.0133).r * 0.42 + texture(uGrain, p * 0.039).r * 0.30 + texture(uGrain, p * 0.18).r * 0.28; }
+float crumb(vec2 p) { return GRAIN(p * 0.0133).r * 0.42 + GRAIN(p * 0.039).r * 0.30 + GRAIN(p * 0.18).r * 0.28; }
 vec3 rimed(vec3 c, vec3 n, float up, vec2 at) {
     c = mix(c, dot(c, vec3(0.30, 0.50, 0.20)) * vec3(0.50, 0.73, 0.90), 0.86 * uFrost.x);
     float k = crumb(at), to = max(dot(n.xy, -uBlow.xy), 0.0), foot = exp(-max(up, 0.0) / (0.30 + 0.45 * to));

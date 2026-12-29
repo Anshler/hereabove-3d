@@ -64,6 +64,9 @@ ${VIEW_CHUNK}
     // (Light first, as on the ground: TERRAIN_FRAG.)
     vec3 sky = indirect(vP, n);
     float key = sunAt(vP, n);
+#ifdef MATTER
+    mDx = dFdx(vUv); mDy = dFdy(vUv);
+#endif
     float par = float(vMat.y), px = max(max(length(dFdx(vUv)), length(dFdy(vUv))), 1e-4), ao = 1.0, mir = 0.0;
     vec3 base = tinge(plaster(vTone) * 0.62, 0.35), glowing = vec3(0.0), T = abs(n.z) > 0.995 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-n.y, n.x, 0.0)), B = cross(n, T);
     vec2 tilt = vec2(0.0);
@@ -243,13 +246,13 @@ varying vec3 vUv;
 flat varying ivec2 vMat;
 uniform vec3 uLit;
 ${FRAG_HEAD}
-float rough(vec2 p) { return texture(uGrain, p * 0.0078125).r; }
+float rough(vec2 p) { return GRAIN(p * 0.0078125).r; }
 ${SIGNAL_CHUNK}
 // Paint, worn and cracked, or a cast-iron lid: how much brighter or darker than the asphalt under it.
 vec3 onGround(float px) {
     vec3 k = plaster(vTone) * 2.8 - 1.0;
     vec2 at = vP.xy + uWalk;
-    if (vMat.x == 1) k = (k + 1.0) * mix(vec3(1.0), vec3(1.48, 1.36, 1.20), uNoon * step(0.0, k.b)) - 1.0;       // (white paint keeps its white on the day's blue road)
+    if (vMat.x == 1) k = (k + 1.0) * mix(vec3(1.0), vec3(1.16, 1.12, 1.08), uNoon * step(0.0, k.b)) - 1.0;       // (white paint keeps its white on the day's road)
     if (vMat.x == 1) k *= 0.35 + 0.65 * smoothstep(0.20, 0.44, rough(at * 2.3) * 0.35 + rough(at * 11.0) * 0.35 + rough(at * 41.0) * 0.30);
     else {
         float d = length(vUv.xy - 0.33), near = 1.0 - smoothstep(0.01, 0.05, px);

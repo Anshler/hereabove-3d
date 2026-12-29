@@ -6,6 +6,7 @@ data/raw/geonames/
 data/raw/horizons/
 # Overpass answers cached by scripts/build-landmarks.mjs
 data/raw/landmarks/
+data/raw/matter/
 # 8192 px build inputs of scripts/build-textures.mjs (fetch-vendor cache entries; never shipped)
 data/raw/textures/
 # Hipparcos New Reduction + d3-celestial stars.8 (build inputs of scripts/build-stars.mjs)

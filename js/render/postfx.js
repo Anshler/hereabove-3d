@@ -151,6 +151,7 @@ uniform vec3 uLift;
 uniform float uSat;
 uniform vec3 uTone;         // the weather's: how light, how hard, how dark toward the edges (render/moods.js)
 uniform float uNoon;
+uniform float uOpen;        // how far the eye has opened (render/eye.js): the light's factor
 varying vec2 vUv;
 ${FXAA_CHUNK}
 // STEP_CHUNK
@@ -189,6 +190,8 @@ void main() {
     q.x *= uResolution.x / max(uResolution.y, 1.0);
     float r = length(q) / length(vec2(0.5 * uResolution.x / max(uResolution.y, 1.0), 0.5));
     if (uMood > 0.0) {
+        // The eye opens for what is dark; what burns already burns a little more, no further.
+        c *= mix(uOpen, 1.0 + (uOpen - 1.0) * 0.30, smoothstep(0.22, 1.4, dot(c, vec3(0.2126, 0.7152, 0.0722))));
         // The weather's light and contrast, about middle grey.
         c *= mix(1.0, uTone.x * pow(max(dot(c, vec3(0.2126, 0.7152, 0.0722)) / 0.18, 1e-3), uTone.y - 1.0), uMood);
         // The hour's grade: hue apart in the shadows and the lights, blacks that never quite close.
@@ -254,6 +257,7 @@ function createFinalPass(fxaa) {
             uSat: { value: 1 },
             uTone: { value: new THREE.Vector3(1, 1, 0) },
             uNoon: { value: 0 },
+            uOpen: { value: 1 },
     }, fxaa ? { PC_FXAA: '' } : {});
     const pass = new ShaderPass(material);
     pass.needsSwap = false;
@@ -433,6 +437,9 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
     let over = null, shows = null, stands = false;
     /** The falling rain (setRain; its pass is `rain.pass`), or null. */
     let rain = null;
+    /** The eye that opens in the shade (render/eye.js; comes with the surroundings, as the air does), and the place it last blinked for. */
+    let eye = null, blinks = 0, seenAt = 0;
+    const EYED = /^(high|max)$/;
     const overlayPass = new OverlayPass();
 
     function makeTarget(samples) {
@@ -604,6 +611,15 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
                     g.uTone.value.set(mood.expo ?? 1, mood.bite ?? 1, mood.rim ?? 0);
                     g.uNoon.value = mood.noon;
                 }
+                // (On the tiers that have the time, and by day.)
+                if (k > 0 && mood.Eye && EYED.test(tierName)) {
+                    eye ??= mood.Eye(renderer);
+                    if (mood.blinks !== blinks) { blinks = mood.blinks; eye.blink(); }
+                    const t = performance.now(), dt = Math.min(0.1, (t - seenAt) / 1000);
+                    seenAt = t;
+                    eye.step(dt, mood.again);
+                    g.uOpen.value = 2 ** (eye.stops * (mood.eyed ?? 0) * k);
+                } else g.uOpen.value = 1;
             }
             if (bloomPass && bloomCfg) {
                 // Bright things bleed wider and sooner in the mist.
@@ -627,6 +643,7 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             firstBuffers();
             if (fast) finalPass.material = finalPass.step;
             composer.render(0);
+            if (eye && k > 0 && mood.opaque && (mood.eyed ?? 0) > 0) eye.look(composer.readBuffer.texture, mood.again);
             if (fast) finalPass.material = finalPass.plain; else if (n > 0) drawRings(n);
             stands = true;
         },
@@ -726,6 +743,8 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             }
             rebuildPasses();
         },
+        /** The eye (render/eye.js), or null. */
+        get eye() { return eye; },
         /** The supersampling pass (`samples` in its history), or null. */
         get supersample() { return ssPass; },
         /**
@@ -808,6 +827,8 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             rain = null;
             renderPass?.dispose?.();
             composer?.dispose();
+            eye?.dispose();
+            eye = null;
             composer = null;
         },
         /**

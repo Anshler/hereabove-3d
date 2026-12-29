@@ -16,6 +16,8 @@ import { SUN_INTENSITY } from './bodies.js';
 import { SECTORS, DETAIL, HILLS, GROUND_N, WALLS_N, SOAK_N, STREET_EYE, MAX_LAT } from '../geo/scenery.js';
 import { LOW_EYE } from '../geo/ground-lod.js';
 import { createSunShadow, SUN_TAPS } from './sunshadow.js';
+import { createMatter } from './matter.js';
+import { createEye } from './eye.js';
 import { createIrradiance } from './irradiance.js';
 import { AirPass } from './air.js';
 import { DETAIL_N } from '../geo/detail.js';
@@ -67,8 +69,9 @@ const HOURS = [
     [-4, 0.148, 0.178, 0.312, 0.011, 0.009, 0.016, 0.310, 0.135, 0.075, 0.78, 0.96, 1.25, 1.14, 0.99, 0.84, 0.0010, 0.0022, 0.0055, 1.18, 1.0],
     [0.5, 0.300, 0.318, 0.490, 0.020, 0.011, 0.008, 0.600, 0.240, 0.090, 0.80, 0.93, 1.27, 1.17, 0.97, 0.76, 0.0020, 0.0024, 0.0066, 1.34, 0.9],
     [7, 0.520, 0.560, 0.840, 0.022, 0.012, 0.004, 0.440, 0.190, 0.065, 0.86, 0.91, 1.22, 1.17, 0.98, 0.76, 0.0024, 0.0030, 0.0080, 1.38, 0.8],
-    [22, 0.510, 0.630, 1.060, 0, 0, 0, 0, 0, 0, 0.88, 0.92, 1.19, 1.12, 1.00, 0.85, 0.0022, 0.0030, 0.0088, 1.34, 0.56],
-    [60, 0.515, 0.645, 1.100, 0, 0, 0, 0, 0, 0, 0.88, 0.92, 1.18, 1.11, 1.00, 0.86, 0.0022, 0.0030, 0.0088, 1.32, 0.54],
+    // (By day the shade is blue, but wood in it stays brown and a warm wall warm: blue has less than twice the red's share of all that lights it.)
+    [22, 0.530, 0.585, 0.800, 0, 0, 0, 0, 0, 0, 0.95, 0.96, 1.07, 1.09, 1.00, 0.88, 0.0010, 0.0014, 0.0034, 1.22, 0.56],
+    [60, 0.535, 0.590, 0.815, 0, 0, 0, 0, 0, 0, 0.95, 0.96, 1.07, 1.08, 1.00, 0.89, 0.0010, 0.0014, 0.0034, 1.20, 0.54],
 ];
 function hourAt(alt, out) {
     let i = 0;
@@ -152,9 +155,9 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     const { uEyeM, uMist, uMistCol, uMistKey, uKeyW, uFogL } = shared;
     const uniforms = { ...shared, ...own }, eye = own.uEye.value;
     const shadows = createSunShadow(rc, uniforms), light = createIrradiance(rc, uniforms);
-    let tier = 'medium';
+    let tier = 'medium', scans = 0;
     const material = (name, vertexShader, fragmentShader, more = {}) => new THREE.ShaderMaterial({
-        name, uniforms, vertexShader, fragmentShader, defines: { SHADOW_STEPS: STEPS[tier], AIR_STEPS: AIR[tier], LAMPS: LAMPS[tier], SUN_TAPS: SUN_TAPS[tier], THROWN: THROWN[tier], THROWN_M: THROWN_M[tier], WALLS: WALLS[tier], ...(tier === 'low' ? {} : { GI: 1 }) },
+        name, uniforms, vertexShader, fragmentShader, defines: { SHADOW_STEPS: STEPS[tier], AIR_STEPS: AIR[tier], LAMPS: LAMPS[tier], SUN_TAPS: SUN_TAPS[tier], THROWN: THROWN[tier], THROWN_M: THROWN_M[tier], WALLS: WALLS[tier], ...(tier === 'low' ? {} : { GI: 1 }), ...(scans > 0 ? { MATTER: scans } : {}) },
         transparent: true, depthWrite: true, depthTest: true,
         blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
         blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -202,6 +205,8 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         material(name, vert, frag, more = {}) { const m = material(name, vert, frag, more); extra.push(m); return m; },
     };
     const parts = [createTown(kit), createFlora(kit)];
+    /** Photographed surfaces, on high and max (render/matter.js). */
+    const matter = createMatter(rc, uniforms, uniforms.uGrain.value);
     for (const p of parts) { group.add(p.object3d); if (p.standIns) standIns.add(p.standIns); }
     /** The sea (render/sea.js) comes with the first shore that waves reach; until it stands ready the ground draws the water, as everywhere else. */
     let sea = null, seaP = null;
@@ -268,7 +273,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         seed: own.uSeed, beam: new THREE.Vector3(), cast: uniforms, mist: new THREE.Vector3(), up: null, east: null, north: null, eyeM: EYE_M, eye: own.uEye.value, walk: own.uWalk.value,
         rain: null, sway: 0, ground: own.uCoverN, groundFar: own.uCoverF, lampK: 0, map: own.uMapM, night: own.uNightK, wet: own.uWet, miss: own.uAmbient, display: shared.uDisplay, lamps: null,      // (for the falling rain and the mirrors, render/air.js)
         // The fog's banks (there too): how thick, how strong the lamps in them, their light, how far the wind has carried them.
-        strike, calm, expect, Air: AirPass,
+        strike, calm, expect, Air: AirPass, Eye: createEye, eyed: 0, blinks: 0, again: () => rc.invalidate(),
         fog: { thick: 0, even: 0, lamps: 0, light: new THREE.Vector4(), gone: new THREE.Vector3(), map: null, bare: own.uGroundN },
     };
     rc.setMood?.(mood);                                      // (at once: the air pass's programs are linked with all the others, warm)
@@ -657,6 +662,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
                 linePending = false;
                 setEye(askedEye);
                 own.uReveal.value = again ? seen : 0;
+                if (!again) mood.blinks++;
                 revealing = own.uReveal.value < 1;
                 judged(missing);
                 onSkyline(line);
@@ -968,7 +974,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         // What of it reaches the viewer (glitter, the beam in the mist); every other spot asks the hill map itself.
         let here = 1, hid = 0;
         if (key === L.sun) {
-            const e = L.sunExt, k = 5.7 * sunK * (0.55 + 0.45 * smooth(0, 18, s)), warm = 0.24 + 0.76 * (1 - smooth(3, 32, s));
+            const e = L.sunExt, k = 5.7 * sunK * (0.55 + 0.45 * smooth(0, 18, s)) * (1 + 0.30 * noon), warm = 0.24 + 0.76 * (1 - smooth(3, 32, s));
             here = clear(L.sun, s) * (1 - 0.94 * L.sunVeil) / (1 - 0.94 * L.sunThin);
             own.uKeyCol.value.set(k, k * (1 + (e[1] / e[0] - 1) * warm), k * (1 + (e[2] / e[0] - 1) * warm));
             // By day it is cream, whatever the air takes out of it: the shade beside it is blue.
@@ -1058,6 +1064,8 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         mood.expo = look.expo;
         mood.bite = look.bite;
         mood.rim = look.rim;
+        // How much the eye may open and close (render/eye.js): by day; the low Sun's hour, the fog and the night are lit as they are meant to be.
+        mood.eyed = smooth(3, 14, s) * (1 - 0.6 * gold.k) * (1 - weights.fog) * (1 - 0.5 * weights.winter);
         mood.expo *= gold.expo;
         mood.bite *= gold.bite;
         mood.sat *= gold.sat;
@@ -1298,6 +1306,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             if (!shadows.update(own.uKeyDir.value, Math.abs(fi.simRate ?? 1) > 120, lit) && lit && parts.some((p) => p.animating)) shadows.sway();
         }
         if (light.update()) rc.invalidate();
+        if (matter.update(Math.min(fi.dtMs || 16, 60) / 1000)) rc.invalidate();
         cull(cam, axes.east, axes.north, axes.up);
         setStreaks(cam, axes.east, axes.north, axes.up);
         // Once nothing shines through it any more, the scenery's alpha says how much each pixel mirrors.
@@ -1335,6 +1344,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         const name = DETAIL[cfg?.name] ? cfg.name : 'medium';
         if (name === tier) return;
         tier = name;
+        scans = matter.setQuality(tier);
         shadows.setQuality(tier);
         light.setQuality(tier);
         if (tier === 'low') standIns.remove(probes); else standIns.add(probes);
@@ -1348,6 +1358,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             m.defines.THROWN_M = THROWN_M[tier];
             m.defines.WALLS = WALLS[tier];
             if (tier === 'low') delete m.defines.GI; else m.defines.GI = 1;
+            if (scans > 0) m.defines.MATTER = scans; else delete m.defines.MATTER;
             m.needsUpdate = true;
         }
         undress();
@@ -1372,6 +1383,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         shadows.dispose();
         light.dispose();
         lean.dispose();
+        matter.dispose();
         own.uDetail.value?.dispose();
         for (const p of parts) p.dispose();
         for (const m of [...materials, ...extra, terrainDepth, buildingDepth, sendMat]) m.dispose();
