@@ -1,18 +1,21 @@
 /**
  * Trees, grass and what drifts in the air, over the sky view's real surroundings: a part of render/scenery.js.
  * The worker plants them (geo/flora.js); here they get their pictures (flora-atlas.js), the season's colours, the
- * wind, and at most seven draw calls (the view sectors in sight, wood, the air).
+ * wind, and at most seven draw calls (the view sectors in sight, wood, the air). Close by, on High and Max, what they plant are
+ * sprigs whose leaves are real (geo/sprigs.js, shaders/leaf.glsl.js): a draw for each kind, fineness and sector in sight.
  *
  * The wind moves things only in frames that are drawn anyway: `animating` says that there is something to see
  * move, and whoever owns the frames decides. With reduced motion everything stands still.
  */
 import * as THREE from 'three';
-import { CELLS, GROWTH, PLANT_IDS, VIEWS, climateOf, seasonOf } from '../geo/flora.js';
+import { CELLS, GROWTH, PLANT_IDS, SPRIGS, VIEWS, climateOf, seasonOf } from '../geo/flora.js';
+import { KINDS, KIND_ID, LODS, SORT, sprigMesh } from '../geo/sprigs.js';
 import { atlasSteps } from './flora-atlas.js';
 import { CROP, cropsOf } from '../geo/land.js';
 import { seenFrom } from './town.js';
 import { GUSTS, blown } from '../core/gusts.js';
 import { CARD_VERT, CARD_FRAG, CARD_CAST_FRAG, WOOD_VERT, WOOD_FRAG, DRIFT_VERT, DRIFT_FRAG } from './shaders/flora.glsl.js';
+import { LEAF_VERT, LEAF_FRAG } from './shaders/leaf.glsl.js';
 
 /** Pixels per atlas unit (8 × 4 of them), and things in the air at most, per tier. */
 const UNIT = { low: 128, medium: 128, high: 256, max: 256 }, DRIFT = { low: 160, medium: 420, high: 900, max: 1400 };
@@ -38,7 +41,7 @@ const LOOK = {
     grass: ['34482c', '5e7a46', '7a6a4a', 0.2, '665a3c', 'a1916a'], flower: ['33491f', '86a146', 'ffffff', 0.1], ivy: ['223f2c', '718f4c', '4c3f33', 0.6, '6a1c14', 'b5432a', -4],
     // Crops (their season and their colour then: geo/land.js cropsOf) and what grows at the water.
     rice: ['3c6a2c', '96b84c', '7a6a4a', 0.15], rice2: ['3c6a2c', '96b84c', '7a6a4a', 0.15], wheat: ['37602e', '86a650', '7a6a4a', 0.1], maize: ['2c5428', '7fa044', '9a8250', 0.3],
-    sunflower: ['2f5229', '7c9a46', 'dd9a14', 0.15], rape: ['39602c', '8aa84e', 'd9b81a', 0.2], vine: ['2f5428', '88a548', '4f4033', 0.3, '8a4a16', 'd8942c'], acacia: ['3a5130', '92a055', '6a5a4a', 0.2], eucalypt: ['34493c', '8fa07a', 'b9ae9e', 0.55], olive: ['3b4c3c', '95a183', '6f665a', 0.45], bamboo: ['2c5230', '8fae4e', '7f9152', 0.5],
+    sunflower: ['2f5229', '7c9a46', 'dd9a14', 0.15], rape: ['39602c', '8aa84e', 'd9b81a', 0.2], vine: ['2f5428', '88a548', '4f4033', 0.3, '8a4a16', 'd8942c'], acacia: ['3a5130', '92a055', '6a5a4a', 0.2], eucalypt: ['34493c', '8fa07a', 'b9ae9e', 0.55], olive: ['3b4c3c', '95a183', '6f665a', 0.45], plane: ['2d4a30', '92a552', '8f887a', 0.3, '7a5a1c', 'c9973a', 3], bamboo: ['2c5230', '8fae4e', '7f9152', 0.5],
     reed: ['3f5c34', '7f9450', '6e5a4e', 0.1, '8a744c', 'd2bb88'], lily: ['2b5236', '6f9a55', 'd9a9b8', 0.5, '6a5a34', 'a08a50'],
 };
 const FRESH = ['527a38', 'bcd46e'], PINK = ['ad7389', 'f0dbe0'];      // (nearly white; the pink is what the petals do to the light among them)
@@ -50,20 +53,26 @@ const bareOf = (n) => cellOf(/^(leaves|small|lobed|fans|blossom|ivy)$/.test(n) ?
 /** A crop's plant: which of cropsOf's it is. */
 const GROWN = { rice: CROP.rice, rice2: CROP.rice2, wheat: CROP.wheat, maize: CROP.maize, sunflower: CROP.sunflower, rape: CROP.rape };
 
+/** Which plants have sprigs of a kind. */
+const SPRIGS_OF = {};
+for (const [i, f] of Object.entries(SPRIGS)) (SPRIGS_OF[f.kind] ??= []).push(Number(i));
+
 /** @param {object} kit render/scenery.js's: rc, uniforms, material(), reducedMotion, tier() */
 export function createFlora(kit) {
     const { rc, reducedMotion } = kit, V4 = (...v) => new THREE.Vector4(...v), colours = () => ({ value: PLANT_IDS.map(() => new THREE.Color()) }), seasoned = () => ({ value: PLANT_IDS.map(() => V4()) });
     const own = {
-        uAtlas: { value: null }, uCut: { value: 0.5 }, uBloom: { value: 0 }, uWind: { value: V4(1, 0, 0, 0) }, uGustAt: { value: new THREE.Vector3(-9, -9, -9) }, uGustV: { value: new THREE.Vector3() }, uLawnM: { value: 1 },
+        uAtlas: { value: null }, uCut: { value: 0.5 }, uBloom: { value: 0 }, uShed: { value: new THREE.Vector2() }, uWind: { value: V4(1, 0, 0, 0) }, uGustAt: { value: new THREE.Vector3(-9, -9, -9) }, uGustV: { value: new THREE.Vector3() }, uLawnM: { value: 1 },
         uCell: { value: CELLS.map((c) => V4(c.x / 8, c.y / 4, c.w / 8, c.h / 4)) }, uCellB: { value: CELLS.map((c) => V4(c.aspect, c.at, c.set + 2 * (1 + bareOf(c.name)), kindOf(c.name))) },
         uSeason: seasoned(), uPlant: seasoned(), uDark: colours(), uLight: colours(), uTurnD: colours(), uTurnL: colours(), uBarkC: colours(),      // (uDark … uTurnL reach the shader in uPlant)
         uShare: { value: V4() }, uAir: { value: new THREE.Vector3() }, uDriftC: { value: [new THREE.Color('#e6bccb'), new THREE.Color('#c67f28')] },
     };
     kit.uniforms.uStraw ??= { value: 0 };                    // (the lawns read it too)
     kit.uniforms.uLeafy ??= { value: 1 };                    // (and the ground under the crowns, how dry they keep it)
-    const U = { ...kit.uniforms, ...own }, defines = { PICTURES: CELLS.length, PLANTS: PLANT_IDS.length, CHERRY: id('cherry'), BIRCH: id('birch'), PINE: id('pine'), CYPRESS: id('cypress'), FLOWER: id('flower'), LEAVES: cellOf('leaves'), BLOSSOM: cellOf('blossom') };
+    const U = { ...kit.uniforms, ...own }, defines = { PICTURES: CELLS.length, PLANTS: PLANT_IDS.length, CHERRY: id('cherry'), BIRCH: id('birch'), PINE: id('pine'), CYPRESS: id('cypress'), GRASS: id('grass'), PLANE: id('plane'), SPRUCE: id('spruce'), ZELKOVA: id('zelkova'), MAPLE: id('maple'), PALM: id('palm'), BAMBOO: id('bamboo'), BROAD: id('broad'), OLIVE: id('olive'), SHRUB: id('shrub'), FLOWER: id('flower'), LEAVES: cellOf('leaves'), BLOSSOM: cellOf('blossom') };
     const material = (name, vert, frag, more) => { const m = kit.material(name, vert, frag, { uniforms: U, ...more }); Object.assign(m.defines, defines); return m; };
     const cardMat = material('scenery.flora', CARD_VERT, CARD_FRAG, { side: THREE.DoubleSide }), woodMat = material('scenery.wood', WOOD_VERT, WOOD_FRAG);
+    /** What grows close by, leaf by leaf (geo/sprigs.js). */
+    const leafMat = material('scenery.leaves', LEAF_VERT, LEAF_FRAG, { side: THREE.DoubleSide });
     const driftMat = material('scenery.drift', DRIFT_VERT, DRIFT_FRAG, { side: THREE.DoubleSide, depthWrite: false });
 
     const group = new THREE.Group(), standIns = new THREE.Group(), empty = new THREE.BufferGeometry();
@@ -80,7 +89,10 @@ export function createFlora(kit) {
     const wood = mesh(woodMat, -48.7, group), cards = Array.from({ length: VIEWS + 1 }, (_, i) => mesh(cardMat, i === VIEWS ? -48.65 : -48.6, group)), drift = mesh(driftMat, -46.5, group);
     // What throws shadows: meshes of their own, never drawn in the picture (which leaves out what is behind the viewer).
     const cast = [mesh(cardMat), mesh(woodMat)];
-    for (const m of [cardMat, woodMat, driftMat]) mesh(m, 0, standIns);
+    for (const m of [cardMat, woodMat, driftMat, leafMat]) mesh(m, 0, standIns);
+    const throwing = mesh(leafMat);                          // (so that their shadow's program is made in time)
+    /** The leaves of the place shown: meshes, one a kind, fineness and view sector; and those that throw their shadows. */
+    let sprigs = [], thrown = [];
     const quad = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), square = new THREE.PlaneGeometry(2, 2);
     const instanced = (from) => { const g = kit.geometry(new THREE.InstancedBufferGeometry()); g.setAttribute('position', from.getAttribute('position')); g.setIndex(from.getIndex()); return g; };
     const air = drift.geometry = instanced(square);
@@ -134,8 +146,11 @@ export function createFlora(kit) {
     let site = null, day = NaN, weather = null, season = null, stirring = false, lastS = 0;
     /** @param {(() => void)[]} [later] what it held goes to this list, to be let go of there */
     function clear(later = null) {
-        const old = [...cards, wood, ...cast].map((m) => m.geometry).filter((g) => g !== empty), go = () => { for (const g of old) g.dispose(); };
+        const old = [...cards, wood, ...cast, ...sprigs, ...thrown].map((m) => m.geometry).filter((g) => g !== empty), go = () => { for (const g of old) g.dispose(); };
         for (const m of [...cards, wood, ...cast]) { m.geometry = empty; m.visible = false; }
+        for (const m of sprigs) group.remove(m);
+        sprigs = [];
+        thrown = [];
         drift.visible = false;
         site = null;
         if (later) later.push(go); else go();
@@ -156,16 +171,21 @@ export function createFlora(kit) {
             w.setAttribute('aBark', new THREE.BufferAttribute(f.wood.bark, 4, true));
             w.setIndex(new THREE.BufferAttribute(f.wood.index, 1));
         }
-        const geometries = [...leaves, shade, w].filter((g) => g !== empty), loosen = () => { for (const g of geometries) g.dispose(); };
+        const fine = f.sprigs ? leafed(f.sprigs) : { shown: [], casters: [] };
+        const geometries = [...leaves, shade, w, ...fine.shown.map((m) => m.geometry), ...fine.casters.map((m) => m.geometry)].filter((g) => g !== empty), loosen = () => { for (const g of geometries) g.dispose(); };
         let taken = false;
         return {
-            geometries, meshes: [...leaves.map((g) => [g, cardMat]), [w, woodMat]].filter(([g]) => g !== empty).map(([g, mat]) => new THREE.Mesh(g, mat)), loosen,
-            casters: [[shade, cardMat, CARD_CAST_FRAG], [w, woodMat]].filter(([g]) => g !== empty).map(([g, mat, frag]) => ({ mesh: new THREE.Mesh(g, mat), frag })),
+            geometries, meshes: [...leaves.map((g) => [g, cardMat]), [w, woodMat]].filter(([g]) => g !== empty).map(([g, mat]) => new THREE.Mesh(g, mat)).concat(fine.shown.filter((m) => m.geometry.instanceCount > 4000)), loosen,      // (each has a frame of its own before a step; the small ones need none)
+            casters: [[shade, cardMat, CARD_CAST_FRAG], [w, woodMat]].filter(([g]) => g !== empty).map(([g, mat, frag]) => ({ mesh: new THREE.Mesh(g, mat), frag })).concat(fine.casters.map((mesh) => ({ mesh }))),
             drop() { if (!taken) loosen(); taken = true; },
             take(step, later) {
                 clear(later);
                 taken = true;
                 leaves.forEach((g, i) => { cards[i].geometry = g; });
+                sprigs = fine.shown;
+                for (const m of sprigs) group.add(m);
+                thrown = fine.casters;
+                turnLeaves();
                 cast[0].geometry = shade;
                 wood.geometry = cast[1].geometry = w;
                 site = { lat, lon, groundM, life: f.life, counts: f.counts };
@@ -174,6 +194,51 @@ export function createFlora(kit) {
             },
         };
     }
+    /**
+     * The meshes of a place's sprigs: what is drawn, a run each, and what throws shadows, a kind each (as coarse as a shadow is). In winter and in blossom others hang in the same places
+     * (geo/sprigs.js KINDS): which are seen, turnLeaves says.
+     */
+    function leafed(f) {
+        const parts = [['aPos', 'pos', 3, false], ['aAxis', 'axis', 4, true], ['aCrown', 'crown', 4, true], ['aLook', 'look', 4, true], ['aTint', 'tint', 4, true]], bases = new Map(), shown = [], casters = [];
+        const base = (kind, lod) => {
+            const key = kind * LODS + lod;
+            if (!bases.has(key)) { const m = sprigMesh(kind, lod); bases.set(key, { aBase: new THREE.BufferAttribute(m.base, 4), aTurn: new THREE.BufferAttribute(m.turn, 4), position: new THREE.BufferAttribute(m.position, 3), index: new THREE.BufferAttribute(m.index, 1) }); }
+            return bases.get(key);
+        };
+        const lay = (into, as, lod, from, n, own, kind, sector) => {
+            const g = kit.geometry(new THREE.InstancedBufferGeometry()), { index, ...rest } = base(as, lod);
+            for (const [k, a] of Object.entries(rest)) g.setAttribute(k, a);
+            g.setIndex(index);
+            for (const [k, a] of Object.entries(own)) g.setAttribute(k, a);
+            g.instanceCount = n;
+            const m = new THREE.Mesh(g, leafMat);
+            m.name = `scenery.leaves.${KINDS[as].name}.${lod}`;
+            m.renderOrder = -48.64 + 0.005 * lod;
+            m.frustumCulled = m.matrixAutoUpdate = false;
+            Object.assign(m.userData, { kind, as, sector });
+            into.push(m);
+        };
+        const instances = (from, n) => Object.fromEntries(parts.map(([name, k, size, normalized]) => [name, new THREE.InstancedBufferAttribute(f[k].subarray(from * size, (from + n) * size), size, normalized)]));
+        const as = (kind) => [kind, ...(KINDS[kind].blossom ? [KIND_ID[KINDS[kind].blossom]] : []), ...(SPRIGS_OF[kind]?.some((i) => LOOK[PLANT_IDS[i]][6] !== undefined) ? [KIND_ID.bare] : [])];
+        for (const [kind, lod, sector, from, n] of f.runs) { const own = instances(from, n); for (const k of as(kind)) lay(shown, k, lod, from, n, own, kind, sector); }
+        // (Nearer than the last fineness a leaf's shadow is that of its plainest outline.)
+        for (let i = 0; i < f.runs.length;) {
+            const [kind, lod, , from] = f.runs[i], far = lod === LODS - 1;
+            let n = 0;
+            while (i < f.runs.length && f.runs[i][0] === kind && (f.runs[i][1] === LODS - 1) === far) n += f.runs[i++][4];
+            if (KINDS[kind].sort !== SORT.leaf) continue;
+            const own = instances(from, n);
+            for (const k of as(kind)) lay(casters, k, far ? LODS - 1 : LODS - 2, from, n, own, kind, VIEWS);
+        }
+        return { shown, casters };
+    }
+    /** Which of the sprigs hang on the trees now: leaves, blossom, bare twigs. */
+    function turnLeaves() {
+        for (const m of [...sprigs, ...thrown]) {
+            const { kind, as } = m.userData, plants = SPRIGS_OF[kind] ?? [], some = (f) => plants.some((i) => f(own.uSeason.value[i].x));
+            m.userData.idle = as === KIND_ID.bare ? !some((leaf) => leaf < 0.6) : KINDS[as].sort === SORT.flower ? !(own.uBloom.value > 0) : plants.length > 0 && !some((leaf) => leaf > 0);
+        }
+    }
     function install(at) { const p = prepare(at); if (p) p.take(); else clear(); }
 
     const packed = ({ r, g, b }) => [r, g, b].reduce((s, v) => s * 256 + Math.round(255 * Math.sqrt(Math.min(1, Math.max(0, v)))), 0);
@@ -181,6 +246,7 @@ export function createFlora(kit) {
     /** The season's colours; once a day of simulated time. */
     function dress(tMs) {
         const y = season = seasonOf(tMs, site.lat, site.lon, site.groundM), crops = cropsOf(tMs, site.lat, climateOf(site.lat, site.lon, site.groundM).zone, site.groundM), pink = own.uBloom.value = y.bloom;
+        own.uShed.value.set(y.petals, y.fallen);
         crops.forEach((s, i) => kit.uniforms.uCrop?.value[i].set(...s.c, s.share + 2 * s.wet));
         PLANT_IDS.forEach((name, i) => {
             const [dark, light, bark, gloss, turnD = dark, turnL = light, late] = LOOK[name], sheds = late !== undefined, cherry = name === 'cherry', D = own.uDark.value[i], L = own.uLight.value[i], TD = own.uTurnD.value[i], TL = own.uTurnL.value[i], crop = crops[GROWN[name]];
@@ -205,6 +271,7 @@ export function createFlora(kit) {
             else if (name === 'lily') S.set(1, gloss, y.warm > 0.99 ? 1 : y.leaf(), 1 - y.leaf());
             own.uPlant.value[i].set(packed(D), packed(L), packed(TD), packed(TL));
         });
+        turnLeaves();
     }
 
     /** What is in the air now: each kind's share of the particles. */
@@ -222,22 +289,27 @@ export function createFlora(kit) {
         const ready = !!site && !!own.uAtlas.value;
         for (const m of [...cards, wood]) m.visible = ready && m.geometry !== empty;
         drift.visible = false;
-        if (!ready) return;
+        if (!ready) { for (const m of sprigs) m.visible = false; return; }
         const d = Math.floor(num(fi.tMs) / 864e5), ms = num(weather?.windMs, 2), cam = fi.camera || rc.camera, wind = own.uWind.value, turn = (a) => Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
         if (d !== day) { dress(num(fi.tMs)); kit.uniforms.uStraw.value = season.straw; kit.uniforms.uLeafy.value = season.leaf(); kit.recast?.(); }
         day = d;
+        for (const m of sprigs) m.visible = !m.userData.idle;
         // Only the sectors the camera looks into (a card leans out of its own by a few degrees at most).
         cam.getWorldDirection(look);
         const alt = Math.asin(Math.min(1, Math.max(-1, look.dot(U.uUp.value)))), wide = Math.atan(Math.tan(cam.fov * Math.PI / 360) * Math.hypot(1, cam.aspect)), az = Math.atan2(look.dot(U.uEast.value), look.dot(U.uNorth.value));
         if (Math.abs(alt) + wide < 1.45) {
             const [mid, half] = seenFrom(U.uEye.value, az * DEG, (Math.asin(Math.min(1, Math.sin(wide) / Math.cos(alt))) + 0.16) * DEG, wedge);
-            for (let i = 0; i < VIEWS; i++) if (turn(mid / DEG - (2 * i + 1) * Math.PI / VIEWS) > half / DEG + Math.PI / VIEWS) cards[i].visible = false;
+            const unseen = (i) => turn(mid / DEG - (2 * i + 1) * Math.PI / VIEWS) > half / DEG + Math.PI / VIEWS;
+            for (let i = 0; i < VIEWS; i++) if (unseen(i)) cards[i].visible = false;
+            for (const m of sprigs) if (m.userData.sector < VIEWS && unseen(m.userData.sector)) m.visible = false;
         }
         // Coverage goes to the samples; the picture's own alpha (how much a pixel mirrors) stays.
         const opaque = U.uOpaque.value > 0.5;
-        cardMat.blending = THREE.CustomBlending;
-        cardMat.blendDst = opaque ? THREE.ZeroFactor : THREE.OneMinusSrcAlphaFactor;
-        cardMat.blendDstAlpha = opaque ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor;
+        for (const m of [cardMat, leafMat]) {
+            m.blending = THREE.CustomBlending;
+            m.blendDst = opaque ? THREE.ZeroFactor : THREE.OneMinusSrcAlphaFactor;
+            m.blendDstAlpha = opaque ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor;
+        }
         if (reducedMotion) return;
         // The wind's clock runs only while frames are drawn, so nothing jumps when they start again. (Not fi.dtMs: see drift() in scenery.js.)
         const now = num(fi.timeS), dt = Math.min(Math.max(now - lastS, 0), 0.1), a = num(weather?.windDeg, 240) * Math.PI / 180, p = own.uAir.value;
@@ -257,7 +329,7 @@ export function createFlora(kit) {
     return {
         object3d: group, standIns, prepare, install, clear, update,
         /** Throw shadows: the leaves within 130 m (cut out by `frag`) and the wood. In no scene; their geometry changes with every place. */
-        casters: [{ mesh: cast[0], frag: CARD_CAST_FRAG }, { mesh: cast[1] }],
+        casters: [{ mesh: cast[0], frag: CARD_CAST_FRAG }, { mesh: cast[1] }, { mesh: throwing }],
         /** @param {object|null} sample geo/weather.js */
         setWeather(sample) { weather = sample; },
         setQuality(name) { tier = name; edges(); if (site) draw(); },

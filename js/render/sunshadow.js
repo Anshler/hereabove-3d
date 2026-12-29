@@ -59,7 +59,7 @@ export function createSunShadow(rc, uniforms) {
     Object.assign(uniforms, {
         uCastMap: { value: null }, uCastH: { value: null }, uCast: { value: cast },
         uCastX: { value: null }, uCastY: { value: null }, uCastS: { value: null }, uCastO: { value: null },
-        uCastE: { value: new THREE.Vector4(...REACH) }, uCastPx: { value: 512 }, uSunSoft: { value: 0.008 },
+        uCastE: { value: new THREE.Vector4(...REACH) }, uCastPx: { value: 512 }, uSunSoft: { value: 0.0047 },      // (the Sun's half width: a fleck of light under a tree is its picture, 1/107 as wide as the leaves are far)
     });
     const materials = new Map();
     let swayed = 0;
@@ -126,6 +126,7 @@ export function createSunShadow(rc, uniforms) {
         r.getClearColor(was);
         r.setClearColor(0x000000, 0);
         r.autoClear = true;
+        for (const m of now.scene.children) m.visible = !m.userData.idle;
         for (; i < end; i++) {
             const n = SIZE[tier] / 2, e = REACH[i], x = (i & 1) * n, y = (i >> 1) * n;
             cast.set(X.x / e, X.y / e, X.z / e, -O.x / e, Y.x / e, Y.y / e, Y.z / e, -O.y / e, -S.x / CAST_RANGE, -S.y / CAST_RANGE, -S.z / CAST_RANGE, 0, 0, 0, 0, 1);
@@ -151,6 +152,7 @@ export function createSunShadow(rc, uniforms) {
                 const m = c.mesh.isInstancedMesh ? c.mesh.clone() : new THREE.Mesh(c.mesh.geometry, null);
                 m.material = materialFor(c);
                 m.frustumCulled = false;
+                m.userData = c.mesh.userData;               // (idle: another season's leaves)
                 m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false;
                 now.scene.add(m);
             }

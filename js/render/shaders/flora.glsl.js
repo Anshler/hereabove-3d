@@ -7,20 +7,20 @@
  */
 import { FRAG_HEAD, VIEW_CHUNK, PROJECT_CHUNK, litVert } from './scenery.glsl.js';
 
-const END = /* glsl */`
+export const END = /* glsl */`
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 }
 `;
-const SNOW = 'vec3(0.70, 0.74, 0.80)', GONE = 'vec4(2.0, 2.0, 2.0, 1.0)';
+export const SNOW = 'vec3(0.70, 0.74, 0.80)', GONE = 'vec4(2.0, 2.0, 2.0, 1.0)';
 /** Thrown light without its looks round, and (up to the medium tier) no look over the roofs, and grass shaded tuft by tuft: leaves lie many deep. */
-const OPEN = `#if SHADOW_STEPS <= 16
+export const OPEN = `#if SHADOW_STEPS <= 16
 #define OPEN_SKY 0.5
 #define TUFT_SHADE
 #endif
 #define LEAFY`;
 /** One wind for trunks, branches, leaves and grass: gusts travel over the land, and a strong one lays everything over and holds it there. */
-const WIND_CHUNK = /* glsl */`
+export const WIND_CHUNK = /* glsl */`
 uniform vec4 uWind;        // the way it blows (xy), how far it moves a loose tip (m), its clock (s)
 uniform vec3 uGustAt, uGustV;      // the last gusts (core/gusts.js): how far each has come, in its own rise; how hard it is
 #ifdef CAST
@@ -123,6 +123,9 @@ void main() {
     vDark = mix(hueOf(uPlant[who].x), hueOf(uPlant[who].z), k) * tint;
     vLight = mix(hueOf(uPlant[who].y), hueOf(uPlant[who].w), k) * tint;
     if (bare > 0.0) { float bud = clamp(-S.w, 0.0, 1.0) * 0.8; vDark = mix(uBarkC[who] * 0.8, vDark, bud); vLight = mix(uBarkC[who] * 1.3, vLight, bud); }
+#if SHADOW_STEPS > 16
+    if (kind > 2.5 && kind < 3.1) { vDark *= 0.86; vLight *= 0.74; }      // (as dark as the blades that stand before it: LEAF_VERT)
+#endif
     if (kind > 2.5) {
         // The grass melts into the lawn it stands on (TERRAIN_FRAG's).
         k = kind > 3.1 ? 0.0 : smoothstep(0.25, 0.95, length(aPos.xy) / uLawnM);
@@ -198,6 +201,9 @@ ${VIEW_CHUNK}
     if (uOver > 0.0) albedo = mix(albedo, vec3(dot(albedo, vec3(0.28, 0.64, 0.08))) * vec3(0.98, 1.0, 0.86), 0.34 * uOver);     // (greens go quiet under a deck)
     float nl = dot(n, uKeyDir), into = max(dot(e, uKeyDir), 0.0);
     vec3 key = uKeyCol * sun * vIn.x, round = vRound.rgb, lucid = vLight * (vLight.b > vLight.g ? vec3(0.98, 0.72, 0.82) : vec3(1.62, 1.86, 0.74)) * (1.0 - wood);     // (petals blush, leaves go yellow-green)
+#if SHADOW_STEPS > 16
+    lucid *= vec3(0.70, 0.82, 0.86);                         // (behind trees whose leaves are real: LEAF_FRAG)
+#endif
     if (uGold.x > 0.0) round += gild(n0, vOpen) * vIn.y;
     // By day a crown is two colours: yellow where the Sun is in it, blue-green where only the sky is.
     float noon = uNoon * (1.0 - wood) * (1.0 - snow);
@@ -221,6 +227,8 @@ ${VIEW_CHUNK}
     if (uCut < 0.3) gl_FragColor.a *= cover;
 ${END}`;
 
+/** What bark: 0 furrowed · 1 smooth with short lines across (cherry, birch) · 2 flaking off in plates (plane) · 3 thick plates (pine) · 4 grey, flaking here and there (zelkova) · 5 fine and shallow (camphor and most others) · 6 rings (palm, bamboo). */
+const BARKS = 'who == BIRCH || who == CHERRY ? 1.0 : who == PLANE ? 2.0 : who == PINE || who == SPRUCE || who == CYPRESS ? 3.0 : who == ZELKOVA || who == MAPLE ? 4.0 : who == PALM || who == BAMBOO ? 6.0 : who == BROAD || who == OLIVE ? 0.0 : 5.0';
 export const WOOD_VERT = /* glsl */`
 attribute vec4 aNormal;
 attribute vec4 aBark;      // how freely it sways, the plant's number, round the stem, how thick
@@ -228,7 +236,8 @@ uniform vec3 uBarkC[PLANTS];
 #define LEAFY
 ${litVert('')}
 varying vec3 vNrm, vBark, vStill;
-varying vec4 vStem;        // the plant's number, how thick, height, 1 = smooth bark
+varying float vThick;      // how thick (m)
+varying vec4 vStem;        // the plant's number, how thick, height, what bark (BARKS)
 centroid varying vec4 vRound;
 centroid varying float vOpen;
 ${WIND_CHUNK}
@@ -237,8 +246,11 @@ void main() {
     vStill = position;
     vP = position + gust(position.xy) * aBark.x;
     vNrm = aNormal.xyz;
-    vStem = vec4(aBark.y, smoothstep(0.05, 0.5, aBark.w), position.z, who == BIRCH || who == CHERRY ? 1.0 : 0.0);
-    vBark = uBarkC[who];
+    vStem = vec4(aBark.y, smoothstep(0.05, 0.5, aBark.w), position.z, ${BARKS});
+    vThick = aBark.w * 0.51;
+    vBark = uBarkC[who < PLANTS ? who : 0];
+    // (Not of a tree: the earth, the kerb or the iron about its foot.)
+    if (who >= PLANTS) { vStem = vec4(aBark.y, 1.0, aBark.z, float(who) - 110.0); vBark = who == 120 ? vec3(0.070, 0.050, 0.036) : who == 121 ? vec3(0.27, 0.26, 0.245) : vec3(0.105, 0.090, 0.082); vP = position; }
 #ifndef CAST
     vRound = vec4(indirect(vP, normalize(vNrm)), sunOver(vP));
     vOpen = 0.0;
@@ -250,20 +262,91 @@ void main() {
 
 export const WOOD_FRAG = /* glsl */`
 varying vec3 vNrm, vBark, vStill;
+varying float vThick;
 varying vec4 vStem;
 centroid varying vec4 vRound;
 centroid varying float vOpen;
 #define LEAFY
 ${FRAG_HEAD}
+#if SHADOW_STEPS > 16
+float lump(vec3 p) {
+    vec3 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(mix(hash1(i), hash1(i + vec3(1.0, 0.0, 0.0)), f.x), mix(hash1(i + vec3(0.0, 1.0, 0.0)), hash1(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
+        mix(mix(hash1(i + vec3(0.0, 0.0, 1.0)), hash1(i + vec3(1.0, 0.0, 1.0)), f.x), mix(hash1(i + vec3(0.0, 1.0, 1.0)), hash1(i + 1.0), f.x), f.y), f.z);
+}
+// The bark at q (metres: across the stem, up it): how far it stands out (m), and what it does to the colour.
+float barkAt(vec3 q, float kind, float fine, inout vec3 c) {
+    float a = lump(q * vec3(5.0, 5.0, 2.2)), h = 0.0;      // (one way out: Direct3D warns of others)
+    if (kind < 0.5 || (kind > 4.5 && kind < 5.5)) {
+        // Furrows that run up and into each other; ridges between them, cracked across.
+        float s = kind < 0.5 ? 1.0 : 1.5, n = lump(vec3(q.xy * 34.0 * s, q.z * 4.2 * s) + a * 1.1), m = lump(vec3(q.xy * 29.0 * s + 9.0, q.z * 6.4 * s) - a), g = lump(vec3(q.xy * 95.0, q.z * 24.0)), x = lump(vec3(q.xy * 30.0, q.z * 52.0));
+        h = max(1.0 - abs(2.0 * n - 1.0), 1.0 - abs(2.0 * m - 1.0));
+        h = 1.0 - smoothstep(0.72, 1.0, h) * 0.85 - 0.30 * g * fine - 0.16 * smoothstep(0.70, 0.78, x) * fine;
+        c *= mix(vec3(0.42, 0.39, 0.38), vec3(1.16, 1.14, 1.10), h) * (0.80 + 0.4 * a);
+        h *= kind < 0.5 ? 0.016 : 0.007;
+    } else if (kind < 1.5) {
+        // Cherry: a skin like satin with rough lines across; and where it is old it splits.
+        float l = lump(vec3(q.xy * 9.0, q.z * 66.0)), k = smoothstep(0.62, 0.74, l) * smoothstep(0.35, 0.6, lump(vec3(q.xy * 14.0, q.z * 5.0) + 3.0)), old = smoothstep(0.58, 0.75, a) * (1.0 - smoothstep(0.3, 2.2, q.z));
+        c *= mix(vec3(1.15) + 0.45 * a, c.r > 0.35 ? vec3(0.16, 0.15, 0.16) : vec3(2.2, 1.8, 1.5), k * 0.8) * (1.0 - 0.45 * old);
+        h = 0.004 * k + 0.008 * old * lump(q * vec3(26.0, 26.0, 12.0));
+    } else if (kind < 2.5 || (kind > 3.5 && kind < 4.5)) {
+        // Scales fall off and leave younger skin: cream, olive, grey, one over the other.
+        float n = lump(q * vec3(8.0, 8.0, 5.5) + a * 1.2) * 0.62 + lump(q * vec3(19.0, 19.0, 13.0)) * 0.38, one = smoothstep(0.455, 0.475, n), two = smoothstep(0.585, 0.605, n), grit = lump(q * vec3(60.0, 60.0, 34.0));
+        if (kind < 3.0) c *= mix(mix(vec3(1.62, 1.55, 1.12), vec3(1.05, 1.10, 0.76), one), vec3(0.62, 0.58, 0.55), two) * (0.90 + 0.2 * grit * fine);
+        else c *= mix(vec3(1.0, 0.98, 0.95), mix(vec3(0.80, 0.80, 0.80), vec3(1.20, 0.86, 0.60), step(0.5, a)), one * (1.0 - two)) * (0.78 + 0.44 * grit * fine);
+        float l = smoothstep(0.70, 0.80, lump(vec3(q.xy * 26.0, q.z * 90.0) + 5.0)) * fine;
+        c *= 1.0 - 0.3 * l;
+        h = 0.0035 * one + 0.0035 * two + 0.0012 * grit;
+    } else if (kind < 3.5) {
+        // Plates as thick as a thumb, dark between them, their faces red and scaly.
+        float n = lump(vec3(q.xy * 13.0, q.z * 5.0) + a * 1.5), m = lump(vec3(q.xy * 13.0 + 11.0, q.z * 7.0)), k = min(abs(2.0 * n - 1.0), abs(2.0 * m - 1.0)), s = lump(q * vec3(34.0, 34.0, 50.0));
+        h = smoothstep(0.03, 0.28, k);
+        c *= mix(vec3(0.22, 0.20, 0.20), mix(vec3(1.05, 0.95, 0.90), vec3(1.55, 1.05, 0.80), a), h) * (0.78 + 0.44 * s * fine);
+        h = h * 0.020 + 0.004 * s * fine;
+    } else {
+        float ring = fract(q.z * (c.g > c.r ? 2.9 : 11.0) + 0.25 * a), rim = smoothstep(0.80, 0.97, ring);
+        c *= c.g > c.r ? mix(vec3(1.0), vec3(1.9, 1.8, 1.7), smoothstep(0.86, 0.94, ring) * (1.0 - smoothstep(0.95, 1.0, ring))) : vec3(0.72 + 0.5 * lump(vec3(q.xy * 50.0, q.z * 7.0))) * (1.0 - 0.5 * rim);
+        h = 0.007 * rim;
+    }
+    return h;
+}
+#endif
 void main() {
 ${VIEW_CHUNK}
-    vec3 n = normalize(vNrm);
+    vec3 n = normalize(vNrm), flat0 = n;
     // Furrows run up the stem; birch and cherry are smooth, with short lines across.
     float a = atan(n.y, n.x), s = vStem.x * 40.0, z = vStem.z, px = max(length(dFdx(vStill)), length(dFdy(vStill)));
     float furrow = grain(vec2(a * 7.0 + s, z * 3.0)) * 0.6 + grain(vec2(a * 17.0, z * 9.0 + s)) * 0.4;
     float mark = mix(0.62 + 0.76 * furrow, 1.0 - 0.72 * smoothstep(0.66, 0.80, grain(vec2(a * 1.6 + s, z * 13.0))), vStem.w);
+    bool smoothed = vStem.w > 0.5 && vStem.w < 1.5;
+    if (vStem.w > 0.5 && !smoothed) mark = 0.62 + 0.76 * furrow;
+    bool pit = vStem.w > 9.0;
     vec3 albedo = vBark * mix(1.0, mark, max(1.0 - smoothstep(0.004, 0.03, px), 0.35) * max(vStem.y, 0.25));
-    float moss = (1.0 - vStem.w) * smoothstep(0.55, 0.8, furrow) * (1.0 - smoothstep(0.2, 2.4, z)) * smoothstep(-0.2, 0.7, n.y) * 0.45;
+#if SHADOW_STEPS > 16
+    if (pit) {
+        // Trodden earth, moss creeping in from its rim · worn stone · cast iron with slots in rings.
+        vec2 q = (vec2(vStem.x, vStem.z) - 0.5) * 2.5;
+        float g = grain(vStill.xy * 38.0) * 0.6 + grain(vStill.xy * 11.0) * 0.4, m = max(abs(q.x), abs(q.y)), d = length(q);
+        albedo = vBark * (0.62 + 0.76 * g);
+        if (vStem.w < 10.5) albedo = mix(albedo, vec3(0.055, 0.085, 0.022), smoothstep(0.35, 0.75, grain(vStill.xy * 7.0) * 0.7 + 0.45 * m - 0.1) * 0.8);
+        else if (vStem.w > 11.5 && m < 0.99) { float slot = smoothstep(0.30, 0.42, abs(fract(d * 7.0) - 0.5)) * smoothstep(0.10, 0.2, abs(fract(atan(q.y, q.x) * 1.9099 + 0.25 * floor(d * 7.0)) - 0.5)) * step(d, 1.05); albedo *= mix(1.0, 0.16, slot); if (d < 0.36) albedo = vec3(0.035, 0.027, 0.020) * (0.6 + 0.8 * g); }
+    } else if (px < 0.022) {
+        // Close by it has relief: from how it stands out over the pixels beside, light and shade. (Its place on the stem goes by which way it faces: no seam where the round closes.)
+        float near = 1.0 - smoothstep(0.009, 0.022, px), h;
+        vec3 q = vec3(n.xy * max(vThick, 0.03) + s * 3.7, z), c = vBark, X = dFdx(vStill), Y = dFdy(vStill), ex = dFdx(vP), ey = dFdy(vP);
+        h = barkAt(q, floor(vStem.w + 0.5), 1.0 - smoothstep(0.002, 0.008, px), c) * smoothstep(0.012, 0.10, vThick) * near;
+        float hx = clamp(dFdx(h), -0.02, 0.02), hy = clamp(dFdy(h), -0.02, 0.02);
+        vec3 r1 = cross(ey, n), r2 = cross(n, ex);
+        float det = dot(ex, r1);
+        // (Not where the round turns away: beside its edge there is no telling how it stands out.)
+        h = smoothstep(0.10, 0.34, -dot(n, e)) * (det == 0.0 ? 0.0 : 1.0);
+        n = normalize(mix(n, normalize(abs(det) * n - sign(det) * (hx * r1 + hy * r2) + n * 1e-12), h));
+        albedo = mix(albedo, c, near * smoothstep(0.006, 0.05, vThick));
+        furrow = mix(furrow, 1.0 - clamp(dot(c, vec3(0.5)) / max(dot(vBark, vec3(1.0)), 1e-3), 0.0, 1.0), near);
+    }
+#endif
+    float moss = (smoothed || vStem.w > 5.5 ? 0.35 : 1.0) * smoothstep(0.42, 0.75, 0.6 * furrow + 0.5 * grain(vec2(a * 2.6 + s, z * 2.2))) * (1.0 - smoothstep(0.2, 2.6, z)) * smoothstep(-0.3, 0.7, flat0.y) * (pit ? 0.0 : 0.62);
     if (uFrost.x > 0.0) { albedo = mix(albedo, dot(albedo, vec3(0.33)) * vec3(0.72, 0.96, 1.10), 0.85 * uFrost.x); moss *= 1.0 - uFrost.x; }
     float stuck = uFrost.x * smoothstep(0.25, 0.80, dot(n.xy, -uBlow.xy) * 0.55 + furrow * 0.8 + 0.25);
     albedo = mix(mix(albedo, vec3(0.075, 0.105, 0.035), moss), ${SNOW}, max(uSnow * smoothstep(0.35, 0.75, n.z), stuck * 0.9));
