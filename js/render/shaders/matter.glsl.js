@@ -40,7 +40,7 @@ vec3 matter(int l, vec2 p, vec2 dx, vec2 dy) {
     vec3 c = textureGrad(uMatter, vec3(p / w, z + 1.0), dx / w, dy / w).rgb, s = textureGrad(uMatter, vec3(p / w, z + 2.0), dx / w, dy / w).rgb;
     mTilt = (s.xy * 255.0 - 127.5) / 127.5;
     mRough = clamp(M_ROUGH[l] + (s.z - 0.5) * 0.8, 0.12, 1.0);
-    return 4.0 * c * c;
+    return min(4.0 * c * c, vec3(2.4));
 }
 // What one sees of a photographed room toward v from its middle (along the front, up, into it); lod: how coarse.
 vec3 roomSeen(int i, vec3 v, float lod) {

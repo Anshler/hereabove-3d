@@ -128,16 +128,20 @@ sudeten.old: / / / / unit=9 roofed=.8
 sudeten.slab: / slabs cream mint tint rose, slabs pale tint / / / wear=1 balcony=.5
 balkans: stucco cream ochre mint rose, infill raw, rubble lias / stucco cream sand grey, infill raw, brick red / tiles clay, moss old / dish5 cloth3 rebar1 roll3 garage2 / kinds=hhg wear=2 awnings=.3
 north: / / / post4 garage3 roll2 box2 /
+balkans.old: stucco cream ochre rose, rubble lias / stucco cream ochre rose, stone lias / / / faces=5 roofed=.9 balcony=.1
 german: stucco lime cream ochre mint, brick red / stucco cream ochre mint sand, stone lias, brick red / tiles clay old, slate slate / roll post garage box2 / wear=0
 german.old: timber lime ochre rose, stucco cream ochre / timber lime ochre, stucco cream ochre rose / / box5 chairs7 / faces=525 roofed=1 deg=50 unit=8
 german.village: timber lime cream, stucco lime cream, rubble lias / / / / deg=46
 german.farm: timber lime, brick red / / / / barn=boards+oak,timber+cream
 portugal: stucco lime cream ochre, rubble granite / azulejo sky lime, stucco cream ochre rose, azulejo mint cream, stone lias / tiles clay, moss old / cloth5 box2 dish3 / unit=6 faces=552 wear=2 awnings=.3
 iberia: peeled white, stucco white ochre, rubble lias / stucco white ochre, brick red buff, stone lias / tiles clay / grille5 box3 roll cloth3 dish3 / faces=552 awnings=.5
+iberia.old: / / / / faces=5 roofed=.9 balcony=.15 wear=2
 iberia.slab: / brick red buff, slabs cream / / / faces=272 balcony=.95
 mediterranean: stucco ochre rose cream, peeled ochre rose, rubble lias / stucco ochre rose cream sand, peeled ochre rose, stone lias / / cloth5 box dish3 chairs grille3 sun1 / wear=2
+mediterranean.old: stucco ochre rose sand, peeled ochre rose, brick red buff, rubble lias / stucco ochre rose sand, brick red buff, stone lias, peeled ochre / tiles clay, moss old / box5 cloth3 chairs / faces=5 roofed=.95 balcony=.05 awnings=.35 wear=2
 mediterranean.village: rubble lias, stucco ochre, peeled ochre / / / /
 france: / stone lias, stone lias cream, stucco cream / / box2 chairs7 ad2 /
+france.old: stone lias, stucco cream sand / stone lias cream, stucco cream sand / / box4 chairs7 / faces=5 balcony=.1
 france.row: / stucco cream sand grey, brick red, peeled sand / / / faces=552 mansard=.3 unit=9 wear=2
 france.slab: / slabs pale cream, slabs tint / / roll4 / wear=1 balcony=.6
 france.village: rubble lias, stucco cream, timber cream / / moss old, slate slate / / faces=52

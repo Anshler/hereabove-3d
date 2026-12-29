@@ -981,7 +981,7 @@ ${VIEW_CHUNK}
         float glint = (pow(max(g, 0.0), 2400.0) * 5.0 + pow(max(g, 0.0), 420.0) * 0.22) * (1.0 - film);
         if (water * shadow > 0.0) glint = mix(glint, sparks(vP, e, h, waves.xyz + vec3(0.0, 0.0, 0.003), px, uRain.y), water);      // (on the stillest lake too a low Sun leaves more than a dot)
         vec3 sky = open <= 0.0 ? vec3(0.0) : skyAt(uEast * R.x + uNorth * R.y + uUp * R.z, 0.8 + 2.4 * (1.0 - clean)) + min(uKeyGlint * shadow * glint, uKeyDisc);
-        float f = clamp(0.02 + 0.98 * pow(max(1.0 + min(dot(e, m), 0.0) - 0.07 * film * (1.0 - still), 0.0), 5.0) + 0.03, 0.0, 1.0);
+        float f = clamp(0.02 + 0.98 * pow(max(1.0 + min(dot(e, m), 0.0) - 0.07 * film * (1.0 - still), 0.0), 5.0) + 0.03 + 0.09 * film * uNightK, 0.0, 1.0);      // (by night the eye takes in more of what a wet street shows)
         // Looking down one sees into it: green-blue, lighter over the shallows at the edge.
         float shore = 1.0 - smoothstep(0.55, 0.98, cover.b * onMap + (1.0 - onMap));
         vec3 body = water <= 0.0 ? vec3(0.0) : mix(vec3(0.010, 0.030, 0.036), vec3(0.055, 0.085, 0.070), shore * 0.8) * (round * 1.5 + uKeyCol * max(uKeyDir.z, 0.0) * shadow * 0.5);

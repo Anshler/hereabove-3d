@@ -19,7 +19,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 RAW, OUT = os.path.join(ROOT, 'data/raw/matter'), os.path.join(ROOT, 'data/matter')
 # In the order of the layers (shaders/matter.glsl.js; layer 0 is the noise): name, asset, how wide a tile is (m), how much of its broad blotches goes, how much of its own hue stays.
 LAYERS = [
-    ('asphalt', 'Asphalt010', 1.6, .9, .3), ('asphaltOld', 'Asphalt026C', 3.2, .35, .3), ('concrete', 'Concrete034', 2.2, .5, .5), ('concreteOld', 'Concrete030', 2.6, .3, .6),
+    ('asphalt', 'Asphalt010', 1.6, .9, .3), ('asphaltOld', 'Asphalt026C', 3.2, .35, .3), ('concrete', 'Concrete034', 2.2, .5, .5), ('concreteOld', 'Concrete030', 2.6, .75, .6),
     ('plaster', 'Plaster003', 2.0, .8, .6), ('plasterOld', 'Plaster007', 3.0, .3, .9), ('peeled', 'PaintedPlaster016', 2.6, .1, 1), ('brick', 'Bricks105', 2.4, .4, .7),
     ('rubble', 'PavingStones153', 2.6, .3, .6), ('limestone', 'Concrete047A', 2.4, .5, .7), ('setts', 'PavingStones070', 1.15, .3, .8), ('boards', 'Planks023A', 1.9, .4, .7),
     ('boardsDark', 'Planks037A', 1.9, .3, .8), ('rust', 'Rust009', 1.8, .3, 1), ('kawara', 'RoofingTiles013A', 2.9, .5, .5), ('clay', 'RoofingTiles014B', 2.9, .3, .9),

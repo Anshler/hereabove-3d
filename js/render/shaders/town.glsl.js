@@ -162,6 +162,14 @@ ${VIEW_CHUNK}
         // A bank: tufts, clods and stones.
         if (vMat.y == 4) { float c = rough(vUv * 7.0), s = rough(vUv * 19.0 + 0.3); base *= 0.45 + 0.65 * c + 0.5 * s; base = mix(base, vec3(0.14, 0.13, 0.115) * (0.6 + 0.8 * s), 0.75 * smoothstep(0.62, 0.70, rough(vUv * 5.3 + 0.7)) * (1.0 - smoothstep(0.5, 1.1, vUv.y))); }
     }
+#ifdef MATTER
+    // (Photographed grain, stains and wear under all that is drawn above: render/matter.js.)
+    float worn = uMatterK * (1.0 - smoothstep(0.08, 0.30, px)) * step(1e-9, dot(mDx, mDx) + dot(mDy, mDy));      // (what was given no measure along it has no grain)
+    if (worn > 0.0 && (mat < 4 || mat == 12 || mat == 15)) {
+        base *= mix(vec3(1.0), matter(mat == 15 ? M_boards : mat == 0 ? (vMat.y == 3 ? M_limestone : vMat.y == 4 ? M_soil : M_render) : mat == 3 && par > 63.5 ? M_boards : M_stains, vUv + par * 0.37, mDx, mDy), worn * (mat == 0 && vMat.y == 0 ? 0.6 : 0.9));
+        tilt += mTilt * 0.6 * worn;
+    } else { mRough = 0.9; worn = 0.0; }
+#endif
     vec3 nb = normalize(n + T * tilt.x + B * tilt.y);
 #if WALLS > 0
     nb = bumped(n, nb);
@@ -177,6 +185,9 @@ ${VIEW_CHUNK}
     vec3 sunny = base * uKeyCol * max(dot(nb, uKeyDir), 0.0) * key + glowing, c = sunny + base * (sky * ao * (1.0 + 0.5 * dot(nb - n, vec3(0.0, 0.0, 1.0))));
 #if SHADOW_STEPS <= 16
     if (mat < 5) mir = 0.0;                            // (a roof's dull sheen costs a look at the sky)
+#endif
+#ifdef MATTER
+    if (worn > 0.0) c += sheen(vP, nb, e, clamp(mRough - 2.0 * mir, 0.25, 1.0), key, aroundAt(vP, reflect(e, nb), mRough)) * worn * (1.0 - uSnow * smoothstep(0.35, 0.75, n.z));
 #endif
     float mirrorK = 0.0;
     if (mat == 0 && vMat.y == 3) {
