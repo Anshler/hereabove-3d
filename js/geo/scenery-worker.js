@@ -163,6 +163,25 @@ async function load(plan, { lat, lon, home }, first, loader, signal, onFirst) {
     over = true;
 }
 
+/** So long a place waits for what is known of its famous buildings (ms). */
+const MARKS_MS = 3000;
+let marksList;
+/**
+ * The famous buildings one sees from a place (geo/landmarks.js), or null. What cannot be had in time is left out, and stays out for the whole walk (`said`, kept in site.home.marks): no
+ * palace takes the place of the houses one stands among.
+ */
+async function marksAt(lat, lon, before = {}) {
+    if (before.none) return null;
+    const file = (f) => fetch(new URL(`../../data/landmarks/${f}.json`, import.meta.url)).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
+    const late = new Promise((r) => setTimeout(() => r(null), MARKS_MS)), inTime = (p) => Promise.race([p, late]).catch(() => null);
+    const got = await inTime(Promise.all([import('./landmarks.js'), marksList ??= file('index')]));
+    if (!got) { marksList = undefined; return { list: [], said: { ...before, none: 1 } }; }
+    const [m, index] = got, ids = m.marksNear(index.rows, lat, lon).filter((id) => before[id] !== 0);
+    if (!ids.length) return null;
+    const list = await Promise.all(ids.map((id) => inTime(keepFor(`mark ${id}`, NEVER, () => file(id)))));
+    return { ...m, list: list.filter(Boolean), said: { ...before, ...Object.fromEntries(ids.map((id, i) => [id, list[i] ? 1 : 0])) } };
+}
+
 /** Sends a built site off: its arrays go over whole, the skyline's own data stays. */
 function send(id, s, missing, partial) {
     if (sites.at(-1)?.id === id) sites.pop();
@@ -198,6 +217,7 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
     if (lastMs < AT_ONCE_MS && here(plan.vec) && here(plan.dem) && here(plan.sat) && (here(plan.feet) || !asks())) whole = true;
     // The neighbourhood is built and shown as soon as its own tiles are here, while the rest still downloads.
     let stand = null, was, as = null, all = false;
+    const known = marksAt(lat, lon, home?.marks);
     // (What knows about shores comes with the first of them; and when it has found one, the sea is sent for at once.)
     const surfOf = () => (openWater(plan.vec) ? import('./surf.js').then((m) => ({ ...m, coastOf(o) {
         const c = m.coastOf(o);
@@ -205,10 +225,10 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
         return c;
     } }), () => null) : null);
     const onFirst = async () => {
-        const surf = whole ? null : await surfOf();
+        const surf = whole ? null : await surfOf(), marks = await known;
         if (whole || all || mine.signal.aborted) return;
         postMessage({ id, building: true });
-        const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, first: true, surf, exact, home });
+        const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, first: true, surf, exact, home, marks });
         if (!s || !s.buildings) { postMessage({ id, building: false }); return; }
         stand = s.stand;
         was = s.shore;
@@ -230,10 +250,10 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
     if (plan.heights && plan.tall.every((g) => g === undefined)) missing.push('tall');      // (failed, or not here yet; null: there are none)
     // (A breath first: a place asked for meanwhile is heard before the long build.)
     await new Promise((r) => setTimeout(r, 0));
-    const surf = await surfOf();
+    const surf = await surfOf(), marks = await known;
     if (mine.signal.aborted) return;
     postMessage({ id, building: true });                 // from here on no message is heard: a newer request replaces the worker
-    const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, stand, was, as, surf, exact, home });
+    const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, stand, was, as, surf, exact, home, marks });
     if (!s) throw new Error('no map data');
     remember(s.home, plan);
     lastMs = performance.now() - t1;

@@ -106,6 +106,7 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/geo/tile-store.js` | The decoded tiles of the last place, for the next one close by; pure. |
 | | `js/geo/parts.js` | Buildings the map draws in parts (`render_min_height`, and the outline of the whole marked `hide_3d`), some of them missing: `standParts` asks of everything raised what holds it. An outline comes back where its parts begin at its top and nothing carries them, or where none was ever drawn; a tower that begins in the air gets its walls down to what lies below. A bridge held at both ends, a passage over a street, a head on its stem and a canopy stay up, and have an underside (`under`). `untangle` sorts out buildings that stand in one another (a whole and its parts, a tower and its hall): what one cannot see goes, what rises out of another is drawn from its roof on (`on`), and no two walls lie in one plane, where they would flicker. A height of 5 m under a roof that begins at 5 m is known, not missing (`known`). Pure. |
 | | `js/geo/found.js`, `poi.js` | Pure, in the worker: buildings the map lacks and heights seen by satellite; the map's shops and street things. |
+| | `js/geo/landmarks.js` | Pure, in the worker, imported when one stands near one: famous buildings as they are, out of `data/landmarks/` (`scripts/build-landmarks.mjs`): parts with their roofs from OpenStreetMap's 3D detail, lattice towers, and ready-made shapes. They take the place of the map's houses there and are drawn in the town's materials. What cannot be had in 3 s stays out for the whole walk (`home.marks`). |
 | | `js/geo/heights.js` | Pure, in the worker: how high the houses are that nobody has measured (`guessHeights`). Learned from 139,000 measured ones in 475 places: by what the map calls the place (`placeAbout`), how tightly it is built, whose country it is (`peopleOf`), and on the scale of the measured houses within 500 m of where one arrived, judged once for a walk (`home.scale`). |
 | | `js/geo/pmtiles.js`, `cog.js` | Pure readers of parts of big files: a PMTiles archive, a cloud-optimised GeoTIFF; UTM and S2 cells. |
 | | `js/geo/quarters.js`, `life.js` | Pure, in the worker: which kind of quarter a house stands in (land use, what stands within 105 m of it), how each of some fifty peoples builds there (walls, roofs, wear), rows the map drew as one taken apart into houses; the small signs that somebody lives in them. |
@@ -1990,9 +1991,9 @@ About's 'Install app' (`ui/install.js`); the browser's own install UI is left al
   compare two versions of a change; CI skips such goldens unless they come from the pinned build.
 - **`npm run size`** enforces the per-tier transfer budgets (low 5.2 MB, medium 5.975 MB, high
   8 MB raw, re-baselined from the spec's estimate to the measured unminified module graph, last
-  when the Phase 7 lanes merged; low and medium stay under 6 MB, high under 8 MB) and the 32 MB
+  when the Phase 7 lanes merged; low and medium stay under 6 MB, high under 8 MB) and the 36 MB
   deploy limit. Max (≈ 22.3 MB) is reported but has no budget; its 8192 px maps (≈ 15.2 MB) are why
-  the deploy limit went from 12 to 32 MB (the staged site is ≈ 24.9 MB; GitHub Pages allows 1 GB).
+  the deploy limit went from 12 to 32 MB, with the famous buildings (`data/landmarks/`) to 36 (the staged site is ≈ 31.7 MB; GitHub Pages allows 1 GB).
 - **`npm run preload`** (`node scripts/lib/modgraph.mjs --write`, `--check` to verify) regenerates
   index.html's boot modulepreload lists (§3 'Early downloads').
 - **`npm run textures`** (`scripts/build-textures.mjs`) re-encodes the derived textures in headless

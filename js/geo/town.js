@@ -1395,7 +1395,7 @@ const BARE = { town: () => 1, lawn: () => false };
  * (x, y, z, height, a number 0…1): where geo/flora.js lets leaves grow; `hung`: overhangs, as far as one can step.
  * @returns {{solid:object, fine:object, props:Float64Array, walls:number[], hedges:number[], pots:number[], hung:number[]}|null}
  */
-export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri, soil = BARE, clear = () => true, az, side, w: land = NOWHERE, sunk = null, used = null }) {
+export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri, soil = BARE, clear = () => true, az, side, w: land = NOWHERE, sunk = null, used = null, marks = null }) {
     const m = new Sheet(), f = new Sheet(), bare = surfaceOf(terrain), ground = sunk?.high ? (x, y) => bare(x, y) - sunk.street(x, y) : bare, green = { hedges: [], pots: [], walls: [], blink: 0 };
     f.run = f.runs[1];
     plan.size = size;
@@ -1407,14 +1407,16 @@ export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri,
     lampPosts(m, map.lamps, st, ground, reach);
     for (const b of map.buildings.slice().sort((p, q) => p.near - q.near)) {
         const own = b.st ?? st;
-        if (b.dist > reach.roofs && b.near > reach.parapet) continue;
+        if (b.dist > reach.roofs && b.near > reach.parapet && !b.look) continue;
         m.at(b.cx, b.cy, Math.sqrt(b.area) * 0.7);
-        if (b.base) roofOf(m, f, b, own, plan, tri, reach.clutter > 0, land);
+        if (b.look) { if (b.base) marks.crownOf(m, b, tri); if (reach.relief) marks.hallOf(m, b); } else if (b.base) roofOf(m, f, b, own, plan, tri, reach.clutter > 0, land);
         if (b.par) parapet(m, b, b.near < reach.relief, land);
-        if (b.roof === 'flat' && b.near < reach.clutter) clutter(m, f, b, own, reach, land, green.pots);
+        if (b.roof === 'flat' && b.near < reach.clutter && !b.look) clutter(m, f, b, own, reach, land, green.pots);
         if (b.near < Math.min(reach.relief, 75) && b.min === 0 && !b.on) drifts(m, b, ground, land);
         if (b.near < reach.relief && b.min === 0 && !b.on && b.area > 14) relief(m, f, b, own, plan, reach, ground, green.pots, land, props);
     }
+    for (const t of map.bodies ?? []) marks.bodyOf(m, t, bare);
+    for (const t of map.masts ?? []) marks.mastOf(m, f, t, ground, reach.street > 0);      // (low has no program for what is thin)
     // (Double numbers: a tree keeps off by the very cell they are in.)
     return m.n || f.n || props.length ? { solid: m.done(), fine: f.done(), props: new Float64Array(props.flat()), hung: overhangs(map, plan, st, reach, ground, 108), ...green } : null;
 }

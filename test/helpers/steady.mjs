@@ -39,7 +39,8 @@ export function noted(build, sheet = Sheet) {
     }
     // Walls: length and height, colour and seed (its windows' lights), storeys, bays, façade, skin; balconies near by are built and farther off painted.
     for (let v = 0; b && v < b.pos.length / 3; v += 4) {
-        if (b.wall[4 * v + 2] < 0) { v -= 3; continue; }
+        // (Roofs, and undersides, 3 km high to the wall's shader, are no walls and have any number of corners.)
+        if (b.wall[4 * v + 2] < 0 || b.wall[4 * v + 2] === 30000) { v -= 3; continue; }
         const [x, y, z] = b.pos.subarray(3 * v, 3 * v + 3), [x2, y2] = b.pos.subarray(3 * v + 3, 3 * v + 5), [bays, floors, face, skin] = b.face.subarray(4 * v, 4 * v + 4);
         made.push({ kind: 'wall', at: [(x + x2) / 2, (y + y2) / 2, z], what: `${b.tone.subarray(4 * v, 4 * v + 4).join('.')} ${bays}×${floors} ${face & BIT.balcony ? (face & ~BIT.balcony) | BIT.painted : face} ${skin}`, flat: [b.wall[4 * v + 3] / 10], tall: [b.wall[4 * v + 2] / 10], both: true });
     }

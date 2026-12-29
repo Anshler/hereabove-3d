@@ -434,3 +434,10 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   measured, so the walls were guessed at three storeys and swallowed their roof, a dark band through the façade. A count of walls lying in one plane showed it was no single case: 95,000 m² within 420 m in New York, 7,400 in
   the Forbidden City, from houses the map draws twice, and towers inside their halls (`geo/parts.js` `untangle`): 1,600 and 39 now. Colours written by name (indianred, firebrick) are read, terraces of a metre are a metre high,
   and what is drawn in parts has no made-up shops. Open: the roofs of such halls are flat boxes, for the tiles leave out their shape.
+- 2026-12-30: famous buildings as they are. Owner: "do we have a way to insert actual famous structures? it's all prodecurally generated now". The vector tiles leave out what OpenStreetMap knows of roofs, and the Forbidden
+  City came out as blocks with shops. Twenty-two landmarks have files of their own now (`data/landmarks/`, `scripts/build-landmarks.mjs`, `geo/landmarks.js`), fetched near their places: the Forbidden City (2,081 parts, with
+  curved roofs, terraces and, up close, pillars and lattice doors, which are ours), Westminster and the Empire State Building from OpenStreetMap; the Eiffel Tower as lattice; the others, from Notre-Dame to the Taj Mahal, after
+  models free of rights, shapes only. They have the town's materials and light. Seen from square and street; not checked against photographs one by one. Left out: Sensō-ji, Huế, Angkor and the Statue of Liberty (no free shapes
+  good enough), Himeji (free, to come), the Mont-Saint-Michel and the Golden Gate Bridge (they need the ground and the water under them).
+- 2026-12-30: the air before a tower. Owner, of a picture taken two seconds after arriving: "this is bad, the building is more scattered than the sky". What stands high was faded toward the pale horizon, and on arrival came out of
+  white mist, both brighter than the blue behind it. It fades toward the sky it stands against now, and comes out of it.

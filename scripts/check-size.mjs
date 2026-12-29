@@ -8,7 +8,7 @@
 // Raw bytes on disk are budgeted (1 MB = 10⁶ B); gzip "wire" sizes are informational
 // (GitHub Pages compresses JS/CSS/JSON/SVG/HTML).
 //
-//   low ≤ 4.93 MB · medium ≤ 5.45 MB · high ≤ 8 MB · staged site ≤ 32 MB
+//   low ≤ 4.93 MB · medium ≤ 5.45 MB · high ≤ 8 MB · staged site ≤ 36 MB
 //   (Phase 6 historic-skies, Halley and the spacecraft add ≈ 140 KB of shared JS: the extras
 //   selection model, Julian calendar, guest stars, comets and craft, raised by that plus 5 %.)
 //   SPEC §E.6 set 3.0 / 3.6 / 4.8 MB from an estimate of ≈ 1.35 MB of JavaScript. The shipped,
@@ -119,7 +119,8 @@ export const SKY_ENTRIES = ['js/render/scenery.js', 'js/render/weather.js', 'js/
     'js/render/sky-cube.js', 'js/geo/scenery-source.js', 'js/render/steps.js', 'js/app/step.js'];
 // 2026-12-28, an empty world: its music in pieces and what is heard from afar (audio/music.js, afar.js) + 17 KB, and the coarser ground before them (geo/ground-lod.js) + 9: measured 1299 KB.
 // 2026-12-29: buildings that stand (geo/parts.js) + 14 KB, music that is recorded before it is heard (audio/soundscape.js) + 6: measured 1326 KB, budget + ~2 %.
-export const SKY_BUDGET = 1350 * KB;
+// 1350 → 1395 KB (2026-12-30): famous buildings as they are (js/geo/landmarks.js, 29 KB; their files, 4.3 MB in all, come one by one when one is near and count for the staged site).
+export const SKY_BUDGET = 1395 * KB;
 /** What a visit fetches by itself soon after the start, besides the boot's own lists. */
 export const SOON_ENTRIES = ['js/app/sw-client.js', 'js/astro/satellites.js'];
 /** What comes later, all of it together. */
@@ -127,7 +128,8 @@ export const LATER_BUDGET = 650 * KB;
 /** Tiers that are measured and printed but have no budget (max: a deliberate, manual choice). */
 export const INFO_TIERS = ['max'];
 // The max tier's 8192 px maps (≈ 15.2 MB) ship with the site; 32 MB keeps headroom (Pages allows 1 GB).
-export const STAGING_BUDGET = 32 * MB;
+// 32 → 36 MB (2026-12-30): 22 famous buildings (data/landmarks/, 4.3 MB), each fetched only near its place, never with the shell.
+export const STAGING_BUDGET = 36 * MB;
 export const FILE_BUDGETS = {
     'data/milkyway.png': 250 * KB,
     'data/sky.json': 200 * KB,

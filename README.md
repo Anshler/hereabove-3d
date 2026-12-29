@@ -155,6 +155,7 @@ The code is under the [MIT licence](LICENSE). It stands on the work of:
 | 3D engine | [three.js](https://threejs.org/) | MIT |
 | Streets, buildings, water | © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), via [OpenFreeMap](https://openfreemap.org/) and OpenMapTiles; backup [VersaTiles](https://versatiles.org/) | ODbL |
 | Buildings missing from the map | [Google-Microsoft-OSM Open Buildings](https://source.coop/vida/google-microsoft-osm-open-buildings) by VIDA, on Source Cooperative | ODbL |
+| Famous buildings | OpenStreetMap's own 3D detail; shapes from the [3D Model Repository](https://3dmr.eu/) ([details](data/landmarks/README.md)) | ODbL; CC0 |
 | Building heights | [Google Open Buildings 2.5D Temporal](https://sites.research.google/gr/open-buildings/temporal/) | CC BY 4.0 |
 | Terrain | [Mapterhorn](https://mapterhorn.com/attribution); backup [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) | various open licences |
 | Ground colours | [Sentinel-2 cloudless](https://cloudless.eox.at) 2016 by EOX (contains modified Copernicus Sentinel data 2016) | CC BY 4.0 |

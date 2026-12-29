@@ -22,6 +22,7 @@ export const CREDITS = [
     ['OpenFreeMap / OpenMapTiles', N_('the OpenStreetMap tiles of the real surroundings'), 'ODbL', 'https://openfreemap.org/'],
     ['Mapterhorn', N_('terrain heights of the real surroundings'), N_('Various open licences'), 'https://mapterhorn.com/attribution'],
     ['VersaTiles', N_('backup for the buildings and streets around you'), N_('OpenStreetMap data, ODbL'), 'https://versatiles.org/'],
+    ['3D Model Repository', N_('shapes of famous buildings, from Notre-Dame to the Taj Mahal'), 'CC0', 'https://3dmr.eu/'],
     ['Terrain Tiles (Mapzen, on AWS)', N_('backup for the terrain heights'), N_('Various open licences'), 'https://registry.opendata.aws/terrain-tiles/'],
     ['Google Open Buildings · Microsoft Building Footprints, merged by VIDA', N_('buildings missing from the map, found in satellite pictures (served by Source Cooperative)'), 'ODbL', 'https://source.coop/vida/google-microsoft-osm-open-buildings'],
     ['Google Open Buildings 2.5D Temporal', N_('heights of buildings nobody has measured, seen by satellite in 2023 (contains modified Copernicus Sentinel data)'), 'CC BY 4.0', 'https://sites.research.google/gr/open-buildings/temporal/'],

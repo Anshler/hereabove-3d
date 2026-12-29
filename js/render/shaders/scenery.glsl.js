@@ -437,8 +437,15 @@ vec3 lampAir(vec3 e, float r) {
 // By day the distance stands in planes, one behind the other: from a hundred metres on each is paler and bluer than
 // the one before it, and all of them are a step under the sky they stand against. The air that does it lies low:
 // peaks rise out of it, and high places have less of it. (After mistLight, which read that sky.)
-vec3 planes(vec3 c, float r) {
+// What rises high stands against a deeper sky than the horizon's, with all of its air before it: no tower is paler than that.
+vec3 planes(vec3 c, float r, vec3 d) {
     if (r < 100.0) return c;
+    const vec3 Y = vec3(0.2126, 0.7152, 0.0722);
+    float up = smoothstep(0.03, 0.22, dot(d, uUp));
+    if (up > 0.0) {
+        vec3 there = skyAt(d, 3.4);
+        mistBack = mix(mistBack, there * min(1.0, dot(mistBack, Y) / max(dot(there, Y), 1e-4)), up);
+    }
     vec3 back = mix(mistBack, dot(mistBack, vec3(0.2126, 0.7152, 0.0722)) * vec3(0.62, 0.98, 1.56), 0.5);
     float h = max(vP.z, 1.0) / 350.0, thick = uMist.z * 19.0 * (1.0 - exp(-h)) / h;
     return mix(c, back * mix(vec3(0.58, 0.72, 0.86), vec3(0.94, 0.96, 0.98), smoothstep(1000.0, 24000.0, r)), uNoon * 0.68 * (1.0 - exp((100.0 - r) * thick)));
@@ -448,11 +455,16 @@ vec3 planes(vec3 c, float r) {
 vec4 finish(vec3 c, vec3 dW, vec3 e, float r, float mirrorK) {
     float H = uMist.y, a = uEyeM / H, b = max(vP.z - uEye.w, -40.0) / H;
     float k = abs(b - a) < 1e-3 ? exp(-a) : (exp(-a) - exp(-b)) / (b - a);
-    float low = uMist.x * k * r + (1.0 - uReveal) * (0.6 + 5.0 * smoothstep(5.0, 400.0, r)), haze = uMist.z * r;
+    float low = uMist.x * k * r, haze = uMist.z * r;
     if (uBlow.w > 0.0 && r < 400.0) low += driven(vP.xy, nearK(vP.xy) > 0.5 ? vP.z - groundAt(vP.xy) : 0.0, -e.z, r) * (1.0 - smoothstep(200.0, 400.0, r));
     vec3 mist = mistLight(dW);
     c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), 0.55 * uFogL.a);      // (in fog only the lamps have a colour)
-    c = mix(planes(throughAir(c, dW, haze), r), mist, 1.0 - exp(-low));
+    c = mix(planes(throughAir(c, dW, haze), r, dW), mist, 1.0 - exp(-low));
+    // A place comes out of the mist at first; what stands high in it comes out of the sky it stands against, or a tower would shine white before the blue.
+    if (uReveal < 1.0) {
+        float up = smoothstep(0.02, 0.16, dot(dW, uUp));
+        c = mix(up > 0.0 ? mix(mist, skyAt(dW, 1.0), up) : mist, c, exp((uReveal - 1.0) * (0.6 + 5.0 * smoothstep(5.0, 400.0, r))));
+    }
     float A = uCover * smoothstep(0.0, 0.35, uReveal) * uEnter;
     vec3 o = (c + lampAir(e, r)) * A * uDisplay;
     return vec4(o, uOpaque > 0.5 ? 1.0 - clamp(mirrorK * exp(-low - haze), 0.0, 0.98) : A);
