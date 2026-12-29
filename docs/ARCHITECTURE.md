@@ -1494,6 +1494,12 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
     High, 7 on Max, none below). `rimOf` adds to the Sun's light only, and nothing on open ground, or thin clouds turn a square pink.
   - *The lens* (`postfx.js`): by day the glow spills into what is dark beside it and hardly onto what is bright (`uSpill`), its outer rings are redder; red and blue part a little toward the corners (`uFringe`). `render/eye.js` opens the picture by up to
     0.9 stops in a shady street and closes it by 0.3 before a sunny square; what is bright does not count, or the sky would decide.
+  - *What it costs* (Max, 2560 × 1600, frames of the app's own loop, shadows redrawn and all; `EXT_disjoint_timer_query` round every draw, one feature switched off after the other): 11.8 ms in a street of Paris, 12.6 in Ho Chi Minh City,
+    13.4 in the leafiest square. Leaves 0.4 to 3 ms, photographed surfaces with their shine about 1, thrown light 0.5 to 1.2, soft light 0.8 to 1.6, the coloured edge 0.1 to 0.5, vehicles nothing that can be measured. High: 6.3 to 7.6. What
+    kept it there: shadows sway by the clock (`SWAY_S`), not by the frame; sprigs whose leaves throw none lie last in their run (`Sprigs.throwing`); a surface asks the probes what it mirrors only where it is smooth or wet
+    enough to show it (`aroundAt`); the soft light finds distance and brightness in one half-size picture. Measure whole frames: `rc.render()` alone leaves the shadows out.
+  - *Leaves in motion and the mean of pictures* (`core/sampling.js`): a place that stands still but for its leaves is drawn thirty times a second, and those frames are averaged with a weight of a half. A longer mean made streaks of the leaves; and
+    with so short a one the jitter must be small (`SS_ALIVE_JITTER`), or walls tremble.
 - *Light.* Surfaces take all their light from `shade()`, or from its parts `sunAt(p, n)` and `indirect(p, n)`
   (`scenery.glsl.js`). The land's light and haze (`LAND_LIGHT_CHUNK`) are shared with the plain ground, so the two meet at
   the horizon.
