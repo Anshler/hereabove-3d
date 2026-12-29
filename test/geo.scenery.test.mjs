@@ -408,7 +408,7 @@ test('unmapped heights are estimated from the district: sheds stay low, tight bl
 });
 
 test('what a place is called: by the nearest name for its size; a part is what it belongs to; what has a town\'s streets is no village', () => {
-    const road = (m, cls = 'minor') => ({ line: [0, 0, 0, 0, m], cls }), at = (x, places, roads = []) => placeAbout({ places: places.map(([cls, px]) => ({ cls, x: px, y: 0 })), roads }, x, 0);
+    const road = (m, cls = 'minor') => ({ line: [0, 0, 0, 0, m], cls }), at = (x, places, roads = [], buildings, within) => placeAbout({ places: places.map(([cls, px]) => ({ cls, x: px, y: 0 })), roads, buildings }, x, 0, within);
     assert.equal(at(0, []), '');
     assert.equal(at(300, [['village', 0]]), 'village');
     assert.equal(at(2000, [['village', 0]]), '', 'too far to belong to it');
@@ -417,12 +417,19 @@ test('what a place is called: by the nearest name for its size; a part is what i
     assert.equal(at(100, [['village', 0], ['city', 4500]]), 'village', 'out in the country');
     assert.equal(at(30, [['neighbourhood', 0], ['village', 140]]), 'village', 'Lauterbrunnen');
     assert.equal(at(0, [['quarter', 750], ['village', 1264]]), 'village', 'Shirakawa-go');
-    assert.equal(at(100, [['suburb', 0]]), 'town');
-    assert.equal(at(100, [['suburb', 0], ['town', 3480]], [road(9000)]), 'town');
+    assert.equal(at(100, [['suburb', 0]]), 'city', 'a part of something larger than one can see');
+    assert.equal(at(100, [['suburb', 0], ['town', 2400]], [road(9000)]), 'town');
+    assert.equal(at(100, [['suburb', 0], ['city', 4400]], [], [], 2600), 'city', 'whether its name is among those looked at or not');
+    assert.equal(at(300, [['town', 0], ['town', 900]], [road(14000)]), 'city', 'the districts of Istanbul');
+    assert.equal(at(300, [['town', 0], ['town', 40]], [road(14000)]), 'town', 'one name in two tiles is one');
+    assert.equal(at(100, [['farm', 0]]), 'hamlet');
     assert.equal(at(230, [['village', 0]], [road(11700), road(9000, 'service'), road(9000, 'path')]), 'village', 'the lanes of Pyrgi');
     assert.equal(at(230, [['village', 0]], [road(9000), road(7300, 'primary')]), 'town', 'a ward of Surabaya');
     assert.equal(at(80, [['town', 0]], [road(3000)]), 'village', 'Monsanto, a town by name');
     assert.equal(at(80, [['town', 0]], [road(9000)]), 'town');
+    const slabs = (n, h) => Array.from({ length: n }, (_, i) => ({ h, ax: 20 * i, ay: 0, rings: [[0, 0, 60, 0, 60, 12, 0, 12]] }));
+    assert.equal(at(80, [['town', 0]], [road(4300), road(29000, 'service')], slabs(12, 16)), 'town', 'Apatity: blocks of flats on service roads');
+    assert.equal(at(80, [['town', 0]], [road(4300)], slabs(3, 16)), 'village', 'three large hotels');
     assert.equal(at(80, [['city', 0]], [road(3000)]), 'city');
 });
 

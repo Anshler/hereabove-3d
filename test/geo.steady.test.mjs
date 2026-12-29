@@ -104,6 +104,11 @@ test('how large the place is, the map says once for a whole walk: signals neithe
     assert.deepEqual(ask([], 60), [true, true]);
     assert.deepEqual(ask([{ cls: 'village', x: -220, y: 0 }], 60), [false, false]);
     assert.deepEqual(ask([{ cls: 'village', x: -220, y: 0 }, { cls: 'city', x: 3040, y: 0 }], 60), [false, false], 'nearer than 3 km to the city now, but the walk began in the village');
+    // The first tiles to come, all of them, those of another tier: one place, and houses of one height.
+    const tiles = madePlace(40.4, -3.7, { ...map, names: [{ cls: 'suburb', x: 300, y: 0 }, { cls: 'city', x: 2900, y: 0 }] }), at = { lat: 40.4, lon: -3.7 };
+    const seen = ['low', 'medium', 'high'].flatMap((tier) => [site(tiles, tier, at, { first: true }), site(tiles, tier, at)]).map((s) => [s.home.size, s.home.scale]);
+    assert.ok(seen.every((v) => v[0] === 'city' && v[1] === seen[0][1]), JSON.stringify(seen));
+    assert.deepEqual([site(tiles, 'medium', at, { as: { size: 'village', scale: 0.9 } }).home].map((h) => [h.size, h.scale]), [['village', 0.9]], 'as the first glimpse was');
 });
 
 test('the grids lie on the map: the same cells from any spot, and lots are cast by whole metres', () => {

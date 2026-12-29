@@ -772,6 +772,13 @@ test('spot=lat,lon,az,side: the link knows where the walk began, so that whoever
     const [park, there] = round({ lat: 48.86, lon: 2.33, az: null, side: null });
     assert.match(park, /&spot=48\.86,2\.33&/);
     assert.deepEqual(there.observer.home, { lat: 48.86, lon: 2.33, az: null, side: null });
+    // How large the place was judged to be and how high built goes along, with a street and without.
+    for (const home of [{ lat: 48.860612, lon: 2.3376, az: 200.13, side: -1, size: 'city', scale: 1.18 }, { lat: 48.86, lon: 2.33, az: null, side: null, size: '', scale: 1 }]) {
+        const hash = serializeHash({ state: state({ ...at, home: { ...home, z: 7, judged: [0, 0] } }) }), p = parseHash(hash);
+        assert.deepEqual([p.observer.home, p.invalid], [home, undefined], hash);
+    }
+    assert.ok(!('size' in parseHash('#loc=48.860491,2.337399&spot=48.86,2.33,c9.99').observer.home), 'no such scale');
+    assert.deepEqual(parseHash('#loc=48.860491,2.337399&spot=48.86,2.33,x1').invalid, ['spot']);
     // Far away it is no walk (and another latitude would give the whole place another scale), but he stands where he stands.
     assert.match(round({ lat: 0, lon: 2.33, az: 1, side: 1 })[0], /&spot=1&/);
     const far = parseHash('#loc=48.860491,2.337399&spot=12,2.3376');

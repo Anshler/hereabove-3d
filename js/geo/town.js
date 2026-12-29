@@ -231,10 +231,14 @@ const capOf = (H, pitched) => (pitched ? 0.25 : clamp(0.05 * H, 0.35, 0.9) + 0.2
  */
 export function dress(b, st, reach) {
     st = b.st ?? st;
-    const H0 = b.h - b.min, r = (k) => hash(b.seed * 977 + 3, k), ring = b.rings[0], shed = H0 < 3.4 || b.area < 15, house = !shed && H0 <= st.houseH && b.area <= st.houseA, small = house || shed, key = b.key ?? r(17);
+    const H0 = b.h - b.min, r = (k) => hash(b.seed * 977 + 3, k), ring = b.rings[0], shed = H0 < 3.4 || b.area < 15,
+        // (On an American main street the shops stand in brick, under flat roofs, however low they are.)
+        main = st.name === 'america' && !!b.wares && /^(old|row|block)$/.test(st.quarter), house = !shed && !main && H0 <= st.houseH && b.area <= st.houseA, small = house || shed, key = b.key ?? r(17);
     /** Between the houses of a village a large low building is a barn. */
-    const barn = !small && H0 < 11 && b.area < 1500 && (st.quarter === 'village' || st.quarter === 'farm');
-    b.face = shed || barn ? FACE.blank : house && st.quarter !== 'works' ? FACE.house : H0 > 48 ? (st.quarter === 'slab' ? pick(st.faces, r(1)) : pick([4, 4, 3, 6], r(1))) : H0 < 8 && b.area > 900 && st.quarter !== 'works' ? pick([3, 6], r(1)) : alike(st.faces, key, r(1));
+    const barn = !small && H0 < 11 && b.area < 1500 && (st.quarter === 'village' && b.sparse !== false && !b.wares || st.quarter === 'farm');
+    // (In a village or a small town what is larger has walls and a roof of its own, but no storeys of flats or offices.)
+    const homely = !!st.homely && !main && H0 <= 14.5 && b.area <= 900;
+    b.face = shed || barn ? FACE.blank : (house || homely) && st.quarter !== 'works' ? FACE.house : main && H0 <= 14.5 ? FACE.classic : H0 > 48 ? (st.quarter === 'slab' ? pick(st.faces, r(1)) : pick([4, 4, 3, 6], r(1))) : H0 < 8 && b.area > 900 && st.quarter !== 'works' ? pick([3, 6], r(1)) : alike(st.faces, key, r(1));
     if (b.great) b.face = FACE.classic;
     else if (b.face === FACE.classic && H0 > 32) b.face = FACE.grid;
     // What it is built of, and in which of the colours that come in: the neighbours' choice, mostly.
@@ -242,14 +246,15 @@ export function dress(b, st, reach) {
     b.skin = b.face === FACE.tower ? SKIN.panel : skin;
     if (b.great && b.skin !== SKIN.brick) b.skin = SKIN.stone;
     if (b.skin === SKIN.peeled && (H0 > 17 || b.area > 1800)) b.skin = SKIN.stucco;      // (nobody lets so much of it go)
-    if (H0 > 15 && WILD & (1 << b.skin)) b.skin = pick([SKIN.stucco, SKIN.brick, SKIN.concrete], r(18));      // (of wood, earth and rubble nobody builds so high)
+    if ((H0 > 15 || (b.area > Math.max(st.houseA, 600) && !barn)) && WILD & (1 << b.skin)) b.skin = pick([SKIN.stucco, SKIN.brick, SKIN.concrete], r(18));      // (of wood, earth and rubble nobody builds so high or so large)
     let c = b.face === FACE.tower ? pick(TOWERS, r(3)) : alike(tones, (key * 2.9) % 1, r(3));
     b.wear = clamp((st.wear ?? 1) + (r(13) < 0.2 ? -1 : r(13) > 0.82 ? 1 : 0), 0, 3);
     b.sale = !!st.life && !barn && !b.great && b.min === 0 && r(15) < st.life.sale;
     if (/^#[0-9a-f]{6}$/i.test(b.colour)) c = rgb(b.colour.slice(1))[0].map((v, i) => c[i] + (v - c[i]) * 0.55);   // leaning toward a mapped colour
     b.rgb = shade(c, 0.90 + 0.16 * r(4));
     // Shops where the map has them; made up only in districts whose shops nobody has mapped (geo/poi.js).
-    b.shop = !shed && !b.great && b.min === 0 && (b.wares ? H0 > 3.3 : H0 > 5.5 && r(5) < (b.quiet ? 0.03 : (house ? st.signs * 0.15 : b.st ? st.signs * (b.row ? 1.2 : 0.9) : 0.35 + 0.6 * st.signs) * (b.trade ?? 1)));
+    const trade = b.quiet || (b.trade && !/^(old|row|block)$/.test(st.quarter)) ? 0.03 : b.trade ? Math.min(b.trade * st.signs / 0.4, 0.3) : house ? st.signs * 0.15 : b.st ? st.signs * (b.row ? 1.2 : 0.9) : 0.35 + 0.6 * st.signs;
+    b.shop = !shed && !b.great && b.min === 0 && (b.wares ? H0 > 3.3 : H0 > 5.5 && r(5) < trade);
     b.roof = 'flat';
     b.eaves = b.deck = b.top;
     let q = b.box = b.dist < (b.area < 700 ? reach.roofs : reach.clutter) ? boxOf(ring, b.area) : null;
@@ -312,7 +317,7 @@ export function wallOf(b, x, y, x2, y2, L, plan, st, reach, out) {
         if (b.shop && L > (b.wares ? 2.4 : 3.2) && (b.wares ? front > 0 || b.wares.some((p) => near(p, x, y, x2, y2, L) < 2.5) : front === 3 || (front && b.seed < 0.5))) bits |= BIT.shop;
         if (kind === FACE.flats && L > 4.5 && hash(b.seed, 6.6) < st.balcony && (ny * st.south > 0.3 || front > 1)) bits |= b.near < reach.relief ? BIT.balcony : BIT.painted;
         // A house's way in: in the first of its walls that faces a street.
-        if (kind === FACE.house && front && L > 3 && (b.door ??= x) === x) bits |= BIT.painted;
+        if (kind === FACE.house && front && L > 3 && !(bits & BIT.shop) && (b.door ??= x) === x) bits |= BIT.painted;      // (a shop has a door of its own)
     }
     // (Seven bits of bays, and whether iron bars are before the windows; the same for floors, and whether the house is empty.)
     out[0] = kind === FACE.blank ? 0 : clamp(Math.round(L / BAY[kind]), 1, 127) + (life && (kind === FACE.house || kind === FACE.flats || kind === FACE.classic) && hash(b.seed, 9.1) < life.grille ? 128 : 0);

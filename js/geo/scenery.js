@@ -1162,26 +1162,41 @@ function mapRect(frame, vec) {
 }
 
 /** How far round its name a place usually reaches (m); the last three are parts of one. */
-const PLACE_M = { city: 5000, town: 1600, village: 800, hamlet: 350, isolated_dwelling: 150, farm: 150, suburb: 1100, quarter: 600, neighbourhood: 400 }, PART = /^(suburb|quarter|neighbourhood)$/;
+const PLACE_M = { city: 5000, town: 1600, village: 800, hamlet: 350, isolated_dwelling: 150, farm: 150, suburb: 1100, quarter: 600, neighbourhood: 400 }, PART = /^(suburb|quarter|neighbourhood)$/, TINY = /^(isolated_dwelling|farm)$/;
+/** So far (tiles) names are looked for: wherever one stands, the four nearest tiles know them all, and those are the first to come and all that the lower tiers have. */
+const NAMES = 1.4;
 /** Streets (m) within ROUND_M that hardly a village has: those looked at have 3 to 12 km, the wards of Surabaya or Denpasar, villages by name, 13 to 18. And so few hardly a town has: Monsanto and Marvão go by the name of one. */
 const TOWN_STREETS_M = 12500, VILLAGE_STREETS_M = 5500, ROUND_M = 500, STREET = /^(trunk|primary|secondary|tertiary|minor)$/;
+/** As many measured buildings of such a size (m, m²) make a town, streets or no streets: in Apatity the blocks of flats stand on service roads. */
+const BLOCKS = 8, BLOCK = [13, 300];
 /**
- * What the map calls the place about (x, y): 'city', 'town', 'village', 'hamlet', …; '' where nothing near has a name. What lies in the middle of a town, or has a town's streets, is town,
- * whatever it is called; a part with a name of its own is what the place it belongs to is.
+ * What the map calls the place about (x, y): 'city', 'town', 'village' or 'hamlet'; '' where nothing near has a name. A village in the middle of a town, or with a town's streets, is town,
+ * and a town with a village's streets and houses is a village. A part with a name of its own is what the place it belongs to is; where none is near enough for that, and where towns stand
+ * side by side, as in Istanbul, it is a city. `within`: names farther off (m) are not looked at.
  */
-export function placeAbout({ places, roads }, x, y) {
-    let near = Infinity, whole = '', least = 2.5, town = '', far = 0.6, streets = 0;
+export function placeAbout({ places, roads, buildings = [] }, x, y, within = Infinity) {
+    let near = Infinity, whole = '', least = 2.5, town = '', far = 0.6, streets = 0, blocks = 0;
+    const towns = [];
     for (const { x: px, y: py, cls } of places) {
-        const k = Math.hypot(px - x, py - y) / PLACE_M[cls];
+        const d = Math.hypot(px - x, py - y), k = d / PLACE_M[cls];
+        if (d > within) continue;
         near = Math.min(near, k);
         if (PART.test(cls)) continue;
-        if (k < least) { least = k; whole = cls; }
+        if (k < least) { least = k; whole = TINY.test(cls) ? 'hamlet' : cls; }
         if (k < far && (cls === 'city' || cls === 'town')) { far = k; town = cls; }
+        // (Two tiles may have the same name.)
+        if (cls === 'town' && !towns.some((t) => Math.hypot(t.x - px, t.y - py) < 150)) towns.push({ x: px, y: py });
     }
     if (near >= 1.5) return '';
-    if (town === 'city' || !whole) return town || 'town';
+    if (town === 'city' || whole === 'city' || !whole) return 'city';
     for (const { line, cls } of roads) if (line && STREET.test(cls) && Math.hypot((line[0] + line[2]) / 2 - x, (line[1] + line[3]) / 2 - y) < ROUND_M) streets += line[4];
-    return whole === 'city' ? whole : town || whole === 'town' ? (streets < VILLAGE_STREETS_M ? 'village' : 'town') : streets > TOWN_STREETS_M ? 'town' : whole;
+    if (town || whole === 'town') {
+        if (towns.length > 1 && streets > TOWN_STREETS_M) return 'city';
+        if (streets >= VILLAGE_STREETS_M) return 'town';
+        for (const b of buildings) if (b.h >= BLOCK[0] && !b.seen && Math.hypot(b.ax - x, b.ay - y) < ROUND_M && areaOf(b.whole ?? b.rings[0]) > BLOCK[1]) blocks++;
+        return blocks < BLOCKS ? 'village' : 'town';
+    }
+    return streets > TOWN_STREETS_M ? 'town' : whole;
 }
 
 /** Reads the wanted features of every vector tile into the local frame, and the buildings those lack from `feet`, `found` metres round. `w`: its anchor, once the viewer's spot is chosen; `sea`: the shorelines are wanted, and all of the water, near or not. */
@@ -1424,11 +1439,11 @@ function streetLamps(map, plan, st, elev, z0, radius, clear, beach, w) {
  * without contents counts as missing. `tall`: the heights satellites saw (geo/scenery-source.js), one window of them or several, or null. Returns null when neither elevation nor map data arrived.
  * @param {{lat:number, lon:number, tier:keyof typeof DETAIL, vec:object[], dem:object[], sat:object[], first?:boolean,
  *   stand?:number[], was?:boolean, exact?:boolean, home?:object}} input `first`: only the neighbourhood (FIRST), in a fraction of the time; `stand`, `was`: the
- *   viewer's spot it chose and whether waves come to its shore (site.shore), for the whole site after it; `surf`: the module geo/surf.js where there is openWater, or null;
+ *   viewer's spot it chose and whether waves come to its shore (site.shore), for the whole site after it; `as`: and how large the place is and how high built (site.home), so that no house grows when the rest is here; `surf`: the module geo/surf.js where there is openWater, or null;
  *   `exact`: one stands at lat, lon itself; `home`: the `home` of the site one steps from (what was made for him who arrived there stays where it is), or as much of it as an address keeps
  *   ({lat, lon, az, side}), or null
  */
-export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = null, first = false, stand = null, was, surf = null, exact = false, home = null }) {
+export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = null, first = false, stand = null, was, as = null, surf = null, exact = false, home = null }) {
     if (!vec.some((t) => t.layers) && !dem.some((t) => t.data)) return null;
     const full = DETAIL[tier] ?? DETAIL.medium, detail = first ? { ...full, ...FIRST } : full;
     const asked = createFrame(lat, lon);
@@ -1452,7 +1467,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
 
     const measured = measure(map.buildings, tall, (e, n) => placeAt(frame, e, n), (b) => b.h === NO_HEIGHT && !(b.min > 0));
     // (How large the place is and how high it is built, those say who have measured something there: once for a whole walk.)
-    const size = home.size ?? placeAbout(map, hx, hy), scale = guessHeights(map.buildings, w, { size, people: peopleOf(home.lat, home.lon, st.name), scale: home.scale, x: hx, y: hy });
+    const size = home.size ?? as?.size ?? placeAbout(map, hx, hy, NAMES * frame.mpp / 2 ** Z_VEC), scale = guessHeights(map.buildings, w, { size, people: peopleOf(home.lat, home.lon, st.name), scale: home.scale ?? as?.scale, x: hx, y: hy });
     giveQuarters(map, st, home.lat, home.lon, fillRings, boxOf, w, detail.radius + 250, size);
     let tallest = 0;
     map.buildings = map.buildings.filter((b) => {

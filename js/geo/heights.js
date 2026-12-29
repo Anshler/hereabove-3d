@@ -19,12 +19,12 @@ const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t
 /** The tiles' height for a building nobody has measured. */
 export const NO_HEIGHT = 5;
 /** A place no larger than that: what is made up there is made up for a village. */
-export const VILLAGE = /^(village|hamlet|isolated_dwelling|farm)$/;
+export const VILLAGE = /^(village|hamlet)$/;
 
 /** Storeys (their logarithm) of the usual house where houses stand far apart, and how much more where they stand wall to wall. */
 const CITY = [Math.log(2.3), Math.log(3.6 / 2.3)], TOWN = [Math.log(2), Math.log(3 / 2)];
 /** So much higher or lower than elsewhere people build (geo/quarters.js peopleOf); who is not among them builds as most do. */
-const PEOPLE = Object.fromEntries('alps 1.31,america .84,anatolia 1.09,antilles .63,balkans 1.37,brazil .85,britain 1.09,canton 1.55,cape .66,china .75,france 1.47,german 1.2,granite 1.2,guinea .52,hindustan 1.1,iberia 1.09,iceland 1.25,japan 1.13,jiangnan 1.35,kerala .79,korea 1.6,latin .57,lowlands 1.12,maghreb .75,malay .61,mediterranean 1.42,nile 1.1,nordic 1.16,oceania .95,pampa .77,persia 1.5,philippines .76,portugal 1.18,pueblo .85,rift .6,sahel .6,seasia 1.1,siam 1.1,sudeten 1.05,world .8,yankee 1.2'
+const PEOPLE = Object.fromEntries('alps 1.31,america .84,anatolia 1.4,antilles .63,balkans 1.37,brazil .85,britain 1.09,canton 1.55,cape .66,china .75,france 1.47,german 1.2,granite 1.2,guinea .52,hindustan 1.1,iberia 1.09,iceland 1.25,japan 1.13,jiangnan 1.35,kerala .79,korea 1.45,latin .57,lowlands 1.12,maghreb .75,malay .61,mediterranean 1.42,nile 1.1,nordic 1.16,oceania .95,pampa .77,persia 1.5,philippines .76,portugal 1.18,pueblo .85,rift .6,sahel .6,seasia 1.1,siam 1.1,sudeten 1.05,world .8,yankee 1.2'
     .split(',').map((s) => { const [k, v] = s.split(' '); return [k, Number(v)]; }));
 /** A storey as the map counts them, roofs and all (m). */
 const STOREY_M = 3.45;
@@ -77,12 +77,13 @@ export function guessHeights(buildings, w, { size = '', people = '', scale, x = 
         const off = [];
         let all = 0;
         for (const b of buildings) {
-            if (b.min > 0 || b.area < HOUSE[0] || b.area > HOUSE[1] || Math.hypot(b.mx - x, b.my - y) > ROUND_M) continue;
+            if (b.min > 0 || b.found || b.area < HOUSE[0] || b.area > HOUSE[1] || Math.hypot(b.mx - x, b.my - y) > ROUND_M) continue;
             all++;
             if (!b.seen && b.h !== NO_HEIGHT && b.h < 12 * STOREY_M) off.push(Math.log(b.h / STOREY_M / usual(b)));
         }
         const m = off.length;
-        scale = m < 4 ? 1 : Math.exp(clamp(off.sort((p, q) => p - q)[m >> 1] * m / (m + 6) * (m / all) / (m / all + 0.1), -0.6, 0.6));
+        // (Two decimals: as an address keeps it.)
+        scale = m < 4 ? 1 : Math.round(100 * Math.exp(clamp(off.sort((p, q) => p - q)[m >> 1] * m / (m + 6) * (m / all) / (m / all + 0.1), -0.6, 0.6))) / 100;
     }
     for (const b of buildings) {
         if (!lacks(b)) continue;

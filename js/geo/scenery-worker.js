@@ -197,7 +197,7 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
     const here = (list) => list.every(store.has), asks = () => inHeights(lat, lon) || mayLack({ lat, lon, vec: plan.vec.filter((t) => first.has(t)) });
     if (lastMs < AT_ONCE_MS && here(plan.vec) && here(plan.dem) && here(plan.sat) && (here(plan.feet) || !asks())) whole = true;
     // The neighbourhood is built and shown as soon as its own tiles are here, while the rest still downloads.
-    let stand = null, was, all = false;
+    let stand = null, was, as = null, all = false;
     // (What knows about shores comes with the first of them; and when it has found one, the sea is sent for at once.)
     const surfOf = () => (openWater(plan.vec) ? import('./surf.js').then((m) => ({ ...m, coastOf(o) {
         const c = m.coastOf(o);
@@ -212,6 +212,7 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
         if (!s || !s.buildings) { postMessage({ id, building: false }); return; }
         stand = s.stand;
         was = s.shore;
+        as = { size: s.home.size, scale: s.home.scale };
         remember(s.home, plan);
         s.counts.took = plan.took;
         s.counts.loadMs = Math.round(t1 - t0);
@@ -220,7 +221,7 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
         send(id, s, [], true);
     };
     plan.heights = tier !== 'low' && inHeights(lat, lon);
-    await load(plan, { lat, lon, home }, first, loader, mine.signal, () => { onFirst().catch(() => { stand = null; was = undefined; postMessage({ id, building: false }); }); });
+    await load(plan, { lat, lon, home }, first, loader, mine.signal, () => { onFirst().catch(() => { stand = as = null; was = undefined; postMessage({ id, building: false }); }); });
     all = true;
     if (mine.signal.aborted) return;
     const missing = lacking(plan, lat, lon, tier, !!home?.judged), lost = (l) => l.filter((t) => !t.none && !t.data).length;
@@ -232,7 +233,7 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
     const surf = await surfOf();
     if (mine.signal.aborted) return;
     postMessage({ id, building: true });                 // from here on no message is heard: a newer request replaces the worker
-    const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, stand, was, surf, exact, home });
+    const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, stand, was, as, surf, exact, home });
     if (!s) throw new Error('no map data');
     remember(s.home, plan);
     lastMs = performance.now() - t1;

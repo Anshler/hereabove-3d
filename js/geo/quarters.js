@@ -61,7 +61,7 @@ village: / / / garage3 post / signs=.06 blades=0
 farm: / / / garage2 post3 / signs=0 blades=0 wear=2`);
 /** Whose ways a place goes by: name, south, north, west, east. The first box that holds it. */
 const WHOSE = `vietnam 16.5 23.4 103 108.4,vietnam 8 16.5 105.05 109.6,philippines 4.5 19 117 127,canton 21.8 24.6 111.5 117.3,siam 7 23 97 107,malay -11 7.6 94 127,nepal 26.6 30.5 80.2 88.3,bengal 20.8 27 87.2 95,kerala 5 13.6 74 82,rajasthan 23.2 28.2 69 77.6,hindustan 13 35 66 88,
-jiangnan 24.6 32.9 108 123,beifang 32.9 50.2 95 131,sahel 10.6 18 -17.6 38,guinea -14 10.6 -17.6 28.9,rift -21 15 28.9 51,nile 21 31.8 28.5 34.2,gulf 21 31 46 59.9,levant 29.4 36.8 34.2 43.5,anatolia 36 42.3 28.4 43.5,persia 25 40 43.5 63.5,steppe 36 51 50.6 87,
+jiangnan 24.6 32.9 108 123,korea 32.9 38.7 125.9 129.7,beifang 32.9 50.2 95 131,sahel 10.6 18 -17.6 38,guinea -14 10.6 -17.6 28.9,rift -21 15 28.9 51,nile 21 31.8 28.5 34.2,gulf 21 31 46 59.9,levant 29.4 36.8 34.2 43.5,anatolia 36 42.3 28.4 43.5,persia 25 40 43.5 63.5,steppe 36 51 50.6 87,
 nordic 57.8 71.4 4.4 28.2,nordic 55.2 57.8 10.9 19.6,russia 50.2 78 31.6 180,russia 57.4 70.5 28.2 31.6,lowlands 49.6 53.7 2.6 7.1,sudeten 45.5 59.9 14.9 40.5,balkans 40.6 45.5 18.5 31,german 47.2 55.1 5.95 14.9,
 portugal 36.9 42.2 -9.6 -6.7,iberia 35.9 43.8 -9.4 3.4,granite 47.3 48.95 -5.2 -1.6,granite 54.9 61 -8 -.6,yankee 38.4 47.6 -80.6 -66.8,pueblo 31 37.6 -124.5 -102.9,
 mexico 14.3 32.6 -118 -88.9,antilles 7.5 24.2 -88.9 -59,pampa -56 -27.5 -76 -53.2,andes -27.5 12.6 -81.6 -62,brazil -34 5.4 -62 -34`.split(/,\s*/).map((s) => s.split(' ').map((v, i) => (i ? Number(v) : v)));
@@ -207,15 +207,15 @@ const CELL = 70, PLOT = 8, PLOTS = 720;
 export function quarterOf({ n, share, mean, high, slabs, tall, sheds, use, small = false, town = false }) {
     if (use === 1 || (sheds > 0.6 && use < 2 && share > 0.1 && share < 0.55)) return 'works';
     if (use === 4) return 'campus';
-    if (small && !(tall > 0.3)) return n < 4.5 && share < 0.08 ? 'farm' : share > 0.30 ? 'old' : 'village';
     if (tall > 0.3 || (use === 2 && high > 11 && share < 0.42)) return slabs > 0.6 && use !== 2 && share < 0.2 ? 'slab' : 'office';
     if (slabs > 0.45 && share < 0.30) return 'slab';
     if (n < 4.5 && share < 0.08) return 'farm';
     if (n < 22 && share < 0.13 && high < 9) return 'village';
+    if (small) return share > 0.24 ? 'old' : 'village';
     // (Very small houses wall to wall are no old town but what people built for themselves.)
     if (share > 0.40) return high > 24 ? 'office' : mean < 95 && high < 14 ? 'row' : 'old';
     if (high < 9.5 && mean < 420) return share > 0.24 || n > 130 ? 'row' : 'villa';
-    return high < 9.5 && share < 0.24 ? 'villa' : town && high < 14 ? 'old' : 'block';
+    return high < 9.5 && share < 0.24 ? 'villa' : town && high < 14 && (share > 0.30 || share < 0.24) ? (share > 0.30 ? 'old' : 'villa') : 'block';
 }
 
 /** Soft hills 0…1 over the map, `m` metres from one to the next, their heights dealt evenly. */
@@ -235,8 +235,8 @@ function hills(X, Y, m, k) {
 export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE, within = Infinity, size = '') {
     const small = VILLAGE.test(size), town = size === 'town';
     const holy = holyOf(map), styles = stylesOf(st, lat, lon), of = map.buildings, { cell, u: U, v: V } = gridOf(w, PLOTS, PLOT), use = new Uint8Array(PLOTS * PLOTS), out = [];
-    // (In a village or a small town what is tall or large is still a house, no block of flats.)
-    if (small || town) for (const q of ['old', 'row', 'villa', 'village', 'campus']) styles[q] = { ...styles[q], houseH: Math.max(styles[q].houseH, 14.5), houseA: Math.max(styles[q].houseA, 1800) };
+    // (In a village the houses may be a storey higher, and a little larger, than elsewhere in the country; nothing there or in a small town has storeys of flats or offices: geo/town.js dress.)
+    if (small || town) for (const q of ['old', 'row', 'villa', 'village', 'campus', 'block']) styles[q] = { ...styles[q], homely: true, ...(small && q !== 'campus' && { houseH: Math.max(styles[q].houseH, 12.5), houseA: Math.max(styles[q].houseA, 350) }) };
     for (const r of map.uses ?? []) fill(r, PLOTS, cell, (i) => { use[i] = r.use; }, U, V);
     // (Two empty cells all round.)
     let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity;
@@ -248,7 +248,8 @@ export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE, within
         if (A > 20) cells[o]++;
         cells[o + 1] += A; cells[o + 2] += A * h;
         const long = A > 260 ? roundOf(b) : 0;
-        if (h > 10.5 && h < 75 && A > 260 && A < 5200 && long * long > 19 * A) cells[o + 3] += A;
+        // (In a village only those somebody has measured: a long house of a guessed height is no slab.)
+        if (h > 10.5 && h < 75 && !(small && b.storeys) && A > 260 && A < 5200 && long * long > 19 * A) cells[o + 3] += A;
         if (h > 42) cells[o + 4] += A;
         if (h < 14 && A > 1100 && long / 4 - Math.sqrt(Math.max(long * long / 16 - A, 0)) > 23) cells[o + 5] += A;      // (as wide as no house is)
     }
@@ -262,9 +263,10 @@ export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE, within
         const built = Math.max(s[1], 1), high = s[2] / built;
         b.st = styles[quarterOf({ n: s[0], share: s[1] / (9 * CELL * CELL), mean: built / Math.max(s[0], 1), high, slabs: s[3] / built, tall: s[4] / built, sheds: s[5] / built, small, town, use: i >= 0 && j >= 0 && i < PLOTS && j < PLOTS ? use[j * PLOTS + i] : 0 })];
         b.key = hills(X, Y, 95, 3);
+        b.sparse = s[0] < 22 && s[1] / (9 * CELL * CELL) < 0.13;
         b.row = null;
         // (A place of worship and the parts it is drawn in, and any slender tower over low roofs: not flats.)
-        b.great = HALLOWED.test(st.name) && (holy.has(b) || b.h > 17 && high < 13 && b.area > 30 && b.h > (/old|village/.test(b.st.quarter) ? Math.max(21, 1.8 * high) : 2.4 * high)
+        b.great = HALLOWED.test(st.name) && (holy.has(b) || b.h > 17 && high < 13 && b.area > 30 && b.h > (!small && /old|village/.test(b.st.quarter) ? Math.max(21, 1.8 * high) : 2.4 * high)
             && (b.area < 160 || (map.pois ?? []).some((p) => p.kind === 'holy' && Math.hypot(b.ax - p.x, b.ay - p.y) < 25 + Math.sqrt(b.area))));
         if (!(b.st.unit && b.ax * b.ax + b.ay * b.ay < APART * APART && !(b.min > 0) && b.rings.length === 1 && b.rings[0].length < 44 && b.h < 21 && !holy.has(b) && apart(b, boxOf, out))) out.push(b);
     }

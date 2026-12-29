@@ -4,7 +4,10 @@ import assert from 'node:assert/strict';
 import { NO_HEIGHT, VILLAGE, guessHeights, usualStoreys } from '../js/geo/heights.js';
 import { NOWHERE } from '../js/geo/anchor.js';
 import { giveShops } from '../js/geo/poi.js';
-import { quarterOf } from '../js/geo/quarters.js';
+import { giveQuarters, quarterOf } from '../js/geo/quarters.js';
+import { FACE, REACH, boxOf, dress, regionOf } from '../js/geo/town.js';
+import { SKIN } from '../js/geo/quarters.js';
+import { fillRings } from '../js/geo/scenery.js';
 
 /** n × n houses of `size` m, `gap` m apart, about (0, 0); `h(i)`: their mapped height. */
 const block = (n, size, gap, h = () => NO_HEIGHT) => Array.from({ length: n * n }, (_, i) => {
@@ -49,16 +52,39 @@ test('a village has neither blocks of flats nor offices by its looks, and shops 
     const q = (o) => quarterOf({ n: 60, share: 0.36, mean: 200, high: 12, slabs: 0, tall: 0, sheds: 0, use: 0, ...o });
     assert.equal(q({}), 'block');
     assert.equal(q({ town: true }), 'old');
+    assert.equal(q({ town: true, share: 0.18 }), 'villa', 'a suburb is no old town');
     assert.equal(q({ small: true }), 'old');
-    assert.equal(q({ small: true, share: 0.2, slabs: 0.6 }), 'village');
+    assert.equal(q({ small: true, share: 0.2 }), 'village');
+    assert.equal(q({ small: true, share: 0.2, slabs: 0.6 }), 'slab', 'measured ones: what stands there stands there');
     assert.equal(q({ small: true, share: 0.3, use: 1 }), 'works', 'what the map says goes');
     assert.equal(q({ small: true, share: 0.05, n: 2 }), 'farm');
     assert.equal(q({ town: true, high: 20 }), 'block');
     const houses = () => block(6, 11, 6).map((b) => ({ ...b, near: 10, cx: b.rings[0][0], cy: b.rings[0][1] }));
-    for (const [size, quiet, trade] of [['village', true, 1], ['town', false, 0.3], ['city', false, 1]]) {
+    for (const [size, quiet, trade] of [['village', true, 0], ['town', false, 0.12], ['city', false, 0]]) {
         const buildings = houses();
         giveShops({ buildings, pois: [] }, () => {}, NOWHERE, size);
         assert.ok(buildings.every((b) => b.quiet === quiet && b.trade === trade), size);
     }
     assert.ok(VILLAGE.test('hamlet') && !VILLAGE.test('town') && !VILLAGE.test(''));
+});
+
+test('in a town what is large has walls and a roof of its own, but no flats; a barn stays a barn, a small house a house', () => {
+    const dressed = (at, size, make) => {
+        const buildings = make().map((b) => ({ ...b, ax: b.rings[0][0], ay: b.rings[0][1], near: 60, dist: 60, top: b.h, low: 0 }));
+        for (const b of buildings) b.area = (b.rings[0][2] - b.rings[0][0]) * (b.rings[0][5] - b.rings[0][1]);
+        const map = { buildings, uses: [], pois: [] }, st = regionOf(...at);
+        giveQuarters(map, st, ...at, fillRings, boxOf, NOWHERE, Infinity, size);
+        for (const b of map.buildings) dress(b, st, REACH.high);
+        return map.buildings;
+    };
+    const FLATS = [FACE.flats, FACE.office, FACE.grid], share = (l, f) => l.filter(f).length / l.length, GALENA = [42.416, -90.429], RONDA = [36.742, -5.166], WILD = [SKIN.logs, SKIN.boards, SKIN.rubble, SKIN.rust, SKIN.adobe].filter((v) => v !== undefined);
+    const street = (h) => () => block(12, 17, 6, () => h);
+    assert.ok(share(dressed(RONDA, 'city', street(12)), (b) => FLATS.includes(b.face)) > 0.2, 'in a city some are flats');
+    assert.equal(share(dressed(RONDA, 'town', street(12)), (b) => FLATS.includes(b.face)), 0);
+    const main = dressed(GALENA, 'town', () => block(12, 17, 6, () => 7).map((b) => ({ ...b, wares: [{ kind: 'shop' }] })));
+    assert.ok(share(main, (b) => b.roof === 'flat') > 0.8 && share(main, (b) => b.face === FACE.classic) > 0.8 && share(main, (b) => WILD.includes(b.skin)) < 0.15, 'Main Street: brick and flat roofs, no cottages');
+    const barns = dressed([60.86, 7.11], 'village', () => block(3, 24, 90, () => 7));
+    assert.ok(share(barns, (b) => b.face === FACE.blank) > 0.9, 'the barns of Flåm');
+    assert.ok(share(dressed([60.86, 7.11], 'village', () => block(12, 24, 30, () => 7)), (b) => b.face === FACE.blank) < 0.2, 'but not where houses stand close');
+    assert.equal(share(dressed([46.62, 8.03], 'village', () => block(5, 31, 40, () => 11)), (b) => WILD.includes(b.skin)), 0, 'no fire station of logs');
 });
