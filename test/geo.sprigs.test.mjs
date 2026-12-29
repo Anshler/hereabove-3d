@@ -110,3 +110,8 @@ test('how fine a sprig is goes by how large its leaves look', () => {
     for (const k of KINDS) for (let d = 1, was = 0; d < 90; d += 0.5) { const l = lodOf(k.id, 0.3, d); assert.ok(l >= was && l < LODS); was = l; }
     assert.ok(lodOf(ovate, 0.42, 8, FINE.high.plain) > lodOf(ovate, 0.42, 8), 'and plainer on High');
 });
+
+test('a palm keeps its fronds at every distance, and they their size', () => {
+    const S = PLANTS.palm, at = (d) => { const s = new Sprigs(500, 7, 2.2); growFine({ x: 0, y: d, z: 0, id: ID('palm'), h: 9, r: 9 * S.r, seed: 0.4, d }, s, new Wood(9000)); return s; };
+    for (const d of [9, 25, 60]) { const s = at(d); assert.equal(s.n, 30); for (let i = 0; i < s.n; i++) assert.equal(s.look[4 * i], 0, 'no larger than life'); }
+});

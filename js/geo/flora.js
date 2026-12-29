@@ -496,7 +496,7 @@ export function growFine(t, sprigs, wood) {
         const ix = (x - fx) / r, iy = (y - fy) / r, iz = (z - z0 - Rz) / Rz, o = hypot(ix, iy, iz), qx = ix * 0.75 + ax * 0.2, qy = iy * 0.75 + ay * 0.2, qz = iz * 0.62 + 0.18, ex = clamp(0.24 + 0.66 * o * (1 - deep), 0.2, 0.98) / (hypot(qx, qy, qz) || 1), v = lots(), l = tone + lump + (v - 0.5) * 22;
         sprigs.shade(qx * ex, qy * ex, qz * ex);
         put(sprigs.hue, 0, l + warm + lump * 0.4, l, l - warm * 0.6 - lump * 0.3);
-        sprigs.set(kind, t.x + x, t.y + y, t.z + z, ax, ay, az, roll, id, m, flexOf(x, y, z), lots(), lots(), rank);
+        sprigs.set(kind, t.x + x, t.y + y, t.z + z, ax, ay, az, roll, id, m, flexOf(x, y, z), lots(), lots(), rank, 0, kind === KIND_ID.frond ? Infinity : sprigs.from);      // (a palm keeps all its fronds, as they are)
     };
     const trunk = (top, end, bend = 1) => {
         const pts = [], rows = fine > 2 ? 22 : fine > 1 ? 14 : 8, foot = 0.35;
