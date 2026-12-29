@@ -96,6 +96,8 @@ export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], w
     function car(name, x, y, u, v, k) {
         const lod = levelOf(x, y), M = vehicle(name, min(lod, 3)), big = (use.big ?? 1) * (0.985 + 0.03 * k(1)), A = M.length / 2 * big, B = M.width / 2 * big;
         take(x, y, u, v, A, B);
+        // (Whoever walks on comes to stand beside a car, not with its back before his face.)
+        for (const s of [-1, 1]) out.push(x + u * (A + 1.0) * s, y + v * (A + 1.0) * s, 1.1);
         if (lod > 3) return;
         const old = k(2) > 0.965 && !/van|kei|pickup/.test(name), hidden = old && k(3) < 0.5, [o, F, L, U] = poseOn(ground, x, y, u, v, 1.25 * big, B - 0.12), dust = old ? 7 : min(6, floor(6.5 * k(4) ** 1.6)), par = dust + (k(5) < 0.62 ? 8 : 0) + 16 * floor(8 * k(6));
         if (lod < 3) under(x, y, u, v, A + 0.06, B + 0.06, 0.72);

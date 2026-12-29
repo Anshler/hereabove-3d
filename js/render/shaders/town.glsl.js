@@ -62,7 +62,12 @@ ${VIEW_CHUNK}
     vec3 n = normalize(vN);
     int mat = vMat.x;
     // (Lacquer and glass are closed skins: a corner's normal may not look away, and their back is the inside of a car.)
-    bool shell = mat > 17, within = shell && !gl_FrontFacing;
+#if SHADOW_STEPS > 0
+    bool shell = mat > 17;
+#else
+    const bool shell = false;                          // (low has none)
+#endif
+    bool within = shell && !gl_FrontFacing;
     float shine = 0.0;
     if (shell && !within) n = normalize(n - e * max(dot(n, e) + 0.01, 0.0));
     if (n.z < 0.0 && mat < 4) n = -n;                  // (a slope's normal may point either way)
@@ -188,7 +193,7 @@ ${VIEW_CHUNK}
         if (uFrost.x > 0.0) { vec3 h = carved(vP.xy, px), m = normalize(vec3(-h.xy, 1.0)); c = mix(c, packed(h.z) * (uKeyCol * max(dot(m, uKeyDir), 0.0) * key + sky), uFrost.x * smoothstep(0.2, 0.7, uSnow)); }
         mirrorK = uWet * smoothstep(0.9, 1.0, n.z) * (1.0 - uSnow) * (0.05 + 0.60 * pow(max(1.0 + e.z, 0.0), 5.0));
     }
-    if (shine > 0.0) {${SHELL_COAT}
+    if (shell && shine > 0.0) {${SHELL_COAT}
     } else if (mir > 0.0) {
         vec3 R = reflect(e, nb);
         float F = clamp(mir + (1.0 - mir) * (mat < 5 ? 0.22 : 0.6) * pow(max(1.0 - abs(dot(e, nb)), 0.0), 5.0), 0.0, 1.0) * (1.0 - uSnow * smoothstep(0.35, 0.75, n.z));
