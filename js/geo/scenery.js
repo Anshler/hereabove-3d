@@ -1160,17 +1160,27 @@ function mapRect(frame, vec) {
     return r[2] > r[0] ? r : [0, 0, 0, 0];
 }
 
-/** How far round its name a place usually reaches (m). */
-const PLACE_M = { city: 5000, town: 1600, village: 800, hamlet: 350, isolated_dwelling: 150, farm: 150, suburb: 1100, quarter: 600, neighbourhood: 400 };
-/** What the map calls the place about (x, y): 'city', 'village', …, a part of a town by its own name; '' where nothing near has one. A village a town has grown round is that town. */
-export function placeAbout(places, x, y) {
-    let best = '', least = 1.5, town = '', far = 0.6;
+/** How far round its name a place usually reaches (m); the last three are parts of one. */
+const PLACE_M = { city: 5000, town: 1600, village: 800, hamlet: 350, isolated_dwelling: 150, farm: 150, suburb: 1100, quarter: 600, neighbourhood: 400 }, PART = /^(suburb|quarter|neighbourhood)$/;
+/** Streets (m) within ROUND_M that no village has: those looked at have 3 to 12 km, the wards of Surabaya or Denpasar, villages by name, 13 to 18. */
+const TOWN_STREETS_M = 12500, ROUND_M = 500, STREET = /^(trunk|primary|secondary|tertiary|minor)$/;
+/**
+ * What the map calls the place about (x, y): 'city', 'town', 'village', 'hamlet', …; '' where nothing near has a name. What lies in the middle of a town, or has a town's streets, is town,
+ * whatever it is called; a part with a name of its own is what the place it belongs to is.
+ */
+export function placeAbout({ places, roads }, x, y) {
+    let near = Infinity, whole = '', least = 2.5, town = '', far = 0.6, streets = 0;
     for (const { x: px, y: py, cls } of places) {
         const k = Math.hypot(px - x, py - y) / PLACE_M[cls];
-        if (k < least) { least = k; best = cls; }
+        near = Math.min(near, k);
+        if (PART.test(cls)) continue;
+        if (k < least) { least = k; whole = cls; }
         if (k < far && (cls === 'city' || cls === 'town')) { far = k; town = cls; }
     }
-    return town && /^(village|hamlet|isolated_dwelling|farm)$/.test(best) ? town : best;
+    if (near >= 1.5) return '';
+    if (town || !whole) return town || 'town';
+    for (const { line, cls } of roads) if (line && STREET.test(cls) && Math.hypot((line[0] + line[2]) / 2 - x, (line[1] + line[3]) / 2 - y) < ROUND_M) streets += line[4];
+    return streets > TOWN_STREETS_M && whole !== 'city' ? 'town' : whole;
 }
 
 /** Reads the wanted features of every vector tile into the local frame, and the buildings those lack from `feet`, `found` metres round. `w`: its anchor, once the viewer's spot is chosen; `sea`: the shorelines are wanted, and all of the water, near or not. */
@@ -1214,7 +1224,8 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
                 if (l > 0.05) map.water.push(Object.assign(band(r[i], r[i + 1], r[i + 2], r[i + 3], l, half), { cls: f.tags.class }));
             }
         }
-        for (const f of L.place ?? []) if (f.type === 1 && PLACE_M[f.tags.class]) for (const r of f.rings) if (r[0] >= 0 && r[0] < 1 && r[1] >= 0 && r[1] < 1) { const [[x, y]] = projectRings(frame, tile, [r]); map.places.push({ x, y, cls: f.tags.class }); }
+        // (Those a tile has of its neighbours too: a city's name may stand well outside of the few tiles there are.)
+        for (const f of L.place ?? []) if (f.type === 1 && PLACE_M[f.tags.class]) for (const [x, y] of projectRings(frame, tile, f.rings)) map.places.push({ x, y, cls: f.tags.class });
         for (const f of L.poi ?? []) {
             const kind = f.type === 1 ? poiKind(f.tags) : '';
             if (!kind || !near(f)) continue;
@@ -1494,7 +1505,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
         if (near < 500) tallest = Math.max(tallest, b.top);
         return true;
     });
-    const plan = groundPlan(map, fillRings, w);
+    const plan = groundPlan(map, fillRings, w), size = home.size ?? placeAbout(map, hx, hy);
     fitStreets(map, plan, st, w);
     plan.lay();
     chooseSides(map, plan, w);
@@ -1516,9 +1527,9 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     const sunk = tier === 'low' ? null : sunkOf({ map, near, plan, st, soil, coast, fill: fillRings, blur: boxBlur, soak: { n: SOAK_N, m: SOAK_M }, w });
     if (sunk) sunk.build = (sheet, ground, more) => buildEdges(sheet, sunk, ground, { map, soil, fill: fillRings, w, ...more });
     const buildings = map.buildings.length ? buildingMesh(map.buildings, plan, st, reach) : null;
-    const town = buildTown({ map, plan, st, reach, about: (x, y) => placeAbout(map.places, x, y), terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk, used: land });
+    const town = buildTown({ map, plan, st, reach, size, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk, used: land });
     // (What is judged by the country round about is judged once for a whole walk.)
-    home = { ...home, z: home.z ?? (w.off(0, 0) ? elev(hx, hy) : z0), dry: home.dry ?? barren(colour, hx, hy), ...(sure && home.shore === !!coast ? {} : { shore: !!coast, judged: [e0, n0] }) };
+    home = { ...home, size, z: home.z ?? (w.off(0, 0) ? elev(hx, hy) : z0), dry: home.dry ?? barren(colour, hx, hy), ...(sure && home.shore === !!coast ? {} : { shore: !!coast, judged: [e0, n0] }) };
     const site = {
         lat, lon, at: { lat: atLat, lon: atLon, mpp: frame.mpp }, home, over: [w.x0 % 1e4, w.y0 % 1e4, w.s], tier, groundM: z0, stand, shore: !!coast, tallest,
         maxEyeM: Math.round(clamp(tallest * 1.15 + 30, 90, 320)),

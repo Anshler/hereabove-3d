@@ -93,6 +93,18 @@ test('home: what was made for him who arrived is there still, and nothing of the
     assert.deepEqual([alone.home.lat, alone.home.lon], [a.at.lat, a.at.lon]);
 });
 
+test('how large the place is, the map says once for a whole walk: signals neither come nor go where another name comes near', () => {
+    const ask = (names, d) => {
+        const tiles = madePlace(40.4, -3.7, { ...map, names }), a = site(tiles, 'medium', { lat: 40.4, lon: -3.7 });
+        const b = site(tiles, 'medium', offsetToLatLon(a.at, d, 0), { exact: true, home: a.home });
+        assert.equal(b.home.size, a.home.size);
+        return [a, b].map((s) => s.town.blink > 0);
+    };
+    assert.deepEqual(ask([], 60), [true, true]);
+    assert.deepEqual(ask([{ cls: 'village', x: -220, y: 0 }], 60), [false, false]);
+    assert.deepEqual(ask([{ cls: 'village', x: -220, y: 0 }, { cls: 'city', x: 3040, y: 0 }], 60), [false, false], 'nearer than 3 km to the city now, but the walk began in the village');
+});
+
 test('the grids lie on the map: the same cells from any spot, and lots are cast by whole metres', () => {
     const frame = (e) => ({ cx: 0.88 + e / 3.2e7, cy: 0.39, mpp: 3.2e7 }), a = anchorOf(frame(0), 36), b = anchorOf(frame(37.31), 36), ring = [10, 5, 31.4, 7, 28, 40.2, 12, 33], move = ring.map((v, i) => (i % 2 ? v : v - 37.31));
     const cells = (w, r) => { const g = gridOf(w, 400, 0.5), out = new Set(); fillRings([r], g.n, g.cell, (i) => out.add(`${g.I + i % g.n},${g.J + Math.floor(i / g.n)}`), g.u, g.v); return [...out].sort(); };

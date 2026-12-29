@@ -97,10 +97,10 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/core/types.js` | JSDoc typedefs: the shared contract. |
 | Geo | `js/geo/cities.js` | About 1,600 GeoNames cities. Fuzzy search, `nearest`, `byTz`. |
 | | `js/geo/geocode.js` | Online providers with timeouts, a circuit breaker and an LRU cache. |
-| | `js/geo/coords.js` | Parses decimal and DMS coordinates. |
+| | `js/geo/coords.js` | Parses decimal and DMS coordinates; distances; the city whose clocks a place without a zone goes by (`clocksOf`: of its own country first). |
 | | `js/geo/mapview.js` | The flat world map: the plane's frame (`orientMapFrame`: north up, square to the camera that entered it, `MAP_LIFT` clear of the globe), `mapPoint`/`mapPointOfDir` (the projection the Earth's vertex shader shares) and the analytic inverse `mapRayHit` (picking), `mapFitDistance`. |
 | | `js/geo/horizon.js` | The sky view's horizon profile: flat with sea sectors on Earth, a low ridge on Mars, or the real skyline (`setSkyline`); its queries (`horizonAltDeg`, `clearanceDeg`). |
-| | `js/geo/scenery.js`, `mvt.js` | The real surroundings, pure: which tiles a place needs (`tilePlan`), the vector-tile reader, where to stand (`openSpot`), the terrain and building meshes, ground maps and lamps (`buildSite`), and the skyline from a height (`skyline`). `placeAbout` answers what the map calls the place about a spot (city, village, hamlet, …: the tiles' `place` layer): no signals in a village, no stripes on a hamlet's road. |
+| | `js/geo/scenery.js`, `mvt.js` | The real surroundings, pure: which tiles a place needs (`tilePlan`), the vector-tile reader, where to stand (`openSpot`), the terrain and building meshes, ground maps and lamps (`buildSite`), and the skyline from a height (`skyline`). `placeAbout` answers what the map calls the place about a spot (city, village, hamlet, …: the tiles' `place` layer; what has a town's streets is town, wards that go by the name of village too), once for a whole walk (`home.size`): no signals in a village, no stripes on a hamlet's road. |
 | | `js/geo/anchor.js`, `open-ground.js`, `stepping.js` | Pure. What ties everything made up to the map and to where one arrived (`anchorOf`, `gridOf`, `hash`), so that a step finds the same world; where a person can stand round the viewer and what stops a look there (`site.open`, built with the site); and, on the main thread, pointing at it: `hitGround`, `standNear`, `canStep`, `offsetToLatLon`. |
 | | `js/geo/scenery-source.js`, `scenery-worker.js` | The three tile services and their backups (with `geocode.js` and `weather.js`, the only modules that name other hosts) and the worker that downloads and builds a site. |
 | | `js/geo/tile-store.js` | The decoded tiles of the last place, for the next one close by; pure. |
@@ -1830,7 +1830,7 @@ report carries the version.
  &view=orbit&lock=1&sel=moon&ly=bgoscCnmkazhldxwiW&q=auto&sky=auto&cam=o:21.0,105.8,3.2&intro=0&debug=1
 ```
 
-- No `t` means Live. A `t` by itself opens as a picture, paused; the app writes `p=1` beside it while that time runs, so that a reload lets it run on.
+- No `t` means Live. A `t` by itself opens as a picture, paused; the app writes `p=1` beside it while that time runs at its real pace, so that a reload lets it run on (not in fast time or a loop: a shared sunset would be gone before anybody has looked). No `r` means the real pace, in an open app too.
 - `loc` has four decimals (11 m), and `normalizeObserver` keeps no more: where one stands is found from the very coordinates, and a reload has to find the same street. Only a spot stepped to (`spot`) has six.
 - `r` is the signed rate in sim-seconds per second, snapped to the ladder.
 - `up` is the sky view's eye height in metres (1.7–400, one decimal), written in sky view above 2.2 m.

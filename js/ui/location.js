@@ -16,7 +16,7 @@
  * @module ui/location
  */
 
-import { parseLatLon } from '../geo/coords.js';
+import { clocksOf, parseLatLon } from '../geo/coords.js';
 import { load as loadPref } from '../core/prefs.js';
 import { h, on, setText, trapFocus, uid } from './dom.js';
 import { icon } from './icons.js';
@@ -428,19 +428,12 @@ export function mountLocation(root, ctx) {
 
     /**
      * An option's 'local time · sky' line, filled (and kept fresh) by refreshSky. A place without a
-     * zone takes the nearest city's within 300 km, as the observer would (actions.normalizeObserver).
+     * zone goes by the clocks the observer would (actions.normalizeObserver).
      */
     function skyLine({ lat, lon, tz, cc }) {
         const el = h('span', { class: 'pal-opt__sky', hidden: true });
-        let zone = tz || null;
-        if (!zone) {
-            try {
-                // (Of its own country first: over a border the clocks may differ.)
-                const own = cc ? ctx.services?.cities?.nearest?.(+lat, +lon, Infinity, cc) : null, r = own?.city?.tz ? own : ctx.services?.cities?.nearest?.(+lat, +lon, 300);
-                if (r?.city?.tz && (r === own || r.km <= 300)) zone = r.city.tz;
-            } catch { zone = null; }
-        }
-        skyEls.push({ el, lat: +lat, lon: +lon, tz: zone });
+        const by = tz ? { tz, approx: false } : clocksOf(ctx.services?.cities, +lat, +lon, cc);
+        skyEls.push({ el, lat: +lat, lon: +lon, tz: by?.tz ?? null, sure: !!by && !by.approx });
         return el;
     }
 
@@ -452,7 +445,7 @@ export function mountLocation(root, ctx) {
             s.el.hidden = !sky;
             if (!sky) continue;
             const clock = ui.fmtClock(now, { tzName: s.tz || ui.observerTz({ lonDeg: s.lon }) });
-            setText(s.el, `${s.tz ? '' : '≈ '}${clock} · ${skyWords(sky, now, (ms) => ui.fmt('fmtRelative', ms, now))}`);
+            setText(s.el, `${s.sure ? '' : '≈ '}${clock} · ${skyWords(sky, now, (ms) => ui.fmt('fmtRelative', ms, now))}`);
             const tip = s.tz ? t('Local time there ({zone}) and its sky', { zone: s.tz }) : t('Approximate local time there (the zone is estimated from the longitude) and its sky');
             if (s.el.title !== tip) s.el.title = tip;
             const i = skyLutIndex(sky.sunAlt);

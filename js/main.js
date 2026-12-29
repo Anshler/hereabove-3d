@@ -765,6 +765,8 @@ async function boot() {
         },
     });
     R.actions = actions;
+    // A place somebody sent is one to find again, by its country's name too, once the cities are here. (A reload is no visit.)
+    if (hash.observer?.name && performance.getEntriesByType?.('navigation')?.[0]?.type !== 'reload') settle(cityIndexP.then(() => actions.rememberPlace(normalizeObserver(hash.observer, { cities, tz }))));
     // The eclipse in focus (ui.eclipse, set by an eclipse jump) lapses once the time leaves its day.
     bus.on('readout', (s) => {
         const ui = store.get().ui;
@@ -2924,7 +2926,7 @@ function applyHash(p) {
     const rm = store.get().status.reducedMotion;
     if (p.observer) actions.setObserver({ ...p.observer, source: 'url' }, { fly: true });
     if (p.observer2) actions.setObserver2?.({ ...p.observer2, source: 'url' });
-    if (Number.isFinite(p.rate)) clock.setRate(p.rate);
+    if (Number.isFinite(p.rate) || Number.isFinite(p.tMs)) clock.setRate(p.rate ?? 1);      // (an address without a pace means the real one)
     if (Number.isFinite(p.tMs)) {
         clock.setTime(p.tMs, { animateMs: rm ? 0 : 1200 });
         if (p.playing === true && !timeClamped(p)) clock.play();

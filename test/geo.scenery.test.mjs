@@ -406,15 +406,20 @@ test('unmapped heights are estimated from the district: sheds stay low, tight bl
     assert.ok(Math.abs(mean(block(20, 1, 9, 7)) - 7) < 0.05, 'a mapped 7 m stays 7 m');
 });
 
-test('what a place is called: by the nearest name for its size; a village a town has grown round is town', () => {
-    const at = (x, ...list) => placeAbout(list.map(([cls, px]) => ({ cls, x: px, y: 0 })), x, 0);
-    assert.equal(at(0), '');
-    assert.equal(at(300, ['village', 0]), 'village');
-    assert.equal(at(2000, ['village', 0]), '', 'too far to belong to it');
-    assert.equal(at(200, ['village', 0], ['hamlet', 260]), 'hamlet');
-    assert.equal(at(100, ['village', 0], ['city', 2500]), 'city');
-    assert.equal(at(100, ['village', 0], ['city', 4500]), 'village', 'out in the country');
-    assert.equal(at(100, ['neighbourhood', 0], ['city', 2500]), 'neighbourhood');
+test('what a place is called: by the nearest name for its size; a part is what it belongs to; what has a town\'s streets is no village', () => {
+    const road = (m, cls = 'minor') => ({ line: [0, 0, 0, 0, m], cls }), at = (x, places, roads = []) => placeAbout({ places: places.map(([cls, px]) => ({ cls, x: px, y: 0 })), roads }, x, 0);
+    assert.equal(at(0, []), '');
+    assert.equal(at(300, [['village', 0]]), 'village');
+    assert.equal(at(2000, [['village', 0]]), '', 'too far to belong to it');
+    assert.equal(at(200, [['village', 0], ['hamlet', 260]]), 'hamlet');
+    assert.equal(at(100, [['village', 0], ['city', 2500]]), 'city', 'a city has grown round it');
+    assert.equal(at(100, [['village', 0], ['city', 4500]]), 'village', 'out in the country');
+    assert.equal(at(30, [['neighbourhood', 0], ['village', 140]]), 'village', 'Lauterbrunnen');
+    assert.equal(at(0, [['quarter', 750], ['village', 1264]]), 'village', 'Shirakawa-go');
+    assert.equal(at(100, [['suburb', 0]]), 'town');
+    assert.equal(at(100, [['suburb', 0], ['town', 3480]]), 'town');
+    assert.equal(at(230, [['village', 0]], [road(11700), road(9000, 'service'), road(9000, 'path')]), 'village', 'the lanes of Pyrgi');
+    assert.equal(at(230, [['village', 0]], [road(9000), road(7300, 'primary')]), 'town', 'a ward of Surabaya');
 });
 
 test('the backup schema (Shortbread) reads as the same map', () => {

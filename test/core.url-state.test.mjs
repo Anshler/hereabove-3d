@@ -185,6 +185,7 @@ test('an evening that runs goes on after a reload; a moment by itself still open
     assert.deepEqual([p.tMs, p.playing, p.live], [tMs, true, false]);
     assert.notEqual(parseHash('#t=2026-10-11T17:30:00Z').playing, true);
     assert.equal(serializeHash({ clock: { tMs, rate: 1, playing: true, live: true } }), '', 'now is now');
+    for (const fast of [{ rate: 3600 }, { rate: 1, range: { fromMs: tMs, toMs: tMs + 36e5 } }]) assert.ok(!/p=1/.test(serializeHash({ clock: { tMs, playing: true, live: false, ...fast } })), 'what runs fast or in a loop would be gone before one has looked');
 });
 
 test('live semantics', () => {

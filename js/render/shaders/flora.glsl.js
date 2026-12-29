@@ -68,7 +68,7 @@ void main() {
     int cell = int(aLook.x * 255.0 + 0.5), who = int(aLook.y * 255.0 + 0.5);
     float rnd = aLook.z, size = exp2(aLook.w * 12.75 - 3.0), kind = uCellB[cell].w, bare = 0.0;
     vec4 S = uSeason[who];
-    float leafless = floor(uCellB[cell].z * 0.5) - 1.0;
+    float leafless = floor(uCellB[cell].z * 0.5) - 1.0, lies = mod(uCellB[cell].z, 2.0);
     float young = S.w <= 0.0 && S.x < 1.0 ? 1.0 : 0.0;     // in spring the leaves come out all over the tree at once, small
     if (who == CHERRY && cell == LEAVES && uBloom > aTint.a) cell = BLOSSOM;
     float snow = max(uSnow, smoothstep(-150.0, 150.0, aPos.z - uHoar.y));
@@ -79,7 +79,7 @@ void main() {
     else if (aTint.a * (1.0 - 0.6 * young) >= S.x && leafless >= 0.0) {
         cell = int(leafless + 0.5);
         bare = kind == 2.0 ? 0.6 : 1.0;
-        size *= kind < 0.5 ? step(rnd, 0.34) * 1.9 : kind < 1.5 ? step(rnd, 0.6) * 1.15 : 1.0;      // (few and fine: the sky shows through)
+        size *= kind < 0.5 ? mix(step(rnd, 0.34) * 1.9, 1.5, lies) : kind < 1.5 ? step(rnd, 0.6) * 1.15 : 1.0;      // (few and fine: the sky shows through)
     } else if (kind < 0.5) size *= 1.0 - 0.5 * young * (1.0 - S.x);
     if (kind > 3.1 && kind < 3.4) size *= S.z;
 #ifdef CAST
@@ -87,6 +87,7 @@ void main() {
 #endif
     vec4 B = uCellB[cell];
     B.z = mod(B.z, 2.0);
+    if (bare * lies > 0.5) B.yz = vec2(0.5, 1.0);            // (a creeper's bare stems lie on the wall its leaves lay on, …
     vec3 to = normalize(uEye.xyz - aPos), Y = normalize(aAxis.xyz), X, Z;
     bool row = kind == 2.0 && B.x > 2.0;                     // a row of far trees: its fourth number is the slope it stands on
     float airy = blown(aPos.xy);
@@ -98,11 +99,12 @@ void main() {
     Z = cross(X, Y);
     if (B.z < 0.5 && dot(Z, to) < 0.0) Z = -Z;
     X = X * cos(roll) + Z * sin(roll);
+    if (bare * lies > 0.5) { Z = X; X = Y; Y = Z; }          // … and climb it)
     vec2 c = position.xy;                                    // across -0.5 to 0.5, up 0 to 1
     vec3 g = gust(aPos.xy) * (kind > 2.5 ? c.y * c.y * size * 2.0 * aCrown.w : kind > 1.5 ? c.y * c.y * 0.8 : aCrown.w);
     // Grass bends, it does not stretch.
     if (kind > 2.5 && size > 0.0) { vec2 h = g.xy / (size + length(g.xy)); g = vec3(h, sqrt(max(1.0 - dot(h, h), 0.0)) - 1.0) * c.y * size; }
-    vP = aPos + X * (c.x * size * B.x) + Y * ((c.y - B.y - (kind < 0.5 ? 0.36 * bare : 0.0)) * size) + g;     // (bare twigs reach back to their branch)
+    vP = aPos + X * (c.x * size * B.x) + Y * ((c.y - B.y - (kind < 0.5 ? 0.36 * bare * (1.0 - lies) : 0.0)) * size) + g;     // (bare twigs reach back to their branch)
     if (row) vP.z += c.x * size * B.x * aAxis.w;
     vUv = uCell[cell].xy + uCell[cell].zw * vec2(fract(rnd * 7.0) < 0.5 || B.z > 0.5 ? c.x + 0.5 : 0.5 - c.x, c.y);
     // Its place in the crown shades it: the way out bends the normal, the way to the Sun dims the light.

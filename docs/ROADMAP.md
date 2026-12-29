@@ -412,8 +412,10 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   froze for up to 0.7 s, again and again. The loop keeps a pace now and never lets pictures queue: 19 ms at most in the same turn.
 - 2026-12-29, evening: three more people for a quarter of an hour each (one awake at night, a mother in Cần Thơ with a phone, a travel writer), on the owner's word "do another user simulation again".
   - *What broke their trust, put right:* a reload gave another street than the search had (coordinates kept finer than the link's) · Lào Cai went by China's clocks, being nearer to a Chinese town (a place goes by the
-    nearest city of its own country now) · a place opened from a link was not among the recent ones · an evening set running stood still after a reload · a bright sky under cirrus was called overcast ("thin high
+    nearest city of its own country now, up to 1000 km) · a place opened from a link was not among the recent ones · an evening set running stood still after a reload · a bright sky under cirrus was called overcast ("thin high
     cloud" now: the picture had been right) · gold promised under a closed sky · red creeper at Christmas and on desert walls (it sheds its leaves, and climbs only where it rains in summer) · traffic lights in Geiranger.
+    A review on real places found where the first repairs did harm: Réunion and Guam on their mother country's clocks, wards of Surabaya called villages without a light, lights that came and went as one
+    walked, a shared day at 1 h/s running off. The size of a place is judged once for a walk now, and by its streets too: villages have 3 to 12 km of them within 500 m, such wards 13 to 18.
   - *Found on the way:* the map tiles say what a place is (city, town, village, hamlet), which nothing read. It decides on the signals now. Nothing else yet: heights nobody mapped are still guessed from how tightly the
     ground is built on, and Oia and Merzouga stand five storeys high.
   - *Wished, not yet decided on:* villages that stay villages; rivers in their own colour; landmarks in plain masonry · keeping one's own moments, a few words of one's own in the link, the ambient mode staying in the street ·

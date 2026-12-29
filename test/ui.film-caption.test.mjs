@@ -39,6 +39,7 @@ test('arrivalLine: what falls, else the light, with the worlds one can see now',
     assert.equal(line('night', { worlds: ['Jupiter'], weather: wx({ low: 0.95 }) }), 'A clouded night', 'nothing one could not see');
     assert.equal(line('golden', { weather: wx({ low: 0.8 }) }), 'The last gold of the day', 'it comes under the clouds');
     assert.equal(line('golden', { weather: wx({ low: 0.95 }) }), 'Soft light under the clouds', 'but not through a closed sky');
+    assert.equal(line('golden', { weather: wx({ low: 0.85, mid: 0.7 }) }), 'Soft light under the clouds', 'nor one that two layers close together');
     assert.equal(line('noon', { sunAltDeg: 12 }), 'Soft daylight', 'no high Sun in a northern winter');
     assert.equal(line('night', { weather: wx({ rainMmH: 0.4 }) }), 'Rain is falling');
     assert.equal(line('night', { weather: wx({ rainMmH: 4, code: 95 }) }), 'A thunderstorm is passing');

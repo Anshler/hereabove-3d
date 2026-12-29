@@ -22,6 +22,7 @@ import { homeNear, serializeHash } from '../core/url-state.js';
 import { LOCALES, locale, t, N_ } from '../core/i18n.js';
 import { placeName, compassWord, fmtDate, fmtTime } from '../core/format.js';
 import { SKY_DARK_SETTINGS, AURORA_SETTINGS, canLift, isGuessedPlace, imaginedWeather } from '../core/store.js';
+import { clocksOf } from '../geo/coords.js';
 import { createTrips } from './trips.js';
 import { EXPOSE_KINDS, TRAILS_RATE, trailsLook, nextDarkMs, analemmaPlan } from './expose.js';
 
@@ -117,16 +118,6 @@ function validZone(zone, tz) {
     }
 }
 
-/** The nearest city of the country a place is in, however far: over a border the clocks may differ (Lào Cai is not on China's time). */
-function cityOf(cities, latDeg, lonDeg, cc) {
-    try {
-        const r = cc ? cities?.nearest?.(latDeg, lonDeg, Infinity, cc) : null;
-        return r?.city?.cc === cc && r.city.tz ? r : null;
-    } catch {
-        return null;
-    }
-}
-
 /** Nearest offline city within NEAR_CITY_KM as {city, km}, or null. */
 function nearestCity(cities, latDeg, lonDeg) {
     try {
@@ -137,9 +128,9 @@ function nearestCity(cities, latDeg, lonDeg) {
     }
 }
 
-/** Zone from the nearby city, else the longitude's nautical zone (approximate). */
-function zoneFor(near, lonDeg, tz) {
-    if (near?.city?.tz) return { zone: near.city.tz, approx: false };
+/** Zone from the city whose clocks the place goes by, else the longitude's nautical zone (approximate). */
+function zoneFor(clocks, lonDeg, tz) {
+    if (clocks) return { zone: clocks.tz, approx: clocks.approx };
     let zone = null;
     try {
         zone = tz?.approxTzForLon?.(lonDeg) ?? null;
@@ -213,7 +204,7 @@ export function normalizeObserver(input, { cities = null, tz = null } = {}) {
     let tzApprox = !!input.tzApprox;
 
     const near = !zone || !name || !country ? nearestCity(cities, latDeg, lonDeg) : null;
-    if (!zone) ({ zone, approx: tzApprox } = zoneFor(cityOf(cities, latDeg, lonDeg, cc) ?? near, lonDeg, tz));
+    if (!zone) ({ zone, approx: tzApprox } = zoneFor(clocksOf(cities, latDeg, lonDeg, cc), lonDeg, tz));
     if (!name) {
         name = nameFor(near, latDeg);
         if (near && !cc && near.city.cc) cc = near.city.cc;
@@ -550,8 +541,6 @@ export function createActions(deps) {
             if (undoStack.length > MAX_UNDO) undoStack.shift();
         }
         store.set({ observer: { ...NOWHERE, ...next } }, 'actions');
-        // A place somebody sent is one to find again, once one has gone on from it: the place, not the spot one had walked to (steps do not come through here).
-        if (prev?.source === 'url' && prev.name) rememberPlace(prev.from ?? prev);
         persistObserver(next);
         if (USER_SOURCES.includes(next.source)) rememberPlace(next);
         // The UI shows its own Undo toast for click placements; other undoable moves get one here.
@@ -1828,7 +1817,7 @@ export function createActions(deps) {
     });
 
     return {
-        setObserver, undoObserver, locateMe, walkAhead, stayHere,
+        setObserver, undoObserver, rememberPlace, locateMe, walkAhead, stayHere,
         select, flyToBody, setViewMode, cycleView, setEarthLock, setTracking, cycleTracking, telescope, leaveTelescope, scopeFromLink,
         setVantage, lift,
         // Phase 5: the flat world map, a second place to compare with, the solar-system zoom.

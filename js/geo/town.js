@@ -959,7 +959,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
                 const a = end + s * 3, q = P[a], p = P[a + s * 4], [sx, sy] = side(a + s * 4, w.one ? 0 : (st.left ? 1 : -1) * s * (p.w - 0.5) / 2);
                 if (!(main || (jp && q.w > 2.4)) || zebras.some(([x, y]) => Math.hypot(x - q.x, y - q.y) < 13)) continue;
                 // (Nobody puts signals up in a village, nor stripes on the road of a hamlet.)
-                const size = plan.about?.(q.x, q.y) ?? '', tiny = /^(hamlet|isolated_dwelling|farm)$/.test(size), small = tiny || size === 'village';
+                const tiny = /^(hamlet|isolated_dwelling|farm)$/.test(plan.size), small = tiny || plan.size === 'village';
                 if (main && !tiny) {
                     zebras.push([q.x, q.y, q.u, q.v, q.w]);
                     if (seen(q.x, q.y)) for (let c = Math.floor((q.w - 0.5) / 0.45), b = -c; b <= c; b += 2) paint(WHITE, ...side(a, b * 0.45), q.u, q.v, 1.7, 0.225);
@@ -1378,10 +1378,10 @@ const BARE = { town: () => 1, lawn: () => false };
  * (x, y, z, height, a number 0…1): where geo/flora.js lets leaves grow; `hung`: overhangs, as far as one can step.
  * @returns {{solid:object, fine:object, props:Float64Array, walls:number[], hedges:number[], pots:number[], hung:number[]}|null}
  */
-export function buildTown({ map, plan, st, reach, about = () => '', terrain, fill, tri, soil = BARE, clear = () => true, az, side, w: land = NOWHERE, sunk = null, used = null }) {
+export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri, soil = BARE, clear = () => true, az, side, w: land = NOWHERE, sunk = null, used = null }) {
     const m = new Sheet(), f = new Sheet(), bare = surfaceOf(terrain), ground = sunk?.high ? (x, y) => bare(x, y) - sunk.street(x, y) : bare, green = { hedges: [], pots: [], walls: [], blink: 0 };
     f.run = f.runs[1];
-    plan.about = about;
+    plan.size = size;
     const props = reach.street ? streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, az, side, land, used) : [];
     sunk?.build(m, bare, { zebras: green.zebras, walls: green.walls, rail: (...a) => { f.quiet = true; bars(f, ...a); f.quiet = false; } });
     delete green.zebras;
