@@ -306,7 +306,9 @@ float castShade(vec3 p, vec3 n) {
         s += textureGrad(uCastMap, vec3(mid + clamp(c - mid + mat2(ct, st, -st, ct) * vec2(cos(a), sin(a)) * r, -edge, edge), z), vec2(0.0), vec2(0.0));
     }
 #if RIM_TAPS > 0
+    // (Beyond some eighty metres a rim is finer than a pixel.)
     float a0 = 0.0, a1 = 0.0;
+    if (i > 1) { gRim = gNear = s / float(SUN_TAPS); return gRim; }
     for (int j = 0; j < RIM_TAPS; j++) {
         float a = 2.3999632 * float(j) + 1.0, r = sqrt((float(j) + 0.5) / float(RIM_TAPS));
         vec2 d = mat2(ct, st, -st, ct) * vec2(cos(a), sin(a)) * r * k;
@@ -834,7 +836,7 @@ ${VIEW_CHUNK}
             float aged = smoothstep(0.40, 0.62, d3.g * 0.7 + old * 0.3) * (1.0 - 0.8 * mended);
             vec3 t = LAY(matterWild, M_asphalt, map);
             vec2 a = mTilt; float ra = mRough;
-            if (aged > 0.0) { t = mix(t, LAY(matterWild, M_asphaltOld, map), aged); a = mix(a, mTilt, aged); ra = mix(ra, mRough, aged); }
+            if (aged > 0.02) { t = mix(t, LAY(matter, M_asphaltOld, map), aged); a = mix(a, mTilt, aged); ra = mix(ra, mRough, aged); }
             tar *= mix(vec3(1.0), t, mk);
             stain *= 1.0 - 0.35 * mk;
             // What years leave on it: tracks the wheels have polished, drips between them, patches of new tar with a sealed rim, cracks run full of bitumen, and spots where cars stood.

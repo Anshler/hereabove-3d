@@ -54,7 +54,7 @@ vec3 roomSeen(int i, vec3 v, float lod) {
 int roomOf(int kind, float lot) { return kind == 0 ? int(lot * ${ROOMS[0]}.0) : kind == 1 ? ${ROOMS[0]} + int(lot * ${ROOMS[1]}.0) : ${ROOMS[0] + ROOMS[1]} + int(lot * ${ROOMS[2]}.0); }
 // The same without a tile one could find: each patch of ground takes it from somewhere else, turned another way, and they run into one another.
 vec3 matterWild(int l, vec2 p, vec2 dx, vec2 dy) {
-    float k = GRAIN_AT(p * 0.002, 0.0).r * 8.0, i = floor(k), f = smoothstep(0.25, 0.75, k - i);
+    float k = GRAIN_AT(p * 0.002, 0.0).r * 8.0, i = floor(k), f = smoothstep(0.40, 0.60, k - i);      // (twice only where two run together)
     vec2 a = sin(vec2(3.0, 7.0) * (i + 1.0)) * 7.3, b = sin(vec2(3.0, 7.0) * (i + 2.0)) * 7.3;
     vec3 c = matter(l, p + a, dx, dy);
     if (f > 0.0) { vec2 t = mTilt; float r = mRough; c = mix(c, matter(l, p.yx + b, dx.yx, dy.yx), f); mTilt = mix(t, mTilt.yx, f); mRough = mix(r, mRough, f); }

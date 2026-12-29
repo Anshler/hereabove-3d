@@ -25,7 +25,7 @@ export function createMatter(rc, uniforms, noise) {
         t.magFilter = THREE.LinearFilter;
         t.minFilter = THREE.LinearMipmapLinearFilter;
         t.generateMipmaps = true;
-        t.anisotropy = Math.min(n > 512 ? 16 : 8, rc.renderer.capabilities.getMaxAnisotropy());
+        t.anisotropy = Math.min(n > 512 ? 8 : 4, rc.renderer.capabilities.getMaxAnisotropy());
         t.source.dataReady = false;                          // (room alone: the layers come one by one)
         t.needsUpdate = true;
         uniforms.uMatter.value = t;
