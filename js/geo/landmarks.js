@@ -5,7 +5,8 @@
  *
  * A file: `at` [lat, lon], its middle, from which all rings count (decimetres east, north; each corner as the way from the last); `clear`: rings in which the map's buildings go;
  * `looks`: [wall colour, its material, roof colour, its material]; `style`: what those leave open; `parts`: [look, roof shape or 0, z0, z1, how much of that is roof, which way the
- * roof runs or falls, ring, holes…] (decimetres over the ground at `at`); `masts`: towers of lattice; `meshes`: ready-made shapes, and `stuff`: what they are made of.
+ * roof runs or falls, ring, holes…] (decimetres over the ground at `at`); `masts`: towers of lattice; `meshes`: ready-made shapes, `stuff`: what they are made of, and
+ * `blocks`: where they stand and how high they are, [x, y, wide, deep (in `cell` metres), from, to (m)]: never drawn, but nobody walks there, and light, shade and skyline go by them.
  *
  * Pure.
  * @module geo/landmarks
@@ -29,16 +30,50 @@ export function layMarks(map, marks, frame, mercator) {
     const own = [];
     map.masts = [];
     map.bodies = [];
-    for (const { at, clear = [], looks, style = {}, parts = [], masts = [], meshes, stuff } of marks) {
+    for (const { at, clear = [], looks, style = {}, parts = [], masts = [], meshes, stuff, blocks = [], cell } of marks) {
         const [cx, cy] = mercator(at[0], at[1]), k = frame.mpp / (Math.cos(at[0] * DEG) * ROUND) / 10, X = (cx + Math.round(frame.cx - cx) - frame.cx) * frame.mpp, Y = (frame.cy - cy) * frame.mpp;
         // (Each corner is written as the way from the last.)
-        const put = (r) => { let x = 0, y = 0; return r.map((v, i) => (i % 2 ? (y += v) * k + Y : (x += v) * k + X)); }, gone = clear.map(put);
-        for (const key of ['buildings', 'outlines']) map[key] = map[key].filter((b) => !gone.some((r) => inRing(r, b.ax, b.ay)));
-        parts.forEach(([look, roof, z0, z1, rise, turn, ...rings], i) => own.push({ rings: rings.map(put), h: z1 / 10, min: z0 / 10, ax: X, ay: Y, seed: (i * 0.618034 + 0.13) % 1, known: true, part: true, under: z0 > 0, look: { ...style, paint: looks[look], roof, rise: rise / 10, turn } }));
-        if (meshes) map.bodies.push({ meshes, stuff, x: X, y: Y, k: 10 * k });
-        for (const t of masts) map.masts.push({ ...t, x: X + (t.x ?? 0) * k, y: Y + (t.y ?? 0) * k });
+        const put = (r) => { let x = 0, y = 0; return r.map((v, i) => (i % 2 ? (y += v) * k + Y : (x += v) * k + X)); }, gone = clear.map(put), u = 10 * k;
+        const boxes = blocks.map(([x, y, w, d, from, to]) => ({ from, to, r: [X + x * cell * u, Y + y * cell * u, X + (x + w) * cell * u, Y + (y + d) * cell * u] }));
+        // (A house goes when a good part of it lies where the landmark does: one point in its middle may fall between two rings.)
+        const taken = (x, y) => gone.some((r) => inRing(r, x, y)) || boxes.some(({ r }) => x > r[0] && x < r[2] && y > r[1] && y < r[3]), all = [...gone, ...boxes.map(({ r }) => [r[0], r[1], r[2], r[3]])], [bx0, by0, bx1, by1] = all.reduce((o, r) => { for (let i = 0; i < r.length; i++) { const j = i % 2; o[j] = Math.min(o[j], r[i]); o[j + 2] = Math.max(o[j + 2], r[i]); } return o; }, [Infinity, Infinity, -Infinity, -Infinity]);
+        const covered = ({ rings: [r] }) => {
+            let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, n = 0, hit = 0;
+            for (let i = 0; i < r.length; i += 2) { x0 = Math.min(x0, r[i]); x1 = Math.max(x1, r[i]); y0 = Math.min(y0, r[i + 1]); y1 = Math.max(y1, r[i + 1]); }
+            if (x1 < bx0 || x0 > bx1 || y1 < by0 || y0 > by1) return false;
+            for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) { const x = x0 + (i + 0.5) / 7 * (x1 - x0), y = y0 + (j + 0.5) / 7 * (y1 - y0); if (inRing(r, x, y)) { n++; hit += taken(x, y); } }
+            return n ? hit > 0.35 * n : taken((x0 + x1) / 2, (y0 + y1) / 2);
+        };
+        for (const key of ['buildings', 'outlines']) map[key] = map[key].filter((b) => !covered(b));
+        // The ground it stands on is what lies round its foot, on the whole: on a slope neither its top nor its bottom.
+        const foot = (clear.length ? gone : boxes.filter(({ from }) => !from).map(({ r }) => [r[0], r[1], r[2], r[1], r[2], r[3], r[0], r[3]])).flat(), own1 = { ax: X, ay: Y, foot };
+        const ghost = (r, from, to, i) => own.push({ rings: [[r[0], r[1], r[2], r[1], r[2], r[3], r[0], r[3]]], h: to, min: from, ...own1, seed: (i * 0.618034 + 0.41) % 1, known: true, part: true, ghost: true, look: GHOST });
+        boxes.forEach(({ r, from, to }, i) => ghost(r, from, to, i));
+        parts.forEach(([look, roof, z0, z1, rise, turn, ...rings], i) => own.push({ rings: rings.map(put), h: z1 / 10, min: z0 / 10, ...own1, seed: (i * 0.618034 + 0.13) % 1, known: true, part: true, under: z0 > 0, look: { ...style, paint: looks[look], roof, rise: rise / 10, turn } }));
+        if (meshes) map.bodies.push({ meshes, stuff, x: X, y: Y, k: u, foot });
+        for (const t of masts) {
+            map.masts.push({ ...t, x: X + (t.x ?? 0) * k, y: Y + (t.y ?? 0) * k, foot });
+            t.rows.slice(1).forEach(([z, o], i) => { const w = (o + t.rows[i][1]) / 20; ghost([X - w, Y - w, X + w, Y + w], Math.max(t.rows[i][0] / 10, 20), z / 10, i); });
+        }
     }
     return own;
+}
+
+/** How what is never drawn looks. */
+const GHOST = Object.freeze({ paint: ['', '', '', ''], roof: 0, rise: 0, turn: 0 });
+/** The height (m) of the ground a landmark stands on: the middle one of those round its foot. @param {number[]} foot x, y, … @param {(x:number, y:number) => number} elev */
+export function levelOf({ foot }, elev) {
+    const z = [], step = 2 * Math.max(1, Math.floor(foot.length / 400));
+    for (let i = 0; i + 1 < foot.length; i += step) z.push(elev(foot[i], foot[i + 1]));
+    return z.sort((a, b) => a - b)[z.length >> 1] ?? 0;
+}
+
+/** Where to stand instead, 25 m from its nearest side, for him who would stand in the middle of something as large as a pyramid; else the spot itself. @param {number[]} spot x, y, … */
+export function besideOf({ buildings }, spot) {
+    const b = buildings.find((o) => o.ghost && o.min < 3 && inRing(o.rings[0], spot[0], spot[1]));
+    if (!b) return spot;
+    const [x0, y0, x1, y1] = b.foot.reduce((o, v, i) => { const j = i % 2; o[j] = Math.min(o[j], v); o[j + 2] = Math.max(o[j + 2], v); return o; }, [Infinity, Infinity, -Infinity, -Infinity]), [x, y] = spot, sides = [[x, y0 - 25], [x, y1 + 25], [x0 - 25, y], [x1 + 25, y]];
+    return [...sides.sort((p, q) => Math.hypot(p[0] - x, p[1] - y) - Math.hypot(q[0] - x, q[1] - y))[0], null, null];
 }
 
 /** OpenStreetMap's words for what walls and roofs are of: [skin], [material]; and the colours of those nobody gave one. */
@@ -189,10 +224,10 @@ export function crownOf(m, b, tri) {
 const CREASE = 0.76, UNIT = 0.05;
 /**
  * A ready-made shape (scripts/build-landmarks.mjs `meshes`), drawn in the town's materials. Its corners get their normals here: round where it is round, sharp at its edges.
- * @param {{meshes:any[], stuff:any[], x:number, y:number, k:number}} t @param {(x:number, y:number) => number} ground
+ * @param {{meshes:any[], stuff:any[], x:number, y:number, k:number, level:number}} t `level`: levelOf it, over the viewer's ground @param {(x:number, y:number) => number} ground
  */
-export function bodyOf(m, { meshes, stuff, x: X, y: Y, k }, ground) {
-    const z0 = ground(X, Y);
+export function bodyOf(m, { meshes, stuff, x: X, y: Y, k, level }, ground) {
+    const z0 = level;
     m.at(X, Y, 1e9);
     for (const [l, dx, dy, dz, back] of meshes) {
         const n = dx.length, P = new Float32Array(3 * n), T = new Uint32Array(back.length), [c, mat, skin] = stuff[l], f = T.length / 3, N = new Float32Array(3 * f);
@@ -226,6 +261,13 @@ export function bodyOf(m, { meshes, stuff, x: X, y: Y, k }, ground) {
                 out[i] = w;
             }
             m.tri(out[0], out[1], out[2]);
+            // Where the ground falls away under a wall, the wall goes on down to it.
+            for (let i = 0; i < 3; i++) {
+                const a = 3 * T[3 * t + i], b = 3 * T[3 * t + (i + 1) % 3], e = 3 * T[3 * t + (i + 2) % 3];
+                if (P[a + 2] > 0.35 || P[b + 2] > 0.35 || P[e + 2] < 0.4) continue;
+                const ga = ground(X + P[a], Y + P[a + 1]) - z0 - 0.4, gb = ground(X + P[b], Y + P[b + 1]) - z0 - 0.4;
+                if (Math.min(ga - P[a + 2], gb - P[b + 2]) < -0.45) m.poly([X + P[a], Y + P[a + 1], z0 + Math.min(ga, P[a + 2])], [X + P[b], Y + P[b + 1], z0 + Math.min(gb, P[b + 2])], [X + P[b], Y + P[b + 1], z0 + P[b + 2]], [X + P[a], Y + P[a + 1], z0 + P[a + 2]]);
+            }
         }
     }
 }
@@ -240,8 +282,8 @@ function beam(m, A, B, w) {
  * A tower of lattice: `rows` [height, half its width, how wide each leg is] (dm; a leg as wide as half the tower: one shaft), `n` fields up from row to row; turned by `turn` degrees.
  * Corner bars are solid and cast shadows; what is thin is drawn as wires, never thinner than a pixel.
  */
-export function mastOf(m, f, t, ground, fine = true) {
-    const z0 = ground(t.x, t.y), c = rgb(t.c), dark = shade(c, 0.8), ca = Math.cos((t.turn ?? 0) * DEG), sa = Math.sin((t.turn ?? 0) * DEG), near = Math.hypot(t.x, t.y), P = (x, y, z) => [t.x + x * ca - y * sa, t.y + x * sa + y * ca, z0 + z];
+export function mastOf(m, f, t, fine = true) {
+    const z0 = t.level, c = rgb(t.c), dark = shade(c, 0.8), ca = Math.cos((t.turn ?? 0) * DEG), sa = Math.sin((t.turn ?? 0) * DEG), near = Math.hypot(t.x, t.y), P = (x, y, z) => [t.x + x * ca - y * sa, t.y + x * sa + y * ca, z0 + z];
     m.at(t.x, t.y, 1e9);
     let bars = 0;
     for (let i = 0; i + 1 < t.rows.length; i++) {

@@ -61,7 +61,9 @@ export function openGround({ map, coast, z0, town, stems = [], lamps, arm, groun
         if (b.min > LOW) {
             const k = hang.length / 2;
             hang.push(b.top - b.h + b.min, b.top);
-            fill(b.rings, (i) => { ok[i] = 0; if (top[i] <= z[i]) top[i] = z[i] - 1 - k; });
+            // (Under a balcony nobody steps; under the vault of the Arc de Triomphe one does.)
+            const vault = b.ghost && b.min > 3.5;
+            fill(b.rings, (i) => { if (!vault) ok[i] = 0; if (top[i] <= z[i]) top[i] = z[i] - 1 - k; });
         }
     }
     // (Over a pitched roof's eaves one sees the ground behind: over a box it is as high as its slopes; any other is a block up to the middle of its slope, but for the outermost cells.)

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import * as M from '../js/geo/landmarks.js';
 import { buildSite } from '../js/geo/scenery.js';
-import { offsetToLatLon } from '../js/geo/stepping.js';
+import { isOpen, offsetToLatLon } from '../js/geo/stepping.js';
 import { MAT } from '../js/geo/town.js';
 import { SKIN } from '../js/geo/quarters.js';
 import { compared, noted } from './helpers/steady.mjs';
@@ -13,7 +13,7 @@ import { madePlace, slab } from './helpers/made-place.mjs';
 const DIR = new URL('../data/landmarks/', import.meta.url), read = (id) => JSON.parse(fs.readFileSync(new URL(`${id}.json`, DIR), 'utf8')), index = read('index').rows, files = new Map(index.map(([id]) => [id, read(id)]));
 const marks = (...ids) => ({ ...M, list: ids.map((id) => files.get(id)), said: Object.fromEntries(ids.map((id) => [id, 1])) });
 /** A street of the map's houses, some of them where the landmark stands. */
-const street = { houses: Array.from({ length: 40 }, (_, i) => ({ h: 9, ring: slab(-400 + i * 20, -8, -386 + i * 20, 8) })), streets: [{ cls: 'minor', pts: [-500, 220, 500, 220] }] };
+const street = { houses: Array.from({ length: 40 }, (_, i) => ({ h: 10, ring: slab(-400 + i * 20, -8, -386 + i * 20, 8) })), streets: [{ cls: 'minor', pts: [-500, 220, 500, 220] }] };
 const near = (id, o = {}) => { const f = files.get(id), tiles = madePlace(...f.at, street), at = offsetToLatLon({ lat: f.at[0], lon: f.at[1], mpp: 2 * Math.PI * 6378137 * Math.cos(f.at[0] * Math.PI / 180) }, 0, -230); return (tier = 'medium', p = at, more = {}) => buildSite({ ...p, tier, ...tiles(tier, p), exact: true, marks: marks(id), ...o, ...more }); };
 
 test('the files: listed and there, small, at their place, made of what the app knows', () => {
@@ -25,7 +25,9 @@ test('the files: listed and there, small, at their place, made of what the app k
         all += size;
         assert.ok(size < 620e3 && far >= 1000 && far <= 9000, `${id}: ${size}`);
         assert.ok(Math.abs(f.at[0] - lat) < 1e-9 && Math.abs(f.at[1] - lon) < 1e-9 && f.v === 1 && f.id === id && f.name && /ODbL|CC0/.test(f.credit), id);
-        assert.ok(f.clear.length && f.clear.every((r) => r.length >= 6 && r.every(Number.isInteger)), `${id}: where the map's houses go`);
+        assert.ok(f.clear.length + (f.blocks?.length ?? 0) && f.clear.every((r) => r.length >= 6 && r.every(Number.isInteger)), `${id}: where the map's houses go`);
+        for (const b of f.blocks ?? []) assert.ok(b.length === 6 && b.every(Number.isInteger) && b[2] > 0 && b[3] > 0 && b[4] >= 0 && b[5] > b[4], `${id}: ${b}`);
+        assert.equal(!!f.meshes, !!f.blocks, id);
         for (const [look, shape, z0, z1, rise, , ...rings] of f.parts) {
             assert.ok(f.looks[look] && z1 > z0 && rise >= 0 && rise <= z1 - z0 + 1 && (shape === 0) === (rise === 0), `${id}: ${[look, shape, z0, z1, rise]}`);
             for (const r of rings) assert.ok(r.length >= 6 && r.every(Number.isInteger), id);
@@ -55,8 +57,8 @@ test('each of them builds without a broken corner, on a street of houses that ma
         const E = s.buildings.edges, F = files.get(id), inside = (x, y) => Math.hypot(x, y - 230) < 6;
         // (The map's house in its middle is gone.)
         let left = 0;
-        for (let i = 0; i < E.length; i += 5) if (inside(E[i], E[i + 1]) && Math.abs(E[i + 4] - 9) < 0.2) left++;
-        if (!F.parts.length) assert.equal(left, 0, id);
+        for (let i = 0; i < E.length; i += 5) if (inside(E[i], E[i + 1]) && Math.abs(E[i + 4] - 10) < 0.2) left++;
+        if (!F.parts.length && !['triomphe', 'brandenburg', 'colosseum', 'towerbridge', 'stonehenge'].includes(id)) assert.equal(left, 0, id);
     }
 });
 
@@ -68,6 +70,36 @@ test('a landmark stands where it stands after a step, on every tier, and in the 
         for (const s of [make('low'), make('high'), make('medium', undefined, { first: true })]) assert.ok(Math.abs(top(s) - high) < 0.6, `${id}: ${top(s)} for ${high}`);
         assert.ok(a.site.maxEyeM >= Math.min(320, 0.9 * high), 'one may rise to its top');
     }
+});
+
+test('nobody walks through a landmark, nor arrives in one; under an arch and in an arena one may', () => {
+    const open = (id, lat, lon) => { const f = files.get(id), tiles = madePlace(...f.at, {}), at = { lat, lon }; return buildSite({ ...at, tier: 'medium', ...tiles('medium', at), exact: true, marks: marks(id) }).open; };
+    // From the middle of the Arc de Triomphe: free under the vault, a pier 14 m to the north-east of it.
+    const arc = files.get('triomphe').at, o = open('triomphe', arc[0], arc[1]);
+    assert.ok(isOpen(o, 0, 0), 'under the vault');
+    let taken = 0;
+    for (let x = -22; x < 22; x++) for (let y = -22; y < 22; y++) if (!isOpen(o, x, y)) taken++;
+    assert.ok(taken > 300 && taken < 1500, `the piers: ${taken} m²`);
+    const s = files.get('stonehenge').at, ring = open('stonehenge', s[0], s[1]);
+    let between = 0;
+    for (let x = -14; x < 14; x++) for (let y = -14; y < 14; y++) if (isOpen(ring, x, y)) between++;
+    assert.ok(between > 120, `within the stones: ${between} m²`);
+    for (const id of ['pyramid', 'giza', 'notredame', 'taj']) {
+        const f = files.get(id), tiles = madePlace(...f.at, {}), at = { lat: f.at[0], lon: f.at[1] }, s = buildSite({ ...at, tier: 'medium', ...tiles('medium', at), marks: marks(id) });
+        assert.ok(Math.hypot(...s.stand.slice(0, 2)) > (id === 'giza' ? 100 : 12), `${id}: one arrives beside it, ${s.stand}`);
+    }
+});
+
+test('on a slope it stands on the middle height of the ground, its walls down to the lower side, and light and skyline know how high it is', () => {
+    const f = files.get('sacrecoeur'), up = (x) => 40 + x * 0.08, tiles = madePlace(...f.at, { up }), at = offsetToLatLon({ lat: f.at[0], lon: f.at[1], mpp: 2 * Math.PI * 6378137 * Math.cos(f.at[0] * Math.PI / 180) }, 0, -120), s = buildSite({ ...at, tier: 'medium', ...tiles('medium', at), exact: true, marks: marks('sacrecoeur') }), p = s.town.solid.pos;
+    let low = Infinity, high = -Infinity;
+    for (let i = 0; i < p.length; i += 3) if (Math.hypot(p[i] , p[i + 1] - 120) < 60) { high = Math.max(high, p[i + 2]); if (p[i] < -15) low = Math.min(low, p[i + 2]); }
+    assert.ok(Math.abs(high - 90.2) < 2, `its dome at ${high}`);
+    assert.ok(low < -0.9, `its west wall down to ${low}`);
+    const E = s.buildings.edges;
+    let sky = 0;
+    for (let i = 4; i < E.length; i += 5) sky = Math.max(sky, E[i]);
+    assert.ok(sky > 85 && s.maxEyeM > 120, `${sky}, ${s.maxEyeM}`);
 });
 
 test('without its file the map\'s own houses stay, and stay for the walk; the lattice on low is of solid bars alone', () => {

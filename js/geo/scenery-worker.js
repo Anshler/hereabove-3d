@@ -163,23 +163,28 @@ async function load(plan, { lat, lon, home }, first, loader, signal, onFirst) {
     over = true;
 }
 
-/** So long a place waits for what is known of its famous buildings (ms). */
-const MARKS_MS = 3000;
+/** So long (ms) the first glimpse of a place waits for its famous buildings once its tiles are here, and so long the whole of it. */
+const MARKS_MS = [2000, 9000];
 let marksList;
 /**
- * The famous buildings one sees from a place (geo/landmarks.js), or null. What cannot be had in time is left out, and stays out for the whole walk (`said`, kept in site.home.marks): no
- * palace takes the place of the houses one stands among.
+ * The famous buildings one sees from a place (geo/landmarks.js): their files are asked for at once, twice if need be. What it returns waits so long for them, and says what is here, or
+ * null; `late`: some are not. What has not come for the whole place stays out for the whole walk (`said`, kept in site.home.marks): no palace takes the place of houses one stands among.
  */
-async function marksAt(lat, lon, before = {}) {
-    if (before.none) return null;
-    const file = (f) => fetch(new URL(`../../data/landmarks/${f}.json`, import.meta.url)).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
-    const late = new Promise((r) => setTimeout(() => r(null), MARKS_MS)), inTime = (p) => Promise.race([p, late]).catch(() => null);
-    const got = await inTime(Promise.all([import('./landmarks.js'), marksList ??= file('index')]));
-    if (!got) { marksList = undefined; return { list: [], said: { ...before, none: 1 } }; }
-    const [m, index] = got, ids = m.marksNear(index.rows, lat, lon).filter((id) => before[id] !== 0);
-    if (!ids.length) return null;
-    const list = await Promise.all(ids.map((id) => inTime(keepFor(`mark ${id}`, NEVER, () => file(id)))));
-    return { ...m, list: list.filter(Boolean), said: { ...before, ...Object.fromEntries(ids.map((id, i) => [id, list[i] ? 1 : 0])) } };
+function marksAt(lat, lon, before = {}) {
+    const load = (f) => fetch(new URL(`../../data/landmarks/${f}.json`, import.meta.url)).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }), file = (f) => load(f).catch(() => load(f));
+    const here = new Map();
+    let m = null, ids = null;
+    const all = before.none ? Promise.resolve() : Promise.all([import('./landmarks.js'), marksList ??= file('index')]).then(([mod, index]) => {
+        m = mod;
+        ids = m.marksNear(index.rows, lat, lon).filter((id) => before[id] !== 0);
+        return Promise.all(ids.map((id) => keepFor(`mark ${id}`, NEVER, () => file(id)).then((f) => { here.set(id, f); }, () => {})));
+    }).catch(() => { marksList = undefined; });
+    return async (ms) => {
+        if (before.none) return null;
+        await Promise.race([all, new Promise((r) => setTimeout(r, ms))]);
+        if (!ids) return { list: [], said: { ...before, none: 1 }, late: true };
+        return ids.length ? { ...m, list: ids.filter((id) => here.has(id)).map((id) => here.get(id)), said: { ...before, ...Object.fromEntries(ids.map((id) => [id, here.has(id) ? 1 : 0])) }, late: here.size < ids.length } : null;
+    };
 }
 
 /** Sends a built site off: its arrays go over whole, the skyline's own data stays. */
@@ -225,8 +230,9 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
         return c;
     } }), () => null) : null);
     const onFirst = async () => {
-        const surf = whole ? null : await surfOf(), marks = await known;
-        if (whole || all || mine.signal.aborted) return;
+        const surf = whole ? null : await surfOf(), marks = whole ? null : await known(MARKS_MS[0]);
+        // (Without them it is not shown yet: they would push other houses aside a moment later.)
+        if (whole || all || marks?.late || mine.signal.aborted) return;
         postMessage({ id, building: true });
         const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, first: true, surf, exact, home, marks });
         if (!s || !s.buildings) { postMessage({ id, building: false }); return; }
@@ -250,7 +256,7 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
     if (plan.heights && plan.tall.every((g) => g === undefined)) missing.push('tall');      // (failed, or not here yet; null: there are none)
     // (A breath first: a place asked for meanwhile is heard before the long build.)
     await new Promise((r) => setTimeout(r, 0));
-    const surf = await surfOf(), marks = await known;
+    const surf = await surfOf(), marks = await known(MARKS_MS[1]);
     if (mine.signal.aborted) return;
     postMessage({ id, building: true });                 // from here on no message is heard: a newer request replaces the worker
     const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, stand, was, as, surf, exact, home, marks });

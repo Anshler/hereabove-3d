@@ -748,7 +748,7 @@ function overhangs(map, plan, region, reach, ground, far) {
     const out = [], F = [0, 0, 0, 0];
     for (const b of reach.relief ? map.buildings : []) {
         const st = b.st ?? region;
-        if (b.near > far || b.min !== 0 || b.on || b.area <= 14) continue;
+        if (b.near > far || b.min !== 0 || b.on || b.ghost || b.area <= 14) continue;
         const ring = b.rings[0], n = ring.length, S = storeysOf(b);
         for (let i = 0; i < n; i += 2) {
             const j = (i + 2) % n, x = ring[i], y = ring[i + 1], x2 = ring[j], y2 = ring[j + 1], L = Math.hypot(x2 - x, y2 - y), ux = (x2 - x) / L, uy = (y2 - y) / L;
@@ -1409,7 +1409,7 @@ export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri,
     lampPosts(m, map.lamps, st, ground, reach);
     for (const b of map.buildings.slice().sort((p, q) => p.near - q.near)) {
         const own = b.st ?? st;
-        if (b.dist > reach.roofs && b.near > reach.parapet && !b.look) continue;
+        if (b.ghost || b.dist > reach.roofs && b.near > reach.parapet && !b.look) continue;
         m.at(b.cx, b.cy, Math.sqrt(b.area) * 0.7);
         if (b.look) { if (b.base) marks.crownOf(m, b, tri); if (reach.relief) marks.hallOf(m, b); } else if (b.base) roofOf(m, f, b, own, plan, tri, reach.clutter > 0, land);
         if (b.par) parapet(m, b, b.near < reach.relief, land);
@@ -1418,7 +1418,7 @@ export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri,
         if (b.near < reach.relief && b.min === 0 && !b.on && b.area > 14) relief(m, f, b, own, plan, reach, ground, green.pots, land, props);
     }
     for (const t of map.bodies ?? []) marks.bodyOf(m, t, bare);
-    for (const t of map.masts ?? []) marks.mastOf(m, f, t, ground, reach.street > 0);      // (low has no program for what is thin)
+    for (const t of map.masts ?? []) marks.mastOf(m, f, t, reach.street > 0);      // (low has no program for what is thin)
     // (Double numbers: a tree keeps off by the very cell they are in.)
     return m.n || f.n || props.length ? { solid: m.done(), fine: f.done(), props: new Float64Array(props.flat()), hung: overhangs(map, plan, st, reach, ground, 108), ...green } : null;
 }

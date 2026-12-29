@@ -675,8 +675,8 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
             }
         }
     };
-    for (const { near: gap, min: low, h, seed, look, rings: [r] } of map.buildings) {
-        if (gap > reach || low > 0) continue;
+    for (const { near: gap, min: low, h, seed, look, ghost, rings: [r] } of map.buildings) {
+        if (gap > reach || low > 0 || ghost) continue;
         for (let i = 0; i < r.length; i += 2) edge(r[i], r[i + 1], r[(i + 2) % r.length], r[(i + 3) % r.length], 0.12, 0.75, G.spray && h < 14 && !look && hash(seed * 1e6, 60) < climbs ? h : 0.7);
     }
     for (const { line, half } of map.roads) if (line && half > 2) for (const s of [-1, 1]) edge(line[0], line[1], line[2], line[3], s * (half + 0.08), 0.5, 0);

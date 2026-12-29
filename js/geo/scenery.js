@@ -967,6 +967,7 @@ function buildingMesh(buildings, plan, st, reach) {
     markStreet(list);
     let nv = 0, ni = 0, ne = 0;
     for (const b of list) {
+        if (b.ghost) { ne += b.rings[0].length / 2; b.group = 0; continue; }
         b.tris = b.roof === 'flat' ? triangulate(b.rings) : [];
         ni += b.tris.length;
         // (What hangs over a street has an underside.)
@@ -990,6 +991,8 @@ function buildingMesh(buildings, plan, st, reach) {
     for (let slot = 0; slot < byGroup.length; slot++) {
         const start = k, g = slot > SECTORS ? slot - SECTORS - 1 : slot;
         for (const b of byGroup[slot]) {
+            // (What stands for a ready-made shape has a skyline, and no walls of its own.)
+            if (b.ghost) { const [r] = b.rings; for (let i = 0; i < r.length; i += 2, q += 5) edges.set([r[i], r[i + 1], r[(i + 2) % r.length], r[(i + 3) % r.length], b.top], q); continue; }
             // How far the group's buildings lean out of their sector (degrees), for the culling.
             for (let i = 0; g < SECTORS && i < b.rings[0].length; i += 2) {
                 const mid = (g + 0.5) * 360 / SECTORS, a = Math.atan2(b.rings[0][i], b.rings[0][i + 1]) / DEG;
@@ -1454,7 +1457,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     // Stand in the open: find the spot in a first pass, then read everything again around it. (Who takes a step has chosen it himself.)
     const st = regionOf(home?.lat ?? lat, home?.lon ?? lon), limit = first ? detail.radius + ASIDE : Infinity;
     // (An address says it for him who opens it, though: what is there now is looked at first.)
-    if (!stand) { const map = exact && home?.judged ? null : readMap(asked, vec, 330, feet, Infinity, null, false, marks); stand = !map ? [0, 0] : exact ? outside(map) : openSpot(map, lat, st); }
+    if (!stand) { const map = exact && home?.judged ? null : readMap(asked, vec, 330, feet, Infinity, null, false, marks); stand = !map ? [0, 0] : exact ? outside(map) : openSpot(map, lat, st); if (map && marks?.besideOf) stand = marks.besideOf(map, stand); }
     const [se, sn] = stand;
     const [atLat, atLon] = se || sn ? placeAt(asked, se, sn) : [lat, lon];
     home ??= { lat: atLat, lon: atLon, az: stand[2] ?? null, side: stand[3] ?? null };
@@ -1476,6 +1479,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     const size = home.size ?? as?.size ?? placeAbout(map, hx, hy, NAMES * frame.mpp / 2 ** Z_VEC), scale = guessHeights(map.buildings, w, { size, people: peopleOf(home.lat, home.lon, st.name), scale: home.scale ?? as?.scale, x: hx, y: hy });
     map.buildings = [...untangle(theirs, nests, inset), ...(marks ? map.buildings.filter((b) => b.look) : [])];
     giveQuarters(map, st, home.lat, home.lon, fillRings, boxOf, w, detail.radius + 250, size);
+    const levels = new Map();
     let tallest = 0;
     map.buildings = map.buildings.filter((b) => {
         const r = b.rings[0], m = r.length / 2;
@@ -1488,8 +1492,8 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
         if (!(near < detail.radius) && !b.look) return false;
         for (let i = 0; i < r.length; i += 2) low = Math.min(low, elev(r[i], r[i + 1]) - z0);
         b.cx = x; b.cy = y; b.near = near; b.dist = near; b.low = low;
-        b.top = Math.max(elev(b.ax, b.ay), bare(b.ax, b.ay)) - z0 + b.h;      // (the shore's shape is for the ground, no roof comes down with it)
-        if (near < 500) tallest = Math.max(tallest, b.top);
+        b.top = (b.foot ? (levels.get(b.foot) ?? levels.set(b.foot, marks.levelOf(b, bare)).get(b.foot)) : Math.max(elev(b.ax, b.ay), bare(b.ax, b.ay))) - z0 + b.h;      // (the shore's shape is for the ground, no roof comes down with it)
+        if (near < (b.foot ? 900 : 500)) tallest = Math.max(tallest, b.top);
         return true;
     });
     const plan = groundPlan(map, fillRings, w);
@@ -1513,7 +1517,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     // Carriageways between their kerbs and calm water lie lower than the ground (geo/sunk.js).
     const sunk = tier === 'low' ? null : sunkOf({ map, near, plan, st, soil, coast, fill: fillRings, blur: boxBlur, soak: { n: SOAK_N, m: SOAK_M }, w });
     if (sunk) sunk.build = (sheet, ground, more) => buildEdges(sheet, sunk, ground, { map, soil, fill: fillRings, w, ...more });
-    for (const t of map.masts ?? []) if (Math.hypot(t.x, t.y) < 700) tallest = Math.max(tallest, elev(t.x, t.y) - z0 + t.rows.at(-1)[0] / 10);
+    for (const t of [...map.masts ?? [], ...map.bodies ?? []]) t.level = (levels.get(t.foot) ?? marks.levelOf(t, bare)) - z0;
     const buildings = map.buildings.length ? buildingMesh(map.buildings, plan, st, reach) : null;
     const town = buildTown({ map, plan, st, reach, size, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk, used: land, marks });
     // (What is judged by the country round about is judged once for a whole walk.)

@@ -244,6 +244,7 @@ export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE, within
     i0 = Math.floor(i0) - 2; j0 = Math.floor(j0) - 2;
     const n = Math.floor(i1) - i0 + 3, K = 6, cells = new Float64Array(of.length ? K * n * (Math.floor(j1) - j0 + 3) : 0);
     for (const b of of) {
+        if (b.ghost) continue;                               // (a box of a famous building is no house: geo/landmarks.js)
         const o = K * ((Math.floor(w.Y(b.ay) / CELL) - j0) * n + Math.floor(w.X(b.ax) / CELL) - i0), A = b.min > 0 ? 0 : b.area, { h } = b;
         if (A > 20) cells[o]++;
         cells[o + 1] += A; cells[o + 2] += A * h;
@@ -256,7 +257,7 @@ export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE, within
     // A window about the house itself, as wide as three cells: how much of each it covers.
     const part = (v, to) => { const i = Math.floor(v - 1.5), f = v - 1.5 - i; to[0] = 1 - f; to[3] = f; return i; }, P = [0, 1, 1, 0], Q = [0, 1, 1, 0], s = new Float64Array(K);
     for (const b of of) {
-        if (Math.abs(b.ax) > within || Math.abs(b.ay) > within) { out.push(b); continue; }
+        if (b.ghost || Math.abs(b.ax) > within || Math.abs(b.ay) > within) { out.push(b); continue; }
         const X = w.X(b.ax), Y = w.Y(b.ay), I = part(X / CELL, P) - i0, J = part(Y / CELL, Q) - j0, i = Math.floor(b.ax / cell + U), j = Math.floor(b.ay / cell + V);
         s.fill(0);
         for (let e = 0; e < 4; e++) for (let a = 0, o = K * ((J + e) * n + I); a < 4; a++, o += K) for (let q = 0, k = P[a] * Q[e]; q < K; q++) s[q] += cells[o + q] * k;
