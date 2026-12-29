@@ -97,7 +97,7 @@ import {
 
 const DEG = Math.PI / 180;
 const ORBIT_FOV = 45;
-const SKY_FOV = 70;
+const SKY_FOV = 56;
 /**
  * Sky-view field-of-view floor: the telescope zoom (Mars at 14″ is ~175 px across on 900 px). A pixel
  * is 0.08″ there, near what float32 directions hold (~0.01″).
@@ -1247,7 +1247,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
             .multiplyScalar(Math.cos(alt1 * DEG)).addScaledVector(upW, Math.sin(alt1 * DEG));
         const arc = Math.acos(clamp(_v1.dot(_v2), -1, 1));
         const fov1 = Number.isFinite(fovDeg) ? clamp(fovDeg, SKY_FOV_MIN, SKY_FOV_MAX) : sky.fov;
-        // A deep zoom (70° → 5° is ~3.8 octaves) gets 250 ms per octave on top of the turn.
+        // A deep zoom (56° → 5° is ~3.5 octaves) gets 250 ms per octave on top of the turn.
         const zoomMs = 250 * Math.abs(Math.log2(fov1 / Math.max(sky.fov, 1e-6)));
         const dur = !animate || reduced ? 0 : Number.isFinite(durationMs) ? Math.max(0, durationMs) : 600 + 900 * arc / Math.PI + zoomMs;
         sky.vAz = sky.vAlt = 0;
@@ -1681,7 +1681,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
             sky.vAz = sky.vAlt = 0;
             moved = true;
         }
-        // The field of view eases in log space, so a 70° → 0.3° telescope zoom reads as one move.
+        // The field of view eases in log space, so a 56° → 0.3° telescope zoom reads as one move.
         const dF = Math.log(sky.fovT / sky.fov);
         if (!pinch && Math.abs(dF) > 1e-6) {
             sky.fov *= Math.exp(dF * (reduced ? 1 : 1 - Math.exp(-dt / TRACK_ZOOM_MS)));
@@ -2713,7 +2713,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
          * Switches between globe and sky view. A call made during a running
          * transition waits for it (a transition is never abandoned halfway).
          * `look.fovDeg` (clamped to 0.2–100°) also sets the field: in sky view the turn and the zoom
-         * are one look tween; from the globe the zoom follows the descent, which lands at 70°.
+         * are one look tween; from the globe the zoom follows the descent, which lands at 56°.
          * @param {'orbit'|'sky'} next
          * @param {{animate?:boolean, look?:{azDeg:number, altDeg:number, fovDeg?:number}}} [opts]
          * @returns {Promise<boolean>}
@@ -2807,7 +2807,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
 
         /**
          * Resets the camera: orbit → straight above the observer at 3.4, north up;
-         * sky → equator-facing horizon at 15°, 70° field of view.
+         * sky → equator-facing horizon at 15°, 56° field of view.
          * @param {{animate?:boolean}} [opts]
          * @returns {Promise<boolean>}
          */

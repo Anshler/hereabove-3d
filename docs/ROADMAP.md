@@ -356,3 +356,109 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   walls while one arrived; one landed with one's face against a shop window; the grass changed after one had come to rest (the places now change over
   on the way); a place asked for again after a failure pulled the street away from under the next step. Open: narrow lanes, where every spot is near a
   wall; piers the map draws as houses; a real phone; the sound of a step by ear.
+- 2026-12-28, evening: more variety. Owner: "since these are facade, not depending on api but on processing, can we add more variety and diversity?
+  more complex biome/city/inhabitation generation, raised pedestrian street, raised land against water surface, different material". Three teams, one
+  each for the ground, the houses and the land. Pavements stand a kerb above the street and quays, walls and banks above still water (`geo/sunk.js`:
+  what is lower is drawn lower, nothing that stands on the ground moved). Every house belongs to a quarter (ten kinds) as one of some fifty peoples
+  builds it: eleven new walls, long blocks taken apart into houses, wear, washing, dishes, awnings (`quarters.js`, `life.js`). Fields have plots, crops
+  and a calendar; shores have reeds, boats and jetties; cemeteries, pitches and pastures have what belongs there (`land.js`, `sown.js`, `things.js`).
+  Cost: about 1 ms a frame on the integrated GPU at medium, building a place up to a quarter slower among fields, 192 KB more for the sky view.
+  Open: harbours and markets as quarters of their own; scaffolds; heath, maquis, mangroves; boats lie still; sea coasts keep their old shape; kerbs
+  reach 60 m, lowered water 200 m; not on the low tier.
+- 2026-12-28, night: faster again. Owner: "try to gain some performance back, do we have something like LOD? what's the usual optimization for field and grass".
+  Measured draw by draw with the card's own clock (`EXT_disjoint_timer_query_webgl2`; a freshly linked program must run some two seconds before it is timed): neither
+  grass nor the new walls were what had become dear, but the ground, 147,000 triangles in view on the flattest plain. It has a coarser mesh for the street now
+  (`geo/ground-lod.js`), and up to medium a tuft's four corners look up its shadow, not every pixel (high and max keep the sharp flecks of light under trees). Integrated GPU, medium,
+  ms of GPU time a frame, before variety / with it / now: a field at Niigata 11.9 / 12.4 / 9.7, a dale's meadow 13.6 / 13.1 / 10.7. A place still takes about half a second longer to
+  build than before variety. Looked at and left: skins left out of the lean programs (nothing gained), simpler light on grass (0.2 ms, and one sees it).
+- 2026-12-28, late: a calmer corner. Owner: "this whole region looks very cluster … all the time in day selection is just a more direct way of simply sliding the
+  timeline below", and of the box over the picture that repeated the weather: "why is this a thing?". The hours stand on the time bar now, each over the time it comes
+  at that place (`ui/day-lights.js`); the height is an upright pad, narrow enough to keep its place beside the toolbar in any window; the weather is a button with its
+  picture, as large and round as the play button, in the time bar beside the date (hour and weather make the look of the scene), and the only one to say when it is imagined;
+  the map's credit is small print in the corner. Chase the sunset stays in Explore.
+- 2026-12-28, night, last: the sound of an empty world. Owner: "I want a sense of eeriness. which was the original intention, liminal space … no bird or anything living, just
+  wind, leaf. you know that minecraft cave sound? … background music that sound nostalgic, sometimes weird, sometime yearning … the world is empty and you can only ponder what if it
+  wasn't the case." No lore. Birds, insects and cars are gone from the sound, the flock and the fireflies from the picture. A calm is nearly silent; gusts, leaves, a lamp's hum;
+  eleven things heard from far off, minutes apart, the wind holding its breath before them (`audio/afar.js`); music in short pieces of five moods with long silences
+  (`audio/music.js`). The owner heard a constant shaking in the first version: the leaves had been made to flutter at an even 5 and 8 times a second, and the wind was five
+  seconds of noise over and over. Leaves are heard only when a gust goes through them now, and no layer of noise repeats. The note that explained the sound on first hearing, which lay over whatever one had just opened, is gone. Measured offline (loudness, peaks, spectrograms);
+  how it feels is for ears to say.
+- 2026-12-28: three people used the app for a quarter of an hour each (a homesick student, a photographer with a telescope, a teacher with a phone). What they reached for and did not
+  find, not yet decided on:
+  - *Many wished it:* landmarks that look like themselves (the Eiffel Tower is dressed as an office block) · a link that opens like a letter, with a few words of one's own and the picture
+    alone · keeping one's own moments, not only places · which hours and days it rained (on the time bar; a month to choose from) · the verdict "Excellent tonight" knowing the
+    forecast, and the next clear night · "step out to where you can see it" when houses hide the Sun or the Moon · hold the hour and slide through the year · the same moment in
+    a second place · when does the Moon stand behind this tower · any moment into the calendar · a street without its name, to guess where one is.
+  - *In the way, and put right the same night:* sharing lost the imagined weather and offered two links (owner: "we should only have one share button that contain all the info"): one link has
+    everything now, and its words name the place and the hour · Enter in the search took an offline guess before the right town online (Freiburg → Orenburg): it waits for the answer, and a
+    resting mouse chooses nothing · under the midnight sun the time bar showed Night and Dawn · golden and blue hour say from when to when · + sped up a paused clock and nothing moved · the
+    caption of another day lacked its date · the interface stayed after a click and a key · the telescope under cloud did not say why it is empty · beyond the forecast the weather button said
+    only "Weather", with a Sun at midnight · after a chase the chip gave the Sun's height of the hour one had left · the year tour spoke of the equinox while the date ran to June, and looked at
+    a house wall from noon to noon · the postcard spoke of Jupiter whatever it showed, and in portrait its credit was cut off.
+  - *Left:* names of stars over a lit street at night (layers can hide them) · larger type for a projector · the browser's own date box · the clock of a bare coordinate is a guess by longitude.
+- 2026-12-29: buildings that hung in the sky. Owner, in Shinjuku: "i'm seeing floating buildings". The map had the top of the NS Building as a part of its own and the tower itself only as an
+  outline marked not to be drawn; sixteen city centres had some 1,600 such parts. What is raised is asked now what holds it (`geo/parts.js`): outlines come back, towers reach the ground, and
+  what really hangs (Marina Bay Sands, the Umeda Sky Building, the CCTV Headquarters, Address Sky View, the Berlin television tower) stays and is closed from below. A review on real tiles found where the first rule did harm (Euromast,
+  the Space Needle's ring, the London Eye, the arch in Pyongyang), all repaired: shafts that go on through their pods, pillars, wheels, parts that only hold each other, one answer
+  from wherever one looks. Costs up to 0.1 s of the building of a place, in the worker, where there are many parts. Open: a part without anything near it and no outline is a guess
+  (its walls go down); landmarks are still dressed as offices.
+- 2026-12-29: a wind one can see. Owner: "can we make the tree swing harder? the music make the wind sound very strong, and the scene, almost static, doesn't convey that". Below 1.5 m/s nothing had moved at
+  all, and half of all hours have less than 2.3. Trees sway from 0.4 m/s on, several times as far, branch against branch; the gusts one hears are the gusts one sees (`core/gusts.js`), they
+  come from upwind and run through trees and grass, and before something far off is heard the trees stand still too. The nearest shadows move with the leaves. Open: wires, washing and awnings hang still.
+- 2026-12-29: music that does not stumble. Owner: "the music stutter a lot … whenever i move, it start stuttering". It never did in tests here, not with every core busy; but a piece took 43 % of a core, live, five
+  strings a note and an echo of five seconds, in a thread that has to deliver every few milliseconds, and moving takes the fast cores. Pieces and far-off sounds are recorded in the silence before them now
+  (3 to 5 s of work each) and played back; filters wander in steps, silent voices rest, the buffer is 0.28 s. 4 % of a core is left. "Much less", but still "it basically … make the BRRRRR sound for a
+  split second a few times when i move too fast": the picture. The test browser had been held to 60 pictures a second, the owner's screen shows 165; let run free, the card was full and the machine
+  froze for up to 0.7 s, again and again. The loop keeps a pace now and never lets pictures queue: 19 ms at most in the same turn.
+- 2026-12-29, evening: three more people for a quarter of an hour each (one awake at night, a mother in Cần Thơ with a phone, a travel writer), on the owner's word "do another user simulation again".
+  - *What broke their trust, put right:* a reload gave another street than the search had (coordinates kept finer than the link's) · Lào Cai went by China's clocks, being nearer to a Chinese town (a place goes by the
+    nearest city of its own country now, up to 1000 km) · a place opened from a link was not among the recent ones · an evening set running stood still after a reload · a bright sky under cirrus was called overcast ("thin high
+    cloud" now: the picture had been right) · gold promised under a closed sky · red creeper at Christmas and on desert walls (it sheds its leaves, and climbs only where it rains in summer) · traffic lights in Geiranger.
+    A review on real places found where the first repairs did harm: Réunion and Guam on their mother country's clocks, wards of Surabaya called villages without a light, lights that came and went as one
+    walked, a shared day at 1 h/s running off. The size of a place is judged once for a walk now, and by its streets too: villages have 3 to 12 km of them within 500 m, such wards 13 to 18.
+  - *Found on the way:* the map tiles say what a place is (city, town, village, hamlet), which nothing read. It decides on the signals now, and on heights and shops (next entry).
+  - *Wished, not yet decided on:* rivers in their own colour; landmarks in plain masonry · keeping one's own moments, a few words of one's own in the link, the ambient mode staying in the street ·
+    "where is it raining now?" · the map of the neighbourhood from a street · the lunar date in Vietnamese · holding a key to walk on · larger letters · the street's name · "take me to the water, to a square".
+  - *Left:* hiding the interface leaves the labels, resting does not · imagined weather travels along to the next place · the postcard's compass letter and "Weather: imagined" stay English · clouds smeared at night ·
+    the first click after arriving did nothing once · on a phone the panel stays open on arrival · the search does not know where one is · the sea lost in haze from 40 m.
+- 2026-12-29, night: villages that stay villages. Owner: "so, how do we detect what type of building we should draw, city, village, etc? do we have accurate reference/api or just assuming?", and, of the villages five
+  storeys high, "fix the village first". No free service knows the height or the kind of every house. What was guessed from tightness alone is learned now (`geo/heights.js`): from the heights people have mapped
+  in some 1,700 tiles all over the world and Google's satellite heights of Africa, Asia and Latin America, 139,000 houses in 475 places. The usual house has two storeys in villages and towns alike, three where they
+  stand tight; in cities two to four; half as many in West Africa, half as many again in Korea. What helps most is a place's own measured houses: they set the scale for the rest. On places not learned from, off by 1.0
+  storeys (1.2 before), by 0.6 where one house in twenty is measured; two storeys or more too high in 1 place of 100 (5 before). Shops counted, too: one house in twenty in villages, one in twelve in towns, more
+  than one in four in tight city streets; made up accordingly. In villages and towns what is tall or large is a house, not flats or offices. Seen: Oia, Merzouga, Ronda, Eguisheim, Rothenburg, Zermatt, Hallstatt,
+  Djenné, Galena; Paris, Siena, Seville, Yanaka, Hoi An, Galata. A review on real tiles found where the first version did harm, all repaired: houses that grew when the far tiles came, between tiers and after a
+  reload (the size of a place and its scale go from the first glimpse to the whole, and into the address); Istanbul's districts and Soviet towns of slabs taken for less than they are; American main streets, barns,
+  town halls and suburbs turned into cottages or old towns; Korea built like northern China. Open: no desert was measured by anybody, so Merzouga's level is that of the towns nearest to it; the ground plan of a hotel round its court counts as one large house.
+- 2026-12-30: surfaces that cut through each other. Owner, in the Forbidden City: "some surface overlap i notice". A hall there has walls of 5 m and a roof of its own on them; 5 m is also what the tiles say of what nobody has
+  measured, so the walls were guessed at three storeys and swallowed their roof, a dark band through the façade. A count of walls lying in one plane showed it was no single case: 95,000 m² within 420 m in New York, 7,400 in
+  the Forbidden City, from houses the map draws twice, and towers inside their halls (`geo/parts.js` `untangle`): 1,600 and 39 now. Colours written by name (indianred, firebrick) are read, terraces of a metre are a metre high,
+  and what is drawn in parts has no made-up shops. Open: the roofs of such halls are flat boxes, for the tiles leave out their shape.
+- 2026-12-30: famous buildings as they are. Owner: "do we have a way to insert actual famous structures? it's all prodecurally generated now". The vector tiles leave out what OpenStreetMap knows of roofs, and the Forbidden
+  City came out as blocks with shops. Twenty-two landmarks have files of their own now (`data/landmarks/`, `scripts/build-landmarks.mjs`, `geo/landmarks.js`), fetched near their places: the Forbidden City (2,213 parts, with
+  curved roofs, terraces and, up close, pillars and lattice doors, which are ours), Westminster and the Empire State Building from OpenStreetMap; the Eiffel Tower as lattice; the others, from Notre-Dame to the Taj Mahal, after
+  models free of rights, shapes only. They have the town's materials and light. Seen from square and street; not checked against photographs one by one. Left out: Sensō-ji, Huế, Angkor and the Statue of Liberty (no free shapes
+  good enough), Himeji (free, to come), the Mont-Saint-Michel and the Golden Gate Bridge (they need the ground and the water under them).
+- 2026-12-30: the air before a tower. Owner, of a picture taken two seconds after arriving: "this is bad, the building is more scattered than the sky". What stands high was faded toward the pale horizon, and on arrival came out of
+  white mist, both brighter than the blue behind it. It fades toward the sky it stands against now, and comes out of it.
+- 2026-12-30: soft light and walls with depth. Owner: "can we increase the graphic fidelity further? a more complex world and structure", "the indirect lighting should apply to all weather", "try to get it to AAA level for max
+  setting, everything lower get lesser/off version of it", and of the cost: 15 ms a frame on Max as a guard, no fence. What stands near takes the soft light away and on Max gives its own back, in every weather, by night and in fog
+  (`render/ambient.js`, High and Max). Windows lie back in their walls and have a room behind them, large panes mirror the houses opposite, and sills, cornices, courses, shop fronts and corner stones are built, to 24 m on High and
+  85 m on Max (`geo/trim.js`, `WALLS`). Measured on Max at 2560 × 1600: 6.5 ms a frame in the Forbidden City, 8.7 in New York, 9.8 in Paris, 10.3 in Tokyo on a rainy night; Medium and Low draw what they drew. Three reviewers
+  found sixteen faults in the landmarks, the light and the walls, all repaired, among them two older than this work: a flash of lightning before the place was there took the effects of the picture for the rest of the visit, and
+  after a lost graphics context a grey day stayed blue. Signs, which carried blank pale
+  squares, have names nobody can read, in letters, characters, or lines with strokes, as the region writes (`SCRIPT_CHUNK`, every tier); the test for them showed that northern India, Bangladesh and Nepal
+  had been furnished like China, and Hong Kong like Southeast Asia (`WHERE` in `geo/town.js`), which is put right. Open: no lamps hang in the rooms by night; reflections in large panes are softly bent; Big Ben always says eight minutes past ten.
+- 2026-12-31: closer to the drawn films, and to a game. Owner: "some of them still looks very generic, they have neither the AAA feel or the Makoto Shinkai feel", then, of the pictures: "it mainly just look bad and flat in mid day", "there's lots of
+  color, the blue shadow has a tint of pink at the edge for example", the bloom "a bit too much", the pink "down a bit", cars "a bit less common to save resource. This's an empty world after all". Pictures were measured against frames of the
+  films (how far light and dark lie apart, edges, empty areas, blue in the shade). On High and Max now: photographed surfaces and rooms (24 scans, 24 rooms, all CC0), an eye that opens in the shade, a longer lens (56° for 70°), noon with the evening's
+  structure and colours of its own in the shade, a glow like film's; parked vehicles made in code, fewer than half of what real streets have, and small things at the walls' feet; trees, hedges and grass leaf by leaf, with flecks
+  of sunlight below. Then a look at what it all costs ("can we do a performance overview"): 16.8 ms a frame in the leafiest place, 13.4 after it, with the same picture; and on the way leaves that were streaks whenever one stood still, a second square of shadows
+  that never swayed on Max, railings that threw no shadow (seen by the owner) and a rose edge that spilled over all the ground under a cloud (the same). Open: main streets are still bare at the foot of their walls; covers of cars have
+  no folds; in deep woods the old painted trees begin behind the real ones; the pictures of the surfaces take some 400 MB of the card's memory on Max, 100 on High.
+- 2026-12-31, night: that work reviewed by three (light and surfaces; vehicles and streets on the real tiles of 36 places; trees through the year). Twenty-three faults, all repaired. What a visitor would have seen: a clear noon burnt pale paving white
+  (the Sun a little weaker, the eye may close further, sunny paving glows no more); Medium and Low had lost their own light, for no eye makes up there for a deeper shade (`EVEN`, and behind `RIM_TAPS` in the shaders: they have it back, compared picture by
+  picture); photographs that did not fit (flaking plaster like camouflage, rust in violet); the town's noise in hard squares on snow, dust and dirty panes; pink shade under trees and on snow; every trunk and branch wound inside out, which was
+  older than all this; twigs that hung in the air; bamboo without leaves; near trees black before green ones on grey days; handlebars and mirrors that touched nothing; scooters through garden walls, gone after a step; cars for the wrong side of the
+  road in Thailand, Indonesia, Kenya and more (the side goes by country now, `LEFT` in `geo/town.js`); a third of a street's triangles inside the houses next door. And what nobody would have understood: one of 72 pictures missing, or a lost
+  graphics context, took all photographed surfaces away for the rest of the visit. Open: the rooms behind the panes were photographed by day, and here and there one sees daylight through a window of theirs at night; a crown changes its shape when it turns from painted to real; petals under a cherry are few; a car now and then narrows a lane of 2.8 m.

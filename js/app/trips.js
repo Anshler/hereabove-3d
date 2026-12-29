@@ -7,7 +7,7 @@
  *
  * @module app/trips
  */
-import { LIGHTS, nextLight, lightNow, chaseLight as pickLight } from '../astro/light.js';
+import { LIGHTS, lightComes, nextLight, lightNow, chaseLight as pickLight } from '../astro/light.js';
 import { TASTES, isTaste } from '../core/weather-taste.js';
 import { PLACES } from '../core/places.js';
 import { placeToObserver } from '../geo/cities.js';
@@ -34,13 +34,17 @@ export function createTrips({ store, clock, cities, rig, reducedMotion, setObser
 
     /**
      * The next golden hour, dawn, … here (astro/light.js LIGHTS): the clock sweeps there at a speed one can watch, and
-     * goes on in real time. @param {string} [id] omitted: the light after the present one
+     * goes on in real time. @param {string} [id] omitted: the light after the present one @param {number} [atMs] that one, ahead or gone by, instead of the next
      * @returns {string|null} the light it goes to
      */
-    function goToLight(id) {
+    function goToLight(id, atMs) {
         const o = store.get().observer, at = Number.isFinite(lightTo) ? lightTo : clock.tMs;
-        const want = id ?? LIGHTS[(LIGHTS.findIndex((l) => l.id === lightNow(at, o)) + 1) % LIGHTS.length].id;
-        const to = nextLight(want, o, id ? clock.tMs : at);
+        let want = id, to = Number.isFinite(atMs) ? atMs : id ? nextLight(id, o, clock.tMs) : NaN;
+        // The one after this, of those that come here and are not as good as here already; where none is left today, tomorrow's (noon always comes).
+        for (let k = LIGHTS.findIndex((l) => l.id === lightNow(at, o)) + 1, end = k + LIGHTS.length; !want; k++) {
+            const l = LIGHTS[k % LIGHTS.length].id, next = nextLight(l, o, k < end ? at : at + 12 * 3600e3);
+            if (next - at > 10 * 60e3 && lightComes(l, o, next)) { want = l; to = next; }
+        }
         if (!Number.isFinite(to)) return null;
         clock.setRate(1);
         clock.play();
@@ -138,8 +142,8 @@ export function createTrips({ store, clock, cities, rig, reducedMotion, setObser
     /** Weather to taste in the sky view (core/weather-taste.js): 'real' or one of its ids. @param {string} id */
     function setWeatherTaste(id) {
         const s = store.get();
-        if (!isTaste(id) || (s.view.wx ?? 'real') === id) return;
-        store.set({ view: { wx: id }, ...(id !== 'real' && !s.layers.weather ? { layers: { weather: true } } : null) }, 'actions');
+        if (!isTaste(id) || (s.layers.weather && (s.view.wx ?? 'real') === id)) return;
+        store.set({ view: { wx: id }, ...(!s.layers.weather ? { layers: { weather: true } } : null) }, 'actions');
         const name = t(TASTES.find(([k]) => k === id)[1]);
         say(id === 'real' ? name : t('Imagined weather: {weather}', { weather: name }));
     }

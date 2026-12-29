@@ -140,9 +140,9 @@ export function mountDisplay(root, ctx) {
     const comfort = fold('comfort', t('Comfort'), fade.el, lively.el, red.el, motion);
 
     // ---------------------------------------------------------------- sound
-    const sound = switchRow({ label: t('The sound of the place'), keys: ['Shift', 'S'], desc: t('Wind, rain, birds and crickets in the Sky view, made from the hour and the weather. Nothing is recorded or downloaded'),
+    const sound = switchRow({ label: t('The sound of the place'), keys: ['Shift', 'S'], desc: t('Wind, leaves and rain in an empty world, as the hour and the weather have it, and now and then something far off. All made in code'),
         checked: !!st0.display?.sound, onChange: (v) => ui.act('setSound', v) });
-    const music = prefer('music', t('Music'), t('A few slow piano notes that follow the light'));
+    const music = prefer('music', t('Music'), t('A slow piece now and then, and long silences'));
     const volume = h('input', { type: 'range', class: 'range', min: '0', max: '100', step: '5' });
     offs.push(on(volume, 'input', () => ui.act('prefer', 'volume', volume.value)));
     const soundBox = fold('sound', t('Sound'), sound.el, music.el, h('label', { class: 'field' }, h('span', { class: 'field__label' }, t('Volume')), volume));

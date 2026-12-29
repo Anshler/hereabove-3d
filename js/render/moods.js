@@ -120,7 +120,9 @@ const GOLD = [[
     [0, 1.50, 0.480, 0.260, 0.62, 0.66, 0.98, 1.45, 0.58, 0.34, 1.05, 1.18, 1.05, 1.3, 1.05],
     [4, 1.70, 0.700, 0.360, 0.58, 0.70, 1.02, 1.40, 0.74, 0.44, 1.04, 1.20, 1.04, 1.2, 1.05],
     [9, 1.10, 0.560, 0.360, 0.66, 0.79, 1.05, 1.24, 0.86, 0.58, 1.02, 1.14, 1.03, 1.15, 1.05],
-    [16, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [16, 0.95, 0.640, 0.420, 0.68, 0.80, 1.05, 1.18, 0.94, 0.76, 1.02, 1.15, 1.03, 1.15, 1.05],
+    [30, 0.80, 0.690, 0.520, 0.72, 0.82, 1.06, 1.12, 0.99, 0.88, 1.03, 1.16, 1.04, 1.15, 1.05],
+    [60, 0.74, 0.680, 0.560, 0.74, 0.84, 1.06, 1.10, 1, 0.91, 1.04, 1.16, 1.04, 1.15, 1.05],
 ], [
     [-9, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
     [-6, 0.035, 0.016, 0.030, 0.94, 0.98, 1.06, 1, 1, 1, 1, 1.02, 1, 1, 1.15],
@@ -128,8 +130,12 @@ const GOLD = [[
     [0, 1.25, 0.560, 0.400, 0.64, 0.74, 1.04, 1.25, 0.74, 0.58, 1.05, 1.16, 1, 1.2, 1.15],
     [4, 1.45, 0.840, 0.480, 0.62, 0.77, 1.06, 1.20, 0.88, 0.68, 1.03, 1.18, 1, 1.1, 1.1],
     [9, 0.90, 0.620, 0.380, 0.70, 0.84, 1.08, 1.10, 0.97, 0.84, 1.01, 1.13, 1, 1.1, 1.1],
-    [16, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    [16, 0.85, 0.660, 0.450, 0.70, 0.83, 1.07, 1.10, 0.98, 0.86, 1.02, 1.15, 1.02, 1.1, 1.05],
+    [30, 0.80, 0.690, 0.520, 0.72, 0.82, 1.06, 1.12, 0.99, 0.88, 1.03, 1.16, 1.04, 1.15, 1.05],
+    [60, 0.74, 0.680, 0.560, 0.74, 0.84, 1.06, 1.10, 1, 0.91, 1.04, 1.16, 1.04, 1.15, 1.05],
 ]];
+/** … where the day has no share in it (Medium and Low): over at sixteen degrees. */
+const LOW_ONLY = GOLD.map((rows) => [...rows.slice(0, -3), [16, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]]);
 /** A low Sun's light to write into. */
 export const createGold = () => ({ k: 0, glow: [0, 0, 0], sky: [1, 1, 1], key: [1, 1, 1], expo: 1, bite: 1, sat: 1, beam: 1, mist: 1 });
 const eve = new Float64Array(14), morn = new Float64Array(14);
@@ -144,12 +150,15 @@ function goldRow(rows, alt, out) {
  * @param {{overcast:number, rain:number, winter:number, fog:number}} w the weather's weights (weigh)
  * @param {number} alt of the Sun, degrees @param {number} dawn 0 evening … 1 morning
  * @param {ReturnType<createGold>} out k: how much of it there is, 0…1; all else counts it in already
+ * @param {boolean} [noon] the day has its share too (High and Max): what makes a low Sun beautiful is not its orange but that light comes from one side, the shade is deep and the
+ *   distance dissolves; above 16 degrees that goes on, in cream and azure. Else it ends there, and the day is lit evenly.
  */
-export function goldAt(w, alt, dawn, out) {
-    const fair = (1 - w.overcast) * (1 - w.rain) * (1 - w.fog) * (1 - (w.dust ?? 0)) * (1 - 0.6 * w.winter);
-    out.k = fair * ramp(-9, -5, alt) * ramp(16, 9, alt);
-    goldRow(GOLD[0], alt, eve);
-    goldRow(GOLD[1], alt, morn);
+export function goldAt(w, alt, dawn, out, noon = false) {
+    const day = noon ? 1 : ramp(16, 9, alt), fair = (1 - w.overcast) * (1 - w.rain) * (1 - w.fog) * (1 - (w.dust ?? 0)) * (1 - 0.6 * w.winter) * day;
+    out.k = fair * ramp(-9, -5, alt) * (noon ? 1 - 0.6 * ramp(9, 30, alt) : 1);
+    const [evening, morning] = noon ? GOLD : LOW_ONLY;
+    goldRow(evening, alt, eve);
+    goldRow(morning, alt, morn);
     const at = (j) => eve[j] + (morn[j] - eve[j]) * dawn, one = (j) => 1 + (at(j) - 1) * fair;
     for (let i = 0; i < 3; i++) { out.glow[i] = at(i) * fair; out.sky[i] = one(3 + i); out.key[i] = one(6 + i); }
     out.expo = one(9); out.bite = one(10); out.sat = one(11); out.beam = one(12); out.mist = one(13);

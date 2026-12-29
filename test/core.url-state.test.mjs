@@ -178,6 +178,16 @@ test('defaults keep links short; Live omits t', () => {
     assert.equal(serializeHash({ clock: paused }), '#t=2026-10-11T12:00:00Z&p=0', 'rounded to the second');
 });
 
+test('an evening that runs goes on after a reload; a moment by itself still opens as a picture', () => {
+    const tMs = Date.UTC(2026, 9, 11, 17, 30), running = serializeHash({ clock: { tMs, rate: 1, playing: true, live: false } });
+    assert.equal(running, '#t=2026-10-11T17:30:00Z&p=1');
+    const p = parseHash(running);
+    assert.deepEqual([p.tMs, p.playing, p.live], [tMs, true, false]);
+    assert.notEqual(parseHash('#t=2026-10-11T17:30:00Z').playing, true);
+    assert.equal(serializeHash({ clock: { tMs, rate: 1, playing: true, live: true } }), '', 'now is now');
+    for (const fast of [{ rate: 3600 }, { rate: 1, range: { fromMs: tMs, toMs: tMs + 36e5 } }]) assert.ok(!/p=1/.test(serializeHash({ clock: { tMs, playing: true, live: false, ...fast } })), 'what runs fast or in a loop would be gone before one has looked');
+});
+
 test('live semantics', () => {
     assert.deepEqual(parseHash(''), {});
     assert.deepEqual(parseHash('#'), {});
@@ -762,6 +772,13 @@ test('spot=lat,lon,az,side: the link knows where the walk began, so that whoever
     const [park, there] = round({ lat: 48.86, lon: 2.33, az: null, side: null });
     assert.match(park, /&spot=48\.86,2\.33&/);
     assert.deepEqual(there.observer.home, { lat: 48.86, lon: 2.33, az: null, side: null });
+    // How large the place was judged to be and how high built goes along, with a street and without.
+    for (const home of [{ lat: 48.860612, lon: 2.3376, az: 200.13, side: -1, size: 'city', scale: 1.18 }, { lat: 48.86, lon: 2.33, az: null, side: null, size: '', scale: 1 }]) {
+        const hash = serializeHash({ state: state({ ...at, home: { ...home, z: 7, judged: [0, 0] } }) }), p = parseHash(hash);
+        assert.deepEqual([p.observer.home, p.invalid], [home, undefined], hash);
+    }
+    assert.ok(!('size' in parseHash('#loc=48.860491,2.337399&spot=48.86,2.33,c9.99').observer.home), 'no such scale');
+    assert.deepEqual(parseHash('#loc=48.860491,2.337399&spot=48.86,2.33,x1').invalid, ['spot']);
     // Far away it is no walk (and another latitude would give the whole place another scale), but he stands where he stands.
     assert.match(round({ lat: 0, lon: 2.33, az: 1, side: 1 })[0], /&spot=1&/);
     const far = parseHash('#loc=48.860491,2.337399&spot=12,2.3376');

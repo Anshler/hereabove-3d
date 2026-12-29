@@ -8,7 +8,7 @@
 // Raw bytes on disk are budgeted (1 MB = 10⁶ B); gzip "wire" sizes are informational
 // (GitHub Pages compresses JS/CSS/JSON/SVG/HTML).
 //
-//   low ≤ 4.93 MB · medium ≤ 5.45 MB · high ≤ 8 MB · staged site ≤ 32 MB
+//   low ≤ 4.93 MB · medium ≤ 5.45 MB · high ≤ 8 MB · staged site ≤ 36 MB
 //   (Phase 6 historic-skies, Halley and the spacecraft add ≈ 140 KB of shared JS: the extras
 //   selection model, Julian calendar, guest stars, comets and craft, raised by that plus 5 %.)
 //   SPEC §E.6 set 3.0 / 3.6 / 4.8 MB from an estimate of ≈ 1.35 MB of JavaScript. The shipped,
@@ -112,10 +112,20 @@ const MB = 1e6, KB = 1e3;
 // and leaner programs (render/lean.js) had already taken the line to 988 KB; the rings, the way there and the change-over (render/steps.js, shaders/step.glsl.js, a place as one object in scenery.js)
 // add 71 KB, some 24 of them gzipped: measured 1059 KB, budget + ~2 %. Opening the page takes 10 KB more (where the eye is, the last pass).
 // The rules of a step (app/step.js: when one goes, the pointer, the words, who one is afterwards) add 18 KB, 7 of them gzipped: measured 1077 KB, budget 1100.
+// 2026-12-28, more variety: raised streets and quays (geo/sunk.js), quarters and how fifty peoples build in them (quarters.js, life.js), fields, shores, boats and graves (land.js, sown.js, things.js),
+// with their share of the shaders: + 192 KB, measured 1269 KB, budget + ~2 %.
 export const TIER_BUDGETS = { low: 4930 * KB, medium: 5450 * KB, high: 8 * MB };
 export const SKY_ENTRIES = ['js/render/scenery.js', 'js/render/weather.js', 'js/render/aurora-sky.js', 'js/geo/weather.js', 'js/audio/soundscape.js',
     'js/render/sky-cube.js', 'js/geo/scenery-source.js', 'js/render/steps.js', 'js/app/step.js'];
-export const SKY_BUDGET = 1100 * KB;
+// 2026-12-28, an empty world: its music in pieces and what is heard from afar (audio/music.js, afar.js) + 17 KB, and the coarser ground before them (geo/ground-lod.js) + 9: measured 1299 KB.
+// 2026-12-29: buildings that stand (geo/parts.js) + 14 KB, music that is recorded before it is heard (audio/soundscape.js) + 6: measured 1326 KB, budget + ~2 %.
+// 1350 → 1500 KB (2026-12-30): famous buildings as they are (js/geo/landmarks.js, 29 KB; their files, 4.3 MB in all, come one by one when one is near and count for the staged site), soft light
+// where things meet (js/render/ambient.js) and walls with depth (js/geo/trim.js, shaders; 14 KB each), measured 1.40 MB. The owner wants no tight limit on what Max may show: this one guards against accidents.
+// 1500 → 1600 KB (2026-12-29): vehicles parked in the streets and the small things between wall and kerb, all made in code (js/geo/solids.js, vehicles.js, parking.js, kerbside.js, shaders/vehicle.glsl.js:
+// 150 KB of source, some 50 gzipped, no download besides), measured 1.57 MB.
+// 1600 → 1800 KB (2026-12-31): trees, grass and hedges leaf by leaf (js/geo/sprigs.js, shaders/leaf.glsl.js), photographed surfaces and rooms (render/matter.js, shaders/matter.glsl.js; their pictures count for the
+// staged site and come last), the eye, noon like film and the colours in the shade. What the code draws with it is what the forty megabytes of a game's models would be.
+export const SKY_BUDGET = 1800 * KB;
 /** What a visit fetches by itself soon after the start, besides the boot's own lists. */
 export const SOON_ENTRIES = ['js/app/sw-client.js', 'js/astro/satellites.js'];
 /** What comes later, all of it together. */
@@ -123,7 +133,9 @@ export const LATER_BUDGET = 650 * KB;
 /** Tiers that are measured and printed but have no budget (max: a deliberate, manual choice). */
 export const INFO_TIERS = ['max'];
 // The max tier's 8192 px maps (≈ 15.2 MB) ship with the site; 32 MB keeps headroom (Pages allows 1 GB).
-export const STAGING_BUDGET = 32 * MB;
+// 32 → 36 MB (2026-12-30): 22 famous buildings (data/landmarks/, 4.3 MB), each fetched only near its place, never with the shell.
+// 36 → 60 MB (2026-12-30): photographed surfaces and rooms (data/matter/, 16 MB for max, 4 for high), fetched with the surroundings on those two tiers only.
+export const STAGING_BUDGET = 60 * MB;
 export const FILE_BUDGETS = {
     'data/milkyway.png': 250 * KB,
     'data/sky.json': 200 * KB,

@@ -3,7 +3,7 @@
 // a stub render context and the real store, clock and snapshot.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLoop, TWINKLE_FRAME_MS, FINE_FOV_DEG, RAIN_FRAME_MS } from '../js/app/loop.js';
+import { createLoop, TWINKLE_FRAME_MS, FINE_FOV_DEG, RAIN_FRAME_MS, PACE_MS } from '../js/app/loop.js';
 import { createStore } from '../js/core/store.js';
 import { createClock } from '../js/core/clock.js';
 import { SOLAR_FILTER, SOLAR_FILTER_PLAIN } from '../js/astro/photometry.js';
@@ -259,7 +259,8 @@ test('a module added before the first stack is attached joins it and is drawn', 
         const n = { apply: 0, update: 0 };
         return { n, object3d: {}, apply() { n.apply++; }, update() { n.update++; } };
     };
-    const step = () => { const fns = queue; queue = []; for (const fn of fns) fn(1000); };
+    let at = 1000;
+    const step = () => { const fns = queue; queue = []; at += 17; for (const fn of fns) fn(at); };
     const early = module(), a = module(), b = module();
     loop.start();
     step();
@@ -333,4 +334,37 @@ test('no error can stop the loop: a throwing predicate, or a throw anywhere in a
         assert.ok(l.renders > 40, `${l.renders} frames with a broken lift`);
     } finally { console.error = was; }
     assert.ok(errors.length >= 1 && errors.length < 6, 'said once each, not every frame');
+});
+
+test('never more than some hundred pictures a second, and never one on top of two the card is still at: a full card freezes the machine, sound and all', () => {
+    assert.ok(PACE_MS > 1000 / 111 && PACE_MS < 1000 / 101);
+    for (const [hz, want] of [[60, 60], [90, 90], [100, 100], [120, 60], [144, 72], [165, 82.5], [240, 80]]) {
+        const c = run({ tMs: DAY, frameMs: 1000 / hz, ms: 2000, rate: 3600, stars: false });
+        near(c.renders / 2, want, 2, `${hz} Hz`);
+        assert.ok(c.samples.every((dt) => Math.abs(dt - 1000 / want) < 0.5), 'and the governor is told the pictures\' own interval');
+    }
+    // A card that needs 40 ms a picture: the next waits until it is done.
+    let queue = [], now = 1000, done = [], most = 0, drawn = 0;
+    const win = { requestAnimationFrame(fn) { queue.push(fn); return queue.length; }, cancelAnimationFrame() {}, addEventListener() {}, removeEventListener() {} };
+    const rc = {
+        renderer: null, camera: {}, size: { w: 100, h: 100 },
+        render() { drawn++; done.push(Math.max(now, done.at(-1) ?? 0) + 40); most = Math.max(most, done.filter((t) => t > now).length); },
+        busy: () => done.filter((t) => t > now).length >= 2,
+    };
+    const loop = createLoop({
+        clock: createClock({ tMs: DAY, playing: true, rate: 3600 }), store: createStore({ observer: LUXOR, status: { phase: 'ready', reducedMotion: false, introPlaying: false } }), bus: { emit() {} }, win,
+        doc: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} }, rc,
+        rig: { mode: 'orbit', skyBlend: 0, tweening: false, camera: { fov: 60 }, update() { return true; } }, modules: [], getTierCfg: () => ({ twinkle: false, labelCap: 40 }),
+    });
+    loop.start();
+    const go = (ms) => { for (const end = now + ms; now < end;) { now += 1000 / 165; const fns = queue; queue = []; for (const fn of fns) fn(now); } };
+    go(3000);
+    assert.ok(most <= 2, `${most} in line`);
+    near(drawn / 3, 25, 3, 'as many as it can do');
+    // One that never says it is done is not waited for forever.
+    rc.busy = () => true;
+    drawn = 0;
+    go(3000);
+    assert.ok(drawn >= 8 && drawn < 20, `${drawn}`);
+    loop.dispose();
 });

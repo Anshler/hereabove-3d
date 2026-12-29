@@ -494,7 +494,8 @@ async function contextLoss(evaluate) {
         return { stillLost: rc.lost, restoreMs, frames, framesMs, shown, gone: !overlay(), phase: window.__app.stats().phase };
     })()`).catch((e) => ({ error: e.message }));
     await sleep(500);   // a warning from the restore's last frames arrives asynchronously
-    const glWarnings = log.warnings.slice(warnBefore).filter((w) => /webgl|gl_invalid|does not belong to this context/i.test(w));
+    // (A driver's remark on speed, 'GL Driver Message (OpenGL, Performance, …): GPU stall due to ReadPixels', comes and goes with the software renderer and is no fault.)
+    const glWarnings = log.warnings.slice(warnBefore).filter((w) => /webgl|gl_invalid|does not belong to this context/i.test(w) && !/GL Driver Message \(OpenGL, Performance,.*ReadPixels/.test(w));
     if (r?.error) {
         check('context loss', false, r.error);
         return;

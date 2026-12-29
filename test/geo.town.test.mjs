@@ -4,14 +4,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { SECTORS, tilePlan, buildSite } from '../js/geo/scenery.js';
+import { kerbLeft } from '../js/geo/sunk.js';
 import { FACE, MAT, FINE, BIT, REACH, armOf, regionOf, boxOf, inset, dress, surfaceOf, litAt, solarHour } from '../js/geo/town.js';
+import { trimWall } from '../js/geo/trim.js';
+import { peopleOf, scriptOf } from '../js/geo/quarters.js';
 
 const close = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b} ± ${tol}, got ${a}`);
 const slab = (x0, y0, x1, y1) => [x0, y0, x1, y0, x1, y1, x0, y1];
 const area = (r) => { let s = 0; for (let i = 0; i < r.length; i += 2) { const j = (i + 2) % r.length; s += r[i] * r[j + 1] - r[j] * r[i + 1]; } return s / 2; };
 
 /** A site near a place with buildings [{h, ring}] and streets [{cls, pts}] in metres; the land rises 1 m in 50 to the east. */
-function site(lat, lon, buildings, streets = [], tier = 'high') {
+function site(lat, lon, buildings, streets = [], tier = 'high', place = '') {
     const plan = tilePlan(lat, lon, tier), k = 2 ** 14, s = Math.sin(lat * Math.PI / 180), mpp = Math.cos(lat * Math.PI / 180) * 2 * Math.PI * 6378137;
     const cx = (lon + 180) / 360, cy = 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
     for (const t of plan.vec) {
@@ -19,6 +22,7 @@ function site(lat, lon, buildings, streets = [], tier = 'high') {
         t.layers = {
             building: buildings.map((b) => ({ type: 3, tags: { render_height: b.h }, rings: [at(b.ring)] })),
             transportation: streets.map((w) => ({ type: 2, tags: { class: w.cls }, rings: [at(w.pts)] })),
+            place: place ? [{ type: 1, tags: { class: place }, rings: [at([40, 30])] }] : [],
         };
     }
     for (const t of plan.dem) {
@@ -104,7 +108,9 @@ test('nothing stands in a wall, on a main street or in the viewer\'s face; the s
         for (const { ring } of buildings) assert.ok(X < ring[0] || X > ring[2] || Y < ring[1] || Y > ring[5], `(${X.toFixed(1)}, ${Y.toFixed(1)}) stands clear of the walls`);
         assert.ok(Math.abs(Y + 4) > 6.5 && Math.abs(X - 60) > 6.5, `(${X.toFixed(1)}, ${Y.toFixed(1)}) stands off the main streets`);
     }
-    for (let v = 0; v < t.solid.pos.length; v += 3) assert.ok(Math.hypot(t.solid.pos[v], t.solid.pos[v + 1]) > 2);
+    // (But for the kerb he may stand on, and the washing overhead.)
+    const at = surfaceOf(s.terrain);
+    for (let v = 0; v < t.solid.pos.length; v += 3) { const [x, y, z] = t.solid.pos.subarray(v, v + 3); assert.ok(Math.hypot(x, y) > 2 || z > 5 || Math.abs(z - at(x, y)) < 0.2); }
     const again = site(...TOKYO, ...block()).town;
     for (const m of ['solid', 'fine']) for (const k of ['pos', 'nor', 'tone', 'uv', 'index']) assert.deepEqual(again[m][k], t[m][k], `${m}.${k}`);
 });
@@ -142,15 +148,27 @@ test('no lamp or pole stands between the two carriageways of one road, whichever
 });
 
 test('road paint lies on the drawn ground, and a crossing\'s stripes stay clear of other marks', () => {
-    const s = site(...TOKYO, ...block()), { fine } = s.town, at = surfaceOf(s.terrain);
-    let marks = 0;
+    // (The main streets lie a kerb lower than their pavements: geo/sunk.js.)
+    const s = site(...TOKYO, ...block()), { fine } = s.town, bare = surfaceOf(s.terrain), at = (x, y) => bare(x, y) - s.sunk.high * kerbLeft(Math.hypot(x, y));
+    let marks = 0, low = 0;
     for (let i = 0; i < fine.groups[0][1]; i++) {
         const v = fine.index[i];
-        assert.ok([FINE.paint, FINE.lid].includes(fine.tone[4 * v + 3]));
-        close(fine.pos[3 * v + 2], at(fine.pos[3 * v], fine.pos[3 * v + 1]) + 0.012, 1e-3);
+        assert.ok([FINE.paint, FINE.lid, FINE.under].includes(fine.tone[4 * v + 3]));
+        const [x, y, z] = fine.pos.subarray(3 * v, 3 * v + 3), up = z - bare(x, y);
+        if (Math.abs(up - 0.012) > 1e-3) { close(z, at(x, y) + 0.012, 1e-3); low++; }
         marks++;
     }
-    assert.ok(marks > 300);
+    assert.ok(marks > 300 && low > 200, `${marks} ${low}`);
+});
+
+test('nobody puts signals up in a village, nor stripes on the road of a hamlet', () => {
+    const [b, w] = block(), of = (place) => site(...TOKYO, b, w, 'high', place).town, white = (t) => t.fine.pos.length;
+    const [none, city, village, hamlet] = ['', 'city', 'village', 'hamlet'].map(of);
+    assert.ok(none.blink && city.blink, 'a main crossing has them where nothing says how large the place is, and in a city');
+    assert.equal(village.blink, 0);
+    assert.equal(hamlet.blink, 0);
+    assert.equal(white(none), white(city));
+    assert.ok(white(hamlet) < white(village), `the stripes: ${white(hamlet)}, ${white(village)}`);
 });
 
 test('regions of roofs and walls: tiles over Rome\'s tall houses, white cubes in the Aegean, earthen Maghreb, slates in Paris', () => {
@@ -171,6 +189,7 @@ test('the pavement\'s things: benches, troughs, pots and hedges stand clear of s
         assert.equal(t.hedges.length % 7, 0);
         for (let i = 0; i < t.pots.length; i += 5) {
             const [x, y, z, h] = t.pots.slice(i, i + 4);
+            if (z - x / 50 > 1.2) { assert.ok(h > 0.2 && h < 1.5, 'on a sill or a roof'); continue; }
             assert.ok(Math.hypot(x, y) > 1.5 && Math.abs(y + t.n + 4) > 3 && h > 0.2 && h < 1.2 && Math.abs(z - x / 50) < 1.2, `${x}, ${y}, ${z}, ${h}`);
         }
         for (let i = 0; i < t.hedges.length; i += 7) { const [, , , , lo, hi, half] = t.hedges.slice(i, i + 7); assert.ok(hi > lo + 0.5 && hi < lo + 4 && half > 0.1); }
@@ -201,7 +220,7 @@ test('the shaders and the builder speak of the same numbers', () => {
     assert.match(geo, /GROUND = 1\.3;/);
     for (const [name, bit] of Object.entries(BIT)) assert.ok(wall.includes(`(bits & ${bit})`), `flag ${name}`);
     for (const [name, k] of Object.entries(FACE)) if (k) assert.ok(wall.includes(`kind == ${k}`), `façade ${name}`);
-    for (const [name, m] of Object.entries(MAT)) if (m) assert.ok(town.includes(`mat == ${m}`), `material ${name}`);
+    for (const [name, m] of Object.entries(MAT)) if (m) assert.ok((town + read('vehicle.glsl.js')).includes(`mat == ${m}`), `material ${name}`);
 });
 
 test('what the map has standing about is built in every region: whole, on the ground, of a sensible size', () => {
@@ -236,4 +255,73 @@ test('what stands on a roof or hangs on a wall touches it, and its parts each ot
     assert.match(js, /stands\(\)\) \{/);
     // Partitions between balconies end at the next floor, or at a man's height where there is none.
     assert.match(js, /z \+ \(k < b\.floors - 1 \? fh - 0\.14 : 1\.7\), nx, ny, D \/ 2 - 0\.05/);
+});
+
+test('trimWall: what stands out from a wall lies on it, out of it by a hand and no more, beside its windows and never before them', () => {
+    const boxes = [], m = { as() { return this; }, box(...a) { boxes.push(a); return this; } }, L = 14, at = (a, o) => [a, -o];
+    for (const [lat, lon] of [[48.85, 2.35], [43.3, 11.3], [35.7, 139.7]]) for (const face of [FACE.house, FACE.flats, FACE.classic, FACE.office, FACE.tower]) for (let i = 0; i < 12; i++) {
+        const st = regionOf(lat, lon), kind = face, b = { seed: (i + 0.5) / 12, rgb: [200, 180, 150], skin: 0, floors: 4, low: 0, eaves: 12.9, roof: 'hip', rings: [[]] }, F = [5, 4, kind | (i & 1 ? BIT.shop : 0), 8], g = i & 1 ? 1.3 : 1, fh = 12.65 / (3 + g);
+        boxes.length = 0;
+        trimWall(m, b, st, { at, L, kind, F, S: { g, fh, floor: (k) => (k ? (k - 1 + g) * fh : 0) }, ux: 1, uy: 0 });
+        assert.ok(boxes.length > 3, `${kind}: ${boxes.length}`);
+        for (const [x, y, z0, z1, , , hx, hy] of boxes) assert.ok(x - hx > -0.35 && x + hx < L + 0.35 && -y - hy > -1e-9 && -y + hy < 0.25 && z1 > z0 && z1 < 13.2, JSON.stringify([kind, x, y, z0, z1, hx, hy]));
+        if (kind === FACE.classic) for (let a = 0; a < 5; a++) { const c = (a + 0.5) * L / 5, z = (1 - 1 + g) * fh + 1.5; assert.ok(!boxes.some(([x, , z0, z1, , , hx]) => Math.abs(x - c) < hx && z0 < z && z1 > z), 'the pane is free'); }
+        // Doors to balconies are wider than windows, and as wide on the ground floor and round a courtyard: the stone goes round them, not across.
+        if (kind === FACE.flats && !(i & 1)) {
+            boxes.length = 0;
+            trimWall(m, { ...b, rings: [[], []] }, st, { at, L, kind, F: [5, 4, kind | BIT.balcony, 8], S: { g, fh, floor: (k) => (k ? (k - 1 + g) * fh : 0) }, ux: 1, uy: 0 });
+            const w = Math.min(1.3, L / 5 * 0.38) - 0.01;
+            for (let k = 0; k < 4; k++) for (let a = 0; a < 5; a++) for (const x0 of [-w, 0, w]) for (const h of [0.5, 0.8, 1.4, 2]) { const c = (a + 0.5) * L / 5 + x0, z = k * fh + h; assert.ok(!boxes.some(([x, , z0, z1, , , hx]) => Math.abs(x - c) < hx && z0 < z && z1 > z), `a bar across the door at ${[k, a, x0, h]}`); }
+        }
+    }
+    // What crowns a shop of one storey sits on its wall.
+    for (let i = 0; i < 12; i++) {
+        const g = 1.3, fh = 3.5 / g, b = { seed: (i + 0.5) / 12, rgb: [200, 180, 150], skin: 0, floors: 1, low: 0, eaves: 4, roof: 'flat', rings: [[]] };
+        boxes.length = 0;
+        trimWall(m, b, regionOf(50.09, 14.42), { at, L, kind: FACE.classic, F: [5, 1, FACE.classic | BIT.shop, 8], S: { g, fh, floor: (k) => (k ? (k - 1 + g) * fh : 0) }, ux: 1, uy: 0 });
+        for (const [, , z0, z1] of boxes) assert.ok(z0 < 4 && z1 < 4.01, `${z0} to ${z1} over a wall 4 m high`);
+    }
+});
+
+test('signs: every region writes in a script the shader knows, both kinds of sign use it, and it says nothing', () => {
+    const src = (f) => fs.readFileSync(new URL(`../js/render/${f}`, import.meta.url), 'utf8');
+    for (const [lat, lon, script] of [[35.7, 139.7, 1], [37.55, 127, 1], [31.2, 121.5, 1], [22.3, 114.2, 1], [25, 121.5, 1], [28.6, 77.2, 3], [22.6, 88.4, 3], [27.7, 85.3, 3], [31.6, -8, 2], [30, 31.2, 2], [36.8, 10.2, 2], [35.7, 51.4, 2], [48.85, 2.35, 0], [40.7, -74, 0], [21, 105.8, 0], [41, 29, 0]]) assert.equal(scriptOf(lat, lon, peopleOf(lat, lon, regionOf(lat, lon).name)), script, `${lat}, ${lon}`);
+    const chunk = /export const SCRIPT_CHUNK = [\s\S]*?\n`;/.exec(src('shaders/scenery.glsl.js'))[0];
+    assert.match(chunk, /uniform vec2 uScript;/);
+    // (Direct3D warns of a function with several ways out, and a healthy console is empty.)
+    assert.equal(chunk.split('float letter(')[1].split('\n}\n')[0].match(/return/g).length, 1);
+    assert.match(src('shaders/scenery.glsl.js'), /mark = nameAt\(/);
+    assert.match(src('shaders/town.glsl.js'), /\$\{SCRIPT_CHUNK\}[\s\S]*letter\(vec2\(f\.x/);
+    assert.match(src('scenery.js'), /uScript: new THREE\.Vector2\(site\.script \?\? 0, 0\)/);
+});
+
+test('regionOf: on which side of the Himalaya, and of the Red River\'s hills', () => {
+    const of = { southasia: 'Delhi 28.65 77.23,Jaipur 26.9 75.8,Kolkata 22.57 88.36,Dhaka 23.8 90.4,Kathmandu 27.7 85.3,Pokhara 28.2 83.98,Lahore 31.55 74.34,Peshawar 34 71.5,Srinagar 34.1 74.8,Leh 34.16 77.58,Dehradun 30.3 78.03,Guwahati 26.1 91.7,Imphal 24.8 93.9,Thimphu 27.47 89.6,Chittagong 22.35 91.8,Colombo 6.93 79.86',
+        china: 'Lhasa 29.65 91.1,Shigatse 29.27 88.9,Kashgar 39.47 76,Kunming 25 102.7,Hong Kong 22.3 114.2,Guangzhou 23.13 113.3,Nanning 22.8 108.3,Sanya 18.25 109.5,Xiamen 24.48 118.1', seasia: 'Hanoi 21 105.8,Lao Cai 22.49 103.97,Cao Bang 22.67 106.26,Mong Cai 21.53 107.97,Lang Son 21.85 106.76,Da Nang 16.06 108.2,Quy Nhon 13.77 109.22,Mandalay 21.97 96.08,Manila 14.6 121' };
+    for (const [name, list] of Object.entries(of)) for (const row of list.split(',')) { const [, city, lat, lon] = /^(.+) ([-\d.]+) ([-\d.]+)$/.exec(row); assert.equal(regionOf(+lat, +lon).name, name, city); }
+});
+
+test('a railing close by is a round bar that takes light and throws a shadow; farther off, and on Medium, a ribbon', () => {
+    // (Wide ribbons at a railing's height; thin ones are cables and spokes.)
+    const rails = (tier, from, to) => {
+        const { town: { fine } } = site(...TOKYO, ...block(), tier);
+        let n = 0;
+        for (let i = 0; i < fine.pos.length / 3; i++) { const d = Math.hypot(fine.pos[3 * i], fine.pos[3 * i + 1]); if (fine.tone[4 * i + 3] === FINE.wire && Math.abs(fine.uv[2 * i] / 32767 * 32.767 - 0.075) < 1e-3 && d >= from && d < to) n++; }
+        return n;
+    };
+    assert.ok(rails('medium', 0, REACH.max.foot - 8) > 0, 'there are some');
+    assert.equal(rails('max', 0, REACH.max.foot - 8), 0);
+    assert.ok(rails('max', REACH.max.foot + 8, 400) > 0);
+});
+
+test('which side they drive on is the country\'s, not the style of its houses', () => {
+    const left = { London: [51.5, -0.12], Dover: [51.13, 1.31], Dublin: [53.35, -6.26], 'St Helier': [49.18, -2.1], Tokyo: [35.68, 139.7], Sapporo: [43.06, 141.35], Naha: [26.2, 127.7], Bangkok: [13.74, 100.51], Phuket: [7.88, 98.39], 'Chiang Mai': [18.79, 98.98],
+        Ubon: [15.23, 104.86], Aranyaprathet: [13.69, 102.5], Singapore: [1.29, 103.85], 'Kuala Lumpur': [3.15, 101.7], Kuching: [1.55, 110.35], Jakarta: [-6.2, 106.82], Ubud: [-8.5, 115.26], Medan: [3.59, 98.67], Makassar: [-5.14, 119.41], 'Hong Kong': [22.28, 114.16], Macau: [22.19, 113.54],
+        Nairobi: [-1.28, 36.82], Zanzibar: [-6.16, 39.19], Kampala: [0.31, 32.58], Lusaka: [-15.4, 28.3], Harare: [-17.83, 31.05], Maputo: [-25.97, 32.58], Lilongwe: [-13.97, 33.79], Gaborone: [-24.65, 25.91], Windhoek: [-22.56, 17.08], 'Cape Town': [-33.92, 18.42], 'Port Louis': [-20.16, 57.5],
+        Nicosia: [35.17, 33.36], Valletta: [35.9, 14.51], Kingston: [18, -76.79], Nassau: [25.06, -77.35], Bridgetown: [13.1, -59.61], 'Port of Spain': [10.66, -61.51], Georgetown: [6.8, -58.16], Colombo: [6.93, 79.86], Kathmandu: [27.71, 85.32], Dhaka: [23.81, 90.41], Delhi: [28.61, 77.21], Karachi: [24.86, 67.0], Sydney: [-33.87, 151.2], Auckland: [-36.85, 174.76], Suva: [-18.14, 178.44] };
+    const right = { Calais: [50.95, 1.86], Dieppe: [49.92, 1.08], Paris: [48.86, 2.35], Vladivostok: [43.12, 131.89], Busan: [35.18, 129.08], Hanoi: [21.03, 105.85], Saigon: [10.78, 106.7], 'Phnom Penh': [11.56, 104.92], 'Siem Reap': [13.36, 103.86], Vientiane: [17.967, 102.6], Yangon: [16.8, 96.16], Manila: [14.6, 121],
+        Shenzhen: [22.543, 114.06], Zhuhai: [22.27, 113.57], Taipei: [25.03, 121.56], Shanghai: [31.23, 121.47], Kabul: [34.53, 69.17], Tehran: [35.7, 51.4], Dubai: [25.2, 55.27], Cairo: [30.04, 31.24], 'Addis Ababa': [9.03, 38.74], Kigali: [-1.94, 30.06], Lubumbashi: [-11.66, 27.48], Luanda: [-8.84, 13.23], Lagos: [6.5, 3.4],
+        Havana: [23.13, -82.36], Miami: [25.76, -80.19], 'San Juan': [18.47, -66.1], 'Fort-de-France': [14.6, -61.08], Caracas: [10.5, -66.9], Cayenne: [4.92, -52.31], Noumea: [-22.27, 166.45], 'New York': [40.71, -74], Athens: [37.98, 23.73], Istanbul: [41.01, 28.98], Beirut: [33.89, 35.5] };
+    for (const [n, at] of Object.entries(left)) assert.equal(regionOf(...at).left, true, n);
+    for (const [n, at] of Object.entries(right)) assert.equal(regionOf(...at).left, false, n);
 });

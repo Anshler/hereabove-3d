@@ -23,6 +23,7 @@ import { TIER_NAME } from './layer-list.js';
 import { solarFilter } from '../astro/photometry.js';
 import { load as loadPref, save as savePref } from '../core/prefs.js';
 import { imaginedWeather } from '../core/store.js';
+import { hidesSky } from './weather.js';
 import { t, N_, intl } from '../core/i18n.js';
 
 /** The viewpoints' chips: [title, detail, icon] (English; t() where shown). */
@@ -75,13 +76,7 @@ export function mountViewSwitch(root, ctx) {
     const toolsBtn = btn('vb-tools', 'tools', t('Tools'), t('Camera and sky tools'));
     toolsBtn.append(h('span', { class: 'vb-btn__dot', 'aria-hidden': 'true' }));
     const soundBtn = btn('vb-sound', 'mute', t('Sound'), t('The sound of the place'), 'Shift+S');
-    offs.push(on(soundBtn, 'click', () => {
-        // The first time, a word on where the music and the volume are.
-        if (ui.act('setSound') && !loadPref('skyHint', null)?.sound) {
-            savePref('skyHint', { ...loadPref('skyHint', null), sound: true });
-            bus.emit('toast', { message: t('Wind, weather and a few quiet notes.'), actionLabel: t('Music and volume'), onAction: () => ui.openPanel('display', { reveal: 'sound' }) });
-        }
-    }));
+    offs.push(on(soundBtn, 'click', () => ui.act('setSound')));
     const shareBtn = btn('vb-share', 'share', t('Share'), t('Share'), 'S');
     const moreBtn = btn('vb-more', 'more', t('More'), t('More'));
     moreBtn.setAttribute('aria-label', t('More'));
@@ -146,8 +141,8 @@ export function mountViewSwitch(root, ctx) {
     const shareMenu = menu({
         button: shareBtn, label: t('Share'), host, placement, items: () => [
             // Inside the click, so the system share sheet keeps its user activation.
-            { icon: 'link', name: t('Share link with this weather'), detail: t('Whoever opens it sees the imagined weather too'), hidden: () => imaginedWeather(st()) === 'real', run: () => share({ weather: true }) },
-            { icon: 'link', name: t('Share link'), detail: () => (gl() ? t('Opens exactly this view: place, time, camera and layers') : t('Opens this place and time')), kbd: 'S', run: () => share() },
+            { icon: 'link', name: t('Share link'), kbd: 'S', run: () => share(),
+                detail: () => (!gl() ? t('Opens this place and time') : imaginedWeather(st()) === 'real' ? t('Opens exactly this view: place, time, camera and layers') : t('Opens exactly this view, with the weather you imagined')) },
             { icon: 'postcard', name: t('Postcard…'), detail: t('A designed image of this view, ready to post'), run: () => ui.openPostcard() },
             { icon: 'video', name: t('Time-lapse video…'), detail: t('A clip of a day here, a night of turning stars or the 2027 eclipse'),
                 hidden: () => !gl(), run: () => ui.openVideo() },
@@ -230,10 +225,11 @@ export function mountViewSwitch(root, ctx) {
         const sc = s.ui.scope;
         if (sc) {
             const f = intl(Intl.NumberFormat, { maximumSignificantDigits: 2 }).format(sc.fovDeg);
-            const sun = sunFilter();
+            const sun = sunFilter(), clouds = s.host?.id !== 'mars' && hidesSky(ui.weather);
             m.set('scope', { icon: 'eye', title: t('Telescope on {body}', { body: ui.bodyName(sc.id) }),
-                detail: sun === 'on' ? t('{f}° field, through a solar filter', { f }) : sun ? t('{f}° field, the filter off for totality', { f })
+                detail: clouds ? t('{f}° field, behind clouds', { f }) : sun === 'on' ? t('{f}° field, through a solar filter', { f }) : sun ? t('{f}° field, the filter off for totality', { f })
                     : trk === 'body' ? t('{f}° field, followed', { f }) : t('{f}° field', { f }),
+                actions: clouds ? [{ label: t('Clear sky'), run: () => ui.act('setWeatherTaste', 'clear') }] : [],
                 exit: { label: t('Leave the telescope'), done: t('Telescope off'), run: () => ui.act('leaveTelescope') } });
         } else m.clear('scope');
         if (mode === 'sky' && trk !== 'none' && !sc) {
@@ -245,6 +241,8 @@ export function mountViewSwitch(root, ctx) {
     for (const sel_ of [(s) => s.view, (s) => s.selection, (s) => s.ui.scope, (s) => s.ui.ruler, (s) => s.ui.aim, (s) => s.ui.expose, (s) => s.status?.webgl, (s) => s.display?.sound, (s) => s.host?.id]) {
         offs.push(store.subscribe(sel_, sync));
     }
+
+    offs.push(ui.on('weather', () => { if (st().ui.scope) sync(); }));
 
     // ---------------------------------------------------------------- reduced-motion fade
     const fade = h('div', { class: 'fade-overlay', 'aria-hidden': 'true' });
@@ -301,12 +299,12 @@ export function mountViewSwitch(root, ctx) {
     }));
 
     /** Share flow shared by the menu and the S shortcut. */
-    async function share(opts) {
+    async function share() {
         let url = String(globalThis.location?.href || '');
-        try { url = ctx.actions?.shareUrl?.(opts) || url; } catch { /* keep location.href */ }
+        try { url = ctx.actions?.shareUrl?.() || url; } catch { /* keep location.href */ }
         let result;
         if (typeof ctx.actions?.share === 'function') {
-            try { result = await ctx.actions.share(opts); } catch { result = 'failed'; }
+            try { result = await ctx.actions.share(); } catch { result = 'failed'; }
         } else {
             try { await navigator.clipboard.writeText(url); result = 'copied'; } catch { result = 'failed'; }
         }
@@ -314,7 +312,7 @@ export function mountViewSwitch(root, ctx) {
         else if (result === 'failed') openShare(url);
         return result;
     }
-    ui.share = () => share();
+    ui.share = share;
 
     // The dialogs come with their first use (ui/lazy.js).
     const postcard = lazyPart(() => import('./postcard.js').then((m) => m.mountPostcard(host, ctx)), { bus, name: 'the postcard' });

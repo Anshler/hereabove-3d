@@ -692,3 +692,16 @@ test('scrubSpanMs windows follow the spec', () => {
     assert.equal(scrubSpanMs(2592000), 365.25 * DAY);
     assert.equal(scrubSpanMs(Number.NaN), 12 * H);
 });
+
+test('faster/slower on a standing clock start it', () => {
+    for (const [press, rate] of [['faster', 10], ['slower', -1]]) {
+        let wall = 0;
+        const c = createClock({ now: () => wall, tMs: Date.UTC(2026, 5, 1), playing: false });
+        c[press]();
+        assert.ok(c.playing && !c.live, press);
+        const from = c.tMs, r = c.rate;
+        for (let k = 0; k <= 10; k++) c.tick(wall = 100 * k);
+        assert.equal(r, rate);
+        assert.ok(Math.abs(c.tMs - from - 1000 * r) < 1, `${press}: ${c.tMs - from} ms`);
+    }
+});

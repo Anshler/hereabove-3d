@@ -48,6 +48,8 @@ const SS_NO_FXAA_SAMPLES = 4;
  * glow, never a screen-sized block.
  */
 const BLOOM_INPUT_MAX = 1024;
+/** What the halo is tinted with, ring by ring (render). */
+const HALO = new THREE.Vector3();
 
 /**
  * Final full-screen pass. A ShaderMaterial (not Raw) rendered to the canvas, so
@@ -151,6 +153,9 @@ uniform vec3 uLift;
 uniform float uSat;
 uniform vec3 uTone;         // the weather's: how light, how hard, how dark toward the edges (render/moods.js)
 uniform float uNoon;
+uniform float uOpen;        // how far the eye has opened (render/eye.js): the light's factor
+uniform float uSpill;       // how much of a film the glow is on
+uniform float uFringe;      // how far red and blue part toward the corners (of the picture's height)
 varying vec2 vUv;
 ${FXAA_CHUNK}
 // STEP_CHUNK
@@ -170,6 +175,12 @@ vec3 beforeAces(vec3 t) {
 
 void main() {
     vec3 c = pcFinite(texture2D(tDiffuse, vUv).rgb);
+    if (uFringe > 0.0) {
+        // A lens bends blue more than red: nothing in the middle, a pixel or two in the corners.
+        vec2 off = (vUv - 0.5) * dot(vUv - 0.5, vUv - 0.5) * uFringe;
+        c.r = pcFinite(texture2D(tDiffuse, vUv + off).rgb).r;
+        c.b = pcFinite(texture2D(tDiffuse, vUv - off).rgb).b;
+    }
     #ifdef PC_FXAA
     if (uFxaa > 0.5) c = pcFxaa(c, vUv, 1.0 / max(uResolution, vec2(1.0)));
     #endif
@@ -177,7 +188,8 @@ void main() {
     c = streaked(c, vUv);
     #endif
     vec4 glow = texture2D(tGlow, vUv);
-    c += glow.rgb * (glow.a * uGlow);
+    // (On film the light that runs over shows in the dark beside it; what is bright already hardly gains.)
+    c += glow.rgb * (glow.a * uGlow) / (1.0 + uSpill * dot(c, vec3(0.2126, 0.7152, 0.0722)));
     #ifdef STEP
     c = ringed(c, vUv);
     #endif
@@ -189,6 +201,8 @@ void main() {
     q.x *= uResolution.x / max(uResolution.y, 1.0);
     float r = length(q) / length(vec2(0.5 * uResolution.x / max(uResolution.y, 1.0), 0.5));
     if (uMood > 0.0) {
+        // The eye opens for what is dark; what burns already burns a little more, no further.
+        c *= mix(uOpen, 1.0 + (uOpen - 1.0) * 0.30, smoothstep(0.22, 1.4, dot(c, vec3(0.2126, 0.7152, 0.0722))));
         // The weather's light and contrast, about middle grey.
         c *= mix(1.0, uTone.x * pow(max(dot(c, vec3(0.2126, 0.7152, 0.0722)) / 0.18, 1e-3), uTone.y - 1.0), uMood);
         // The hour's grade: hue apart in the shadows and the lights, blacks that never quite close.
@@ -254,6 +268,9 @@ function createFinalPass(fxaa) {
             uSat: { value: 1 },
             uTone: { value: new THREE.Vector3(1, 1, 0) },
             uNoon: { value: 0 },
+            uOpen: { value: 1 },
+            uFringe: { value: 0 },
+            uSpill: { value: 0 },
     }, fxaa ? { PC_FXAA: '' } : {});
     const pass = new ShaderPass(material);
     pass.needsSwap = false;
@@ -317,7 +334,9 @@ function sanitizeBloomInput(pass) {
         return;
     }
     m.fragmentShader = FINITE_CHUNK + m.fragmentShader.replace(from,
-        `vec4 texel = min( pcFinite( texture2D( tDiffuse, vUv ) ), vec4( ${BLOOM_INPUT_MAX.toFixed(1)} ) );`);
+        `vec4 texel = min( pcFinite( texture2D( tDiffuse, vUv ) ), vec4( ${BLOOM_INPUT_MAX.toFixed(1)} ) );\n\ttexel.rgb *= mix( 1.0, min( 1.0, 1.5 / max( dot( texel.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ), 1e-3 ) ), uFilm );`);
+    m.fragmentShader = `uniform float uFilm; // by day on film: white walls and leaves in the Sun are bright, no lamps\n${m.fragmentShader}`;
+    m.uniforms.uFilm = { value: 0 };
     m.needsUpdate = true;
 }
 
@@ -433,6 +452,9 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
     let over = null, shows = null, stands = false;
     /** The falling rain (setRain; its pass is `rain.pass`), or null. */
     let rain = null;
+    /** The eye that opens in the shade (render/eye.js; comes with the surroundings, as the air does), and the place it last blinked for. */
+    let eye = null, blinks = 0, seenAt = 0;
+    const EYED = /^(high|max)$/;
     const overlayPass = new OverlayPass();
 
     function makeTarget(samples) {
@@ -541,7 +563,7 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
     /** The air pass of a tier: its sample counts are defines, so another tier gets another pass. */
     function makeAir(name) {
         airPass?.dispose();
-        airPass = Air && name !== 'low' ? new Air(hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, name) : null;
+        airPass = Air && name !== 'low' ? new Air(hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, name, mood) : null;
     }
 
     /** The composer's buffers: the scene's own (read first) and the plain one the passes work in. */
@@ -604,6 +626,19 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
                     g.uTone.value.set(mood.expo ?? 1, mood.bite ?? 1, mood.rim ?? 0);
                     g.uNoon.value = mood.noon;
                 }
+                // (Also where there is no street any more, on the globe and on Mars: then none.)
+                const lens = EYED.test(tierName) ? k : 0;
+                g.uSpill.value = 5 * lens * (mood?.film ?? 0);
+                g.uFringe.value = 0.0055 * lens * (mood?.lens ?? 0);
+                // (On the tiers that have the time, and by day.)
+                if (k > 0 && mood.Eye && EYED.test(tierName)) {
+                    eye ??= mood.Eye(renderer);
+                    if (mood.blinks !== blinks) { blinks = mood.blinks; eye.blink(); }
+                    const t = performance.now(), dt = Math.min(0.1, (t - seenAt) / 1000);
+                    seenAt = t;
+                    eye.step(dt, mood.again);
+                    g.uOpen.value = 2 ** (eye.stops * (mood.eyed ?? 0) * k);
+                } else g.uOpen.value = 1;
             }
             if (bloomPass && bloomCfg) {
                 // Bright things bleed wider and sooner in the mist.
@@ -612,8 +647,17 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
                 bloomPass.strength = bloomCfg.strength + 0.10 * s;
                 // By day what bleeds is warm, the more so the farther it goes, and stays close: the halation of film.
                 const t = bloomPass.bloomTintColors, n = k * (mood?.noon ?? 0);
-                bloomPass.radius = bloomCfg.radius + (0.85 - bloomCfg.radius) * s * (1 - n) - 0.10 * n;
-                for (let i = 0; i < t.length; i++) t[i].set(1, 1 - 0.07 * n * (i + 1), 1 - 0.13 * n * (i + 1)).multiplyScalar(1 + n * (0.45 - 0.22 * i));
+                // On High and Max light runs over as on film: all that is sunny a little, far out into the shade beside it, the farther the more to rose and violet (halation); on the others only what burns.
+                const f = EYED.test(tierName) ? k * (mood?.film ?? 0) : 0, w = n * (1 - f);
+                // (At high noon paving in the Sun does not glow, only what is brighter.)
+                bloomPass.threshold += 0.7 * w + (0.75 + 0.9 * n - bloomPass.threshold) * f;
+                if (bloomPass.materialHighPassFilter?.uniforms.uFilm) bloomPass.materialHighPassFilter.uniforms.uFilm.value = 0.9 * f * n;
+                bloomPass.strength += (0.40 - bloomPass.strength) * f;
+                bloomPass.radius = (bloomCfg.radius + (0.85 - bloomCfg.radius) * s * (1 - n) - 0.10 * n) * (1 - f) + 0.92 * f;
+                for (let i = 0; i < t.length; i++) {
+                    const warm = 1 + w * (0.45 - 0.22 * i), out = i / 4;
+                    t[i].set(warm, (1 - 0.07 * w * (i + 1)) * warm, (1 - 0.13 * w * (i + 1)) * warm).multiply(HALO.set(1 + 0.05 * f * out, 1 - 0.13 * f * out, 1 + 0.01 * f * out));
+                }
             }
             if (fxaa) fxaa.value = ssPass?.enabled && ssPass.samples + 1 >= SS_NO_FXAA_SAMPLES ? 0 : 1;
             if (rain?.pass.target && !rain.pass.enabled) rain.pass.release();
@@ -627,6 +671,7 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             firstBuffers();
             if (fast) finalPass.material = finalPass.step;
             composer.render(0);
+            if (eye && k > 0 && mood.opaque && (mood.eyed ?? 0) > 0) eye.look(composer.readBuffer.texture, mood.again);
             if (fast) finalPass.material = finalPass.plain; else if (n > 0) drawRings(n);
             stands = true;
         },
@@ -726,6 +771,10 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             }
             rebuildPasses();
         },
+        /** The bloom's pass, or null: to look into. */
+        get bloom() { return bloomPass; },
+        /** The eye (render/eye.js), or null. */
+        get eye() { return eye; },
         /** The supersampling pass (`samples` in its history), or null. */
         get supersample() { return ssPass; },
         /**
@@ -808,6 +857,8 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
             rain = null;
             renderPass?.dispose?.();
             composer?.dispose();
+            eye?.dispose();
+            eye = null;
             composer = null;
         },
         /**

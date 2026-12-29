@@ -129,3 +129,21 @@ test('rankSky: prefix before word prefix before substring, the nine bodies first
     assert.equal(rankSky(index, 'u', 6).length, 0);
     assert.ok(rankSky(index, 'ur', 1).length === 1, 'max');
 });
+
+// A town the offline list lacks: found online, it goes before names that are only like it.
+test('leadOnline: the town that was typed before a guess, but never before a real match or against the service', async () => {
+    const { leadOnline } = await import('../js/ui/location.js');
+    const names = (...a) => leadOnline(...a).map((p) => p.name);
+    const guess = [{ name: 'Orenburg', guess: 'name', pop: 564773 }], freiburg = [{ name: 'Freiburg im Breisgau', pop: 237460 }, { name: 'Freiburghaus' }, { name: 'Freiburg/Elbe' }];
+    assert.deepEqual(names(guess, freiburg, 'freiburg'), ['Freiburg im Breisgau', 'Freiburg/Elbe']);
+    assert.deepEqual(names(guess, freiburg, 'Freiburg, Germany'), ['Freiburg im Breisgau', 'Freiburg/Elbe']);
+    assert.deepEqual(names([{ name: 'Paris' }], [{ name: 'Paris' }], 'paris'), [], 'the offline list has it');
+    assert.deepEqual(names([{ name: 'Baghdad', guess: 'name', pop: 7216000 }], [{ name: 'Bathinda', pop: 285788 }, { name: 'Bath', pop: 8514 }, { name: 'Bath', pop: 94782 }], 'bath').length, 2, 'the largest of that name counts');
+    assert.deepEqual(names(guess, [], 'freiburg'), []);
+    const hamlet = [{ name: 'Tokio', pop: 0 }];
+    assert.deepEqual(names([{ name: 'Tokyo', guess: 'name', pop: 9733276 }], hamlet, 'tokio'), [], 'a hamlet nobody is counted in');
+    assert.deepEqual(names([{ name: 'Baoshan', guess: 'start', pop: 2265900 }], [{ name: 'Taos', pop: 0 }], 'taos'), ['Taos'], 'a name that only begins like it is no rival');
+    assert.deepEqual(names([], hamlet, 'tokio'), ['Tokio'], 'unless nothing else is like it');
+    for (const [q, city, pop, name, n] of [['Roma', 'Rome', 2318895, 'Romania', 19020271], ['Milano', 'Milan', 1236837, 'Milano', 421], ['Sidney', 'Sydney', 5450496, 'Sidney', 20858],
+        ['Seul', 'Seoul', 10349312, 'Seulo', 871], ['Casablance', 'Casablanca', 3144909, 'Casablance Florist', 0]]) assert.deepEqual(names([{ name: city, guess: 'name', pop }], [{ name, pop: n }], q), [], q);
+});

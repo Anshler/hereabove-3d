@@ -376,7 +376,7 @@ function createCitiesProxy() {
         get size() { return index?.size ?? 0; },
         get ready() { return !!index; },
         search(q, limit) { return index ? index.search(q, limit) : []; },
-        nearest(lat, lon, maxKm) { return index ? index.nearest(lat, lon, maxKm) : { city: null, km: Infinity }; },
+        nearest(lat, lon, maxKm, cc) { return index ? index.nearest(lat, lon, maxKm, cc) : { city: null, km: Infinity }; },
         byTz(zone) { return index ? index.byTz(zone) : null; },
         countryName(cc) { return index?.countryName ? index.countryName(cc) : (cc ?? ''); },
         /** @internal */
@@ -410,7 +410,9 @@ function loadSavedDisplay() {
         if (typeof d.hour12 === 'boolean') out.hour12 = d.hour12;
         if (SKY_DARK_SETTINGS.includes(d.skyDark)) out.skyDark = d.skyDark;
         if (AURORA_SETTINGS.includes(d.aurora)) out.aurora = d.aurora;
-        for (const k of ['red', 'fade', 'lively', 'sound', 'music']) if (typeof d[k] === 'boolean') out[k] = d[k];
+        for (const k of ['red', 'fade', 'lively', 'music']) if (typeof d[k] === 'boolean') out[k] = d[k];
+        // (Until 2.2 sound was off unless asked for, and saved so with everything else: only who switched it off since then wants it off.)
+        if (d.soundOff === true) out.sound = false;
         if (d.volume >= 0 && d.volume <= 100) out.volume = d.volume;
     }
     return out;
@@ -763,6 +765,8 @@ async function boot() {
         },
     });
     R.actions = actions;
+    // A place somebody sent is one to find again, by its country's name too, once the cities are here. (A reload is no visit.)
+    if (hash.observer?.name && performance.getEntriesByType?.('navigation')?.[0]?.type !== 'reload') settle(cityIndexP.then(() => actions.rememberPlace(normalizeObserver(hash.observer, { cities, tz }))));
     // The eclipse in focus (ui.eclipse, set by an eclipse jump) lapses once the time leaves its day.
     bus.on('readout', (s) => {
         const ui = store.get().ui;
@@ -980,7 +984,7 @@ function bindPreferences(store) {
     store.subscribe((s) => s.layers, (l) => {
         if (!store.get().ui.tour) prefs.save('layers', l);
     });
-    store.subscribe((s) => s.display, (d) => prefs.save('display', d));
+    store.subscribe((s) => s.display, (d) => prefs.save('display', { ...d, soundOff: !d.sound }));
     store.subscribe((s) => s.quality.setting, (q) => prefs.save('quality', q));
 }
 
@@ -1652,6 +1656,7 @@ const NOTICES = {
     terrain: ['warn', N_('Terrain heights could not be loaded: some ground is flatter than it should be.')],
     stretch: ['warn', N_('The next stretch could not be loaded. You can still walk about in this one.')],
     colour: ['info', N_('The colours of the land could not be loaded: plain ones stand in.')],
+    surfaces: ['info', N_('Pictures of walls and streets could not be loaded: drawn ones stand in.')],
     feet: ['info', N_('Buildings missing from the map could not be looked up: this place may be emptier than it is.')],
     tall: ['info', N_('Building heights could not be looked up: they are estimated.')],
     weather: ['warn', N_('The weather service is not answering: the sky is shown clear.')],
@@ -2922,7 +2927,7 @@ function applyHash(p) {
     const rm = store.get().status.reducedMotion;
     if (p.observer) actions.setObserver({ ...p.observer, source: 'url' }, { fly: true });
     if (p.observer2) actions.setObserver2?.({ ...p.observer2, source: 'url' });
-    if (Number.isFinite(p.rate)) clock.setRate(p.rate);
+    if (Number.isFinite(p.rate) || Number.isFinite(p.tMs)) clock.setRate(p.rate ?? 1);      // (an address without a pace means the real one)
     if (Number.isFinite(p.tMs)) {
         clock.setTime(p.tMs, { animateMs: rm ? 0 : 1200 });
         if (p.playing === true && !timeClamped(p)) clock.play();

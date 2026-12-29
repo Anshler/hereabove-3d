@@ -108,3 +108,11 @@ test('strobeDim: steady up to 8 px a frame, then fades to a floor', () => {
     assert.equal(strobeDim(1e6), 0.25);
     assert.equal(strobeDim(NaN), 1);
 });
+
+test('where leaves move the mean is short and hardly jitters: no streaks, and the walls stand still', () => {
+    const s = createSupersampler({ samples: 16 }), out = { x: 0, y: 0, weight: 0 };
+    let far = 0;
+    for (let i = 0; i < 40; i++) { const o = s.next('alive', 0, out); if (i > 2) { assert.ok(o.weight >= 0.5, `${o.weight}`); far = Math.max(far, Math.abs(o.x), Math.abs(o.y)); } }
+    assert.ok(far > 0.05 && far < 0.2, `${far} px`);
+    for (let i = 0, k = 0; i < 8; i++) { const o = s.next('idle', 0, out); k = Math.max(k, Math.abs(o.x)); if (i === 7) assert.ok(k > 0.3, 'a still picture takes the whole pixel'); }
+});

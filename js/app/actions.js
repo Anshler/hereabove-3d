@@ -20,8 +20,9 @@ import { createEclipseChase } from './eclipse-chase.js';
 import { localSolarEclipseAt } from '../astro/local-eclipse.js';
 import { homeNear, serializeHash } from '../core/url-state.js';
 import { LOCALES, locale, t, N_ } from '../core/i18n.js';
-import { placeName, compassWord } from '../core/format.js';
+import { placeName, compassWord, fmtDate, fmtTime } from '../core/format.js';
 import { SKY_DARK_SETTINGS, AURORA_SETTINGS, canLift, isGuessedPlace, imaginedWeather } from '../core/store.js';
+import { clocksOf } from '../geo/coords.js';
 import { createTrips } from './trips.js';
 import { EXPOSE_KINDS, TRAILS_RATE, trailsLook, nextDarkMs, analemmaPlan } from './expose.js';
 
@@ -58,7 +59,7 @@ export const PASS_LEAD_MS = 30000;
 /** An event flight lasts the time sweep plus this (the globe ↔ sky transitions take 1.8 s). */
 const EVENT_FLY_EXTRA_MS = 400;
 /** An event link's sky field when the event names none: the rig's default (camera/rig.js SKY_FOV). */
-const LINK_SKY_FOV_DEG = 70;
+const LINK_SKY_FOV_DEG = 56;
 /** The opening sky look (degrees): low enough for the ground to show, the body OPEN_LIFT above its centre (past OPEN_FIT, out of view). */
 const OPEN_ALT_MIN = 15, OPEN_ALT_MAX = 20, OPEN_LIFT = 12, OPEN_FIT = 42;
 /** With the Sun higher than this (degrees) the first look goes down the street; a lower Sun is looked at itself. */
@@ -127,9 +128,9 @@ function nearestCity(cities, latDeg, lonDeg) {
     }
 }
 
-/** Zone from the nearby city, else the longitude's nautical zone (approximate). */
-function zoneFor(near, lonDeg, tz) {
-    if (near?.city?.tz) return { zone: near.city.tz, approx: false };
+/** Zone from the city whose clocks the place goes by, else the longitude's nautical zone (approximate). */
+function zoneFor(clocks, lonDeg, tz) {
+    if (clocks) return { zone: clocks.tz, approx: clocks.approx };
     let zone = null;
     try {
         zone = tz?.approxTzForLon?.(lonDeg) ?? null;
@@ -188,8 +189,11 @@ export function normalizeObserver(input, { cities = null, tz = null } = {}) {
     const lat = Number(input?.latDeg);
     const lon = Number(input?.lonDeg);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new RangeError('Observer coordinates must be finite numbers');
-    const latDeg = clamp(lat, -90, 90);
-    const lonDeg = wrap180(lon);
+    // To the four decimals a link has (11 m), but for a spot somebody has stepped to: where one arrives is found from the very place, and a few metres more or less made
+    // it another street after a reload.
+    const fine = input.spot === true ? (v) => v : (v) => Math.round(v * 1e4) / 1e4;
+    const latDeg = fine(clamp(lat, -90, 90));
+    const lonDeg = wrap180(fine(wrap180(lon)));
     const elev = Number(input.elevM);
     const elevM = Number.isFinite(elev) ? clamp(elev, -500, 9000) : 0;
 
@@ -200,7 +204,7 @@ export function normalizeObserver(input, { cities = null, tz = null } = {}) {
     let tzApprox = !!input.tzApprox;
 
     const near = !zone || !name || !country ? nearestCity(cities, latDeg, lonDeg) : null;
-    if (!zone) ({ zone, approx: tzApprox } = zoneFor(near, lonDeg, tz));
+    if (!zone) ({ zone, approx: tzApprox } = zoneFor(clocksOf(cities, latDeg, lonDeg, cc, near), lonDeg, tz));
     if (!name) {
         name = nameFor(near, latDeg);
         if (near && !cc && near.city.cc) cc = near.city.cc;
@@ -1101,9 +1105,9 @@ export function createActions(deps) {
      * event's sky instead (a calendar entry's deep link): paused at the instant a jump lands on
      * (eventFraming), the event's selection (none when it has none) and view, on the Earth, no
      * camera (the app turns to the selection) and no intro. A sky event without a body (a meteor
-     * shower) carries the direction a jump faces (ev.look) as its camera instead. With `{weather: true}`,
-     * imagined weather goes along (`wx=`); otherwise a link always shows the real one.
-     * @param {{event?: AstroEvent, weather?: boolean}} [opts]
+     * shower) carries the direction a jump faces (ev.look) as its camera instead. The link to the current state
+     * has all of it, imagined weather too (`wx=`).
+     * @param {{event?: AstroEvent}} [opts]
      */
     function shareUrl(opts) {
         const ev = opts?.event;
@@ -1129,7 +1133,7 @@ export function createActions(deps) {
             } catch {
                 cam = null;
             }
-            hash = serializeHash({ state: store.get(), clock, cam, extra: opts?.weather ? { wx: imaginedWeather(store.get()) } : undefined });
+            hash = serializeHash({ state: store.get(), clock, cam, extra: { wx: imaginedWeather(store.get()) } });
         }
         const loc = win?.location;
         if (!loc) return hash;
@@ -1160,6 +1164,17 @@ export function createActions(deps) {
         return ok;
     }
 
+    /** The words that go with the link: from a street the place and its moment, from space where the planets are. */
+    function shareText() {
+        const s = store.get(), o = s.observer, mars = s.host?.id === 'mars', app = APP_NAME;
+        const place = mars ? t(s.host.name || 'Mars') : o.name ? placeName(o.name.replace(/^near /, '')) : '';
+        if (!place) return t('Where the planets are from here — {app}', { app });
+        if (mars || s.view.mode !== 'sky') return t('Where the planets are from {place} — {app}', { place, app });
+        if (clock.live) return t('{place}, right now — {app}', { place, app });
+        const tz = o.tz || 'UTC';
+        return t('{place}, {date}, {time} — {app}', { place, app, date: fmtDate(clock.tMs, tz, { weekday: false }), time: fmtTime(clock.tMs, tz, !!s.display?.hour12, { seconds: false }) });
+    }
+
     /**
      * Shares a deep link to exactly this view (camera included): the native share sheet when
      * available, otherwise the clipboard. Resolves 'shared' | 'copied' | 'failed'. Feedback is the
@@ -1169,9 +1184,7 @@ export function createActions(deps) {
      */
     async function share(opts) {
         const url = shareUrl(opts);
-        const o = store.get().observer;
-        const name = o.name ? placeName(o.name.replace(/^near /, '')) : '';
-        const text = name ? t('Where the planets are from {place} — {app}', { place: name, app: APP_NAME }) : t('Where the planets are from here — {app}', { app: APP_NAME });
+        const text = shareText();
         const data = { title: APP_NAME, text, url };
         if (typeof nav?.share === 'function') {
             let can = true;
@@ -1804,7 +1817,7 @@ export function createActions(deps) {
     });
 
     return {
-        setObserver, undoObserver, locateMe, walkAhead, stayHere,
+        setObserver, undoObserver, rememberPlace, locateMe, walkAhead, stayHere,
         select, flyToBody, setViewMode, cycleView, setEarthLock, setTracking, cycleTracking, telescope, leaveTelescope, scopeFromLink,
         setVantage, lift,
         // Phase 5: the flat world map, a second place to compare with, the solar-system zoom.

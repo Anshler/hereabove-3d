@@ -54,7 +54,41 @@ export function nextLight(id, { latDeg, lonDeg }, fromMs) {
     if (L.dir) return best;
     // The very top or bottom of the day: a parabola through the best three.
     const y0 = alt(best - STEP), y1 = alt(best), y2 = alt(best + STEP), k = y0 - 2 * y1 + y2;
-    return k ? best + STEP * 0.5 * (y0 - y2) / k : best;
+    // (At a pole the Sun hardly climbs in a day: no farther than to the next sample.)
+    return k ? best + STEP * Math.max(-1, Math.min(1, 0.5 * (y0 - y2) / k)) : best;
+}
+
+/** Between which heights of the Sun a light is that light at all: under the midnight sun no night comes, nor a dawn. */
+const TRUE_IN = { dawn: [-8, -0.5], morning: [0.5, 11.2], noon: [-90, 90], golden: [-0.5, 6], dusk: [-8, -2], night: [-90, -6] };
+/**
+ * Whether what nextLight found is that light, or only the Sun's nearest approach to it.
+ * @param {string} id one of LIGHTS @param {{latDeg:number, lonDeg:number}} at @param {number} tMs
+ */
+export function lightComes(id, { latDeg, lonDeg }, tMs) {
+    const a = sunAlt(tMs, latDeg, lonDeg), [lo, hi] = TRUE_IN[id] ?? [1, 0];
+    return a > lo - 0.05 && a < hi + 0.05;
+}
+
+/** From which height of the Sun to which the short ones last: gold until the Sun is down, blue from when the first stars show. */
+const SPANS = { dawn: [-6, -0.8], golden: [6, -0.8], dusk: [-4, -8] };
+/**
+ * From when to when a light lasts, around its moment `tMs` (nextLight's).
+ * @param {string} id @param {{latDeg:number, lonDeg:number}} at @param {number} tMs
+ * @returns {[number, number]|null} ms; null for one that is a moment, or where the Sun does not go all the way
+ */
+export function lightSpan(id, { latDeg, lonDeg }, tMs) {
+    if (!SPANS[id]) return null;
+    const STEP = 5 * 60000;
+    const edge = (dir, to) => {
+        for (let k = 0, a = sunAlt(tMs, latDeg, lonDeg); k < 60; k++) {
+            const t = tMs + dir * k * STEP, b = sunAlt(t + dir * STEP, latDeg, lonDeg);
+            if (a !== b && (a - to) * (b - to) <= 0) return t + dir * STEP * (to - a) / (b - a);
+            a = b;
+        }
+        return NaN;
+    };
+    const from = edge(-1, SPANS[id][0]), to = edge(1, SPANS[id][1]);
+    return Number.isFinite(from) && Number.isFinite(to) ? [from, to] : null;
 }
 
 /** Which light it is now, for the pressed button and the caption: an id of LIGHTS. */

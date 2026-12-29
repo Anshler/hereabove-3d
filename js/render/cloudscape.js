@@ -391,7 +391,7 @@ export function createCloudscape(rc, { field, heaps, far, key, onBegin }) {
                 next = null;
                 k = from ? 0 : 1;
                 fadeS = fast || to.quick ? QUICK_S : FADE_S;
-                serial++;
+                serial += from ? 1 : 4;                      // (the first clouds of a sky are a change nobody may miss: ground.js looks at every fourth)
             }
             if (k < 1) {
                 k = Math.min(1, k + dt / fadeS);

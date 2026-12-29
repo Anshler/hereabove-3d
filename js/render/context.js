@@ -94,6 +94,9 @@ export function linkQuota(most) {
     };
 }
 
+/** So many pictures may be with the card at once: the one it draws and the one that waits. */
+const QUEUE = 2;
+
 /**
  * Fallback tier table (SPEC §E.6). Used when the caller passes a tier name or a
  * partial config; js/core/quality.js `TIERS` is the source of truth.
@@ -692,6 +695,26 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         }
         rc.dirty = false;
         frames++;
+        mark();
+    }
+
+    /** The pictures the card has been given and may still be at, the oldest first. */
+    const fences = [];
+    function mark() {
+        const gl = renderer.getContext();
+        if (typeof gl.fenceSync !== 'function' || lost) return;
+        const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (!f) return;
+        fences.push(f);
+        gl.flush();
+        while (fences.length > QUEUE) gl.deleteSync(fences.shift());
+    }
+    /** Is the card still at the picture before the last? Then another would only wait in line, and the line grow until all of the machine waits with it. */
+    function busy() {
+        if (lost || deadGl()) { fences.length = 0; return false; }
+        const gl = renderer.getContext();
+        while (fences.length && gl.getSyncParameter(fences[0], gl.SYNC_STATUS) !== gl.UNSIGNALED) gl.deleteSync(fences.shift());
+        return fences.length >= QUEUE;
     }
 
     /** Stand-in for a full-screen quad, to compile the post chain's pass materials (never drawn). */
@@ -983,9 +1006,17 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         try { postfx?.dispose(); } catch { /* ignore */ }
         postfx = null;
     }
+    const clears = renderer.autoClear;
+    /** A frame the loss cut short leaves its own target bound, which is gone with the context, and the clearing off: whoever draws next without a target of its own would draw into nothing. */
+    function settle() {
+        renderer.setRenderTarget(null);
+        renderer.autoClear = clears;
+    }
     const onLost = (e) => {
         e.preventDefault(); // allows the browser to restore the context
         lost = true;
+        settle();
+        fences.length = 0;       // (they went with the context: the next one does not know them)
         releaseLost();
         for (const cb of lostCbs) { try { cb(e); } catch { /* ignore */ } }
     };
@@ -993,6 +1024,7 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         lost = false;
         // three re-creates GL state lazily (its own restore listener, added with the renderer, has
         // already reset its bookkeeping); the post chain is built here, for the current tier.
+        settle();
         ensurePostFx();
         forceResize = true;
         resize();
@@ -1097,6 +1129,7 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         get mood() { return mood; },
         resize,
         render,
+        busy,
         compile,
         onContextLost,
         onContextRestored,

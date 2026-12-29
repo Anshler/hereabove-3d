@@ -26,7 +26,7 @@ import { mountTopbar } from './topbar.js';
 import { mountTimebar } from './timebar.js';
 import { mountViewSwitch } from './view-switch.js';
 import { mountLift } from './lift.js';
-import { mountLightRow } from './light-row.js';
+import { createWeatherButton } from './weather-button.js';
 import { mountSkyNow } from './sky-now.js';
 import { mountLocation } from './location.js';
 import { lazyPart, forget, restAfter, SAY_AFTER_MS } from './lazy.js';
@@ -71,7 +71,6 @@ export function mountShell(root, ctx) {
     const topbarEl = h('header', { class: 'topbar' });
     const viewbarEl = h('div', { class: 'viewbar' });
     const liftEl = h('div', { class: 'lift' });
-    const lightEl = h('div', { class: 'light' });
     const timebarEl = h('section', { class: 'timebar glass', 'aria-label': t('Time controls') });
     const hudEl = h('section', { class: 'ecl glass', hidden: true });
     const overlay = h('div', { class: 'ui-overlay' });
@@ -125,7 +124,9 @@ export function mountShell(root, ctx) {
     children.push(mountTopbar(topbarEl, ctx), modes);
     const timebar = mountTimebar(timebarEl, ctx);
     children.push(timebar);
-    children.push(mountViewSwitch(viewbarEl, ctx), mountLift(liftEl, ctx), mountLightRow(lightEl, ctx));
+    children.push(mountViewSwitch(viewbarEl, ctx), mountLift(liftEl, ctx));
+    const weather = createWeatherButton(ctx);
+    children.push(weather);
     let gone = false;
     const hud = lazyPart(() => import('./eclipse-hud.js').then((m) => m.mountEclipseHud(hudEl, ctx)), { name: 'the Eclipse Companion' });
     const help = lazyPart(() => import('./help.js').then((m) => m.mountHelp(overlay, ctx)), { bus: ctx.bus, name: 'the help' });
@@ -448,20 +449,21 @@ export function mountShell(root, ctx) {
             sheetHead.append(timebarEl);
             sheetBody.append(panelEl);
             nav.append(tablist);
-            root.append(skip, topbarEl, modes.el, hudEl, viewbarEl, liftEl, lightEl, sheet, nav, overlay);
+            root.append(skip, topbarEl, modes.el, hudEl, viewbarEl, liftEl, sheet, nav, overlay);
         } else {
             sheetBody.inert = false;
             panelHead.prepend(tablist);
             // Text mode: the Eclipse Companion inline, then the toolbar, above Up now.
             if (mode === 'text') root.append(skip, topbarEl, modes.el, timebarEl, hudEl, viewbarEl, panelEl, overlay);
             else {
-                viewbarEl.prepend(lightEl);
                 root.append(skip, topbarEl, modes.el, hudEl, viewbarEl, liftEl, timebarEl, panelEl, overlay);
                 setRail(folded[place()]);
             }
             sheet.remove();
             nav.remove();
         }
+        // The weather beside the date; a phone's bar is full: beside the height.
+        (mode === 'mobile' ? liftEl : timebar.slot).append(weather.el);
         ui.emit('layout', mode);
         requestAnimationFrame(() => {
             if (mode === 'mobile') { measureSheet(); setSnap(store.get().ui?.sheet || currentSnap, { animate: false, fromStore: true }); }

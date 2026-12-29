@@ -57,7 +57,7 @@ js/app/         actions (the UI's only API) · loop (render-on-demand) · labels
 js/core/        store · bus · clock · url-state · quality (tiers, governor) · prefs · tz · format ·
                 i18n (t/tn/N_, Intl)                                                               [pure]
 js/geo/         cities (offline) · geocode (online, optional) · coords · horizon · scenery (real
-                terrain and buildings from open map tiles, built in a worker)                      [pure]
+                terrain and buildings from open map tiles, built in a worker) · quarters and land (how people build and what grows there)                      [pure]
 js/astro/       ae (astronomy-engine) · bodies · frames · snapshot · almanac · events · paths ·
                 shadow · photometry · worker + client                                              [pure]
 js/data/        catalog (sky.json decoder)                                                         [pure]

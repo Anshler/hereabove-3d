@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeTile, polygonsOf, ringArea2 } from '../js/geo/mvt.js';
 import {
-    WALLS_N, soilOf, DETAIL, SECTORS, LAYERS, tilePlan, firstTiles, dropBlanks, decodeTerrarium, triangulate, toHalf, openSpot, sightOf, buildSite, skyline, fromShortbread,
+    WALLS_N, soilOf, DETAIL, SECTORS, LAYERS, placeAbout, tilePlan, firstTiles, dropBlanks, decodeTerrarium, triangulate, toHalf, openSpot, sightOf, buildSite, skyline, fromShortbread,
     soakMap, SOAK_N, SOAK_M,
 } from '../js/geo/scenery.js';
 import { band, regionOf } from '../js/geo/town.js';
@@ -209,17 +209,19 @@ test('buildSite: a building crossing four tiles is drawn once, faces outward and
     assert.equal(b.groups.reduce((a, [, n]) => a + n, 0), b.index.length, 'the groups cover the index');
 });
 
-test('buildSite: hidden outlines are left out, stilted roofs keep their gap, junk heights are clamped', () => {
+test('buildSite: hidden outlines are left out, a gallery between two houses keeps its gap and has an underside, junk heights are clamped', () => {
     const s = site([
-        { h: 30, rings: [slab(100, 100, 120, 120)], tags: { hide_3d: true } },
-        { h: 12, rings: [slab(-120, 100, -100, 120)], tags: { render_min_height: 8 } },
+        { h: 30, rings: [slab(100, 100, 120, 120)], tags: { hide_3d: true } }, { h: 30, rings: [slab(100, 100, 120, 110)] }, { h: 20, rings: [slab(100, 110, 120, 120)] },
+        { h: 12, rings: [slab(-120, 100, -90, 104)], tags: { render_min_height: 8 } }, { h: 14, rings: [slab(-140, 95, -120, 110)] }, { h: 14, rings: [slab(-90, 95, -70, 110)] },
         { h: 99999, rings: [slab(200, -120, 220, -100)] },
     ]);
-    assert.equal(s.counts.buildings, 2);
-    let low = Infinity, high = 0;
-    const p = s.buildings.pos;
-    for (let i = 0; i < p.length; i += 3) { if (p[i] < 0) low = Math.min(low, p[i + 2]); high = Math.max(high, p[i + 2]); }
-    close(low, 8, 0.01, 'the stilted roof starts 8 m up');
+    assert.equal(s.counts.buildings, 6);
+    let low = Infinity, high = 0, sole = 0;
+    const p = s.buildings.pos, ix = s.buildings.index;
+    for (let i = 0; i < p.length; i += 3) { if (Math.abs(p[i] + 105) < 15.5 && Math.abs(p[i + 1] - 102) < 2.5) low = Math.min(low, p[i + 2]); high = Math.max(high, p[i + 2]); }
+    for (let i = 0; i < ix.length; i += 3) { const [a, b, c] = [ix[i], ix[i + 1], ix[i + 2]].map((k) => [p[3 * k], p[3 * k + 1], p[3 * k + 2]]); if ([a, b, c].every((q) => Math.abs(q[2] - 8) < 0.01 && Math.abs(q[0] + 105) < 15.5)) sole += ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2; }
+    close(low, 8, 0.01, 'the gallery starts 8 m up');
+    close(sole, -30 * 4, 0.6, 'and is closed from below, once, facing down');
     assert.equal(high, 900);
 });
 
@@ -266,10 +268,10 @@ test('terrain: every vertex is finite, the mesh is seen from above, and hills ri
         tier: 'low',
         dem(t) { for (let i = 0; i < 64; i++) t.data[i] = 100 + (t.x >= 2 ** t.z / 2 && i % 8 > 3 ? 600 : 0); },
     });
-    const { pos, index, groups, A, K } = s.terrain;
+    const { pos, index, groups, street, A, K } = s.terrain;
     assert.ok(pos.every(Number.isFinite));
     assert.equal(pos.length, A * K * 3);
-    assert.equal(groups.reduce((a, [, n]) => a + n, 0), index.length);
+    assert.equal([...street, ...groups].reduce((a, [, n]) => a + n, 0), index.length);
     for (let i = 3 * A * 8; i < index.length; i += 997 * 3) {
         const [p, q, r] = [index[i], index[i + 1], index[i + 2]].map((v) => [pos[3 * v], pos[3 * v + 1]]);
         assert.ok((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) >= 0, 'counter-clockwise from above');
@@ -315,10 +317,12 @@ test('a wet street knows its lamps: nearest first, how far their light runs towa
 });
 
 test('the soak map: dry under what hangs over the street, a pair of wheel tracks to a lane', () => {
-    const at = (m, x, y, c) => m[2 * (Math.floor((y / SOAK_M + 0.5) * SOAK_N) * SOAK_N + Math.floor((x / SOAK_M + 0.5) * SOAK_N)) + c];
+    const at = (m, x, y, c) => m[4 * (Math.floor((y / SOAK_M + 0.5) * SOAK_N) * SOAK_N + Math.floor((x / SOAK_M + 0.5) * SOAK_N)) + c];
     const road = { line: [-50, 0, 50, 0, 100], foot: false, half: 3.5, way: { one: 0 } };
     const m = soakMap([[10, 10, 16, 10, 16, 12, 10, 12]], [road, { ...road, line: [-50, 30, 50, 30, 100], foot: true }]);
-    assert.equal(m.length, 2 * SOAK_N * SOAK_N);
+    assert.equal(m.length, 4 * SOAK_N * SOAK_N);
+    assert.equal(at(m, 5, 0, 2), 0, 'no kerbs unless told');
+    assert.equal(at(soakMap([], [road], new Uint8Array(SOAK_N * SOAK_N).fill(9)), 5, 0, 2), 9);
     assert.ok(at(m, 13, 11, 0) > 200 && at(m, 13, 14, 0) === 0, 'under the awning, not beside it');
     for (const y of [-2.53, -0.97, 0.97, 2.53]) assert.ok(at(m, 5, y, 1) > 80, `a track at ${y}`);
     assert.equal(at(m, 5, 1.75, 1), 0, 'none between the wheels');
@@ -396,19 +400,47 @@ test('unmapped heights are estimated from the district: sheds stay low, tight bl
     const block = (n, gap, size, h = 5) => Array.from({ length: n * n }, (_, i) => { const x = (i % n - n / 2) * (size + gap), y = (Math.floor(i / n) - n / 2) * (size + gap); return { h, rings: [slab(x, y, x + size, y + size)] }; });
     const mean = (list) => { const s = site(list); let sum = 0; const E = s.buildings.edges; for (let i = 4; i < E.length; i += 5) sum += E[i]; return sum / (E.length / 5); };
     const tight = mean(block(20, 1, 9)), loose = mean(block(8, 60, 9)), sheds = mean(block(20, 1, 3.5));
-    assert.ok(tight > 9 && tight < 20, `an old quarter: ${tight.toFixed(1)} m`);
-    assert.ok(loose < 7.5 && loose < tight * 0.75, `scattered houses: ${loose.toFixed(1)} m`);
-    assert.ok(sheds < tight * 0.55, `sheds: ${sheds.toFixed(1)} m`);
+    // (West Africa, where one storey is the rule: geo.heights.test.mjs has the rest.)
+    assert.ok(tight > 4.6 && tight < 7, `wall to wall: ${tight.toFixed(1)} m`);
+    assert.ok(loose < tight - 0.4, `scattered houses: ${loose.toFixed(1)} m`);
+    assert.ok(sheds < tight - 0.4, `sheds: ${sheds.toFixed(1)} m`);
     assert.ok(Math.abs(mean(block(20, 1, 9, 7)) - 7) < 0.05, 'a mapped 7 m stays 7 m');
+});
+
+test('what a place is called: by the nearest name for its size; a part is what it belongs to; what has a town\'s streets is no village', () => {
+    const road = (m, cls = 'minor') => ({ line: [0, 0, 0, 0, m], cls }), at = (x, places, roads = [], buildings, within) => placeAbout({ places: places.map(([cls, px]) => ({ cls, x: px, y: 0 })), roads, buildings }, x, 0, within);
+    assert.equal(at(0, []), '');
+    assert.equal(at(300, [['village', 0]]), 'village');
+    assert.equal(at(2000, [['village', 0]]), '', 'too far to belong to it');
+    assert.equal(at(200, [['village', 0], ['hamlet', 260]]), 'hamlet');
+    assert.equal(at(100, [['village', 0], ['city', 2500]]), 'city', 'a city has grown round it');
+    assert.equal(at(100, [['village', 0], ['city', 4500]]), 'village', 'out in the country');
+    assert.equal(at(30, [['neighbourhood', 0], ['village', 140]]), 'village', 'Lauterbrunnen');
+    assert.equal(at(0, [['quarter', 750], ['village', 1264]]), 'village', 'Shirakawa-go');
+    assert.equal(at(100, [['suburb', 0]]), 'city', 'a part of something larger than one can see');
+    assert.equal(at(100, [['suburb', 0], ['town', 2400]], [road(9000)]), 'town');
+    assert.equal(at(100, [['suburb', 0], ['city', 4400]], [], [], 2600), 'city', 'whether its name is among those looked at or not');
+    assert.equal(at(300, [['town', 0], ['town', 900]], [road(14000)]), 'city', 'the districts of Istanbul');
+    assert.equal(at(300, [['town', 0], ['town', 40]], [road(14000)]), 'town', 'one name in two tiles is one');
+    assert.equal(at(100, [['farm', 0]]), 'hamlet');
+    assert.equal(at(230, [['village', 0]], [road(11700), road(9000, 'service'), road(9000, 'path')]), 'village', 'the lanes of Pyrgi');
+    assert.equal(at(230, [['village', 0]], [road(9000), road(7300, 'primary')]), 'town', 'a ward of Surabaya');
+    assert.equal(at(80, [['town', 0]], [road(3000)]), 'village', 'Monsanto, a town by name');
+    assert.equal(at(80, [['town', 0]], [road(9000)]), 'town');
+    const slabs = (n, h) => Array.from({ length: n }, (_, i) => ({ h, ax: 20 * i, ay: 0, rings: [[0, 0, 60, 0, 60, 12, 0, 12]] }));
+    assert.equal(at(80, [['town', 0]], [road(4300), road(29000, 'service')], slabs(12, 16)), 'town', 'Apatity: blocks of flats on service roads');
+    assert.equal(at(80, [['town', 0]], [road(4300)], slabs(3, 16)), 'village', 'three large hotels');
+    assert.equal(at(80, [['city', 0]], [road(3000)]), 'city');
 });
 
 test('the backup schema (Shortbread) reads as the same map', () => {
     const f = (kind, extra = {}) => ({ type: 2, tags: { kind, ...extra }, rings: [[0, 0, 1, 1]] });
     const m = fromShortbread({ buildings: [{ type: 3, tags: {}, rings: [[0, 0, 1, 0, 1, 1]] }], water_polygons: [f('river')], land: [f('park'), f('quarry')],
-        streets: [f('residential'), f('subway'), f('primary', { tunnel: true })], street_polygons: [f('pedestrian')] });
+        streets: [f('residential'), f('subway'), f('primary', { tunnel: true })], street_polygons: [f('pedestrian')], place_labels: [f('village'), f('state_capital')] });
     assert.equal(m.building[0].tags.render_height, 5, 'no height there: estimated like any other');
     assert.equal(m.landcover.length, 1);
     assert.deepEqual(m.transportation.map((r) => [r.tags.class, r.tags.brunnel]), [['minor', undefined], ['primary', 'tunnel'], ['pedestrian', undefined]]);
+    assert.deepEqual(m.place.map((p) => p.tags.class), ['village', 'city']);
     for (const k of LAYERS) assert.ok(Array.isArray(m[k]), k);
 });
 

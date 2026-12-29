@@ -264,7 +264,7 @@ test('where the ground draws the sea it is one too: by the shore\'s own word, an
 test('water asks for the far shore along the still water\'s ray, and hills fade out where the look ends', async () => {
     const { SEA_FRAG } = await import('../js/render/shaders/sea.glsl.js'), { TERRAIN_FRAG } = await import('../js/render/shaders/scenery.glsl.js');
     // (A ripple that leans, asked alone, showed the shore in a dark hole of its own.)
-    assert.match(TERRAIN_FRAG, /reach\(vP \+ vec3\(0\.0, 0\.0, 0\.3\), vec3\(R\.xy, mix\(R\.z, 0\.02 - e\.z, water\)\)/);
+    assert.match(TERRAIN_FRAG, /reach\(vP \+ vec3\(0\.0, 0\.0, 0\.3 \+ deep\), vec3\(R\.xy, mix\(R\.z, 0\.02 - e\.z, water\)\)/);
     assert.match(SEA_FRAG, /reach\(vP \+ vec3\(0\.0, 0\.0, 0\.3\), vec3\(R\.xy, 0\.02 - e\.z\)/);
     // reach() over open water to a hill 700 m off, as the shader has it: from ray to ray, and from one start to the next, no jump.
     assert.match(TERRAIN_FRAG, /if \(p\.z \+ slope \* t0 > uTopM \|\| /);

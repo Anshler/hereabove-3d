@@ -24,8 +24,12 @@ export const SS_DRIFT_PX = 1.5;
 export const SS_DRIFT_WEIGHT = 0.5;
 /** The weight floor of a twinkle frame (star scintillation must not be averaged away). */
 export const SS_TWINKLE_WEIGHT = 0.5;
-/** … and of one drawn because leaves or water move: a soft trail of a few frames, which also calms their edges. */
-export const SS_ALIVE_WEIGHT = 0.24;
+/**
+ * … and of one drawn because leaves or water move: a trail of two or three frames calms their edges, and a longer one makes streaks of them (there are thirty such frames a second).
+ * With so short a mean the walls would tremble with the jitter, so it is smaller there (of a pixel).
+ */
+export const SS_ALIVE_WEIGHT = 0.5;
+export const SS_ALIVE_JITTER = 0.35;
 /** The jitter sequence index wraps here (Halton(2,3) stays well spread over 64 samples). */
 const JITTER_PERIOD = 64;
 
@@ -127,7 +131,9 @@ export function createSupersampler({ samples = 0 } = {}) {
             }
             n = Math.min(n + 1, K);
             out.weight = w;
-            return jitter(out);
+            jitter(out);
+            if (kind === 'alive' && w >= SS_ALIVE_WEIGHT && n > 2) { out.x *= SS_ALIVE_JITTER; out.y *= SS_ALIVE_JITTER; }
+            return out;
         },
     };
 }

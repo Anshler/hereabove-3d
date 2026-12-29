@@ -345,9 +345,33 @@ test('shareUrl({event}): a link to the event\'s sky, paused where a jump lands, 
     const h3 = parseHash(actions.shareUrl({ event: shower }).split('#')[1]);
     assert.equal(h3.view, 'sky');
     assert.equal(h3.tMs, shower.visibleMs);
-    assert.match(actions.shareUrl({ event: shower }), /cam=s:101\.23,55,70(&|$)/);
+    assert.match(actions.shareUrl({ event: shower }), /cam=s:101\.23,55,56(&|$)/);
     // A body's sky event still turns to the selection: no camera.
     assert.ok(!actions.shareUrl({ event: { ...shower, select: 'moon' } }).includes('cam='));
+});
+
+test('the link has everything, imagined weather too, and its words say where and when', async () => {
+    const { parseHash } = await import('../js/core/url-state.js');
+    const shared = [], T = Date.parse('2026-12-17T10:05:00Z');
+    const nav = { share: async (d) => { shared.push(d); } };
+    const make = (playing, observer = { ...LUXOR, name: 'near Luxor', tz: 'Africa/Cairo' }) => {
+        const store = createStore({ observer, view: { mode: 'sky' } });
+        return { store, actions: createActions({
+            store, clock: { tMs: T, playing: true, rate: 1, live: playing }, bus: { emit() {} }, nav, doc: null,
+            prefs: { load: (_k, d) => d, save() {}, remove() {} }, render: {}, win: { location: { origin: 'https://example.test', pathname: '/', search: '' } },
+        }) };
+    };
+    const { store, actions } = make(false);
+    assert.ok(!actions.shareUrl().includes('wx='), 'the real weather needs no word');
+    store.set({ view: { wx: 'snow' } });
+    assert.equal(await actions.share(), 'shared');
+    assert.equal(parseHash(shared[0].url.split('#')[1]).wx, 'snow');
+    assert.equal(shared[0].text, 'Luxor, 17 Dec 2026, 12:05 — Hereabove 3D');
+    store.set({ view: { mode: 'orbit' } });
+    await actions.share();
+    assert.ok(shared[1].text.startsWith('Where the planets are from Luxor'));
+    await make(true).actions.share();
+    assert.equal(shared[2].text, 'Luxor, right now — Hereabove 3D');
 });
 
 test('setNightVision: toggles display.red, announces, and stays out of shared links', async () => {
@@ -443,6 +467,46 @@ test('normalizeObserver: a link\'s cc= before the city index is in gives no coun
     const late = { countryName: (cc) => (cc === 'VN' ? 'Vietnam' : cc), nearest: () => null };
     assert.equal(normalizeObserver(hanoi, { cities: late }).country, 'Vietnam');
     assert.equal(normalizeObserver({ ...hanoi, country: 'Viet Nam' }, { cities: late }).country, 'Viet Nam', 'a given name is kept');
+});
+
+test('a place is kept to the four decimals its link has, so that a reload finds the same street; a spot stepped to, to the last', () => {
+    const found = { latDeg: 35.7276543, lonDeg: 139.7654321, name: 'Yanaka Ginza', tz: 'Asia/Tokyo', source: 'search' };
+    const at = (o) => { const n = normalizeObserver(o); return [n.latDeg, n.lonDeg]; };
+    assert.deepEqual(at(found), [35.7277, 139.7654]);
+    assert.deepEqual(at(normalizeObserver(found)), at(found));
+    assert.deepEqual(at({ ...found, lonDeg: 179.99999 }), at({ ...found, lonDeg: 180 }), 'no 180.0001');
+    assert.deepEqual(at({ ...found, spot: true }), [found.latDeg, found.lonDeg]);
+});
+
+test('without a zone of its own a place goes by the clocks of its country, not of the nearest city over the border', () => {
+    const list = [['CN', 'Asia/Shanghai', 22.5083, 103.9636], ['VN', 'Asia/Ho_Chi_Minh', 21.7051, 104.8756], ['FR', 'Europe/Paris', 48.85, 2.35], ['RE', 'Indian/Reunion', -20.8823, 55.4504], ['BR', 'America/Fortaleza', -5.795, -35.2094]].map(([cc, tz, lat, lon]) => ({ cc, tz, lat, lon, name: tz }));
+    const nearest = (lat, lon, maxKm = Infinity, cc = '') => {
+        const [km, city] = list.filter((p) => !cc || p.cc === cc).map((p) => [distanceKm(lat, lon, p.lat, p.lon), p]).sort((p, q) => p[0] - q[0])[0] ?? [Infinity, null];
+        return { city: km <= maxKm ? city : null, km };
+    };
+    const at = (latDeg, lonDeg, more) => { const o = normalizeObserver({ latDeg, lonDeg, name: 'x', source: 'search', ...more }, { cities: { countryName: (cc) => cc, nearest }, tz: { approxTzForLon: () => 'Etc/GMT+2' } }); return `${o.tz}${o.tzApprox ? ' ≈' : ''}`; };
+    assert.equal(at(22.4856, 103.9707, { cc: 'VN' }), 'Asia/Ho_Chi_Minh', 'Lào Cai');
+    assert.equal(at(22.4856, 103.9707), 'Asia/Shanghai', 'nobody knows its country: the nearest');
+    assert.equal(at(22.4856, 103.9707, { cc: 'LA' }), 'Asia/Shanghai', 'no city of it known');
+    assert.equal(at(22.4856, 103.9707, { cc: 'VN', tz: 'Asia/Tokyo' }), 'Asia/Tokyo', 'its own zone is stronger');
+    assert.equal(at(-20.8856, 55.4509, { cc: 'FR' }), 'Indian/Reunion', 'geocoders file the lands overseas under their mother country');
+    assert.equal(at(-3.854, -32.4238, { cc: 'BR' }), 'America/Fortaleza ≈', 'Fernando de Noronha: a guess, and says so');
+    assert.equal(at(-27.15, -109.43, { cc: 'BR' }), 'Etc/GMT+2 ≈', 'too far off for even that');
+});
+
+test('a place somebody sent is remembered among the recent ones, each once', () => {
+    const saved = {}, oia = { latDeg: 36.4618, lonDeg: 25.3753, elevM: 0, tz: 'Europe/Athens', name: 'Oia', country: 'Greece', source: 'url' };
+    const store = createStore({ observer: oia, status: { webgl: false } });
+    const actions = createActions({
+        store, clock: { pause() {}, setTime() {} }, bus: { emit() {} }, render: {},
+        prefs: { load: (k, d) => saved[k] ?? d, save(k, v) { saved[k] = v; }, remove() {} },
+    });
+    actions.rememberPlace(oia);
+    actions.setObserver({ ...LUXOR, source: 'city' });
+    actions.setObserver({ ...oia, latDeg: 51.38, name: 'Bath', source: 'url' });
+    assert.deepEqual(saved.recentPlaces.map((p) => p.name), ['Luxor', 'Oia'], 'a moment from Explore, itself a link, is none of the visitor\'s own');
+    actions.rememberPlace(oia);
+    assert.deepEqual(saved.recentPlaces.map((p) => p.name), ['Oia', 'Luxor']);
 });
 
 test('choosing the very place the app guessed settles it: saved, and no longer a guess', () => {

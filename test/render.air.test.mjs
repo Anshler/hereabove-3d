@@ -50,7 +50,7 @@ test('nothing after the air draws into what it reads: no settling, no copies, an
     assert.match(postfx, /for \(const p of \[ssPass, accumPass\]\) if \(p\) p\.composer = composer;/);
     assert.match(postfx, /resolveDepthBuffer = !!airPass\?\.enabled \|\| !!rain\?\.pass\.enabled \|\| n > 0;\n\s+firstBuffers\(\);/);
     // The bloom's light: UnrealBloomPass adds rgb times alpha, and so does the final pass; between two frames the rain has it in its picture already.
-    assert.match(postfx, /c \+= glow\.rgb \* \(glow\.a \* uGlow\);/);
+    assert.match(postfx, /c \+= glow\.rgb \* \(glow\.a \* uGlow\) \/ \(1\.0 \+ uSpill \* dot\(c, /);
     assert.match(postfx, /uGlow\.value = fades \? 1 : 0;/);
     const body = /function renderBloom\([\s\S]*?\n\}/.exec(postfx)[0];
     assert.doesNotMatch(body, /clear\(|blendMaterial/);

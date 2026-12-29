@@ -73,12 +73,14 @@ test('one may step right beside a lamp, a bench, a tree: they do not make room f
 });
 
 test('a walk of several steps, on another tier and in other countries, goes through one and the same world', () => {
-    for (const [place, tier] of [[[37.4419, -122.143], 'high'], [[48.8583, 2.3375], 'medium']]) {
+    for (const [place, tier] of [[[37.4419, -122.143], 'high'], [[48.8583, 2.3375], 'max']]) {
         const tiles = madePlace(...place, map), first = site(tiles, tier, { lat: place[0], lon: place[1] }), walk = [first];
         for (let i = 0, at = first; i < 2; i++) walk.push(at = site(tiles, tier, away(at, 60, 1.2), { exact: true, home: first.home }));
         const last = noted(() => site(tiles, tier, away(walk[1], 60, 1.2), { exact: true, home: first.home })), back = noted(() => site(tiles, tier, { lat: first.at.lat, lon: first.at.lon }, { exact: true, home: first.home })), once = noted(() => site(tiles, tier, { lat: place[0], lon: place[1] }));
         assert.deepEqual(walk[2].home, first.home, 'home stays home');
-        assert.equal(said(compared(last, back)), '', `${place}`);
+        const met = compared(last, back);
+        assert.equal(said(met), '', `${place}`);
+        assert.ok(met.checked.shape > 20, `${met.checked.shape} vehicles and small things`);
         assert.equal(said(compared(once, back)), '', `${place}: he who comes back finds what he left`);
     }
 });
@@ -91,6 +93,24 @@ test('home: what was made for him who arrived is there still, and nothing of the
     const alone = site(tiles, 'medium', { lat: a.at.lat, lon: a.at.lon }, { exact: true });
     assert.equal(alone.home.az, null, 'a link to a spot arrives there, without a street picked for it');
     assert.deepEqual([alone.home.lat, alone.home.lon], [a.at.lat, a.at.lon]);
+});
+
+test('how large the place is, the map says once for a whole walk: signals neither come nor go where another name comes near', () => {
+    const ask = (names, d) => {
+        const tiles = madePlace(40.4, -3.7, { ...map, names }), a = site(tiles, 'medium', { lat: 40.4, lon: -3.7 });
+        const b = site(tiles, 'medium', offsetToLatLon(a.at, d, 0), { exact: true, home: a.home });
+        assert.equal(b.home.size, a.home.size);
+        assert.equal(b.home.scale, a.home.scale);
+        return [a, b].map((s) => s.town.blink > 0);
+    };
+    assert.deepEqual(ask([], 60), [true, true]);
+    assert.deepEqual(ask([{ cls: 'village', x: -220, y: 0 }], 60), [false, false]);
+    assert.deepEqual(ask([{ cls: 'village', x: -220, y: 0 }, { cls: 'city', x: 3040, y: 0 }], 60), [false, false], 'nearer than 3 km to the city now, but the walk began in the village');
+    // The first tiles to come, all of them, those of another tier: one place, and houses of one height.
+    const tiles = madePlace(40.4, -3.7, { ...map, names: [{ cls: 'suburb', x: 300, y: 0 }, { cls: 'city', x: 2900, y: 0 }] }), at = { lat: 40.4, lon: -3.7 };
+    const seen = ['low', 'medium', 'high'].flatMap((tier) => [site(tiles, tier, at, { first: true }), site(tiles, tier, at)]).map((s) => [s.home.size, s.home.scale]);
+    assert.ok(seen.every((v) => v[0] === 'city' && v[1] === seen[0][1]), JSON.stringify(seen));
+    assert.deepEqual([site(tiles, 'medium', at, { as: { size: 'village', scale: 0.9 } }).home].map((h) => [h.size, h.scale]), [['village', 0.9]], 'as the first glimpse was');
 });
 
 test('the grids lie on the map: the same cells from any spot, and lots are cast by whole metres', () => {

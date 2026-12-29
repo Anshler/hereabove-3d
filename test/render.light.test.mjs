@@ -125,6 +125,9 @@ test('the day\'s own colours stay out of the golden hour, and its distance under
     assert.ok(hue.reduce((s, x, i) => s + x * Y[i], 0) < 1, 'bluer, not brighter');
     assert.ok([...near, ...far].every((x) => x < 1) && near.every((x, i) => x < far[i]), 'each plane paler than the one before, all under the sky');
     assert.ok(Number(plane.match(/uNoon \* ([\d.]+)/)[1]) < 0.75, 'nothing dissolves altogether');
+    // What rises high fades toward the sky it stands against, never brighter than the horizon's; and comes out of that sky when a place appears.
+    assert.match(plane, /vec3 there = skyAt\(d, [\d.]+\);\s+mistBack = mix\(mistBack, there \* min\(1\.0, dot\(mistBack, Y\)/);
+    assert.match(glsl, /if \(uReveal < 1\.0\) \{[^}]*skyAt\(dW, 1\.0\)/);
     // (planes() reads what mistLight() left: it must have run.)
     assert.ok(glsl.indexOf('vec3 mist = mistLight(dW);') < glsl.indexOf('mix(planes('));
 });
@@ -157,7 +160,7 @@ test('light worked out at the corners is never carried on past them: centroid on
 
 test('leaves and wood take the low Sun\'s gold pixel by pixel, and nothing takes it twice', async () => {
     const { CARD_VERT, CARD_FRAG, WOOD_VERT, WOOD_FRAG } = await import('../js/render/shaders/flora.glsl.js');
-    assert.match(glsl, /thrown\(p, n\);\s*#ifndef GILD_LATER\s*c \+= gilded\(p, n\);\s*#endif/);
+    assert.match(glsl, /thrown\(p, n\);[\s\S]{0,900}?#endif\s*#ifndef GILD_LATER\s*c \+= gilded\(p, n\);\s*#endif/);
     for (const s of [CARD_VERT, WOOD_VERT]) {
         assert.ok(s.indexOf('#define GILD_LATER') >= 0 && s.indexOf('#define GILD_LATER') < s.indexOf('vec3 indirect('));
         assert.match(s, /if \(uGold\.x > 0\.0\) vOpen = gildOpen\(vP, /);
@@ -170,4 +173,18 @@ test('leaves and wood take the low Sun\'s gold pixel by pixel, and nothing takes
 
 test('a shop front has its house\'s own metal, whatever kind of house stands on it', () => {
     assert.match(glsl, /vec3 metal = kind == 5 && !front \? /);
+});
+
+test('the rose at a shadow\'s edge is of what stands near by: a cloud has no edge there and only weakens it', () => {
+    const rim = glsl.slice(glsl.indexOf('vec3 rimOf('), glsl.indexOf('vec3 rimOf(', glsl.indexOf('vec3 rimOf(') + 9));
+    assert.match(rim, /\* gVeil, nl/);
+    assert.match(rim, /s = min\(s \/ max\(gVeil, 1e-3\), 1\.0\);/);
+    assert.match(glsl, /gVeil = s \* mix\(cloudShade\(p\.xy - uEye\.xy\), 1\.0, 0\.7 \* uGold\.x\);\s*return gVeil \* \(free \? 1\.0 : castShade\(p, n\)\);/);
+});
+
+test('rails and bars throw shadows on High and Max, cables and lights none', async () => {
+    const { FINE_VERT, FINE_CAST_FRAG } = await import('../js/render/shaders/town.glsl.js'), cast = FINE_VERT.slice(FINE_VERT.lastIndexOf('#ifdef CAST'), FINE_VERT.lastIndexOf('#else'));
+    assert.match(cast, /if \(w < 0\.04\) kind = -1;/);
+    assert.match(cast, /kind == 0 \|\| kind == 2 \? sceneryClip\(p\)/);
+    assert.match(FINE_CAST_FRAG, /discard;[\s\S]*gl_FragColor = vec4\(vCastH/);
 });

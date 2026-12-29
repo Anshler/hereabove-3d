@@ -166,6 +166,7 @@ const KNOWN_SAFE_LOG_ARGS = new Map([
     ['1.0 - x * x', 'Sun limb: x is clamped to [0, 1]'],
     ['depth', 'lunar eclipse: depth is clamped to [0, 1]'],
     ['r2', 'star sprite: r2 = dot(p, p)'],
+    ['(float(j) + 0.5) / float(RIM_TAPS)', 'colours at a shadow\'s edge: j counts from 0, and the loop is compiled only where RIM_TAPS > 0'],
     ['e', 'star limit: e = clamp(uExposure, 0.0, 1.0)'],
     ['float(textureSize(uNight, 0).x) / 4096.0', 'cloud-deck glow: a texture is at least 1 texel wide'],
 ]);

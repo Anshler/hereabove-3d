@@ -23,11 +23,11 @@
 // read, never written. `lang` (en, vi: core/i18n.js LOCALES) picks the interface's language for
 // this visit without saving it (Display's Language saves a choice); like `debug=1`, the address bar
 // keeps it. `up` is the sky view's eye height in metres (1.7–400), written in sky view above 2.2 m.
-// `wx` is imagined weather (core/weather-taste.js TASTES): in the address bar while it is on screen, so that a reload keeps it;
-// the Share menu's plain link leaves it out, 'Share link with this weather' has it.
+// `wx` is imagined weather (core/weather-taste.js TASTES): in the address bar while it is on screen, so that a reload keeps it,
+// and in every link that is shared from it.
 // `spot=1`: somebody has stepped to this very spot (geo/stepping.js), and `loc` has six decimals (0.1 m): the sky view opens exactly
 // there (observer.spot), not at the finest spot near by, as it does without it. In its stead stands where his walk began (observer.home:
-// `lat,lon`, or `lat,lon,az,side` where that was a street): the tree, the lamp and the open view that were made for him there are found
+// `lat,lon`, or `lat,lon,az,side` where that was a street; and after it `c1.18`: judged to be a city, built 1.18 times as high as is usual): the tree, the lamp and the open view that were made for him there are found
 // where he left them, and none is made for whoever opens the link.
 //
 // parseHash never throws: values are validated, clamped (time, elevation, camera) or dropped, and
@@ -285,16 +285,20 @@ function readParams(hash, invalid) {
 
 /** So far (degrees) from where it began a walk is still one. */
 const WALK_DEG = 0.3;
+/** How large the place was judged to be where the walk began (geo/scenery.js placeAbout), in an address: its first letter. */
+const SIZES = { c: 'city', t: 'town', v: 'village', h: 'hamlet', n: '' };
 /**
- * Where a walk began (geo/scenery.js site.home) as an observer and an address keep it: the spot, and where it was in a street the way that runs (degrees) and on which side of it one stood.
+ * Where a walk began (geo/scenery.js site.home) as an observer and an address keep it: the spot, and where it was in a street the way that runs (degrees) and on which side of it one stood;
+ * how large the place is and how high built (`size`, `scale`), if that has been judged: the houses are to be as high after a reload as they were.
  * @param {any} home @param {number} latDeg @param {number} lonDeg where he is now
- * @returns {{lat:number, lon:number, az:number|null, side:number|null}|null} null: nowhere near
+ * @returns {{lat:number, lon:number, az:number|null, side:number|null, size?:string, scale?:number}|null} null: nowhere near
  */
 export function homeNear(home, latDeg, lonDeg) {
     const lat = Number(home?.lat ?? NaN), lon = Number(home?.lon ?? NaN), round = (v, d) => Math.round(v * d) / d;
     if (!(Math.abs(lat - latDeg) < WALK_DEG && Math.abs(wrapLon(lon - lonDeg)) < WALK_DEG)) return null;
     const street = Number.isFinite(home.az) && Math.abs(home.side) === 1;
-    return { lat: round(lat, 1e6), lon: round(wrapLon(lon), 1e6), az: street ? round(home.az, 100) : null, side: street ? home.side : null };
+    const built = Object.values(SIZES).includes(home.size) && home.scale >= 0.5 && home.scale <= 2;
+    return { lat: round(lat, 1e6), lon: round(wrapLon(lon), 1e6), az: street ? round(home.az, 100) : null, side: street ? home.side : null, ...(built && { size: home.size, scale: round(home.scale, 100) }) };
 }
 
 /** loc + n/cc/tz/el/spot → Observer-shaped object (source 'url'), or undefined. */
@@ -330,8 +334,10 @@ function parseObserver(params, invalid) {
             invalid.push('el');
         }
     }
-    const spot = params.get('spot'), began = spot?.includes(',') ? spot.split(',').map((v) => strictNum(v)) : [], exact = spot === '1' || ((began.length === 2 || began.length === 4) && began.every(Number.isFinite));
-    const home = exact ? homeNear({ lat: began[0], lon: began[1], az: began[2], side: began[3] }, lat, lon) : null;
+    const spot = params.get('spot'), said = spot?.includes(',') ? spot.split(',') : [], built = /^([ctvhn])(\d\.\d\d?|\d)$/.exec(said.at(-1) ?? '');
+    if (built) said.pop();
+    const began = said.map((v) => strictNum(v)), exact = spot === '1' || ((began.length === 2 || began.length === 4) && began.every(Number.isFinite));
+    const home = exact ? homeNear({ lat: began[0], lon: began[1], az: began[2], side: began[3], ...(built && { size: SIZES[built[1]], scale: Number(built[2]) }) }, lat, lon) : null;
     if (params.has('spot') && !exact && spot !== '0') invalid.push('spot');
     return {
         latDeg: lat, lonDeg: wrapLon(lon), elevM, name, country: '', cc, tz,
@@ -558,7 +564,7 @@ export function serializeHash({ state, clock, cam, extra } = {}) {
             const spot = /** @type {any} */ (o).spot === true, digits = spot ? 6 : 4;
             parts.push(`loc=${fmtNum(o.latDeg, digits)},${fmtNum(wrapLon(o.lonDeg), digits)}`);
             const home = spot ? homeNear(/** @type {any} */ (o).home, o.latDeg, o.lonDeg) : null;
-            if (home) parts.push(`spot=${fmtNum(home.lat, 6)},${fmtNum(home.lon, 6)}${home.az === null ? '' : `,${fmtNum(home.az, 2)},${home.side}`}`);
+            if (home) parts.push(`spot=${fmtNum(home.lat, 6)},${fmtNum(home.lon, 6)}${home.az === null ? '' : `,${fmtNum(home.az, 2)},${home.side}`}${home.scale ? `,${home.size[0] ?? 'n'}${fmtNum(home.scale, 2)}` : ''}`);
             else if (spot) parts.push('spot=1');
             const name = typeof o.name === 'string' ? cleanName(o.name) : '';
             if (name) parts.push(`n=${enc(name)}`);
@@ -578,7 +584,9 @@ export function serializeHash({ state, clock, cam, extra } = {}) {
             if (!clock.live && Number.isFinite(clock.tMs)) parts.push(`t=${isoSeconds(clamp(clock.tMs, MIN_MS, MAX_MS))}`);
             const r = snapRate(clock.rate);
             if (r !== null && r !== 1) parts.push(`r=${r}`);
+            // (A moment by itself is a picture and opens standing still. An evening that runs, as evenings do, goes on; what runs faster would be gone before anybody has looked.)
             if (clock.playing === false) parts.push('p=0');
+            else if (!clock.live && Number.isFinite(clock.tMs) && clock.rate === 1 && !clock.range) parts.push('p=1');
         }
         if (s.view?.mode !== 'orbit' && VIEW_MODES.includes(s.view?.mode)) parts.push(`view=${s.view.mode}`);
         if (s.view?.earthLock === false) parts.push('lock=0');

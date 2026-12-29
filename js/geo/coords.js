@@ -220,3 +220,22 @@ export function distanceKm(lat1, lon1, lat2, lon2) {
     const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLon / 2) ** 2;
     return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
 }
+
+/** So near (km) a city's clocks are surely a place's; and so far one of its own country's still are a guess. Beyond that lie the lands overseas, which geocoders file under their mother country. */
+const SURE_KM = 300, OWN_KM = 1000;
+/**
+ * The city whose clocks a place without a zone goes by: the nearest of its own country (over a border they may differ: Lào Cai is not on China's time), else the nearest of any.
+ * @param {{nearest?:(lat:number, lon:number, maxKm?:number, cc?:string) => {city:any, km:number}|null}|null} cities @param {number} lat @param {number} lon @param {string} [cc]
+ * @param {{city:any, km:number}|null} [near] the nearest city within SURE_KM, if it has been looked for already (the list is long)
+ * @returns {{tz:string, approx:boolean}|null}
+ */
+export function clocksOf(cities, lat, lon, cc = '', near = undefined) {
+    try {
+        const own = cc ? cities?.nearest?.(lat, lon, OWN_KM, cc) : null;
+        if (own?.city?.cc === cc && own.city.tz && own.km <= OWN_KM) return { tz: own.city.tz, approx: own.km > SURE_KM };
+        const r = near === undefined ? cities?.nearest?.(lat, lon, SURE_KM) : near;
+        return r?.city?.tz && r.km <= SURE_KM ? { tz: r.city.tz, approx: false } : null;
+    } catch {
+        return null;
+    }
+}

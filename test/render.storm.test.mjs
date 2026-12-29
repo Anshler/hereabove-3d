@@ -199,7 +199,7 @@ test('a bolt stands before the hills behind it: over the land, tested against it
     assert.ok(tested && at > -46.8 && at < -46.5, 'after houses, trees, water and lamps');
     assert.ok(!s.burns);
     // (While it burns the atlas is its own: the Sun's is not drawn between its strokes.)
-    assert.match(read('js/render/scenery.js'), /if \(!jobs\.length && !rc\.rain\?\.flash\?\.throws\) shadows\.update\(/);
+    assert.match(read('js/render/scenery.js'), /if \(!jobs\.length && !rc\.rain\?\.flash\?\.throws\) \{[^}]{0,120}if \(!shadows\.update\([^;]+shadows\.sway\([^;]*\);\s+\}/);
 });
 
 test('the bloom of a flash fades with it in the frames of the rain', () => {
@@ -285,4 +285,13 @@ test('it stands before what is far, not before what is near, and a mirror has th
     assert.ok(air.indexOf('c = sheets(c, vUv') < air.indexOf('c += bow(e, uUpV, metres(vUv) * length(ray))'));
     assert.match(air, /if \(uBow\.w > 0\.0\) add \+= bow\(D, uUpV, metres\(at\) > 9e5 \? 1e5 : t\) \* mirrorK/);
     assert.match(read('js/render/weather.js'), /cam\.layers\.mask === 1 << PROBE_LAYER \|\| !\(wets\(\) && rc\.rains\)/, 'in the clouds\' dome only for the light probe, or without that pass');
+});
+
+test('a context lost in the middle of a frame leaves neither its target nor the clearing off behind; a flash before there is a place costs nothing', () => {
+    const src = (f) => fs.readFileSync(new URL(`../js/render/${f}`, import.meta.url), 'utf8'), context = src('context.js');
+    assert.match(context, /function settle\(\) \{\s+renderer\.setRenderTarget\(null\);\s+renderer\.autoClear = clears;/);
+    assert.match(context, /const onLost = [\s\S]{0,160}settle\(\);/);
+    // (Before the new post chain, and whatever draws into it.)
+    assert.match(context, /const onRestored = [\s\S]{0,330}settle\(\);\s+ensurePostFx\(\);/);
+    assert.match(src('scenery.js'), /function strike\(flash, dir, key\) \{\s+if \(!mood\.east\) return;/);
 });

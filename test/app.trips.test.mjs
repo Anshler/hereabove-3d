@@ -35,6 +35,26 @@ function setup({ reduced = false, list = [], withRig = false } = {}) {
     return { store, clock, trips, said, toasts, calls, run };
 }
 
+test('the next light, asked for without a name, is one that comes there: under the midnight sun gold turns to morning', () => {
+    const { store, clock, trips, run } = setup();
+    store.set({ observer: { ...HOME, latDeg: 69.65, lonDeg: 18.96, name: 'Tromsø' } });
+    clock.setTime(Date.UTC(2026, 5, 21, 6));
+    const went = [];
+    for (let k = 0; k < 4; k++) { went.push(trips.goToLight()); run(LIGHT_SWEEP_MS + 100); }
+    assert.ok(went.every((id) => ['morning', 'noon', 'golden'].includes(id)) && new Set(went).size === 3, went.join(' '));
+    // Everywhere it goes on, by more than some minutes and less than two days: near the poles (noon to noon), in a white night, at a pole itself.
+    for (const lat of [78.2, 82.5, 64.1, 90, -90, 21, -33.9]) for (const day of [Date.UTC(2026, 2, 15), Date.UTC(2026, 5, 21, 6), Date.UTC(2027, 1, 1), Date.UTC(2026, 11, 21)]) {
+        store.set({ observer: { ...HOME, latDeg: lat, lonDeg: 15.6 } });
+        clock.setTime(day);
+        for (let k = 0; k < 7; k++) {
+            const from = clock.tMs, id = trips.goToLight();
+            run(LIGHT_SWEEP_MS + 100);
+            const h = (clock.tMs - from) / 36e5;
+            assert.ok(h > 0.16 && h < 48, `${lat} ${new Date(day).toISOString()} ${id}: ${h.toFixed(2)} h`);
+        }
+    }
+});
+
 test('goToLight sweeps evenly to the next golden hour here and goes on in real time', () => {
     const { clock, trips, run } = setup();
     const to = nextLight('golden', HOME, NOON);
@@ -180,9 +200,9 @@ test('the switches: only known keys, the volume kept in range, sound told at onc
     assert.equal(store.get().display.fade, false);
     assert.equal(store.get().display.volume, 100);
     assert.equal(store.get().display.skyDark, 'auto');
+    assert.equal(trips.setSound(), false, 'it is on to begin with');
     assert.equal(trips.setSound(), true);
-    assert.equal(trips.setSound(), false);
-    assert.deepEqual(calls, [['sound', true], ['sound', false]]);
+    assert.deepEqual(calls, [['sound', false], ['sound', true]]);
 });
 
 test('soundScene: the season turns round in the south, the tropics have none, rain and snow come from the weather', () => {
@@ -229,4 +249,20 @@ test('bindSound: nothing loads before it is wanted; only the sky view is heard; 
     assert.equal(log.at(-1), 'volume 0.2');
     store.set({ display: { sound: false } });
     assert.equal(s.on, false);
+});
+
+test('sound is on by default: it starts as one comes to the sky view by a click, and never for a key or a made-up click that a browser does not count', async () => {
+    const bus = createBus(), handlers = {}, win = { navigator: { userActivation: { hasBeenActive: false } }, addEventListener: (k, fn) => { handlers[k] = fn; }, removeEventListener: (k) => { delete handlers[k]; } };
+    let starts = 0, on = false;
+    const scape = { get on() { return on; }, start: async () => { starts++; return (on = true); }, stop: () => { on = false; }, setScene() {}, setMusic() {}, setVolume() {} }, store = createStore({ view: { mode: 'orbit' } });
+    const s = bindSound({ store, bus, getSnap: () => null, getScenery: () => null, win, load: async () => ({ createSoundscape: () => scape }) }), wait = () => new Promise((r) => setTimeout(r, 5));
+    assert.equal(store.get().display.sound, true);
+    assert.equal(handlers.click, undefined, 'nothing to listen for over the globe');
+    store.set({ view: { mode: 'sky' } });
+    await handlers.keydown(); await wait();
+    assert.equal(starts, 0);
+    store.set({ view: { mode: 'orbit' } });
+    win.navigator.userActivation.hasBeenActive = true;
+    store.set({ view: { mode: 'sky' } }); await wait();
+    assert.ok(s.on && starts === 1 && handlers.click === undefined);
 });

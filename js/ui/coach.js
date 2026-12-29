@@ -27,7 +27,6 @@ const KNOWN = ['place', 'look', 'rise', 'world', 'street'];
 const sky = (s) => s.view?.mode === 'sky' && s.host?.id === 'earth';
 const globe = (s) => s.view?.mode === 'orbit' && (s.view.vantage ?? 'none') === 'none' && !s.view.system;
 const GUESS = N_('This is {city}, a guess from your clock. Your own street is a search away.');
-const LISTEN = N_('Wind, rain, birds or crickets, as the hour and the weather have it.');
 const DOWN = N_('Go down through the air and see this sky from the ground.');
 /** The tips in order: [id, when it can help, title, text with a mouse, text on touch] (English; t() where shown). */
 export const TIPS = Object.freeze([
@@ -38,7 +37,6 @@ export const TIPS = Object.freeze([
     ['rise', (s) => sky(s) && canLift(s) && s.status.scenery === 'ready', N_('Rise above the rooftops'),
         N_('Hold Space to rise, Shift to come back down.'), N_('Hold ↑ to rise, ↓ to come back down.')],
     ['light', sky, N_('See it in another light'), N_('One press, and the day runs on to that hour while you watch.'), N_('One tap, and the day runs on to that hour while you watch.')],
-    ['sound', (s) => sky(s) && !!(globalThis.AudioContext ?? globalThis.webkitAudioContext), N_('Listen to the place'), LISTEN, LISTEN],
     ['still', (s, seen) => sky(s) && !!seen.woke, N_('Sit back'), N_('Leave the mouse alone for a moment and the interface steps back. Any movement brings it back.'),
         N_('Leave the screen alone for a moment and the interface steps back. A touch brings it back.')],
     ['world', globe, N_('Meet a world'), N_('Click {world}, at the end of its beam or in Up now, to see where it is and when it rises.'),
@@ -101,7 +99,6 @@ export function mountCoach(root, ctx) {
             const id = lightNow(clock.tMs, store.get().observer) === 'golden' ? 'dusk' : 'golden';
             return [btn(id === 'golden' ? t('Golden hour') : t('Blue hour'), () => { ui.act('goToLight', id); finish('light'); }, 'btn--primary')];
         },
-        sound: () => [btn(t('Turn the sound on'), () => { ui.act('setSound', true); finish('sound'); }, 'btn--primary')],
         street: () => [btn(t('Take me there'), () => { ui.act('setViewMode', 'sky'); finish('street'); }, 'btn--primary')],
     };
 
@@ -159,7 +156,6 @@ export function mountCoach(root, ctx) {
         store.subscribe((s) => s.observer, (o) => { if (!isGuessedPlace(o)) finish('place'); }),
         store.subscribe((s) => s.view.mode, (m) => { if (m === 'sky') finish('street'); }),
         store.subscribe((s) => s.selection, (id) => { if (id) finish('world'); }),
-        store.subscribe((s) => !!s.display.sound, (v) => { if (v) finish('sound'); }),
         store.subscribe((s) => s.ui.still, (v, was) => { if (was && !v) { seen.woke = true; check(); } }),
         bus.on('eye', (e) => { if (e.moving) finish('rise'); }),
         bus.on('walk', () => finish('walk')),

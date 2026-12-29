@@ -163,6 +163,30 @@ async function load(plan, { lat, lon, home }, first, loader, signal, onFirst) {
     over = true;
 }
 
+/** So long (ms) the first glimpse of a place waits for its famous buildings once its tiles are here, and so long the whole of it. */
+const MARKS_MS = [2000, 9000];
+let marksList;
+/**
+ * The famous buildings one sees from a place (geo/landmarks.js): their files are asked for at once, twice if need be. What it returns waits so long for them, and says what is here, or
+ * null; `late`: some are not. What has not come for the whole place stays out for the whole walk (`said`, kept in site.home.marks): no palace takes the place of houses one stands among.
+ */
+function marksAt(lat, lon, before = {}) {
+    const load = (f) => fetch(new URL(`../../data/landmarks/${f}.json`, import.meta.url)).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }), file = (f) => load(f).catch(() => load(f));
+    const here = new Map();
+    let m = null, ids = null;
+    const all = before.none ? Promise.resolve() : Promise.all([import('./landmarks.js'), marksList ??= file('index')]).then(([mod, index]) => {
+        m = mod;
+        ids = m.marksNear(index.rows, lat, lon).filter((id) => before[id] !== 0);
+        return Promise.all(ids.map((id) => keepFor(`mark ${id}`, NEVER, () => file(id)).then((f) => { here.set(id, f); }, () => {})));
+    }).catch(() => { marksList = undefined; });
+    return async (ms) => {
+        if (before.none) return null;
+        await Promise.race([all, new Promise((r) => setTimeout(r, ms))]);
+        if (!ids) return { list: [], said: { ...before, none: 1 }, late: true };
+        return ids.length ? { ...m, list: ids.filter((id) => here.has(id)).map((id) => here.get(id)), said: { ...before, ...Object.fromEntries(ids.map((id) => [id, here.has(id) ? 1 : 0])) }, late: here.size < ids.length } : null;
+    };
+}
+
 /** Sends a built site off: its arrays go over whole, the skyline's own data stays. */
 function send(id, s, missing, partial) {
     if (sites.at(-1)?.id === id) sites.pop();
@@ -173,7 +197,7 @@ function send(id, s, missing, partial) {
     const alt = skyline(current, 1.7, new Float32Array(HORIZON_SAMPLES));
     const hills = skyline({ ...current, edges: null }, 1.7, new Float32Array(360));
     const buffers = new Set([alt.buffer, hills.buffer, s.lamps.buffer, s.soak.buffer, ...(s.walls ? [s.walls.buffer] : [])]);
-    const parts = [s.terrain, s.buildings, s.near, s.far, s.town?.solid, s.town?.fine, s.flora?.cards, s.flora?.cast, s.flora?.wood, s.coast, s.coast?.mesh, s.open];
+    const parts = [s.terrain, s.buildings, s.near, s.far, s.town?.solid, s.town?.fine, s.flora?.cards, s.flora?.cast, s.flora?.sprigs, s.flora?.sprigs?.cast, s.flora?.wood, s.coast, s.coast?.mesh, s.open, s.sunk];
     for (const part of parts) for (const v of Object.values(part ?? {}).flat()) if (ArrayBuffer.isView(v)) buffers.add(v.buffer);
     if (!sent) { s.detail = detailTile(); buffers.add(s.detail.buffer); sent = true; }
     postMessage({ id, site: s, skyline: alt, hills, missing, partial }, [...buffers]);
@@ -197,7 +221,8 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
     const here = (list) => list.every(store.has), asks = () => inHeights(lat, lon) || mayLack({ lat, lon, vec: plan.vec.filter((t) => first.has(t)) });
     if (lastMs < AT_ONCE_MS && here(plan.vec) && here(plan.dem) && here(plan.sat) && (here(plan.feet) || !asks())) whole = true;
     // The neighbourhood is built and shown as soon as its own tiles are here, while the rest still downloads.
-    let stand = null, was, all = false;
+    let stand = null, was, as = null, all = false;
+    const known = marksAt(lat, lon, home?.marks);
     // (What knows about shores comes with the first of them; and when it has found one, the sea is sent for at once.)
     const surfOf = () => (openWater(plan.vec) ? import('./surf.js').then((m) => ({ ...m, coastOf(o) {
         const c = m.coastOf(o);
@@ -205,13 +230,15 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
         return c;
     } }), () => null) : null);
     const onFirst = async () => {
-        const surf = whole ? null : await surfOf();
-        if (whole || all || mine.signal.aborted) return;
+        const surf = whole ? null : await surfOf(), marks = whole ? null : await known(MARKS_MS[0]);
+        // (Without them it is not shown yet: they would push other houses aside a moment later.)
+        if (whole || all || marks?.late || mine.signal.aborted) return;
         postMessage({ id, building: true });
-        const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, first: true, surf, exact, home });
+        const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, first: true, surf, exact, home, marks });
         if (!s || !s.buildings) { postMessage({ id, building: false }); return; }
         stand = s.stand;
         was = s.shore;
+        as = { size: s.home.size, scale: s.home.scale };
         remember(s.home, plan);
         s.counts.took = plan.took;
         s.counts.loadMs = Math.round(t1 - t0);
@@ -220,7 +247,7 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
         send(id, s, [], true);
     };
     plan.heights = tier !== 'low' && inHeights(lat, lon);
-    await load(plan, { lat, lon, home }, first, loader, mine.signal, () => { onFirst().catch(() => { stand = null; was = undefined; postMessage({ id, building: false }); }); });
+    await load(plan, { lat, lon, home }, first, loader, mine.signal, () => { onFirst().catch(() => { stand = as = null; was = undefined; postMessage({ id, building: false }); }); });
     all = true;
     if (mine.signal.aborted) return;
     const missing = lacking(plan, lat, lon, tier, !!home?.judged), lost = (l) => l.filter((t) => !t.none && !t.data).length;
@@ -229,10 +256,10 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
     if (plan.heights && plan.tall.every((g) => g === undefined)) missing.push('tall');      // (failed, or not here yet; null: there are none)
     // (A breath first: a place asked for meanwhile is heard before the long build.)
     await new Promise((r) => setTimeout(r, 0));
-    const surf = await surfOf();
+    const surf = await surfOf(), marks = await known(MARKS_MS[1]);
     if (mine.signal.aborted) return;
     postMessage({ id, building: true });                 // from here on no message is heard: a newer request replaces the worker
-    const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, stand, was, surf, exact, home });
+    const t1 = performance.now(), s = buildSite({ lat, lon, tier, ...plan, stand, was, as, surf, exact, home, marks });
     if (!s) throw new Error('no map data');
     remember(s.home, plan);
     lastMs = performance.now() - t1;

@@ -350,7 +350,7 @@ export function createGround(rc, deps = {}) {
     }
 
     // --- Light probe: the sky as drawn (dome and clouds, everything on PROBE_LAYER) in a small cube map ---
-    let probe = null, probeDirty = true, probeKey = 0, probed = 0;
+    let probe = null, probeDirty = true, probeKey = 0, probed = 0, again = 0;
     /** The sky and the mist out of small cubes (render/sky-cube.js), while the surroundings are what is looked at. */
     let cube = null;
     function updateProbe(cam, blend) {
@@ -371,12 +371,15 @@ export function createGround(rc, deps = {}) {
         probe.position.copy(cam.position);
         probe.update(rc.renderer, rc.scene);
         probed = (probed + 1) % 4096;
+        // (After a lost context the first of these skies have no clouds yet, or rough ones: the land's light follows until all are back.)
+        if (performance.now() < again) scenery?.relight();
         gUniforms.uProbe.value = 1;
     }
 
     const VEILS = ['sunVeil', 'moonVeil', 'sunThin', 'moonThin'];
     // The light probe goes with a lost context, and is drawn again after it.
-    const offLost = rc?.onContextLost?.(() => { probe?.renderTarget.dispose(); probeDirty = true; cube?.forget(); });
+    const offLost = rc?.onContextLost?.(() => { probe?.renderTarget.dispose(); probeDirty = true; again = Infinity; cube?.forget(); });
+    const offBack = rc?.onContextRestored?.(() => { again = performance.now() + 12000; });
 
     /** A cloud drifting in front of the Sun or the Moon takes its light off the land within half a second. */
     function followClouds(dtMs) {
@@ -652,6 +655,7 @@ export function createGround(rc, deps = {}) {
         stepper?.dispose();
         scenery?.dispose();
         offLost?.();
+        offBack?.();
         probe?.renderTarget.dispose();
         cube?.dispose();
         sky.geometry.dispose();

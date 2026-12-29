@@ -20,6 +20,8 @@ import { svgNS } from './dom.js';
  * (fill currentColor, no stroke), used sparingly for media glyphs and dots.
  */
 const F = { fill: 'currentColor', stroke: 'none' };
+/** The weather's own colours and clouds: one with room over it, one with room under it. */
+const SUN = '#ffd05c', MOON = '#f3ecd2', CLOUD_LOW = 'M9.4 21a4 4 0 0 1-.4-8 5.3 5.3 0 0 1 10.2-1 4.5 4.5 0 0 1-.6 9z', CLOUD_HIGH = 'M7 13.9a4 4 0 0 1-.4-8 5.3 5.3 0 0 1 10.2-1 4.5 4.5 0 0 1-.6 9z';
 
 /** @type {Record<string, Array<[string, Record<string, string|number>]>>} */
 const ICONS = {
@@ -76,6 +78,18 @@ const ICONS = {
     sound: [['path', { d: 'M4 9.6v4.8h3.2l4.6 3.9V5.7L7.2 9.6z' }], ['path', { d: 'M15.2 9.2a4 4 0 0 1 0 5.6M17.8 6.8a7.4 7.4 0 0 1 0 10.4' }]],
     mute: [['path', { d: 'M4 9.6v4.8h3.2l4.6 3.9V5.7L7.2 9.6z' }], ['path', { d: 'M15.8 9.8l4.4 4.4M20.2 9.8l-4.4 4.4' }]],
     cloud: [['path', { d: 'M7.2 18.2a4 4 0 0 1-.4-8 5.4 5.4 0 0 1 10.4-1.1 4.6 4.6 0 0 1-.6 9.1z' }]],
+    // The weather, in colour (ui/weather.js weatherIcon): on its own little sky (ui/lift.js) and in the menu.
+    'wx-clear': [['circle', { cx: 12, cy: 12, r: 4.4, fill: SUN, stroke: 'none' }], ['path', { d: 'M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7', stroke: SUN, 'stroke-width': 2 }]],
+    'wx-night': [['path', { d: 'M19.4 14.8A8 8 0 1 1 9.6 4.6a6.5 6.5 0 0 0 9.8 10.2z', fill: MOON, stroke: 'none' }], ['path', { d: 'M17.6 4.2v3M16.1 5.7h3', stroke: MOON, 'stroke-width': 1.4 }]],
+    'wx-partly': [['circle', { cx: 9, cy: 8.8, r: 3.6, fill: SUN, stroke: 'none' }], ['path', { d: 'M9 1.8v1.7M2 8.8h1.7M4 3.8l1.2 1.2M14 3.8l-1.2 1.2', stroke: SUN, 'stroke-width': 1.8 }], ['path', { d: CLOUD_LOW, fill: '#f4f7fb', stroke: 'none' }]],
+    'wx-partly-night': [['path', { d: 'M14.6 8.6A5.8 5.8 0 1 1 7.5 1.9a4.7 4.7 0 0 0 7.1 6.7z', fill: MOON, stroke: 'none' }], ['path', { d: CLOUD_LOW, fill: '#d5dcea', stroke: 'none' }]],
+    'wx-cloud': [['path', { d: 'M13.6 11.6a3 3 0 0 1 .5-5.9 4.1 4.1 0 0 1 7.6 1.2 2.6 2.6 0 0 1-.9 4.7z', fill: '#9fabbf', stroke: 'none' }], ['path', { d: 'M6 19a4.2 4.2 0 0 1-.4-8.4 5.6 5.6 0 0 1 10.8-1 4.8 4.8 0 0 1-.7 9.4z', fill: '#f4f7fb', stroke: 'none' }]],
+    'wx-rain': [['path', { d: CLOUD_HIGH, fill: '#eef2f8', stroke: 'none' }], ['path', { d: 'M8.2 16.4l-1.3 3.4M12.6 16.4l-1.3 3.4M17 16.4l-1.3 3.4', stroke: '#6cc4ff', 'stroke-width': 2.1 }]],
+    'wx-storm': [['path', { d: CLOUD_HIGH, fill: '#cfd6e4', stroke: 'none' }], ['path', { d: 'M13.4 11.6l-4.2 5.6h3l-1.4 5 4.8-6.6h-3.1l1.9-4z', fill: SUN, stroke: 'none' }]],
+    'wx-snow': [['path', { d: CLOUD_HIGH, fill: '#eef2f8', stroke: 'none' }], ['path', { d: 'M7.4 17.4h.01M12 17.4h.01M16.6 17.4h.01M9.7 21h.01M14.3 21h.01', stroke: '#cfeaff', 'stroke-width': 2.8 }]],
+    'wx-fog': [['path', { d: 'M7 11.4a3.8 3.8 0 0 1-.3-7.6 5 5 0 0 1 9.6-.9 4.3 4.3 0 0 1-.6 8.5z', fill: '#dfe5ee', stroke: 'none' }], ['path', { d: 'M3.6 14.6h16.8M5.6 18h12.8M8.4 21.4h7.2', stroke: '#dfe5ee', 'stroke-width': 1.9 }]],
+    // A key's arrow, solid.
+    'key-up': [['path', { d: 'M12 6.4a1.6 1.6 0 0 1 1.26.62l5.2 6.8a1.55 1.55 0 0 1-1.24 2.48H6.78a1.55 1.55 0 0 1-1.24-2.48l5.2-6.8A1.6 1.6 0 0 1 12 6.4z', ...F }]],
     rise: [['path', { d: 'M3 17.6h18' }], ['path', { d: 'M6.6 17.6a5.4 5.4 0 0 1 10.8 0' }], ['path', { d: 'M12 3.4v6.2M9.4 6.2L12 3.6l2.6 2.6' }]],
     set: [['path', { d: 'M3 17.6h18' }], ['path', { d: 'M6.6 17.6a5.4 5.4 0 0 1 10.8 0' }], ['path', { d: 'M12 3.4v6.2M9.4 6.8L12 9.4l2.6-2.6' }]],
     menu: [['path', { d: 'M4.5 7h15M4.5 12h15M4.5 17h15' }]],

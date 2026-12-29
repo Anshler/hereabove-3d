@@ -14,13 +14,17 @@
 import * as THREE from 'three';
 import { SUN_INTENSITY } from './bodies.js';
 import { SECTORS, DETAIL, HILLS, GROUND_N, WALLS_N, SOAK_N, STREET_EYE, MAX_LAT } from '../geo/scenery.js';
+import { LOW_EYE } from '../geo/ground-lod.js';
 import { createSunShadow, SUN_TAPS } from './sunshadow.js';
+import { createMatter } from './matter.js';
+import { createEye } from './eye.js';
 import { createIrradiance } from './irradiance.js';
 import { AirPass } from './air.js';
 import { DETAIL_N } from '../geo/detail.js';
 import { latLonToOffset, offsetToLatLon } from '../geo/stepping.js';
 import { createTown, seenFrom } from './town.js';
 import { createFlora } from './flora.js';
+import { ROW } from '../geo/land.js';
 import { STREAKS, TERRAIN_VERT, TERRAIN_FRAG, BUILDING_VERT, BUILDING_FRAG, DEPTH_FRAG, GLOW_VERT, GLOW_FRAG, LAMP_VERT, LAMP_FRAG } from './shaders/scenery.glsl.js';
 import { SEND_VERT, SEND_FRAG } from './shaders/step.glsl.js';
 import { createLean } from './lean.js';
@@ -30,6 +34,10 @@ const DEG = Math.PI / 180;
 export const EYE_M = 1.7;
 /** Shadow and mirror samples per tier. */
 const STEPS = { low: 0, medium: 14, high: 22, max: 32 };
+/** Walls and windows: flat, with relief and deep openings, the street in the glass too. */
+const WALLS = { low: 0, medium: 0, high: 1, max: 2 };
+/** Wider looks round a shadow's edge, for the colours in it (scenery.glsl.js rimOf). */
+const RIM = { low: 0, medium: 0, high: 4, max: 7 };
 /** Looks at the sunny ground a wall takes light from, per tier (scenery.glsl.js thrown). */
 const THROWN = { low: 0, medium: 2, high: 4, max: 9 }, THROWN_M = { low: '60.0', medium: '80.0', high: '190.0', max: '230.0' };
 /** Samples of lamplight in the mist per tier. */
@@ -63,14 +71,19 @@ const HOURS = [
     [-4, 0.148, 0.178, 0.312, 0.011, 0.009, 0.016, 0.310, 0.135, 0.075, 0.78, 0.96, 1.25, 1.14, 0.99, 0.84, 0.0010, 0.0022, 0.0055, 1.18, 1.0],
     [0.5, 0.300, 0.318, 0.490, 0.020, 0.011, 0.008, 0.600, 0.240, 0.090, 0.80, 0.93, 1.27, 1.17, 0.97, 0.76, 0.0020, 0.0024, 0.0066, 1.34, 0.9],
     [7, 0.520, 0.560, 0.840, 0.022, 0.012, 0.004, 0.440, 0.190, 0.065, 0.86, 0.91, 1.22, 1.17, 0.98, 0.76, 0.0024, 0.0030, 0.0080, 1.38, 0.8],
-    [22, 0.510, 0.630, 1.060, 0, 0, 0, 0, 0, 0, 0.88, 0.92, 1.19, 1.12, 1.00, 0.85, 0.0022, 0.0030, 0.0088, 1.34, 0.56],
-    [60, 0.515, 0.645, 1.100, 0, 0, 0, 0, 0, 0, 0.88, 0.92, 1.18, 1.11, 1.00, 0.86, 0.0022, 0.0030, 0.0088, 1.32, 0.54],
+    // (By day the shade is blue, but wood in it stays brown and a warm wall warm: blue has less than twice the red's share of all that lights it.)
+    [22, 0.330, 0.420, 0.690, 0, 0, 0, 0, 0, 0, 0.93, 0.95, 1.12, 1.07, 1.00, 0.90, 0.0010, 0.0016, 0.0050, 1.24, 0.56],
+    [60, 0.335, 0.425, 0.700, 0, 0, 0, 0, 0, 0, 0.93, 0.95, 1.12, 1.06, 1.00, 0.91, 0.0010, 0.0016, 0.0050, 1.22, 0.54],
 ];
-function hourAt(alt, out) {
+/** The day as Medium and Low have it, and fog on every tier: even, and lighter in the shade, for no eye opens there (render/eye.js). */
+const EVEN = [[22, 0.510, 0.630, 1.060, 0, 0, 0, 0, 0, 0, 0.88, 0.92, 1.19, 1.12, 1.00, 0.85, 0.0022, 0.0030, 0.0088, 1.34, 0.56], [60, 0.515, 0.645, 1.100, 0, 0, 0, 0, 0, 0, 0.88, 0.92, 1.18, 1.11, 1.00, 0.86, 0.0022, 0.0030, 0.0088, 1.32, 0.54]];
+const DAY = HOURS.length - EVEN.length;
+/** @param {number} film how much of the day is that of High and Max, 0…1 */
+function hourAt(alt, out, film) {
     let i = 0;
     while (i < HOURS.length - 2 && alt > HOURS[i + 1][0]) i++;
-    const a = HOURS[i], b = HOURS[i + 1], t = Math.min(1, Math.max(0, (alt - a[0]) / (b[0] - a[0]))), u = t * t * (3 - 2 * t);
-    for (let k = 1; k < a.length; k++) out[k - 1] = a[k] + (b[k] - a[k]) * u;
+    const a = HOURS[i], b = HOURS[i + 1], c = i < DAY ? a : EVEN[i - DAY], d = i + 1 < DAY ? b : EVEN[i + 1 - DAY], t = Math.min(1, Math.max(0, (alt - a[0]) / (b[0] - a[0]))), u = t * t * (3 - 2 * t);
+    for (let k = 1; k < a.length; k++) { const plain = c[k] + (d[k] - c[k]) * u; out[k - 1] = plain + (a[k] + (b[k] - a[k]) * u - plain) * film; }
     return out;
 }
 
@@ -131,24 +144,26 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         uPxPerRad: { value: 900 },
         uHills: { value: null },
         uGroundN: { value: null }, uWalls: { value: null }, uSoak: { value: null },
+        uSunk: { value: new THREE.Vector3() },               // whether streets have kerbs; how far off (m) calm water lies lower than its shore; no more than so much (geo/sunk.js)
         uDetail: { value: null },
         uWave: { value: new THREE.Vector3(0, 0, 2) }, uOpenSea: { value: new THREE.Vector2(0, 8) },
         uPave: { value: new THREE.Vector4(1.2, 0.6, 0.22, 0.5) },
+        uScript: { value: new THREE.Vector2() },             // what signs are written in
         uNoon: { value: 0 },                                 // how far the day's own colours are in: 0 up to a 9° Sun
         uGold: { value: new THREE.Vector2() },               // a low Sun in fair weather: how much of it, how much of that is morning (render/moods.js goldAt)
         uGoldCol: { value: new THREE.Vector3() },            // the light of the burning half of the sky
         uOver: { value: 0 },                                 // an overcast day, 0…1
         uFlashL: { value: new THREE.Vector3(0, 0, 1) },      // where lightning is (strike)
-        uStraw: { value: 0 }, uLeafy: { value: 1 },          // how dry the grass is, how much of their leaves the trees have (render/flora.js)
+        uCrop: { value: ROW.map(() => new THREE.Vector4()) }, uStraw: { value: 0 }, uLeafy: { value: 1 },          // how dry the grass is, how much of their leaves the trees have (render/flora.js)
         uKeyAzAlt: { value: new THREE.Vector2(0, 90) }, uHilly: { value: 1 },
     };
     /** ground.js's uniforms this module fills: the air, which the plain ground and the sky's veil share. */
     const { uEyeM, uMist, uMistCol, uMistKey, uKeyW, uFogL } = shared;
     const uniforms = { ...shared, ...own }, eye = own.uEye.value;
     const shadows = createSunShadow(rc, uniforms), light = createIrradiance(rc, uniforms);
-    let tier = 'medium';
+    let tier = 'medium', scans = 0;
     const material = (name, vertexShader, fragmentShader, more = {}) => new THREE.ShaderMaterial({
-        name, uniforms, vertexShader, fragmentShader, defines: { SHADOW_STEPS: STEPS[tier], AIR_STEPS: AIR[tier], LAMPS: LAMPS[tier], SUN_TAPS: SUN_TAPS[tier], THROWN: THROWN[tier], THROWN_M: THROWN_M[tier], ...(tier === 'low' ? {} : { GI: 1 }) },
+        name, uniforms, vertexShader, fragmentShader, defines: { SHADOW_STEPS: STEPS[tier], AIR_STEPS: AIR[tier], LAMPS: LAMPS[tier], SUN_TAPS: SUN_TAPS[tier], THROWN: THROWN[tier], THROWN_M: THROWN_M[tier], WALLS: WALLS[tier], RIM_TAPS: RIM[tier], ...(tier === 'low' ? {} : { GI: 1 }), ...(scans > 0 ? { MATTER: scans } : {}) },
         transparent: true, depthWrite: true, depthTest: true,
         blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
         blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -162,7 +177,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     const depthOf = (m) => new THREE.ShaderMaterial({
         name: `${m.name}.depth`, uniforms, vertexShader: m.vertexShader, fragmentShader: DEPTH_FRAG, transparent: true, colorWrite: false, toneMapped: false,
     });
-    const terrainDepth = depthOf(terrainMat), buildingDepth = depthOf(buildingMat);
+    const terrainDepth = Object.assign(depthOf(terrainMat), { defines: { AHEAD: 1 } }), buildingDepth = depthOf(buildingMat);
     const glowDome = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2 + 0.1).rotateX(Math.PI / 2), glowMat);
     glowDome.name = 'scenery.glow';
     glowDome.frustumCulled = false;
@@ -196,6 +211,8 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         material(name, vert, frag, more = {}) { const m = material(name, vert, frag, more); extra.push(m); return m; },
     };
     const parts = [createTown(kit), createFlora(kit)];
+    /** Photographed surfaces, on high and max (render/matter.js). */
+    const matter = createMatter(rc, uniforms, uniforms.uGrain.value, () => { if (state === 'ready') { state = ''; setState('ready'); } });      // (the same state for another reason is news too)
     for (const p of parts) { group.add(p.object3d); if (p.standIns) standIns.add(p.standIns); }
     /** The sea (render/sea.js) comes with the first shore that waves reach; until it stands ready the ground draws the water, as everywhere else. */
     let sea = null, seaP = null;
@@ -224,8 +241,10 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         }).catch(() => { seaP = null; });
     }
     /** Programs without the weathers and hours that are not now (render/lean.js), once the place stands. */
+    /** Is it drawn with on this tier? (`userData.tiers`: on these only. Its program is not linked on the others.) */
+    const fits = (m) => m.userData.tiers?.has(tier) ?? true;
     const lean = createLean(rc, uniforms, {
-        materials: () => [terrainMat, buildingMat, ...extra], standIns,
+        materials: () => [terrainMat, buildingMat, ...extra].filter(fits), standIns,
         later(o, wanted, done) {
             tide.push(() => { stage.clear(); if (wanted()) stage.add(speck(o)); }, () => { stage.clear(); done(); });
             waited = Math.min(waited, REST_MS - NEXT_MS);     // (nobody rests: the first has waited for all of them)
@@ -244,9 +263,8 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     // The passes beside the picture need their programs as early: depth first, the shadow atlas, the light probes (none on low).
     const buildingStandIn = new THREE.Mesh(new THREE.BufferGeometry(), buildingMat);
     const casts = [shadows.materialFor({ mesh: buildingStandIn }), ...parts.flatMap((p) => p.throwers ?? p.casters ?? []).map((c) => shadows.materialFor(c))];
-    for (const m of [terrainDepth, buildingDepth, ...casts]) {
-        standIns.add(new THREE.Mesh(new THREE.BufferGeometry(), m));
-    }
+    const passes = [terrainDepth, buildingDepth, ...casts].map((m) => new THREE.Mesh(new THREE.BufferGeometry(), m)), fitPasses = () => { for (const o of passes) if (fits(o.material)) standIns.add(o); else standIns.remove(o); };
+    fitPasses();
     const probes = new THREE.Mesh(new THREE.BufferGeometry(), light.material);
     standIns.add(probes);
 
@@ -262,7 +280,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         seed: own.uSeed, beam: new THREE.Vector3(), cast: uniforms, mist: new THREE.Vector3(), up: null, east: null, north: null, eyeM: EYE_M, eye: own.uEye.value, walk: own.uWalk.value,
         rain: null, sway: 0, ground: own.uCoverN, groundFar: own.uCoverF, lampK: 0, map: own.uMapM, night: own.uNightK, wet: own.uWet, miss: own.uAmbient, display: shared.uDisplay, lamps: null,      // (for the falling rain and the mirrors, render/air.js)
         // The fog's banks (there too): how thick, how strong the lamps in them, their light, how far the wind has carried them.
-        strike, calm, expect, Air: AirPass,
+        strike, calm, expect, Air: AirPass, Eye: createEye, eyed: 0, blinks: 0, again: () => rc.invalidate(),
         fog: { thick: 0, even: 0, lamps: 0, light: new THREE.Vector4(), gone: new THREE.Vector3(), map: null, bare: own.uGroundN },
     };
     rc.setMood?.(mood);                                      // (at once: the air pass's programs are linked with all the others, warm)
@@ -499,7 +517,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         hillMap.needsUpdate = true;
         return {
             uCoverN: coverTexture(site.near), uCoverF: coverTexture(site.far), uReliefN: reliefTexture(site.near), uReliefF: reliefTexture(site.far), uHills: hillMap,
-            uGroundN: soft(plain(site.near.ground, GROUND_N, THREE.RGFormat, THREE.HalfFloatType)), uSoak: soft(plain(site.soak, SOAK_N, THREE.RGFormat, THREE.UnsignedByteType)),
+            uGroundN: soft(plain(site.near.ground, GROUND_N, THREE.RGFormat, THREE.HalfFloatType)), uSoak: soft(plain(site.soak, SOAK_N, THREE.RGBAFormat, THREE.UnsignedByteType)),
             ...(site.walls && { uWalls: plain(site.walls, WALLS_N, THREE.RGBAFormat, THREE.UnsignedByteType) }),
         };
     }
@@ -525,6 +543,15 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         const terrain = runs(made, 'scenery.terrain', {
             position: attribute(tr.pos, 3), aNormal: attribute(tr.normal, 4, true), aTone: attribute(tr.tone, 4, true),
         }, tr.index, terrainMat, -48);
+        // What lies lower than the ground (geo/sunk.js): the terrain leaves it out, this sheet of the same stuff shows only that.
+        const low = site.sunk?.index?.length ? new THREE.Mesh(geometry(), terrainMat) : null;
+        if (low) {
+            for (const [k, a] of [['position', attribute(site.sunk.pos, 3)], ['aNormal', attribute(site.sunk.normal, 4, true)], ['aTone', attribute(site.sunk.tone, 4, true)], ['aSink', attribute(site.sunk.sink, 2)]]) low.geometry.setAttribute(k, a);
+            low.geometry.setIndex(attribute(site.sunk.index, 1));
+            low.name = 'scenery.sunk';
+            low.frustumCulled = low.matrixAutoUpdate = false;
+            low.renderOrder = -48;
+        }
         // Of the ground only the nearer rings go ahead (cull): they hide nearly all that lies under the picture's lower half, and the rest has as many corners.
         const near = tr.groups.slice(0, SECTORS).map(() => {
             const g = geometry(), m = new THREE.Mesh(g, terrainDepth);
@@ -545,6 +572,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         if (b) made.length -= 2;                             // one run is enough here
         for (const m of made) m.geometry.setDrawRange(0, 0);
         if (close[0]) close[0].geometry.setDrawRange(...b.groups[SECTORS]);
+        if (low) made.push(low);
         if (site.lamps.length) {
             const g = geometry();
             g.setAttribute('position', attribute(new Float32Array(site.lamps.length / 4 * 3), 3));
@@ -557,13 +585,13 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         }
         return {
             key: of, partial, site, at: site.at, home: site.home, open: site.open, tier: site.tier, made, maps: mapsOf(site), caster: b ? whole(buildings[0]) : null, parts: parts.map((q) => q.prepare(site)),
-            terrain, near, buildings, upper, close, tGroups: tr.groups, bGroups: b?.groups ?? null, bRest: b?.rest ?? null, bReach: b?.reach ?? null,
+            terrain, near, buildings, upper, close, tGroups: tr.groups, tStreet: tr.street, bGroups: b?.groups ?? null, bRest: b?.rest ?? null, bReach: b?.reach ?? null,
             counts: site.counts, groundM: site.groundM, peak: tr.peak, hillTop: hillTops(tr.hills), sight: site.near.sight, waterM: site.waterM, shut: site.near.shut, shore: site.shore, coast: site.coast, maxEyeM: site.maxEyeM, lamps: site.lamps,
             look: Number.isFinite(site.stand[2]) ? { lat: site.lat, lon: site.lon, azDeg: site.stand[2], side: site.stand[3] } : null, hills: terrainLine, line: skyline,
             is: {
                 uMapM: new THREE.Vector4(site.near.n * site.near.cell, site.near.cell, site.far.n * site.far.cell, site.far.cell), uRect: new THREE.Vector4(...site.rect),
-                uPave: new THREE.Vector4(fitted(site.pave[0], 1), fitted(site.pave[1], 2), site.pave[2], site.pave[3]), uMapO: new THREE.Vector3((over[0] % 500 + 500) % 500, (over[1] % 500 + 500) % 500, over[2]),
-                uEye: new THREE.Vector4(0, 0, eyeM, 0), uWalk: new THREE.Vector2(), uLay: new THREE.Vector2(),
+                uPave: new THREE.Vector4(fitted(site.pave[0], 1), fitted(site.pave[1], 2), site.pave[2], site.pave[3]), uScript: new THREE.Vector2(site.script ?? 0, 0), uMapO: new THREE.Vector3((over[0] % 500 + 500) % 500, (over[1] % 500 + 500) % 500, over[2]),
+                uEye: new THREE.Vector4(0, 0, eyeM, 0), uWalk: new THREE.Vector2(), uLay: new THREE.Vector2(), uSunk: new THREE.Vector3(...(site.sunk ? [site.sunk.high && 1, site.sunk.far, site.sunk.most] : [0, 0, 0])),
             },
             topM: Math.max(site.tallest + 40, 60), farLod: Math.log2(1200 / site.far.cell), shadow: shadows.side(), probes: light.side(),
         };
@@ -641,6 +669,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
                 linePending = false;
                 setEye(askedEye);
                 own.uReveal.value = again ? seen : 0;
+                if (!again) mood.blinks++;
                 revealing = own.uReveal.value < 1;
                 judged(missing);
                 onSkyline(line);
@@ -923,8 +952,9 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     function setLight(L) {
         moment = L;
         const s = L.sunAltDeg, w = weather, cloud = w ? Math.min(1, w.low + 0.75 * w.mid * (1 - w.low) + 0.25 * w.high) : 0;
-        hourAt(s, hour);
         lookAt(weigh(w, weights), s, look);
+        const rich = tier === 'high' || tier === 'max';
+        hourAt(s, hour, rich ? 1 - weights.fog : 0);
         // The day's own colours are a fine day's: each other weather has its own (render/moods.js).
         const noon = own.uNoon.value = mood.noon = smooth(9, 22, s) * L.dayGain * (1 - 0.55 * cloud * cloud) * (1 - weights.fog) * (1 - 0.8 * weights.rain) * (1 - weights.winter) * (1 - 0.5 * weights.overcast);
         own.uNoon.value = mood.noon = noon * (1 - 0.85 * weights.overcast) * (1 - weights.dust);
@@ -932,7 +962,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         // (Ice clouds up high soften a noon's light, they do not put it out: its shadows stay.)
         // The low Sun's hours.
         const ex = L.sun.dot(L.east), dawn = smooth(-0.4, 0.4, ex / (Math.hypot(ex, L.sun.dot(L.north)) || 1));
-        goldAt(weights, s, dawn, gold);
+        goldAt(weights, s, dawn, gold, rich);
         own.uGold.value.set(gold.k * L.dayGain, dawn);
         own.uGoldCol.value.fromArray(gold.glow).multiplyScalar(L.dayGain);
         // (From a summit the Sun sets below eye level.)
@@ -952,11 +982,11 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         // What of it reaches the viewer (glitter, the beam in the mist); every other spot asks the hill map itself.
         let here = 1, hid = 0;
         if (key === L.sun) {
-            const e = L.sunExt, k = 5.7 * sunK * (0.55 + 0.45 * smooth(0, 18, s)), warm = 0.24 + 0.76 * (1 - smooth(3, 32, s));
+            const e = L.sunExt, k = 5.7 * sunK * (0.55 + 0.45 * smooth(0, 18, s)) * (rich ? 1 + 0.6 * noon : 1), warm = 0.24 + 0.76 * (1 - smooth(3, 32, s));
             here = clear(L.sun, s) * (1 - 0.94 * L.sunVeil) / (1 - 0.94 * L.sunThin);
             own.uKeyCol.value.set(k, k * (1 + (e[1] / e[0] - 1) * warm), k * (1 + (e[2] / e[0] - 1) * warm));
             // By day it is cream, whatever the air takes out of it: the shade beside it is blue.
-            own.uKeyCol.value.multiply(tmp.set(1, 1 - 0.03 * noon, 1 - 0.16 * noon));
+            own.uKeyCol.value.multiply(tmp.set(1, 1 - (rich ? 0.01 : 0.03) * noon, 1 - (rich ? 0.04 : 0.16) * noon));
             // (A Sun this low shines in under the clouds.)
             // … but what the water mirrors is the disc itself: none behind a cloud.
             const bare = clear(L.sun, s) * (1 - L.sunVeil) / (1 - 0.94 * thin);
@@ -1042,8 +1072,13 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         mood.expo = look.expo;
         mood.bite = look.bite;
         mood.rim = look.rim;
+        // How much the eye may open and close (render/eye.js): by day; the low Sun's hour, the fog and the night are lit as they are meant to be.
+        mood.eyed = smooth(3, 14, s) * (1 - 0.6 * gold.k) * (1 - weights.fog) * (1 - 0.5 * weights.winter);
+        // How much of film there is in the picture (render/postfx.js): light that runs over, by day and with the Sun low; and the lens's own fringe, less by night, when one looks at stars.
+        mood.film = Math.min(1, noon + 0.75 * gold.k * smooth(8, 22, s) + 0.25 * gold.k) * (1 - weights.fog) * (1 - 0.6 * weights.winter);
+        mood.lens = 0.35 + 0.65 * smooth(-6, 4, s);
         mood.expo *= gold.expo;
-        mood.bite *= gold.bite;
+        mood.bite *= gold.bite * (rich ? 1 + 0.05 * noon : 1);
         mood.sat *= gold.sat;
         // Beams in the air: strong while the light stands low, a breath of them at noon.
         mood.beam.copy(own.uKeyCol.value).multiplyScalar(here).multiplyScalar(2.6 - 1.5 * smooth(12, 45, Math.abs(own.uKeyAzAlt.value.y))).multiplyScalar(1 - 0.5 * weights.winter);
@@ -1066,6 +1101,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
      * @param {THREE.Vector4} flash the light in the cloud @param {THREE.Vector3} dir where it is, local axes @param {number} key the bolt's own light, 0 for none
      */
     function strike(flash, dir, key) {
+        if (!mood.east) return;                              // (no place is there yet)
         shared.uFlash.value.copy(flash);
         own.uFlashL.value.copy(dir);
         shared.uFlashW.value.set(0, 0, 0).addScaledVector(mood.east, dir.x).addScaledVector(mood.north, dir.y).addScaledVector(mood.up, dir.z);
@@ -1181,13 +1217,14 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             count = Math.min(SECTORS, l + r + 1);
             first = count === SECTORS ? 0 : (c - l + SECTORS) % SECTORS;
         }
-        const head = Math.min(count, SECTORS - first);
-        setRun(place.terrain[0], place.tGroups, first, head);
-        setRun(place.terrain[1], place.tGroups, 0, count - head);
+        // (The coarser ground is coarser only where an eye at street level, in the middle of the place, cannot tell.)
+        const head = Math.min(count, SECTORS - first), ground = eyeM <= LOW_EYE && !moved() ? place.tStreet : place.tGroups;
+        setRun(place.terrain[0], ground, first, head);
+        setRun(place.terrain[1], ground, 0, count - head);
         for (let s = 0; s < SECTORS; s++) {
-            const m = place.near[s], [a, len] = place.tGroups[s];
+            const m = place.near[s], [a, len, half = Math.floor(len * NEAR_RINGS / 3) * 3] = ground[s];
             m.visible = rc.covered && (s - first + SECTORS) % SECTORS < count;
-            m.geometry.setDrawRange(a, Math.floor(len * NEAR_RINGS / 3) * 3);
+            m.geometry.setDrawRange(a, half);
         }
         if (!place.bGroups) return;
         setRun(place.buildings[0], place.bGroups, first, head);
@@ -1201,7 +1238,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     function setStreaks(cam, east, north, up) {
         const s = place.sight, most = LAMPS[tier], list = own.uStreak.value;
         let n = 0;
-        if (s && own.uWet.value > 0 && own.uNightK.value > 0) {
+        if (s && (own.uWet.value > 0 || tier === 'max') && own.uNightK.value > 0) {      // (dry, only the paint of cars asks for them: shaders/vehicle.glsl.js)
             cam.getWorldDirection(fwd);
             const x = fwd.dot(east), y = fwd.dot(north), flat = Math.hypot(x, y), t = Math.tan(cam.fov * DEG / 2);
             const near = Math.abs(fwd.dot(up)) > 0.75 ? -1 : Math.cos(Math.min(Math.atan(t * Math.hypot(1, cam.aspect)) / Math.max(flat, 0.3) + 0.1, Math.PI));
@@ -1275,8 +1312,12 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         if (place.close[0]) place.close[0].userData.depth.visible = opaque;
         // (Not while a place is changing over: the old one's casters are half gone, its shadows stay till the new ones come.)
         // (Nor while a bolt burns, whose own they are: between its strokes nothing is drawn that has the Sun's.)
-        if (!jobs.length && !rc.rain?.flash?.throws) shadows.update(own.uKeyDir.value, Math.abs(fi.simRate ?? 1) > 120, own.uKeyCol.value.x + own.uKeyHigh.value.x > 1e-4);
+        if (!jobs.length && !rc.rain?.flash?.throws) {
+            const lit = own.uKeyCol.value.x + own.uKeyHigh.value.x > 1e-4;
+            if (!shadows.update(own.uKeyDir.value, Math.abs(fi.simRate ?? 1) > 120, lit) && lit && parts.some((p) => p.animating)) shadows.sway(fi.timeS ?? 0);
+        }
         if (light.update()) rc.invalidate();
+        if (matter.update(Math.min(fi.dtMs || 16, 60) / 1000)) rc.invalidate();
         cull(cam, axes.east, axes.north, axes.up);
         setStreaks(cam, axes.east, axes.north, axes.up);
         // Once nothing shines through it any more, the scenery's alpha says how much each pixel mirrors.
@@ -1314,9 +1355,11 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         const name = DETAIL[cfg?.name] ? cfg.name : 'medium';
         if (name === tier) return;
         tier = name;
+        scans = matter.setQuality(tier);
         shadows.setQuality(tier);
         light.setQuality(tier);
         if (tier === 'low') standIns.remove(probes); else standIns.add(probes);
+        fitPasses();
         for (const p of parts) p.setQuality(tier);
         for (const m of [...materials, ...extra]) {
             m.defines.SHADOW_STEPS = STEPS[tier];
@@ -1325,7 +1368,10 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             m.defines.SUN_TAPS = SUN_TAPS[tier];
             m.defines.THROWN = THROWN[tier];
             m.defines.THROWN_M = THROWN_M[tier];
+            m.defines.WALLS = WALLS[tier];
+            m.defines.RIM_TAPS = RIM[tier];
             if (tier === 'low') delete m.defines.GI; else m.defines.GI = 1;
+            if (scans > 0) m.defines.MATTER = scans; else delete m.defines.MATTER;
             m.needsUpdate = true;
         }
         undress();
@@ -1350,6 +1396,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         shadows.dispose();
         light.dispose();
         lean.dispose();
+        matter.dispose();
         own.uDetail.value?.dispose();
         for (const p of parts) p.dispose();
         for (const m of [...materials, ...extra, terrainDepth, buildingDepth, sendMat]) m.dispose();
@@ -1399,9 +1446,11 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         get alive() { return group.visible && !reducedMotion && (parts.some((p) => p.animating) || mood.fog.thick > 0 || frost.blow > 0.03 || (frost.dust > 0.1 && own.uKeyAzAlt.value.y > 1) || (!!place && place.waterM < 220 && (place.groundM > 12 ? frost.fresh : frost.sea) < 1 && (weather ? weather.windMs : 2) > 0.4)); },
         /** Metres above sea level under the viewer's feet, or null. */
         get groundM() { return place ? place.groundM + eye.w : null; },
-        get problem() { return problem; },
+        get problem() { return problem ?? matter.problem; },
         /** Changes with every place or quality that appears. */
         get serial() { return serial; },
+        /** The sky its light comes from was not the whole one: the grid of light is made anew. */
+        relight() { light.nudge(); rc.invalidate(); },
         retry,
         /** True while the place still appears out of the mist (keeps frames coming). */
         get revealing() { return revealing && group.visible; },

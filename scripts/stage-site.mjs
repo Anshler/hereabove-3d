@@ -10,7 +10,7 @@
 // Everything in the repo ships EXCEPT development material (SPEC §C.4): test/, scripts/,
 // docs/, data/raw/, .github/, node_modules/, graphify-out/ (at any depth), .claude/, plus
 // .git/, .scratch/, _site/ (a staged copy), dotfiles (but .nojekyll), package*.json and CLAUDE.md.
-// scripts/check-size.mjs measures the same list, so the 32 MB staging budget is real.
+// scripts/check-size.mjs measures the same list, so the 36 MB staging budget is real.
 //
 // The service worker's version (sw-atomic-updates-offline-ci) is the only deploy-time step; the
 // repo itself stays no-build, and its sw.js runs in dev mode (VERSION = js/version.js, no manifest).

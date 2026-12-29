@@ -10,7 +10,7 @@
  * Pure apart from fetch.
  * @module geo/weather
  */
-import { clamp01, ramp, frosts, seaIce, usualTemp, winterOf, snowLine, rimeAfter, MELTS, THAWED, FROZEN } from '../core/weather-taste.js';
+import { FIRST_DAY, DAYS_AHEAD as AHEAD, weatherReach, clamp01, ramp, frosts, seaIce, usualTemp, winterOf, snowLine, rimeAfter, MELTS, THAWED, FROZEN } from '../core/weather-taste.js';
 
 /**
  * @typedef {{ok:true, kind:'past'|'forecast', tempC:number, humidity:number, cloud:number, low:number, mid:number,
@@ -34,8 +34,8 @@ export const DAYS = Object.freeze(['temperature_2m_max', 'temperature_2m_min', '
 
 const { max, min, exp, floor, abs, sqrt, PI } = Math;
 const HOUR = 36e5, DAY = 24 * HOUR;
-/** Days per chunk (without those around it), days before it; the archive's first day; the forecast service's reach (days from today). */
-const CORE = 3, PAST = 10, FIRST_DAY = Date.UTC(1940, 0, 1) / DAY, BACK = 92, AHEAD = 15;
+/** Days per chunk (without those around it), days before it; how far back the forecast service goes (days from today). */
+const CORE = 3, PAST = 10, BACK = 92;
 const MAX_LAT = 85;
 /** A new place or date is asked for once it has settled; a stalled request once more, with three times the patience. A forecast ages. */
 const SETTLE_MS = 300, TIMEOUT_MS = 4000, STALE_MS = 3 * HOUR, AGAIN_MS = 6e4;
@@ -55,7 +55,7 @@ const LAPSE = 0.0065;
  */
 export function chunkFor(tMs, nowMs) {
     const day = floor(tMs / DAY), today = floor(nowMs / DAY);
-    if (!(day >= FIRST_DAY && day <= today + AHEAD)) return null;
+    if (!Number.isFinite(day) || weatherReach(tMs, nowMs)) return null;
     const k = floor(day / CORE), first = k * CORE;
     const archive = first - PAST < today - BACK;
     return { k, archive, from: max(archive ? first - PAST : min(first - PAST, today - 1), FIRST_DAY), to: archive ? first + CORE : min(first + CORE, today + AHEAD) };

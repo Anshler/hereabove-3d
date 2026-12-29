@@ -1,5 +1,5 @@
 /**
- * Small skies painted from the time bar's colours (ui/sky-palette.js) for a Sun altitude: the light row's swatches
+ * Small skies painted from the time bar's colours (ui/sky-palette.js) for a Sun altitude: the swatches of the day's moments
  * and the picture on a place's card, with a dark outline of roofs, hills, trees or water in front. No image files.
  *
  * @module ui/sky-picture

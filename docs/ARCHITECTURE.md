@@ -71,7 +71,7 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/app/labels-feed.js` | `buildAnchors(state, snap, catalog, trails)` and `createLabelsFeed(deps)`: label anchors with live vectors. |
 | | `js/app/intro.js` | `playIntro(opts)`: the first-visit camera flight, pin drop and beam launch (after a pre-roll that holds the opening pose while the loader fades). The launch is emitted as bus `'intro'` `'launch'` (the UI's title card); a skip never emits it. |
 | | `js/app/trips.js` | Part of the actions: the next light here (`goToLight`), chase the sunset, the beautiful places, weather to taste, the sound switch. A trip is a visit (observer source `visit`), never saved as the user's place. |
-| | `js/app/sound.js` | Loads `audio/soundscape.js` when somebody asks for sound and feeds it the hour, the season, the weather and the surroundings. Silent outside sky view and in a hidden page. |
+| | `js/app/sound.js` | On by default. Loads `audio/soundscape.js` with the first click or key in the sky view (browsers play nothing before) and feeds it the hour, the season, the weather and the surroundings. Silent outside sky view and in a hidden page. |
 | | `js/app/tours.js` | Guided tours, loaded on demand: the pure step builders (`tonightSteps`, `yearSteps`, `eclipseSteps`, `ambientSteps`) and `createTourRunner` (captions, pause/resume/next, state capture and restore). No three.js. |
 | | `js/app/fallback.js` | Text-mode banner (with Retry after repeated context losses), context-lost overlay, fatal-error hand-off. |
 | | `js/app/sw-client.js` | `createSwClient(deps)`, imported at idle time: registers `sw.js` (`swMode`: https hosts, or `#sw=1`; `#sw=0` unregisters), the "A new version is ready · Reload" toast, the first visit's warm-up, and the state behind `__app.sw`. No three.js. |
@@ -79,6 +79,7 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/app/wake-lock.js` | `createWakeLock({nav, doc, win})`: the one screen wake lock, held while any named reason holds it (`'red'` night vision, `'sky'` the sky view on a touch-first device, `'aim'` 'Point at the sky') and the page is visible; asked again when the page shows, quiet on a refusal, let go after 20 min without a tap or key. `R.wake` in `main.js`. |
 | | `js/app/extras-setup.js` | `registerExtras(extras, {fetchJson, onDso})`: registers the guest-star and comet providers at boot, the spacecraft once `data/craft.json` arrives and the deep-sky objects once `data/dso.json` does; `registerStars(extras, {getCatalog, fetchJson})`: the catalogue-star provider once `sky.json` is decoded, following the selection and fetching `data/starinfo.json` on the first star (§4, Extra objects). |
 | Core | `js/core/store.js` | Immutable slices, selector subscriptions, `DEFAULT_STATE`. |
+| | `js/core/gusts.js` | One wind for the eye and the ear: `GUSTS`, the page's gusts in real time, which `audio/soundscape.js` makes heard and `render/flora.js` runs through the trees (`uGustAt`, `uGustV`), and the breath it holds before something far off is heard. |
 | | `js/core/bus.js` | Fixed event types: `readout`, `toast`, `announce`, `almanac`, `events`, `intro` (`'start'`, `'launch'`, `'done'`), `scenery` (the ground's real surroundings: `{state, maxEyeM}`), `eye` (the lift while it moves), `weather` (the sky view's weather sample, or null), `flash` (lightning has just struck: `{km, bolt, seed, …}`, for its thunder). |
 | | `js/core/clock.js` | Simulated time: Live mode, the signed rate ladder, steps, log-time tweens, range loops, clamping to 1000–3000. |
 | | `js/core/url-state.js` | `parseHash`, `serializeHash` and `bindUrl`, which keeps the URL hash in sync (throttled `replaceState`; held while `suspended()`, i.e. during a tour). |
@@ -96,16 +97,22 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/core/types.js` | JSDoc typedefs: the shared contract. |
 | Geo | `js/geo/cities.js` | About 1,600 GeoNames cities. Fuzzy search, `nearest`, `byTz`. |
 | | `js/geo/geocode.js` | Online providers with timeouts, a circuit breaker and an LRU cache. |
-| | `js/geo/coords.js` | Parses decimal and DMS coordinates. |
+| | `js/geo/coords.js` | Parses decimal and DMS coordinates; distances; the city whose clocks a place without a zone goes by (`clocksOf`: of its own country first). |
 | | `js/geo/mapview.js` | The flat world map: the plane's frame (`orientMapFrame`: north up, square to the camera that entered it, `MAP_LIFT` clear of the globe), `mapPoint`/`mapPointOfDir` (the projection the Earth's vertex shader shares) and the analytic inverse `mapRayHit` (picking), `mapFitDistance`. |
 | | `js/geo/horizon.js` | The sky view's horizon profile: flat with sea sectors on Earth, a low ridge on Mars, or the real skyline (`setSkyline`); its queries (`horizonAltDeg`, `clearanceDeg`). |
-| | `js/geo/scenery.js`, `mvt.js` | The real surroundings, pure: which tiles a place needs (`tilePlan`), the vector-tile reader, where to stand (`openSpot`), the terrain and building meshes, ground maps and lamps (`buildSite`), and the skyline from a height (`skyline`). |
+| | `js/geo/scenery.js`, `mvt.js` | The real surroundings, pure: which tiles a place needs (`tilePlan`), the vector-tile reader, where to stand (`openSpot`), the terrain and building meshes, ground maps and lamps (`buildSite`), and the skyline from a height (`skyline`). `placeAbout` answers what the map calls the place about a spot (city, village, hamlet, …: the tiles' `place` layer; what has a town's streets is town, wards that go by the name of village too, and a town with hardly any, and no blocks of flats, is a village; a part with nothing larger near is a city's), by the names within 1.4 tiles, which the first four tiles and every tier know, once for a whole walk (`home.size`): no signals in a village, no stripes on a hamlet's road; heights (`heights.js`), no storeys of flats and offices in a village's or a town's houses up to 14.5 m and 900 m² (`town.js` `homely`), and shops only where the map has them in a village, few in a town (`poi.js`). |
 | | `js/geo/anchor.js`, `open-ground.js`, `stepping.js` | Pure. What ties everything made up to the map and to where one arrived (`anchorOf`, `gridOf`, `hash`), so that a step finds the same world; where a person can stand round the viewer and what stops a look there (`site.open`, built with the site); and, on the main thread, pointing at it: `hitGround`, `standNear`, `canStep`, `offsetToLatLon`. |
 | | `js/geo/scenery-source.js`, `scenery-worker.js` | The three tile services and their backups (with `geocode.js` and `weather.js`, the only modules that name other hosts) and the worker that downloads and builds a site. |
 | | `js/geo/tile-store.js` | The decoded tiles of the last place, for the next one close by; pure. |
+| | `js/geo/parts.js` | Buildings the map draws in parts (`render_min_height`, and the outline of the whole marked `hide_3d`), some of them missing: `standParts` asks of everything raised what holds it. An outline comes back where its parts begin at its top and nothing carries them, or where none was ever drawn; a tower that begins in the air gets its walls down to what lies below. A bridge held at both ends, a passage over a street, a head on its stem and a canopy stay up, and have an underside (`under`). `untangle` sorts out buildings that stand in one another (a whole and its parts, a tower and its hall): what one cannot see goes, what rises out of another is drawn from its roof on (`on`), and no two walls lie in one plane, where they would flicker. A height of 5 m under a roof that begins at 5 m is known, not missing (`known`). Pure. |
 | | `js/geo/found.js`, `poi.js` | Pure, in the worker: buildings the map lacks and heights seen by satellite; the map's shops and street things. |
+| | `js/geo/landmarks.js` | Pure, in the worker, imported when one stands near one: famous buildings as they are, out of `data/landmarks/` (`scripts/build-landmarks.mjs`): parts with their roofs from OpenStreetMap's 3D detail, lattice towers, and ready-made shapes. They take the place of the map's houses there and are drawn in the town's materials, on the middle height of the ground round their foot (`levelOf`), their walls going on down where it falls away. A ready-made shape has `blocks`: boxes nobody sees (`ghost`), by which nobody walks through it and light, shade and skyline know it. The first glimpse waits 2 s for the files, the whole place 9; what has not come then stays out for the whole walk (`home.marks`). |
+| | `js/geo/heights.js` | Pure, in the worker: how high the houses are that nobody has measured (`guessHeights`). Learned from 139,000 measured ones in 475 places: by what the map calls the place (`placeAbout`), how tightly it is built, whose country it is (`peopleOf`), and on the scale of the measured houses within 500 m of where one arrived, judged once for a walk (`home.scale`). |
 | | `js/geo/pmtiles.js`, `cog.js` | Pure readers of parts of big files: a PMTiles archive, a cloud-optimised GeoTIFF; UTM and S2 cells. |
-| | `js/geo/town.js`, `flora.js`, `detail.js` | Pure, in the worker: roofs, balconies, wires, road paint, shops and street furniture by region; trees, shrubs, grass and flowers by map, satellite green, climate and season; the street's own texture. All seeded from map coordinates. |
+| | `js/geo/quarters.js`, `life.js` | Pure, in the worker: which kind of quarter a house stands in (land use, what stands within 105 m of it), how each of some fifty peoples builds there (walls, roofs, wear), rows the map drew as one taken apart into houses; the small signs that somebody lives in them. |
+| | `js/geo/land.js`, `sown.js`, `things.js` | Pure, in the worker: what the map's fields grow (plots, crops by region, climate and slope, rows, a calendar), their plants and those of the water's edge as cards, and the solid things of a region: walls and rails round pasture, tunnels of foil, vine posts, boats, jetties, gravestones, goals, boulders, cacti, wayside shrines. |
+| | `js/geo/solids.js`, `vehicles.js`, `parking.js`, `kerbside.js` | Pure, in the worker: what stands so near in the street that a box would show. `solids.js` makes shapes with round edges and smooth normals and stamps outlines into them (`Shape.cut`); `vehicles.js` has the cars, scooters, motorcycles and bicycles at four distances, `parking.js` says where people of a country leave them, `kerbside.js` has the small things at the foot of a wall and at the kerb (§7). |
+| | `js/geo/town.js`, `flora.js`, `sprigs.js`, `detail.js` | Pure, in the worker: roofs, balconies, wires, road paint, shops and street furniture by region; trees, shrubs, grass and flowers by map, satellite green, climate and season, close by leaf by leaf (`sprigs.js`: the little meshes these are made of); the street's own texture. All seeded from map coordinates. |
 | | `js/geo/seasons.js` | The mean year's snow and sea ice: the scale of `data/seasons.png`, `yearDay`, `seasonNow(t, out)` (days since the middle of the white season, land and sea, north and south) for `SEASON_CHUNK` in `shaders/earth.glsl.js`. |
 | | `js/geo/waves.js`, `surf.js` | Pure: how high and long waves are for a wind and its fetch, the usual swell, where they break; and, in the worker and only where there is open water, the shore map (how far, which way, sand or not), the fetch grid, the shape of the shore and the water's mesh. |
 | | `js/geo/weather.js` | The real weather of a place and instant from Open-Meteo (forecast, and the archive back to 1940): `createWeather()` → `want`, `at(t)`, `failed`, `unsure`, `retry`; hours cached, interpolated, at the place's own height (`settle`): rain or snow, wet streets, lying snow, ice, white frost, the snow line. The daily values of the winter before follow the hours, once a place and season (`askWinter`); a guess stands in till then and melts into the count. Its rules of thumb are in `js/core/weather-taste.js`, beside weather to taste. |
@@ -164,10 +171,14 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/render/sunshadow.js`, `irradiance.js` | The surroundings' sun shadows (a cached atlas) and indirect light (probes). |
 | | `js/render/steps.js` | Steps from place to place in the sky view, by the object it fills in (`ground.steps`): the rings of light on the ground, the way there, the change-over, the last picture that goes out over the new place (§7). |
 | | `js/render/lean.js` | Lean twins of the surroundings' programs, without the weathers and hours that are not now (§7). |
-| | `js/render/town.js`, `flora.js`, `flora-atlas.js`, `flora-worker.js` | Parts of the surroundings: town detail; plants, their pictures painted in code in a worker of their own, and what drifts in the air. |
-| `js/audio/soundscape.js` | The place's sound, made in code with Web Audio: wind, rain, surf wave by wave, birds, crickets, the far city, sparse notes, thunder. `mixFor`, `nextNote` and `thunderOf` are pure. |
+| | `js/render/town.js`, `flora.js`, `flora-atlas.js`, `flora-worker.js`, `shaders/leaf.glsl.js` | Parts of the surroundings: town detail; plants, their pictures painted in code in a worker of their own, their leaves as real surfaces close by (§7), and what drifts in the air. |
+| | `js/render/matter.js`, `shaders/matter.glsl.js` | Part of the surroundings, High and Max: photographed surfaces and rooms (`data/matter/`, made by `scripts/build-matter.py`) in one array texture; how they are read, and what a surface mirrors (`sheen`). |
+| | `js/render/eye.js` | High and Max, by day: the light of the picture, read back a few times a second without waiting, and how far the eye opens for it (`opens`). |
+| `js/audio/soundscape.js` | The place's sound, made in code with Web Audio: wind in gusts, leaves, rain, surf wave by wave, the hollow air between houses, a lamp's hum, thunder; nothing that lives, nothing that beats evenly, and no loop one could hear (`stream`: noise that keeps going on from another spot). Whatever can be known beforehand, music and the sounds from afar, is recorded in an `OfflineAudioContext` before it is needed (`print`, echo included) and only played back; silent voices are taken off the desk (`rest`). That is 4 % of a processor core instead of 43: played live, the music stumbled whenever the view moved. `mixFor` and `thunderOf` are pure. |
+| | `js/audio/music.js`, `afar.js` | Its music: short pieces in five moods (mellow, nostalgic, yearning, weird, empty) by hour and weather, long silences between them (`compose`, `moodFor`; pure). What is heard from far off every few minutes, in the silence after the music, the wind holding its breath before it (`nextAfar` pure, `play`). Nothing with a tune sounds together: pieces, sounds from afar and the wind chime take turns (`soundscape.js` `wander`, `tuneAt`). |
 | | `js/render/sea.js`, `shaders/sea.glsl.js` | A part that comes with the first open shore: the sea as a mesh that moves, swell, breaking waves, foam, the wash on the sand. |
-| | `js/render/air.js` | `AirPass`, between the scene and the bloom while the real surroundings show (medium up): soft screen-space occlusion, screen-space reflections where the scenery's alpha says so, beams of light in the mist, past the shadow atlas, and the lamps' light in it by night. Its code comes with the surroundings (`mood.Air`). |
+| | `js/render/ambient.js` | `NearLight`, a part of the air pass on high and max: what stands within six metres takes from the soft light and, on max, gives its own light instead (screen space, half resolution). |
+| | `js/render/air.js` | `AirPass`, between the scene and the bloom while the real surroundings show (medium up): soft screen-space occlusion (medium), screen-space reflections where the scenery's alpha says so, beams of light in the mist, past the shadow atlas, and the lamps' light in it by night. Its code comes with the surroundings (`mood.Air`). |
 | | `js/render/rainfall.js` | The falling rain (and the snow of `weather.js`, laid over the picture the same way): instanced streaks as thin as drops are, about the viewer and in a swarm about every lamp near by (`mood.lamps`). `RainPass` draws them over the finished picture, after the long exposure and the supersampling mean, which would string every drop like beads, and before the bloom; each bends the picture behind it. That picture is kept, so the loop can draw the rain alone between two frames of the scene (`rc.renderRain`). The low tier has the same streaks in the scene. |
 | | `js/core/storm.js` | When and where the lightning of an hour and place strikes, its strokes, its hail: pure, the same for the same moment, never more than three flashes a second. |
 | | `js/render/storm.js`, `shaders/storm.glsl.js` | Lightning and hail, loaded with the first thunderstorm (§7). |
@@ -197,7 +208,7 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `data/stars8.json` | The max tier's 36,367 deeper stars (`scripts/build-stars.mjs`, Hipparcos V 6–8); fetched only on max, cached on first use (not precached). |
 | | `js/render/meteors.js` | Layer `meteors` (`r`, sky view): radiant rings with label anchors (`anchors()`, appended by the labels feed's `getSkyExtras`) for showers within 25 % of maximum, and illustrative meteors on a `METEOR` line layer: live (medium+, clock running, no reduced motion; launched as sim time passes each hash-seeded meteor, played for 0.3–0.8 s of wall time, launches capped at 2.5/s, frames requested only while a streak flies) or, with the clock stopped or reduced motion (any tier), nothing, except on a shower's night (`astro/meteors.js pictured`) and in a long exposure: then a static picture of the last hour's meteors, which the radiant's label and `onPicture` (a notice) explain. `stats()`. |
 | | `js/render/sunpath.js` | Layer `sunPath` (`y`): today's path with hour ticks, the solstice and equinox paths and the noon analemma as line layers in the observer's ENU frame (sky view), and the subsolar figure-8 as a line on the globe (Earth-fixed); figures from the worker via `request(snap)` (main.js `requestSunFigures`), only while the layer is on. `stats()`. |
-| UI | `js/ui/index.js` and its modules | Shell, top bar, time bar (its strip coloured by `sky-palette.js`, the sky's colours by the Sun's altitude; the Time popover: go to, stepping, loop, time zone, 24-hour clock, legend), the five panel tabs (`shell.js TABS`: Up now, Details, Events, Explore, Display; on the phone in the bottom tab bar), Up now (the plain-words summary with its ⓘ; the list; one Charts card holding `sky-dome.js`, the all-sky chart, or `tonight.js`, the dusk-to-dawn chart, which also draws the rows' 24-h sparklines; all also in text mode), Details (`body-card.js`: the verdict, at most four actions with a More menu, the Display switches, More positions and What these numbers mean; with `eyepiece.js`: the 2D-canvas eyepiece portrait, also in text mode; `year-planner.js`: The year ahead, the planets' 12-month chart on a 2D canvas and the Sun's solstice paths in words, from the worker, also in text mode), events (the calendar: the Moon/Planets/Eclipses/Meteors/Satellites/Seasons filters as a radiogroup, 8 weeks then 'Show the rest'; `event-glyphs.js`: each event's inline SVG glyph; `ics.js`: 'Add to calendar', the pure RFC 5545 builder and the file hand-off), Eclipse Companion (plain contact names, folding on the phone and while a playback runs in Sky view), the tour's lower third (`tour-bar.js`), Explore (`explore.js`: the guided tours, the sky you were born under, Moments and Famous comets, a second place, Stand on Mars), Display (`layers.js mountDisplay`: one disclosure per group, its summary carrying the group's live state, for the layer switches grouped by the current view, Quality, Sky conditions, Comfort with the Night vision switch, `actions.setNightVision`, Shift+N in `shortcuts.js`, before plain N, and About this app from `about.js`; then Replay intro and Reset all settings), help, toasts, shortcuts, announcer; the share menu, `postcard.js` (postcard and Save-image dialog, the typographic band), `video.js` (the time-lapse video dialog: presets, frame size, progress and preview, the burned-in date stamp) and `expose.js` (the long-exposure presets and the exposure's mode chip); the toolbar (`view-switch.js`: `[Globe | Sky | Map] [Tools] [Share] [⋯]`, menus built by `dom.js menu()`, the viewpoint, map, telescope and following chips); the status stack (`modes.js`: `ui.modes`, one chip per active mode, the shortcut flash, Esc's `exitTop`); the ruler's and pointing's chips (`sky-tools.js`); the body card's 'Find it' line; the second place (`Compare with…` in the place search); the place search's sky preview per result (`location.js placeSky`) and its In the sky section (`rankSky`); the film's words (`film-caption.js`), the light of the day (`light-row.js`, its skies painted by `sky-picture.js`), the interface that steps back (`still.js`); first-run tips: `coach.js` (one card at a time, `ui.showTips()`), `install.js` (About this app's Install group, ⋯ › Install the app and the one-time iOS hint), the help dialog's gestures and mouse (`help.js GESTURES`, `MOUSE`) and the ⋯ menu on every layout (`view-switch.js`) |
+| UI | `js/ui/index.js` and its modules | Shell, top bar, time bar (its strip coloured by `sky-palette.js`, the sky's colours by the Sun's altitude; the Time popover: go to, stepping, loop, time zone, 24-hour clock, legend), the five panel tabs (`shell.js TABS`: Up now, Details, Events, Explore, Display; on the phone in the bottom tab bar), Up now (the plain-words summary with its ⓘ; the list; one Charts card holding `sky-dome.js`, the all-sky chart, or `tonight.js`, the dusk-to-dawn chart, which also draws the rows' 24-h sparklines; all also in text mode), Details (`body-card.js`: the verdict, at most four actions with a More menu, the Display switches, More positions and What these numbers mean; with `eyepiece.js`: the 2D-canvas eyepiece portrait, also in text mode; `year-planner.js`: The year ahead, the planets' 12-month chart on a 2D canvas and the Sun's solstice paths in words, from the worker, also in text mode), events (the calendar: the Moon/Planets/Eclipses/Meteors/Satellites/Seasons filters as a radiogroup, 8 weeks then 'Show the rest'; `event-glyphs.js`: each event's inline SVG glyph; `ics.js`: 'Add to calendar', the pure RFC 5545 builder and the file hand-off), Eclipse Companion (plain contact names, folding on the phone and while a playback runs in Sky view), the tour's lower third (`tour-bar.js`), Explore (`explore.js`: the guided tours, the sky you were born under, Moments and Famous comets, a second place, Stand on Mars), Display (`layers.js mountDisplay`: one disclosure per group, its summary carrying the group's live state, for the layer switches grouped by the current view, Quality, Sky conditions, Comfort with the Night vision switch, `actions.setNightVision`, Shift+N in `shortcuts.js`, before plain N, and About this app from `about.js`; then Replay intro and Reset all settings), help, toasts, shortcuts, announcer; the share menu, `postcard.js` (postcard and Save-image dialog, the typographic band), `video.js` (the time-lapse video dialog: presets, frame size, progress and preview, the burned-in date stamp) and `expose.js` (the long-exposure presets and the exposure's mode chip); the toolbar (`view-switch.js`: `[Globe | Sky | Map] [Tools] [Share] [⋯]`, menus built by `dom.js menu()`, the viewpoint, map, telescope and following chips); the status stack (`modes.js`: `ui.modes`, one chip per active mode, the shortcut flash, Esc's `exitTop`); the ruler's and pointing's chips (`sky-tools.js`); the body card's 'Find it' line; the second place (`Compare with…` in the place search); the place search's sky preview per result (`location.js placeSky`) and its In the sky section (`rankSky`); the film's words (`film-caption.js`), what makes the look of the scene, in the time bar: the moments of the day over the scrubber (`day-lights.js`, their skies painted by `sky-picture.js`) and the weather beside the date (`weather-button.js`; on a phone beside the height pad, `lift.js`), the interface that steps back (`still.js`); first-run tips: `coach.js` (one card at a time, `ui.showTips()`), `install.js` (About this app's Install group, ⋯ › Install the app and the one-time iOS hint), the help dialog's gestures and mouse (`help.js GESTURES`, `MOUSE`) and the ⋯ menu on every layout (`view-switch.js`) |
 | | `js/ui/report.js` | About's 'Report a problem' (`mountReport`): Copy diagnostics (`actions.copyDiagnostics`; a selectable textarea when the clipboard is blocked) and `issueUrl()`, a new issue on `REPO_URL` with a short template. |
 
 ---
@@ -397,7 +408,7 @@ critical CSS read them.
   Sun at a 5° field; a partial one paused on its `visibleMs` at 10°; a lunar eclipse seen from
   here on the Moon at 5°. The field rides on the rig's look (`setMode('sky', {look: {azDeg,
   altDeg, fovDeg}})`): one look tween in sky view; from the globe a zoom chained after the descent,
-  which lands at 70° as before. A transit seen from here lands on its `visibleMs` at 2°, a star
+  which lands at 56° as before. A transit seen from here lands on its `visibleMs` at 2°, a star
   occultation on the Moon at 5°, and a meteor shower paused on its best hour here facing `ev.look`
   (the radiant; events without a body carry `look`), on the meteor composite.
 - **Entering Sky view** (`viewModeLook`): the selected body, else where the user last turned to from
@@ -500,6 +511,10 @@ critical CSS read them.
   (`navigator.share({files})`) on a coarse pointer when `canShare` allows, since an iOS home-screen
   app opens no blob download, and otherwise downloads a Blob through `<a download>`; desktops
   always download. All offline, text mode included.
+- **Which place Enter takes** (`ui/location.js`). The offline list is short, so a name that is only *like* one of its
+  cities is marked (`guess`, `geo/cities.js`). While nothing better is there and the online answer is on its way, Enter waits for
+  it (`going`, three seconds at most; a second Enter takes what is there); a town online that is called what was typed goes before
+  the guess (`leadOnline`), unless it is tiny beside it (Milano in Texas). Only a mouse that really moves chooses a row.
 - **The place search's sky preview** (ROADMAP picker-place-preview, `ui/location.js`). Every
   offline city, online result, coordinate entry and recent place gets a pill under its name: the
   local clock at the simulated time (`ui.fmtClock(t, {tzName})`; a result without a zone takes the
@@ -556,7 +571,7 @@ critical CSS read them.
     he keeps for 300 m; farther on the offline cities name the place. Whoever works something out for a place that a few hundred metres do not change (almanac, events, weather, sky glow, notices, thunder) goes by `basePlace(observer)`:
     `from` itself, the same object all the way, so that nothing is asked for again or blinks. A kilometre on the walk begins anew. Whoever subscribes to `s.observer` itself has to say what a `'step'` means to him:
     the height above the ground stays (`lift.js`), the view is not turned (`R.keepLook`), the fade of reduced motion and the 'Observer set to' of the narrator keep out of it.
-    `home` is the spot in the street where the walk began (`url-state.js homeNear`: `{lat, lon, az, side}` out of `site.home`). The address (`spot=lat,lon,az,side`) and the saved place keep it, so that a link, a reload
+    `home` is the spot in the street where the walk began (`url-state.js homeNear`: `{lat, lon, az, side}` out of `site.home`). The address (`spot=lat,lon,az,side,c1.18`, the last what `home.size` and `home.scale` were: a letter and a number) and the saved place keep it, so that a link, a reload
     or Forward finds the walker's own world, with what was made for him where he arrived, and nothing new made for whoever opens it.
   - *A place that cannot be had.* He then stands on the new spot in the old place and may walk about in it. `ground.retryScenery()` asks for the place about him; the surroundings' own patience goes on from there (the notice
     `stretch` with its Retry, later tries, the network coming back), and a step that finds no way on asks again. One that is only late dissolves in by itself.
@@ -732,7 +747,7 @@ critical CSS read them.
   drawn into a 2D canvas, and everything is restored and redrawn before the task yields, so nothing
   is presented and nothing flashes. Labels are the feed's anchors reprojected with that camera, not
   DOM rects. With no size it is the screen frame itself (a long exposure's stack included). The UI's
-  `postcard.js` lays out the band first (date and time, place, 'Up now', the selected body's
+  `postcard.js` lays out the band first (date and time, place, 'Up now' or, on a street by day or under clouds, its light and weather, the selected body's
   sentence, the brand mark), encodes a JPEG as soon as its dialog opens, and shares it with
   `navigator.share({files})` straight from the next tap (iOS needs that fresh activation) or
   downloads it. Text mode draws the band on a drawn night sky.
@@ -1309,9 +1324,41 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
   uploads one texture or mesh a frame into a stage that draws nothing, then changes over in one step. A newer place aborts
   an older one; one that is already being built has its worker replaced. The current site stays on the GPU while the
   globe is shown.
+- *The ground's mesh* is a fan of spokes and rings about the middle, and there are two lists of its triangles over the same corners. `terrain.groups` has them all. `terrain.street` (`geo/ground-lod.js`) joins up to
+  8 × 8 cells where an eye up to `LOW_EYE` (8 m) over the middle could not tell: flat, evenly coloured, or thinner than a pixel. It has a tenth to four fifths of the triangles, and what it saves is mostly shading: triangles thinner
+  than a pixel make a card shade every pixel several times over. `cull` takes it at street level and all of them once the eye rises or leaves the middle. What stands on the ground goes by the corners, which never move.
+- *Fields.* The ground map says what is tilled without a texture of its own: paved (red) and green cannot both be full, so where they are, red is `CODE + 4 × crop` and green the way of the rows
+  (`geo/land.js till`); `field()` in TERRAIN_FRAG reads the two bytes unfiltered and hands the rest of the shader a lawn. The rows' wave vector is a whole number to 500 m on the map, in the worker and in the
+  shader alike, so plants and furrows agree and no step moves them. `cropsOf` gives colour, cover, height and flooding for the day; the cards and the ground take the same colour from it.
+- *Photographed surfaces* (`matter.js`, High 512², Max 1024²). Walls, streets, roofs and soil take their grain from 24 scans: two layers each, how the colour varies about its mean, and the relief with the roughness.
+  The colour itself stays the place's (`quarters.js`), so a scan changes no street into another. The terrain's and the buildings' programs had their sixteen textures already: the noise that was one of them is layer 0 of the array now
+  (`GRAIN`, `GRAIN_AT`; `MATTER` is how much finer the array is than the noise, as a power of two). After the surfaces come 24 rooms as octahedral maps, which `roomSeen` shows behind the panes. `uMatterK` fades all of it in once it is here;
+  where it cannot be had, everything looks as it does on Medium. Patterns repeat a whole number of times in 500 m, or a step would move them.
+- *Leaf by leaf.* On High and Max nothing that grows close by is a picture (`FINE` in `geo/flora.js`: trees to 44 and 96 m, grass, hedges, creepers and pots to 9 and 18 m). `growFine` gives a tree the
+  crown it has from afar (`clumpOf`), on limbs that fork, with branchlets that carry *sprigs*: a twig with a dozen leaves of their true size, one small mesh a kind (`geo/sprigs.js KINDS`), drawn
+  many thousand times; `LEAF_VERT` turns, bends and tints each leaf by the sprig's and its own number. Every lot is cast whatever the distance, which only says how much of the tree is drawn: fewer corners a leaf
+  by how large it looks (`lodOf`), from `from` metres on fewer sprigs with larger leaves (`rank`: always the same ones go first), so that a step changes no silhouette. Where many trees stand, `leafCost` takes `from`
+  back, then the reach. Runs by kind, fineness and view sector are one draw each. In winter and in blossom other meshes hang in the same places (`bare`, `blossom`); `turnLeaves` says which are drawn, `userData.idle` tells the shadow atlas.
+  A leaf has two sides: struck by the Sun it throws light back on the one and glows on the other. Leaves shade each other through the atlas, no longer by a formula; a part of the sprigs casts nothing (`LACE`), or no Sun would
+  come through a crown that looks full from the street. The flecks below are the Sun's own picture: `uSunSoft` is its true half width, 1/214 of the caster's distance. Trunks have relief from `barkAt` (furrows, plates,
+  flakes, lines, rings by kind) and stand in a pit of earth or under a grate where the street is paved. Nobody arrives nearer than 7 m to a trunk.
 - *Parts.* Town detail (`render/town.js`) and plants (`render/flora.js`) are parts: `{object3d, standIns, casters, install,
   clear, setQuality, update, dispose}`, made with the scenery's `kit`. Detail is a function of the distance from the
   site's middle, so it is fixed when the place is built and nothing pops.
+- *Quarters* (`geo/quarters.js`). `giveQuarters` runs once the heights are known and gives every house `b.st`, the region's style as its people read it in that kind of quarter
+  (READ: what a quarter is like anywhere; LOOKS: `people` and `people.quarter`, walls / larger walls / roofs / life / the rest), and `b.key`, soft hills over the map by which
+  neighbours choose alike (`alike`). `dress`, `wallOf`, `relief` and `clutter` go by `b.st`. Where people build wall to wall (`unit`), an outline within 520 m is cut into houses that
+  wide (`b.row`); together they are the map's outline, at the map's height (a height nobody measured may differ by a storey). A new skin: `SKIN`, `skinOf` in the shader,
+  a word in a table. The wall's fourth byte: skin (bits 0-2, 4, 5), shutters (3), wear (6, 7); the eighth bits of bays and floors: bars before the windows, an empty house.
+- *What signs say* (`SCRIPT_CHUNK` in `scenery.glsl.js`, every tier): nothing. `letter()` puts strokes together at random, in one of four kinds of script (`uScript.x`, from
+  `scriptOf` in `geo/quarters.js`): upright letters, characters in squares (East Asia), a line with strokes over it (from the Maghreb to Persia), strokes under a line (South Asia). `nameAt()` sets them in the middle of the
+  board over a shop, and from far away gives their mean. Hanging signs use the same letters.
+- *Walls and windows* (`WALLS` in `render/scenery.js`: 0 low and medium, 1 high, 2 max; `geo/trim.js`). From high on an opening lies deep in the wall: the shader finds where the
+  look meets its side, and whether the Sun does there; the wood stands before the glass (`sash`). A skin has a body: `tilt` is the slope of stones and of what is uneven
+  (`lumps`), worked out and gone before it is finer than a pixel; `relief` is for what has edges (beams, plaster that came off, worn corners), and `bumped` takes its slope from
+  the pixels beside. On max a pane shows the street it faces (`facing`): the look is followed over the height map, the house it meets has its colour from `uWalls` and one look at the
+  shadow atlas. `REACH.trim` (24 m on High, 85 m on Max): so near a wall gets sills, frames, courses, cornices, a plinth and shutters as boxes in the town's mesh. They use the shader's own windows
+  (`life.js windowAt`): whoever moves an opening in `BUILDING_FRAG` moves it there too.
 - *The sea* (`geo/surf.js`, `render/sea.js`). Where the tiles hold open water (`openWater`) the worker imports `surf.js` and hands it to
   `buildSite`. `coastOf` first asks how high the usual waves are (the fetch from 16 sides): below `WORTH` it is null, and nothing of a sea is left in ground,
   houses, plants or water. The first glimpse and the whole place must agree: what the first found (`site.shore`) goes along as `was` and shifts the limit. Else it gives the
@@ -1326,6 +1373,20 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
   shoreline's own cells, and the sand the waves run up, by a cheaper variant (`FILM`) that only darkens and mirrors. Weather and hour change a
   64² texture of heights and a dozen uniforms (`seaState`, `trainOf`), at most once an hour of the clock or 0.1 m/s; phases are summed up, never computed from the time, so the waves go on
   when their period changes. `shaders/sea.glsl.js` reckons with the numbers of `waves.js`; `test/geo.surf.test.mjs` holds the two together.
+- *Vehicles and small things* (`geo/vehicles.js`, `parking.js`, `kerbside.js`; high and max, a few simple cars on medium, none on low): shapes worked out once per worker and set down with `Sheet.set`
+    (`solids.js` `setDown`: turned, scaled, in a paint of their own; mirrored where one drives on the left, so that the wheel is on the right). A car's skin is one grid of rings from the floor to the roof; windows,
+    arches, lamps and the gaps round its doors are stamped into it, true to a hair however coarse the grid. `REACH.cars`: how far each of its four shapes goes (about 27 000, 7 000, 2 500 and 800 triangles);
+    `REACH.foot`: how far the small things do. Where one is parked is a lot of its place along the street; it is on the side and in the direction traffic keeps there, off corners, crossings, drives, bus stops,
+    between no two carriageways, never within 4 m of where one arrives, and a van never in the view. The places taken go out as `town.parked`, which `open-ground.js` keeps shut and trees do not mind.
+    Lacquer, rubber, chrome, lamps and cabins are `MAT.coat` … `MAT.cabin` of the town's program (`shaders/vehicle.glsl.js`: `around` finds what a panel mirrors: the sky, the houses across the street, the road);
+    near by the panes are blended over seats and wheel in the fine mesh (`FINE.glass`), and `FINE.under` takes the sky's light away below. Their skins are closed: their back is the inside of a car, so whoever
+    sets one down keeps its winding.
+- *What lies lower than the ground* (`geo/sunk.js`, `site.sunk`; not on low): the carriageways of a town's streets, a kerb of 10 to 18 cm (`KERB`, by region) under their pavements, within 60 m; and water that waves do not
+  reach (`coast` null), 0.4 to 1.7 m under its shore (`QUAY`, `DEEP`), within 200 m. The ground itself does not move, so whatever stands on it stays where it was, and the terrain's mesh is not cut: that gave saw teeth. Three things go by one line,
+  the half of the painted cover, and so close without a gap: `TERRAIN_FRAG` leaves out of the ground what is sunk, pixel by pixel; a second sheet of the same mesh and material (`sunkSheet`, `aSink`: which of the two, how deep) lies that much lower and shows only it, reaching a
+  little under the edge; and along the line (`contours`: marching squares on the cover, straightened to 5 cm) `buildEdges` lays stones into the town's solid mesh: kerbs, let down to the street at crossings and where a drive comes in; walls with their coping, wet at the foot, with ladders,
+  rings, steps, railings; a bank of grass and earth beside lawns and out of town; under a bridge the dark. As it is real depth, the mirrors, the Sun's shadows and the lamps' streaks need to know nothing of it. Which streets have kerbs is the soak map's third byte (`paved`: judged once for a whole
+  street). The terrain's depth goes ahead (`AHEAD`) lower than anything sunk, or it would hide it. Whoever puts something on the ground asks `sunk.street(x, y)` or `sunk.at(x, y)` how much lower it is there; `town.js`' `ground` and `site.open` do.
 - *State.* `ground.scenery` is `{state, maxEyeM}`, also sent as the bus event `scenery`: `off` (layer
   off, globe, Mars), `loading`, `ready` or `none` (offline, no data, past ±85°). In every state but
   `ready` the plain ground shows. `problem` says what could not be had; `main.js` puts it on screen once
@@ -1428,6 +1489,17 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
   - *Thrown light* (`thrown` in `scenery.glsl.js`): at a high Sun a wall in shade is lit from the sunny ground before it, cream from
     paving, green from a lawn, by looks into the shadow atlas; and green about the crowns (the second channel of `uGroundN`, `leafyAir`).
     Leaves lie many deep: they take it without the looks (`LEAFY`).
+  - *Noon like film* (`mood.film`, High and Max). A picture of a high Sun was flat beside the drawn films it is measured against: one colour of light, one of shade. Now `goldAt(…, noon)` gives noon the evening's structure with its own
+    colours; the shade holds several (`indirect`: bluer toward the sky, violet and green by turns over some metres); and its edge is lilac inside and warm outside (`rimOf`, from `RIM_TAPS` further looks into the shadow atlas in `castShade`: 4 on
+    High, 7 on Max, none below). `rimOf` adds to the Sun's light only, and nothing on open ground, or thin clouds turn a square pink.
+  - *The lens* (`postfx.js`): by day the glow spills into what is dark beside it and hardly onto what is bright (`uSpill`), its outer rings are redder; red and blue part a little toward the corners (`uFringe`). `render/eye.js` opens the picture by up to
+    0.9 stops in a shady street and closes it by 0.3 before a sunny square; what is bright does not count, or the sky would decide.
+  - *What it costs* (Max, 2560 × 1600, frames of the app's own loop, shadows redrawn and all; `EXT_disjoint_timer_query` round every draw, one feature switched off after the other): 11.8 ms in a street of Paris, 12.6 in Ho Chi Minh City,
+    13.4 in the leafiest square. Leaves 0.4 to 3 ms, photographed surfaces with their shine about 1, thrown light 0.5 to 1.2, soft light 0.8 to 1.6, the coloured edge 0.1 to 0.5, vehicles nothing that can be measured. High: 6.3 to 7.6. What
+    kept it there: shadows sway by the clock (`SWAY_S`), not by the frame; sprigs whose leaves throw none lie last in their run (`Sprigs.throwing`); a surface asks the probes what it mirrors only where it is smooth or wet
+    enough to show it (`aroundAt`); the soft light finds distance and brightness in one half-size picture. Measure whole frames: `rc.render()` alone leaves the shadows out.
+  - *Leaves in motion and the mean of pictures* (`core/sampling.js`): a place that stands still but for its leaves is drawn thirty times a second, and those frames are averaged with a weight of a half. A longer mean made streaks of the leaves; and
+    with so short a one the jitter must be small (`SS_ALIVE_JITTER`), or walls tremble.
 - *Light.* Surfaces take all their light from `shade()`, or from its parts `sunAt(p, n)` and `indirect(p, n)`
   (`scenery.glsl.js`). The land's light and haze (`LAND_LIGHT_CHUNK`) are shared with the plain ground, so the two meet at
   the horizon.
@@ -1444,6 +1516,12 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
     round through the ground map and hold sky light, light off sunlit ground and walls, and lamplight, bounce upon bounce.
     `uWalls` (the houses from above, 2 m a texel) gives each wall its own colour and tells which house has shops.
     Some twenty passes after a change of light, then rest. Low and everything farther out use the analytic part of `indirect()`.
+  - *Light between near things* (`render/ambient.js`, high and max) fills in what the probes, six metres apart, cannot know. At half resolution it looks along
+    half circles through the depth buffer, 32 sectors each, and `air.lay` multiplies the soft part of each pixel by the result, before the air lies over it. On max every
+    hidden sector gives the light of what hides it, against the probes' light there, so the shade beside a sunlit wall brightens in its colour. The filter averages exactly over the 4 × 4 pixels the
+    directions repeat in; there is no history, so nothing trails or flickers in a loop that stops drawing.
+    How large the soft part is, the surface says itself: `harden(hard, c)` before `finish()`, which writes 1.01 … 1.13 into the alpha (`SOFT_CHUNK`; below 1 it is the mirror's strength, above 1.15 a leaf).
+    A new material that leaves `harden` out counts as all soft: in the Sun it would be shaded where it should not.
   - **The low Sun and the overcast day** (`js/render/moods.js`: `goldAt`, `LOOKS.overcast`). In fair weather between about −9° and
     16° `goldAt` gives the hour a light of its own, evening and morning each by its own table: `gilded()` lets the burning side of the sky light
     what looks that way over the roofs, the probes make sunlit walls throw more, windows, streets, leaves and wires take the fire (`uGold`, `uGoldCol`).
@@ -1490,8 +1568,12 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
   shader puts them out of sight until the frost raises them. The sky's own share is `uCold` (dome, clouds, `rc.cold` for the
   Sun's disc) and `uHalo`. Snowflakes and ice crystals are the instanced quads of `weather.fall`, at their true depth.
   Spindrift and crystals ask for frames through `ground.alive`, falling snow through `falling`.
+- *Pace.* No more than some hundred pictures a second (`PACE_MS`: every second one of a 120 to 165 Hz display), and none on top of two the card is still at (`rc.busy()`, fences). Without that a
+  fast turn at 165 Hz filled the card, it throttled, and the machine froze for up to 0.7 s at a time, the sound card repeating its last scrap of sound.
 - *Living motion.* While leaves or water near the viewer move in the wind (`ground.alive`), the loop draws at the same
-  pace and blends each frame into the last few (`SS_ALIVE_WEIGHT`), which also calms edges and grain. A machine that cannot
+  pace and blends each frame into the last few (`SS_ALIVE_WEIGHT`), which also calms edges and grain. Plants move from 0.4 m/s on (`swayOf`): half of all hours have
+  less than 2.3 m/s, one hears that wind, and what one hears should be seen. The gusts are those of the sound. The nearest shadows are drawn again every few frames for it
+  (`sunshadow.sway`; not on the low tier). A machine that cannot
   keep up (40 late frames, each wanted since the tick before: a rest between two looks is none) lets the world stand still until the tier changes; `display.lively` false and reduced
   motion switch it off. What nobody can see must ask for nothing: stars under a closed deck (`weather.shut`) do not twinkle, and an aurora is
   `alive` only while a curtain of it stands in the picture and above the skyline (`curtainsAt`), else for one frame in four seconds, to look again.
@@ -1582,6 +1664,7 @@ change.
 | Atmosphere | analytic | analytic | ray-marched (8 steps) | ray-marched (32 steps) |
 | Stars to mag | 5.0 | 6.0 | 6.5 | 6.5 (the whole catalog) |
 | Flare / twinkle | — / — | ✓ / — | ✓ / ✓ | ✓ / ✓ |
+| Near light in the sky view (`ambient.js`) | — | the air pass's own faint shade | shade: 2 half circles, 8 looks each | 3, 16 looks each, and light given back |
 | Idle supersampling / streak cap | — / — | 8 samples / 14 px | 16 / 24 px | 16 / 32 px |
 | Labels | 12 | 24 | 40 | 80 |
 
@@ -1800,7 +1883,8 @@ report carries the version.
  &view=orbit&lock=1&sel=moon&ly=bgoscCnmkazhldxwiW&q=auto&sky=auto&cam=o:21.0,105.8,3.2&intro=0&debug=1
 ```
 
-- No `t` means Live.
+- No `t` means Live. A `t` by itself opens as a picture, paused; the app writes `p=1` beside it while that time runs at its real pace, so that a reload lets it run on (not in fast time or a loop: a shared sunset would be gone before anybody has looked). No `r` means the real pace, in an open app too.
+- `loc` has four decimals (11 m), and `normalizeObserver` keeps no more: where one stands is found from the very coordinates, and a reload has to find the same street. Only a spot stepped to (`spot`) has six.
 - `r` is the signed rate in sim-seconds per second, snapped to the ladder.
 - `up` is the sky view's eye height in metres (1.7–400, one decimal), written in sky view above 2.2 m.
 - `spot=1` with a `loc` of six decimals: somebody stepped to this very spot (`observer.spot`), and the sky view opens exactly there. Without it, as in every older link, it opens at the finest spot near by.
@@ -1840,7 +1924,7 @@ report carries the version.
   'Strings and locales'); like `debug=1`, `bindUrl` keeps it in the address bar.
 - `wx` (`clear`, `broken`, `overcast`, `rain`, `storm`, `snow`, `fog`) is imagined weather in sky view
   (`core/weather-taste.js`). The address bar has it while it is on screen (a reload keeps it) and
-  an address edited to another one, or to none, changes the weather at once (`applyHash`); a shared link has it only by 'Share link with this weather'.
+  an address edited to another one, or to none, changes the weather at once (`applyHash`); a shared link has it too.
 - Night vision (`display.red`) is never written to or read from the hash: it is a preference of
   the device you observe with (saved with the display prefs), not part of the sky being shared, so
   a link from a red screen opens in full colour (`test/app.actions.test.mjs`).
@@ -1958,9 +2042,9 @@ About's 'Install app' (`ui/install.js`); the browser's own install UI is left al
   compare two versions of a change; CI skips such goldens unless they come from the pinned build.
 - **`npm run size`** enforces the per-tier transfer budgets (low 5.2 MB, medium 5.975 MB, high
   8 MB raw, re-baselined from the spec's estimate to the measured unminified module graph, last
-  when the Phase 7 lanes merged; low and medium stay under 6 MB, high under 8 MB) and the 32 MB
+  when the Phase 7 lanes merged; low and medium stay under 6 MB, high under 8 MB) and the 36 MB
   deploy limit. Max (≈ 22.3 MB) is reported but has no budget; its 8192 px maps (≈ 15.2 MB) are why
-  the deploy limit went from 12 to 32 MB (the staged site is ≈ 24.9 MB; GitHub Pages allows 1 GB).
+  the deploy limit went from 12 to 32 MB, with the famous buildings (`data/landmarks/`) to 36 (the staged site is ≈ 31.7 MB; GitHub Pages allows 1 GB).
 - **`npm run preload`** (`node scripts/lib/modgraph.mjs --write`, `--check` to verify) regenerates
   index.html's boot modulepreload lists (§3 'Early downloads').
 - **`npm run textures`** (`scripts/build-textures.mjs`) re-encodes the derived textures in headless
