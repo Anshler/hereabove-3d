@@ -50,21 +50,21 @@ const { tiles, seam, slate } = MAT;
 /**
  * `pitched`: share of small houses with a pitched roof (kinds: gable, hip, shed; `deg`, `eave`: pitch, overhang; `cover`:
  * [material, colours]); `lane`: a side street's half width; `mansard`, `signs`, `blades`, … `balcony`: shares; `roofed`: of taller houses with a tiled
- * roof; `script`: what the signs are written in (scenery.glsl.js SCRIPT_CHUNK); `pave`: a paving stone's length and width (m), its spread of tones, the shift of every other row.
+ * roof; `pave`: a paving stone's length and width (m), its spread of tones, the shift of every other row.
  */
 const BASE = {
     pitched: 0, houseH: 9.5, houseA: 230, kinds: 'gh', deg: 28, eave: 0.45, cover: [[tiles, rgb('9a5a40 a8674a 8c4f3a')]], houses: rgb('d9d2c4 cbbfa9 e4ddcf b9b3a8 c9ae8e'), houseSkin: [0, 0, 0, 2],
     mids: rgb('cfc8ba d8d2c6 b9b2a6 c4ad92 a9a6a0'), midSkin: [0, 3, 1, 0], faces: [2, 3, 6, 2], mansard: 0, poles: '', lamp: 'arm', lane: 3.5, yellow: false, dash: [3, 6], signs: 0.15, blades: 0, fences: 0.25,
     tank: '', awnings: 0.2, chimneys: 0, balcony: 0.6, vending: false, left: false,
-    roofed: 0, pave: [0.6, 0.6, 0.18, 0], hedges: 0.15, pots: 0.12, bikes: 0.1, bench: 'wood', tactile: false, script: 0,
+    roofed: 0, pave: [0.6, 0.6, 0.18, 0], hedges: 0.15, pots: 0.12, bikes: 0.1, bench: 'wood', tactile: false,
 };
 const REGIONS = {
-    japan: { script: 1, hedges: 0.3, pots: 0.4, bikes: 0.8, tactile: true, pave: [0.3, 0.3, 0.12, 0], pitched: 0.8, houseH: 10.5, houseA: 210, kinds: 'gghhs', deg: 25, eave: 0.55, lane: 2.6, left: true, poles: 'jp', signs: 0.8, blades: 0.55, fences: 0.8, tank: 'panel', awnings: 0.25, balcony: 0.85, vending: true, dash: [5, 5], faces: [2, 2, 3, 6, 2] },
-    korea: { script: 1, tactile: true, pots: 0.25, bikes: 0.25, pave: [0.4, 0.2, 0.26, 0.5], pitched: 0.35, houseH: 11, cover: [[tiles, rgb('4b5560 3f5f5a')], [seam, rgb('5b7280 7a4a40')]], poles: 'jp', signs: 0.8, blades: 0.5, fences: 0.6, tank: 'drum', lane: 3 },
-    china: { script: 1, tactile: true, bikes: 0.5, pitched: 0.4, cover: [[tiles, rgb('5a5f63 6e6a66')]], signs: 0.5, blades: 0.2, tank: 'steel' },
+    japan: { hedges: 0.3, pots: 0.4, bikes: 0.8, tactile: true, pave: [0.3, 0.3, 0.12, 0], pitched: 0.8, houseH: 10.5, houseA: 210, kinds: 'gghhs', deg: 25, eave: 0.55, lane: 2.6, left: true, poles: 'jp', signs: 0.8, blades: 0.55, fences: 0.8, tank: 'panel', awnings: 0.25, balcony: 0.85, vending: true, dash: [5, 5], faces: [2, 2, 3, 6, 2] },
+    korea: { tactile: true, pots: 0.25, bikes: 0.25, pave: [0.4, 0.2, 0.26, 0.5], pitched: 0.35, houseH: 11, cover: [[tiles, rgb('4b5560 3f5f5a')], [seam, rgb('5b7280 7a4a40')]], poles: 'jp', signs: 0.8, blades: 0.5, fences: 0.6, tank: 'drum', lane: 3 },
+    china: { tactile: true, bikes: 0.5, pitched: 0.4, cover: [[tiles, rgb('5a5f63 6e6a66')]], signs: 0.5, blades: 0.2, tank: 'steel' },
     seasia: { pots: 0.6, bikes: 0.35, pave: [0.3, 0.3, 0.24, 0], pitched: 0.45, houseH: 7, houseA: 160, kinds: 'gs', deg: 20, eave: 0.6, cover: [[tiles, rgb('a4553a 98503a b5674a')], [seam, rgb('5f7f93 8a4a40 7f8a8c 5a7a66')]], houses: rgb('ecd79a e6c772 d9dfc8 cfe0df f0ebdc e7b98f c9d6b4 f2ede0'), houseSkin: [0],
         mids: rgb('ecd9a4 e6cb84 d9dfc8 cfdedd f0ebdc e3bb96 c9d3b8 f2ede0'), midSkin: [0, 0, 0, 1], faces: [2, 2, 2, 3, 6], poles: 'jp', signs: 0.7, blades: 0.25, fences: 0.5, tank: 'steel', awnings: 0.7, balcony: 1, lane: 2.8 },
-    southasia: { script: 3, pots: 0.3, pave: [0.3, 0.3, 0.26, 0.5], poles: 'jp', tank: 'drum', awnings: 0.6, left: true, balcony: 0.8 },
+    southasia: { pots: 0.3, pave: [0.3, 0.3, 0.26, 0.5], poles: 'jp', tank: 'drum', awnings: 0.6, left: true, balcony: 0.8 },
     mediterranean: { roofed: 0.75, pots: 0.45, pave: [0.22, 0.15, 0.30, 0.5], pitched: 0.75, houseH: 11, houseA: 320, kinds: 'ghh', deg: 20, eave: 0.4, cover: [[tiles, rgb('b0714e a4623f bd8460 9c5c42')]], faces: [5, 5, 2, 5], lamp: 'lantern', awnings: 0.6, chimneys: 0.3, fences: 0.35 },
     france: { roofed: 0.6, hedges: 0.3, pots: 0.2, bikes: 0.2, pave: [0.26, 0.16, 0.22, 0.5], pitched: 0.85, deg: 38, cover: [[slate, rgb('5b6470 4f5863')], [tiles, rgb('8d5642 7f4c3b')]], houses: rgb('e6dcc6 d9cdb4 cbb795 efe8da'), houseSkin: [0, 6, 0], faces: [5, 5, 5, 5, 2], mansard: 0.85, lamp: 'lantern', awnings: 0.55, chimneys: 0.9, fences: 0.3 },
     britain: { roofed: 0.3, hedges: 0.6, pave: [0.9, 0.6, 0.20, 0.5], pitched: 0.95, houseH: 11, houseA: 260, kinds: 'ggh', deg: 38, eave: 0.3, cover: [[slate, rgb('5a5f69 6a6460')], [tiles, rgb('8a5240')]], faces: [5, 5, 3, 6], mansard: 0.25, lamp: 'lantern', chimneys: 0.95, left: true, fences: 0.5 },
@@ -76,13 +76,16 @@ const REGIONS = {
     oceania: { hedges: 0.4, pave: [0.4, 0.4, 0.12, 0.5], pitched: 0.95, houseA: 420, kinds: 'hhg', deg: 25, lane: 4.2, poles: 'na', left: true, fences: 0.5 },
     // White cubes under a blue sky; earthen walls and flat roofs.
     aegean: { pots: 0.7, pave: [0.55, 0.42, 0.22, 0.4], pitched: 0.08, houseH: 9, cover: [[tiles, rgb('b0714e a4623f')]], houses: rgb('f6f4ee f1efe8 f8f6f2 efe6d6'), mids: rgb('f3f1ea f6f4ee e9e2d4'), midSkin: [0], faces: [1, 2], lamp: 'lantern', awnings: 0.5, fences: 0.5 },
-    maghreb: { script: 2, pots: 0.15, pitched: 0.03, houseH: 9, faces: [2, 2, 3], tank: 'drum', awnings: 0.4, balcony: 0.4, fences: 0.7 },
+    maghreb: { pots: 0.15, pitched: 0.03, houseH: 9, faces: [2, 2, 3], tank: 'drum', awnings: 0.4, balcony: 0.4, fences: 0.7 },
     cape: { pitched: 0.7, hedges: 0.3, houseA: 420, kinds: 'hhg', deg: 27, lane: 4, cover: [[tiles, rgb('8a4c3c 6d625c')], [seam, rgb('5d666e 6e7478')]], houses: rgb('efeae0 e4dccb d9c4a4 c9d3d4'), houseSkin: [0, 0, 2], mids: rgb('e6dfd0 cfc4b2 b98d72'), midSkin: [0, 2, 3], poles: 'na', left: true, fences: 0.7, tank: 'drum' },
     world: { tank: 'drum' },
 };
 /** [region, south, north, west, east]: the first box that holds the place. */
 const WHERE = [
-    ['japan', 30, 46, 129.3, 146], ['japan', 24, 30, 123, 131.5], ['korea', 33, 43, 124, 129.3], ['korea', 21.8, 25.4, 119.9, 122.1], ['seasia', -11, 23.4, 92, 127], ['china', 18, 54, 73.5, 135], ['southasia', 5, 33, 66, 92],
+    ['japan', 30, 46, 129.3, 146], ['japan', 24, 30, 123, 131.5], ['korea', 33, 43, 124, 129.3], ['korea', 21.8, 25.4, 119.9, 122.1],
+    // India and its neighbours up to the Himalaya, step by step; the south coast of China and Hainan, down to where Vietnam begins.
+    ['southasia', 5, 31.5, 61.5, 79], ['southasia', 31.5, 36.5, 70, 78.2], ['southasia', 5, 30.2, 79, 81.5], ['southasia', 5, 28.6, 81.5, 86], ['southasia', 5, 27.98, 86, 92], ['southasia', 23.9, 28, 92, 95],
+    ['china', 18, 23.4, 108.5, 118.5], ['china', 22, 23.4, 106.9, 108.5], ['seasia', -11, 23.4, 92, 127], ['china', 18, 54, 73.5, 135],
     ['aegean', 35, 38.4, 23.6, 28.4], ['maghreb', 15, 35.9, -17.5, 11.5], ['maghreb', 12, 32.5, 11.5, 60], ['cape', -35.2, -21, 15, 33.5],
     ['iceland', 63, 67, -25, -13], ['britain', 49.8, 61, -11, 1.9], ['alps', 45.7, 47.8, 5.9, 14.5], ['mediterranean', 30, 45.7, -10, 36.5], ['france', 45.7, 51.3, -5, 5.9], ['north', 45.7, 71.5, 1.9, 60],
     ['america', 25, 72, -170, -52], ['latin', -56, 32, -118, -34], ['oceania', -48, -10, 112, 180],

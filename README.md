@@ -24,6 +24,7 @@
 ## ✨ At a glance
 
 - 🌍 **Any street on Earth**, with its real buildings, terrain and water in 3D
+- 🗼 **22 famous buildings** in their true shape, from Big Ben to the Taj Mahal and the Forbidden City
 - ⏳ **2,000 years of sky**, from the year 1000 to 3000
 - ⛈️ **Real weather**, back to 1940 and 15 days ahead
 - 🪐 **About 1 arcminute of precision** for the Sun, the Moon and the planets (years 1800–2200)

@@ -178,6 +178,9 @@ export function peopleOf(lat, lon, name) {
     return (!/^(aegean|iceland|alps|cape)$/.test(name) && WHOSE.find(([, s, n, w, e]) => lat >= s && lat <= n && x >= w && x <= e)?.[0]) || name;
 }
 
+/** What the signs of a place are written in (shaders/scenery.glsl.js SCRIPT_CHUNK): 0 letters, 1 characters in squares, 2 a line with strokes over it, 3 strokes under a line. */
+export const scriptOf = (lat, lon, who) => (/^(japan|korea|china|beifang|jiangnan|canton)$/.test(who) ? 1 : /^(maghreb|gulf|nile|levant|persia)$/.test(who) || (lat > 34 && lat < 37.4 && lon > -2.2 && lon < 11.2) ? 2 : /^(southasia|hindustan|rajasthan|bengal|nepal|kerala)$/.test(who) ? 3 : 0);
+
 /** The styles of a place's quarters: geo/town.js regionOf's, what its people have, what the quarter is like anywhere, and what these people make of it, each over the last. */
 export function stylesOf(st, lat, lon) {
     const who = peopleOf(lat, lon, st.name), names = who === 'yankee' ? ['america', who] : [who], none = [{}, {}];

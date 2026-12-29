@@ -7,6 +7,7 @@ import { SECTORS, tilePlan, buildSite } from '../js/geo/scenery.js';
 import { kerbLeft } from '../js/geo/sunk.js';
 import { FACE, MAT, FINE, BIT, REACH, armOf, regionOf, boxOf, inset, dress, surfaceOf, litAt, solarHour } from '../js/geo/town.js';
 import { trimWall } from '../js/geo/trim.js';
+import { peopleOf, scriptOf } from '../js/geo/quarters.js';
 
 const close = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg ?? ''} expected ${b} ± ${tol}, got ${a}`);
 const slab = (x0, y0, x1, y1) => [x0, y0, x1, y0, x1, y1, x0, y1];
@@ -284,7 +285,7 @@ test('trimWall: what stands out from a wall lies on it, out of it by a hand and 
 
 test('signs: every region writes in a script the shader knows, both kinds of sign use it, and it says nothing', () => {
     const src = (f) => fs.readFileSync(new URL(`../js/render/${f}`, import.meta.url), 'utf8');
-    for (const [lat, lon, script] of [[35.7, 139.7, 1], [37.55, 127, 1], [31.2, 121.5, 1], [28.6, 77.2, 3], [31.6, -8, 2], [48.85, 2.35, 0], [40.7, -74, 0], [21, 105.8, 0]]) assert.equal(regionOf(lat, lon).script, script, `${lat}, ${lon}`);
+    for (const [lat, lon, script] of [[35.7, 139.7, 1], [37.55, 127, 1], [31.2, 121.5, 1], [22.3, 114.2, 1], [25, 121.5, 1], [28.6, 77.2, 3], [22.6, 88.4, 3], [27.7, 85.3, 3], [31.6, -8, 2], [30, 31.2, 2], [36.8, 10.2, 2], [35.7, 51.4, 2], [48.85, 2.35, 0], [40.7, -74, 0], [21, 105.8, 0], [41, 29, 0]]) assert.equal(scriptOf(lat, lon, peopleOf(lat, lon, regionOf(lat, lon).name)), script, `${lat}, ${lon}`);
     const chunk = /export const SCRIPT_CHUNK = [\s\S]*?\n`;/.exec(src('shaders/scenery.glsl.js'))[0];
     assert.match(chunk, /uniform vec2 uScript;/);
     // (Direct3D warns of a function with several ways out, and a healthy console is empty.)
@@ -292,4 +293,10 @@ test('signs: every region writes in a script the shader knows, both kinds of sig
     assert.match(src('shaders/scenery.glsl.js'), /mark = nameAt\(/);
     assert.match(src('shaders/town.glsl.js'), /\$\{SCRIPT_CHUNK\}[\s\S]*letter\(vec2\(f\.x/);
     assert.match(src('scenery.js'), /uScript: new THREE\.Vector2\(site\.script \?\? 0, 0\)/);
+});
+
+test('regionOf: on which side of the Himalaya, and of the Red River\'s hills', () => {
+    const of = { southasia: 'Delhi 28.65 77.23,Jaipur 26.9 75.8,Kolkata 22.57 88.36,Dhaka 23.8 90.4,Kathmandu 27.7 85.3,Pokhara 28.2 83.98,Lahore 31.55 74.34,Peshawar 34 71.5,Srinagar 34.1 74.8,Leh 34.16 77.58,Dehradun 30.3 78.03,Guwahati 26.1 91.7,Imphal 24.8 93.9,Thimphu 27.47 89.6,Chittagong 22.35 91.8,Colombo 6.93 79.86',
+        china: 'Lhasa 29.65 91.1,Shigatse 29.27 88.9,Kashgar 39.47 76,Kunming 25 102.7,Hong Kong 22.3 114.2,Guangzhou 23.13 113.3,Nanning 22.8 108.3,Sanya 18.25 109.5,Xiamen 24.48 118.1', seasia: 'Hanoi 21 105.8,Lao Cai 22.49 103.97,Cao Bang 22.67 106.26,Mong Cai 21.53 107.97,Lang Son 21.85 106.76,Da Nang 16.06 108.2,Quy Nhon 13.77 109.22,Mandalay 21.97 96.08,Manila 14.6 121' };
+    for (const [name, list] of Object.entries(of)) for (const row of list.split(',')) { const [, city, lat, lon] = /^(.+) ([-\d.]+) ([-\d.]+)$/.exec(row); assert.equal(regionOf(+lat, +lon).name, name, city); }
 });

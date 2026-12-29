@@ -20,7 +20,7 @@ import { barren, buildFlora, climateOf, kindOf, KIND } from './flora.js';
 import { cutsOf, landOf, useOf, wayOf } from './land.js';
 import { addFound, measure } from './found.js';
 import { giveShops, poiKind } from './poi.js';
-import { giveQuarters, peopleOf, useOf as quarterUse } from './quarters.js';
+import { giveQuarters, peopleOf, scriptOf, useOf as quarterUse } from './quarters.js';
 import { NO_HEIGHT, guessHeights } from './heights.js';
 import { nestsOf, standParts, tellHeights, untangle } from './parts.js';
 import { dipDeg } from './horizon.js';
@@ -1530,7 +1530,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
         lamps: Float32Array.from(map.lamps),
         near,
         far: groundMap(map, elev, z0, first ? 256 : n, 4800 / (first ? 256 : n), soil, w, land),
-        rect, pave: st.pave, script: st.script,
+        rect, pave: st.pave, script: scriptOf(home.lat, home.lon, peopleOf(home.lat, home.lon, st.name)),
         flora: lat < -60 ? null : buildFlora({ map, elev, z0, home, tier, colour, fill: fillRings, rect, within: first ? detail.radius : Infinity, soil, town, clear, az, side, w, sunk, land }),
         counts: { buildings: map.buildings.length, found: map.buildings.filter((b) => b.found).length, measured, lamps: map.lamps.length / 4 },
     };
