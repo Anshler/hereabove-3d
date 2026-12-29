@@ -284,7 +284,7 @@ test('check-size: tier texture selection mirrors keysForTier', () => {
     assert.deepEqual(tierTextureKeys({ dayTex: 'day8k', oceanMask: 'roughness', clouds: 'clouds8k', moonTex: 'moon4k', flare: true }),
         ['dayPreview', 'nightPreview', 'day4k', 'night4k', 'brc4k', 'moon', 'milkyway', 'day8k', 'night8k', 'clouds8k', 'moon4k'], 'max');
     // The staged site carries the max maps (≈ 15 MB) with headroom; GitHub Pages allows 1 GB.
-    assert.equal(STAGING_BUDGET, 36e6);
+    assert.equal(STAGING_BUDGET, 60e6);
 });
 
 // ---------------------------------------------------------------- icons

@@ -134,6 +134,7 @@ german.old: timber lime ochre rose, stucco cream ochre / timber lime ochre, stuc
 german.village: timber lime cream, stucco lime cream, rubble lias / / / / deg=46
 german.farm: timber lime, brick red / / / / barn=boards+oak,timber+cream
 portugal: stucco lime cream ochre, rubble granite / azulejo sky lime, stucco cream ochre rose, azulejo mint cream, stone lias / tiles clay, moss old / cloth5 box2 dish3 / unit=6 faces=552 wear=2 awnings=.3
+portugal.old: / / / / faces=5 roofed=.9 balcony=.15 wear=2
 iberia: peeled white, stucco white ochre, rubble lias / stucco white ochre, brick red buff, stone lias / tiles clay / grille5 box3 roll cloth3 dish3 / faces=552 awnings=.5
 iberia.old: / / / / faces=5 roofed=.9 balcony=.15 wear=2
 iberia.slab: / brick red buff, slabs cream / / / faces=272 balcony=.95

@@ -54,7 +54,7 @@ vec3 roomSeen(int i, vec3 v, float lod) {
 int roomOf(int kind, float lot) { return kind == 0 ? int(lot * ${ROOMS[0]}.0) : kind == 1 ? ${ROOMS[0]} + int(lot * ${ROOMS[1]}.0) : ${ROOMS[0] + ROOMS[1]} + int(lot * ${ROOMS[2]}.0); }
 // The same without a tile one could find: each patch of ground takes it from somewhere else, turned another way, and they run into one another.
 vec3 matterWild(int l, vec2 p, vec2 dx, vec2 dy) {
-    float k = GRAIN_AT(p * 0.0021, 0.0).r * 8.0, i = floor(k), f = smoothstep(0.25, 0.75, k - i);
+    float k = GRAIN_AT(p * 0.002, 0.0).r * 8.0, i = floor(k), f = smoothstep(0.25, 0.75, k - i);
     vec2 a = sin(vec2(3.0, 7.0) * (i + 1.0)) * 7.3, b = sin(vec2(3.0, 7.0) * (i + 2.0)) * 7.3;
     vec3 c = matter(l, p + a, dx, dy);
     if (f > 0.0) { vec2 t = mTilt; float r = mRough; c = mix(c, matter(l, p.yx + b, dx.yx, dy.yx), f); mTilt = mix(t, mTilt.yx, f); mRough = mix(r, mRough, f); }
@@ -68,16 +68,16 @@ vec3 aroundAt(vec3 p, vec3 R, float rough_) {
 #else
     vec3 c = uAmbient * (0.62 + 0.38 * R.z);
 #endif
-    float s = smoothstep(0.62, 0.25, rough_) * smoothstep(0.0, 0.35, R.z);
+    float s = (1.0 - smoothstep(0.25, 0.62, rough_)) * smoothstep(0.0, 0.35, R.z);
     return s > 0.0 ? mix(c, skyToward(R), s) : c;
 }
 // GGX with Smith's shadowing, for what is no metal; and round about it the light from where it mirrors, as blurred as it is rough.
 vec3 sheen(vec3 p, vec3 n, vec3 e, float rough_, float sun, vec3 around) {
     vec3 h = normalize(uKeyDir - e);
     float a = max(rough_ * rough_, 0.02), nv = max(-dot(n, e), 1e-3), nl = max(dot(n, uKeyDir), 0.0), nh = max(dot(n, h), 0.0), vh = max(-dot(e, h), 0.0);
-    float d = nh * nh * (a * a - 1.0) + 1.0, D = a * a / (d * d), k = a * 0.5, V = 0.25 / ((nv * (1.0 - k) + k) * (nl * (1.0 - k) + k)), F = 0.04 + 0.96 * pow(1.0 - vh, 5.0);
+    float d = nh * nh * (a * a - 1.0) + 1.0, D = a * a / (d * d), k = a * 0.5, V = 0.25 / ((nv * (1.0 - k) + k) * (nl * (1.0 - k) + k)), F = 0.04 + 0.96 * pow(max(1.0 - vh, 0.0), 5.0);
     vec3 c = uKeyCol * (sun * nl * min(D * V * F, 6.0));
-    float f = 0.04 + (max(1.0 - rough_, 0.04) - 0.04) * pow(1.0 - nv, 5.0);
+    float f = 0.04 + (max(1.0 - rough_, 0.04) - 0.04) * pow(max(1.0 - nv, 0.0), 5.0);
     return c + around * f * (1.0 - 0.35 * rough_);
 }
 #endif

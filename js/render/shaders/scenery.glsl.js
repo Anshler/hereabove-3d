@@ -804,7 +804,7 @@ ${VIEW_CHUNK}
             // What years leave on it: tracks the wheels have polished, drips between them, patches of new tar with a sealed rim, cracks run full of bitumen, and spots where cars stood.
             vec2 worn = abs(vP.x) < 63.0 && abs(vP.y) < 63.0 ? textureLod(uSoak, vP.xy / 128.0 + 0.5, 0.0).gb : vec2(0.0);
             float rim = smoothstep(0.40, 0.47, old) * (1.0 - smoothstep(0.49, 0.56, old)) * close, seal = smoothstep(0.35, 0.8, crack) * (1.0 - smoothstep(0.01, 0.06, px));
-            float drip = smoothstep(0.70, 0.84, 0.6 * GRAIN_AT(map * 0.0068, 0.0).r + 0.4 * d2.g), spot = smoothstep(0.80, 0.90, GRAIN_AT(map * 0.0116 + 0.37, 0.0).r);
+            float drip = smoothstep(0.70, 0.84, 0.6 * GRAIN_AT(map * 0.006, 0.0).r + 0.4 * d2.g), spot = smoothstep(0.80, 0.90, GRAIN_AT(map * 0.012 + 0.37, 0.0).r);
             tar *= 1.0 - mk * (0.13 * worn.x + 0.20 * mended + 0.34 * rim + 0.30 * seal + 0.24 * spot + 0.12 * drip);
             tar *= mix(vec3(1.0), vec3(1.10, 1.07, 1.01), mk * smoothstep(0.55, 0.85, d3.g) * (1.0 - mended));      // (dust, where nobody drives)
             ra = clamp(ra - 0.22 * worn.x - 0.45 * max(seal, rim) - 0.25 * spot, 0.25, 1.0);
@@ -1518,7 +1518,7 @@ ${VIEW_CHUNK}
                     float k1 = min(min(s2.x, s2.y), D1 / d.z), ct = cos(turn), st = sin(turn);
                     vec3 on = vec3(vec2(x0, p1.y) + d.xy * k1, d.z * k1), v = on - vec3(0.0, 1.5, 0.45 * D1);
                     v.xz = vec2(ct * v.x - st * v.z, st * v.x + ct * v.z);
-                    vec3 photo = roomSeen(roomOf(front ? 0 : homes ? 1 : 2, lot), v, max(log2(px * (1.0 + k1 / max(r, 1.0)) / (0.0025 * length(v))), 0.0));
+                    vec3 photo = roomSeen(roomOf(front ? 0 : homes ? 1 : 2, lot), v, log2(max(px * (1.0 + k1 / max(r, 1.0)) / (0.0025 * max(length(v), 0.1)), 1.0)));
                     float day1 = exp(-on.z / 2.2), lamps = front ? max(1.15 * uLit.z, lit1) : max(lit1, homes ? 0.0 : 0.35 * step(two, 0.6));
                     photo *= sky * (0.30 + 0.55 * day1) + uKeyCol * sunIn * key * 0.20 * day1 + mix(vec3(1.0), bulb, 0.45) * lamps * mix(0.62, 1.05, uNightK);
                     photo /= 1.0 + 0.45 * dot(photo, vec3(0.2126, 0.7152, 0.0722));      // (a lamp in there is no second Sun)

@@ -81,3 +81,7 @@ test('alike: a street keeps to its key, with an odd one out now and then', () =>
     assert.ok(kin > 350 && kin < 400 && new Set(got).size === 8, `${kin}`);
     assert.ok(MAT.seam === 2 && MAT.slate === 3 && MAT.tiles === 1, 'quarters.js COVER counts on it');
 });
+
+test('the old towns of the south have no slabs with balconies: their taller houses have old fronts', () => {
+    for (const at of [[43.32, 11.33], [37.39, -5.99], [38.71, -9.14], [48.86, 2.35], [42.65, 18.09]]) { const st = stylesOf(regionOf(...at), ...at).old; assert.deepEqual([...new Set(st.faces)], [FACE.classic], `${at}: ${st.faces}`); }
+});

@@ -79,7 +79,7 @@ test('in a town what is large has walls and a roof of its own, but no flats; a b
     };
     const FLATS = [FACE.flats, FACE.office, FACE.grid], share = (l, f) => l.filter(f).length / l.length, GALENA = [42.416, -90.429], RONDA = [36.742, -5.166], WILD = [SKIN.logs, SKIN.boards, SKIN.rubble, SKIN.rust, SKIN.adobe].filter((v) => v !== undefined);
     const street = (h) => () => block(12, 17, 6, () => h);
-    assert.ok(share(dressed(RONDA, 'city', street(12)), (b) => FLATS.includes(b.face)) > 0.2, 'in a city some are flats');
+    assert.ok(share(dressed([35.66, 139.7], 'city', street(12)), (b) => FLATS.includes(b.face)) > 0.2, 'in a city some are flats');
     assert.equal(share(dressed(RONDA, 'town', street(12)), (b) => FLATS.includes(b.face)), 0);
     const main = dressed(GALENA, 'town', () => block(12, 17, 6, () => 7).map((b) => ({ ...b, wares: [{ kind: 'shop' }] })));
     assert.ok(share(main, (b) => b.roof === 'flat') > 0.8 && share(main, (b) => b.face === FACE.classic) > 0.8 && share(main, (b) => WILD.includes(b.skin)) < 0.15, 'Main Street: brick and flat roofs, no cottages');

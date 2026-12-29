@@ -130,7 +130,8 @@ export const LATER_BUDGET = 650 * KB;
 export const INFO_TIERS = ['max'];
 // The max tier's 8192 px maps (≈ 15.2 MB) ship with the site; 32 MB keeps headroom (Pages allows 1 GB).
 // 32 → 36 MB (2026-12-30): 22 famous buildings (data/landmarks/, 4.3 MB), each fetched only near its place, never with the shell.
-export const STAGING_BUDGET = 36 * MB;
+// 36 → 60 MB (2026-12-30): photographed surfaces and rooms (data/matter/, 16 MB for max, 4 for high), fetched with the surroundings on those two tiers only.
+export const STAGING_BUDGET = 60 * MB;
 export const FILE_BUDGETS = {
     'data/milkyway.png': 250 * KB,
     'data/sky.json': 200 * KB,
