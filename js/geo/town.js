@@ -15,6 +15,7 @@ import { NOWHERE, cellKey, gridOf, hash as lots } from './anchor.js';
 import { OLD, SKIN, alike } from './quarters.js';
 import { hoistBeam, roofLife, wallLife } from './life.js';
 import { furnish } from './things.js';
+import { trimWall } from './trim.js';
 
 const TAU = 2 * Math.PI, SECTORS = 8;
 /** What hangs lower than this (m) nobody walks under. */
@@ -22,7 +23,7 @@ export const LOW = 2.1;
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 export const hash = (x, y) => { const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return s - Math.floor(s); };
 /** The façade shader's own draw for a building (hash1 of its seed byte): here only to match its colours. */
-const own = (b) => { const s = Math.floor(b.seed * 255), f = (v) => v - Math.floor(v), p = [f(s * 0.1031), f(3.1 * 0.1030), f(1.7 * 0.0973)], d = p[0] * (p[1] + 33.33) + p[1] * (p[0] + 33.33) + p[2] * (p[2] + 33.33); return f((p[0] + p[1] + 2 * d) * (p[2] + d)); };
+export const own = (b) => { const s = Math.floor(b.seed * 255), f = (v) => v - Math.floor(v), p = [f(s * 0.1031), f(3.1 * 0.1030), f(1.7 * 0.0973)], d = p[0] * (p[1] + 33.33) + p[1] * (p[0] + 33.33) + p[2] * (p[2] + 33.33); return f((p[0] + p[1] + 2 * d) * (p[2] + d)); };
 /** An outline's area (m²). */
 export const areaOf = (ring) => Math.abs(ringArea2(ring)) / 2;
 
@@ -36,10 +37,10 @@ export const BIT = Object.freeze({ tall: 8, shop: 16, balcony: 32, painted: 64, 
 
 /** How far each kind of detail reaches (m), per tier. */
 export const REACH = Object.freeze({
-    low: Object.freeze({ roofs: 420, parapet: 300, clutter: 0, relief: 0, street: 0, posts: 90 }),
-    medium: Object.freeze({ roofs: 640, parapet: 420, clutter: 230, relief: 85, street: 110, posts: 160 }),
-    high: Object.freeze({ roofs: 900, parapet: 640, clutter: 480, relief: 170, street: 175, posts: 220 }),
-    max: Object.freeze({ roofs: 1300, parapet: 900, clutter: 700, relief: 230, street: 230, posts: 260 }),
+    low: Object.freeze({ roofs: 420, parapet: 300, clutter: 0, relief: 0, street: 0, posts: 90, trim: 0 }),
+    medium: Object.freeze({ roofs: 640, parapet: 420, clutter: 230, relief: 85, street: 110, posts: 160, trim: 0 }),
+    high: Object.freeze({ roofs: 900, parapet: 640, clutter: 480, relief: 170, street: 175, posts: 220, trim: 24 }),
+    max: Object.freeze({ roofs: 1300, parapet: 900, clutter: 700, relief: 230, street: 230, posts: 260, trim: 48 }),
 });
 
 // ---- what is usual where --------------------------------------------------------------------------
@@ -780,6 +781,7 @@ function relief(m, f, b, st, plan, reach, ground, pots, land, props) {
         wallOf(b, x, y, x2, y2, L, plan, st, reach, F);
         const kind = F[2] & 7, bays = F[0] & 127, bay = L / bays;
         if (st.life && !b.great && d < reach.relief) wallLife(m, f, b, st, { at, L, d, i, kind, F, S, nx, ny, ux, uy, r, ground, plan, land, pots, props });
+        if (d < reach.trim) trimWall(m, b, st, { at, L, d, kind, F, S, ux, uy });
         if (F[2] & BIT.balcony && !b.rings[1]) {
             const D = BALCONY_M, style = Math.floor(hash(b.seed, 30) * 3), hx = L / 2 - 0.12, c = style === 1 ? [186, 202, 208] : shade(b.rgb, 1.07), mid = at(L / 2, D / 2), iron = [96, 92, 90], mat = style ? MAT.plain : MAT.skin;
             for (let k = b.shop || F.front ? 1 : 0; k < Math.min(b.floors, 28); k++) {

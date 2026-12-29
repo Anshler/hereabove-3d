@@ -32,6 +32,8 @@ const DEG = Math.PI / 180;
 export const EYE_M = 1.7;
 /** Shadow and mirror samples per tier. */
 const STEPS = { low: 0, medium: 14, high: 22, max: 32 };
+/** Walls and windows: flat, with relief and deep openings, the street in the glass too. */
+const WALLS = { low: 0, medium: 0, high: 1, max: 2 };
 /** Looks at the sunny ground a wall takes light from, per tier (scenery.glsl.js thrown). */
 const THROWN = { low: 0, medium: 2, high: 4, max: 9 }, THROWN_M = { low: '60.0', medium: '80.0', high: '190.0', max: '230.0' };
 /** Samples of lamplight in the mist per tier. */
@@ -151,7 +153,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     const shadows = createSunShadow(rc, uniforms), light = createIrradiance(rc, uniforms);
     let tier = 'medium';
     const material = (name, vertexShader, fragmentShader, more = {}) => new THREE.ShaderMaterial({
-        name, uniforms, vertexShader, fragmentShader, defines: { SHADOW_STEPS: STEPS[tier], AIR_STEPS: AIR[tier], LAMPS: LAMPS[tier], SUN_TAPS: SUN_TAPS[tier], THROWN: THROWN[tier], THROWN_M: THROWN_M[tier], ...(tier === 'low' ? {} : { GI: 1 }) },
+        name, uniforms, vertexShader, fragmentShader, defines: { SHADOW_STEPS: STEPS[tier], AIR_STEPS: AIR[tier], LAMPS: LAMPS[tier], SUN_TAPS: SUN_TAPS[tier], THROWN: THROWN[tier], THROWN_M: THROWN_M[tier], WALLS: WALLS[tier], ...(tier === 'low' ? {} : { GI: 1 }) },
         transparent: true, depthWrite: true, depthTest: true,
         blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
         blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -1342,6 +1344,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             m.defines.SUN_TAPS = SUN_TAPS[tier];
             m.defines.THROWN = THROWN[tier];
             m.defines.THROWN_M = THROWN_M[tier];
+            m.defines.WALLS = WALLS[tier];
             if (tier === 'low') delete m.defines.GI; else m.defines.GI = 1;
             m.needsUpdate = true;
         }

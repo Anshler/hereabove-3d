@@ -1333,6 +1333,12 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
   neighbours choose alike (`alike`). `dress`, `wallOf`, `relief` and `clutter` go by `b.st`. Where people build wall to wall (`unit`), an outline within 520 m is cut into houses that
   wide (`b.row`); together they are the map's outline, at the map's height (a height nobody measured may differ by a storey). A new skin: `SKIN`, `skinOf` in the shader,
   a word in a table. The wall's fourth byte: skin (bits 0-2, 4, 5), shutters (3), wear (6, 7); the eighth bits of bays and floors: bars before the windows, an empty house.
+- *Walls and windows* (`WALLS` in `render/scenery.js`: 0 low and medium, 1 high, 2 max; `geo/trim.js`). From high on an opening lies deep in the wall: the shader finds where the
+  look meets its side, and whether the Sun does there; the wood stands before the glass (`sash`). A skin has a body: `tilt` is the slope of stones and of what is uneven
+  (`lumps`), worked out and gone before it is finer than a pixel; `relief` is for what has edges (beams, plaster that came off, worn corners), and `bumped` takes its slope from
+  the pixels beside. On max a pane shows the street it faces (`facing`): the look is followed over the height map, the house it meets has its colour from `uWalls` and one look at the
+  shadow atlas. `REACH.trim` (24 m, 48 m): so near a wall gets sills, frames, courses, cornices, a plinth and shutters as boxes in the town's mesh. They use the shader's own windows
+  (`life.js windowAt`): whoever moves an opening in `BUILDING_FRAG` moves it there too.
 - *The sea* (`geo/surf.js`, `render/sea.js`). Where the tiles hold open water (`openWater`) the worker imports `surf.js` and hands it to
   `buildSite`. `coastOf` first asks how high the usual waves are (the fetch from 16 sides): below `WORTH` it is null, and nothing of a sea is left in ground,
   houses, plants or water. The first glimpse and the whole place must agree: what the first found (`site.shore`) goes along as `was` and shifts the limit. Else it gives the

@@ -13,7 +13,7 @@ const rgb = (s) => s.split(' ').map((h) => [0, 2, 4].map((i) => parseInt(h.slice
 const WASH = rgb('e8e6df dfe3e6 e4e0d4 c9d3da 5f7390 9a4f48 d8cfae 4a4f57 b9a58a 7f9484'), DOORS = rgb('d9d6cc 8a8f90 6f5a46 b9b2a2 5b6a6e 7a4a3c'), BOX = rgb('8d5238 6b5946 a8623f 5c6468'), POST = rgb('9b3a2c 3f4a52 b9b2a4 4f6a58');
 const fract = (v) => v - Math.floor(v);
 /** The façade shader's hash1. */
-const hash1 = (x, y, z) => { const p = [fract(x * 0.1031), fract(y * 0.1030), fract(z * 0.0973)], d = p[0] * (p[1] + 33.33) + p[1] * (p[0] + 33.33) + p[2] * (p[2] + 33.33); return fract((p[0] + p[1] + 2 * d) * (p[2] + d)); };
+export const hash1 = (x, y, z) => { const p = [fract(x * 0.1031), fract(y * 0.1030), fract(z * 0.0973)], d = p[0] * (p[1] + 33.33) + p[1] * (p[0] + 33.33) + p[2] * (p[2] + 33.33); return fract((p[0] + p[1] + 2 * d) * (p[2] + d)); };
 /** The window the façade shader cuts in this bay and storey: half width, sill and head above the floor (m), or null. */
 export function windowAt(b, kind, bay, fl, bw, hh, painted = false) {
     const seed = Math.floor(b.seed * 255), col = hash1(bay, seed, 4), of = (w, sill, t = Math.min(2.1, hh - 0.35)) => [w, sill, Math.max(t, sill + 0.3)];
