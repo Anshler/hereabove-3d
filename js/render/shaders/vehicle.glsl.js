@@ -20,7 +20,7 @@ vec3 around(vec3 p, vec3 R, vec3 sky) {
 #else
         for (int i = 0; i < 6 && most <= 0.0; i++) { o = p + vec3(D.xy, max(D.z, 0.0)) * t; most = max(most, (reliefAt(o.xy, dt).x - o.z) / t); dt *= 1.7; t += dt; }
 #endif
-        float before = smoothstep(-0.04, 0.0, most);
+        float before = smoothstep(-0.10, 0.02, most);      // (a soft edge: lacquer is no plate glass, and its skin is made of small flat pieces)
         if (before > 0.0) {
             vec3 wall = vec3(0.27, 0.25, 0.23), s = vec3(dot(o, uCastX) - uCastO.x, dot(o, uCastY) - uCastO.y, dot(o, uCastS)) / vec3(uCastE.yy, 6000.0);
 #if WALLS > 1
