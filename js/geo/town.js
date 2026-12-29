@@ -1347,9 +1347,10 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
             wall(0.05, hi + 0.84, true);
             if (!show) return;
             const c = jp ? WHITE : STEEL;
-            const near = Math.hypot(mx, my) - l / 2 < (reach.foot ?? 0), step = l / Math.max(1, Math.round(l / 2));           // (farther off ribbons will do; a post at either end)
-            for (let a = 0; a <= l + 0.1; a += step) { const X = x + ux * a, Y = y + uy * a, z = ground(X, Y); m.as(c); if (near) m.pipe([X, Y, z], [X, Y, z + 0.81], 0.04); else m.rod(X, Y, z, z + 0.84, 0.045); }
-            for (const h of [0.8, 0.5, 0.24]) { const A = [x, y, za + h], B = [x2, y2, zb + h]; if (near) m.as(c).pipe(A, B, h > 0.7 ? 0.034 : 0.022); else wire(f, c, A, B, h > 0.7 ? 0.075 : 0.045); }
+            // (A post every two metres from where it begins, and the rails end with the last. Farther off ribbons will do.)
+            const near = Math.hypot(mx, my) - l / 2 < (reach.foot ?? 0), posts = Math.floor((l + 0.35) / 2), to = l - 2 * posts < 0.35 ? l : 2 * posts, ex = x + ux * to, ey = y + uy * to;
+            for (let k = 0; k <= posts; k++) { const a = Math.min(2 * k, l), X = x + ux * a, Y = y + uy * a, z = ground(X, Y); m.as(c); if (near) m.pipe([X, Y, z], [X, Y, z + 0.81], 0.04); else m.rod(X, Y, z, z + 0.84, 0.045); }
+            for (const h of [0.8, 0.5, 0.24]) { const A = [x, y, za + h], B = [ex, ey, za + (zb - za) * to / l + h]; if (near) m.as(c).pipe(A, B, h > 0.7 ? 0.034 : 0.022); else wire(f, c, A, B, h > 0.7 ? 0.075 : 0.045); }
             return;
         }
         const [px, py] = kind.split(',').map(Number), k = lots(px, py, 27) / st.fences, h = hi + 0.9 + 0.7 * lots(px, py, 28), e = l / 2 + 0.5, grey = [168, 166, 160];
