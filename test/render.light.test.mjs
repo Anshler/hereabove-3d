@@ -125,6 +125,9 @@ test('the day\'s own colours stay out of the golden hour, and its distance under
     assert.ok(hue.reduce((s, x, i) => s + x * Y[i], 0) < 1, 'bluer, not brighter');
     assert.ok([...near, ...far].every((x) => x < 1) && near.every((x, i) => x < far[i]), 'each plane paler than the one before, all under the sky');
     assert.ok(Number(plane.match(/uNoon \* ([\d.]+)/)[1]) < 0.75, 'nothing dissolves altogether');
+    // What rises high fades toward the sky it stands against, never brighter than the horizon's; and comes out of that sky when a place appears.
+    assert.match(plane, /vec3 there = skyAt\(d, [\d.]+\);\s+mistBack = mix\(mistBack, there \* min\(1\.0, dot\(mistBack, Y\)/);
+    assert.match(glsl, /if \(uReveal < 1\.0\) \{[^}]*skyAt\(dW, 1\.0\)/);
     // (planes() reads what mistLight() left: it must have run.)
     assert.ok(glsl.indexOf('vec3 mist = mistLight(dW);') < glsl.indexOf('mix(planes('));
 });

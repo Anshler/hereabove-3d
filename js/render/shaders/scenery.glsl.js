@@ -446,7 +446,7 @@ vec3 planes(vec3 c, float r, vec3 d) {
         vec3 there = skyAt(d, 3.4);
         mistBack = mix(mistBack, there * min(1.0, dot(mistBack, Y) / max(dot(there, Y), 1e-4)), up);
     }
-    vec3 back = mix(mistBack, dot(mistBack, vec3(0.2126, 0.7152, 0.0722)) * vec3(0.62, 0.98, 1.56), 0.5);
+    vec3 back = mix(mistBack, dot(mistBack, Y) * vec3(0.62, 0.98, 1.56), 0.5);
     float h = max(vP.z, 1.0) / 350.0, thick = uMist.z * 19.0 * (1.0 - exp(-h)) / h;
     return mix(c, back * mix(vec3(0.58, 0.72, 0.86), vec3(0.94, 0.96, 0.98), smoothstep(1000.0, 24000.0, r)), uNoon * 0.68 * (1.0 - exp((100.0 - r) * thick)));
 }
