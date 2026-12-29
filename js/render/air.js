@@ -1,7 +1,7 @@
 /**
  * The air of the sky view's real surroundings, in screen space (postfx.js, between the scene and the
  * supersampling mean, medium tier up, only while render/scenery.js is on screen):
- *  - ambient occlusion: a soft, faint shade where walls, ground and roofs meet;
+ *  - ambient occlusion: a soft, faint shade where walls, ground and roofs meet (high and max: render/ambient.js);
  *  - reflections: pixels whose alpha is below 1 mirror (render/shaders/scenery.glsl.js), and the
  *    mirrored ray is marched through the depth buffer, so wet streets and water show what is really
  *    there and no light runs under a building. Ripples too fine to be drawn lean every way: they draw
@@ -26,6 +26,7 @@ import { FINITE_CHUNK } from './shaders/common.glsl.js';
 import { RINGS_CHUNK, SHEETS_CHUNK } from './shaders/rain.glsl.js';
 import { BANKS_CHUNK } from './shaders/fog.glsl.js';
 import { BOW_CHUNK } from './shaders/bow.glsl.js';
+import { NearLight, NEAR_CHUNK } from './ambient.js';
 
 /** Work at most this many pixels; larger drawing buffers get a coarser pass. */
 const MAX_PIXELS = 2.4e6;
@@ -113,9 +114,11 @@ void main() {
         vec3 dy = abs(wu - w) < abs(w - wd) ? viewAt(vUv + vec2(0.0, px.y), wu) - P : P - viewAt(vUv - vec2(0.0, px.y), wd);
         vec3 N = cross(dx, dy);
         N = dot(N, N) > 1e-12 ? normalize(N) : uUpV;
+        float clear = exp(-(uMist.x + uMist.z) * r);
         // Where surfaces meet, each hides a part of the other's sky: a soft shade over a metre or two on both,
         // faint (light bounces back) and fainter still where the Sun itself falls.
-        float R = 2.0, rp = R * uProj.y * 0.5 * uRes.y / w, clear = exp(-(uMist.x + uMist.z) * r);
+#if AO_TAPS > 0
+        float R = 2.0, rp = R * uProj.y * 0.5 * uRes.y / w;
         if (rp > 1.5 && clear > 0.03) {
             rp = min(rp, 0.20 * uRes.y);
             float sum = 0.0;
@@ -129,6 +132,7 @@ void main() {
             }
             ao = mix(1.0, 1.0 - AO_MOST * min(2.4 * sum / float(AO_TAPS), 1.0) * (1.0 - 0.75 * smoothstep(0.10, 0.60, dot(texture(tScene, vUv).rgb, vec3(0.2126, 0.7152, 0.0722)))), clear);
         }
+#endif
         float mirrorK = 1.0 - texture(tScene, vUv).a;
         if (mirrorK > 0.015) {
             // How far the pixel falls short of a full mirror (scenery.glsl.js k) says how rough its film is.
@@ -244,8 +248,15 @@ float metres(vec2 uv) {
     float d = textureLod(tDepth, uv, 0.0).x;
     return d > 0.4501 ? 2e5 : B / max(A - ((d * 2.0 - 1.0) + 0.55) / 0.45, 1e-6);
 }
+#ifdef NEARBY
+${NEAR_CHUNK}
+#endif
 void main() {
-    vec3 c = texture2D(tScene, vUv).rgb;
+    vec4 own = texture2D(tScene, vUv);
+    vec3 c = own.rgb;
+    #ifdef NEARBY
+    c = nearby(c, own.a, metres(vUv));
+    #endif
     vec4 a = vec4(0.0);
     #ifdef COARSE
     vec2 g = vUv / uPx - 0.5, o = (floor(g) + 0.5) * uPx, f = fract(g);
@@ -278,8 +289,8 @@ const COARSE = { medium: 0.5 };
 const TAPS = { medium: [8, 22, 9, 4, 5], high: [14, 34, 16, 10, 7], max: [24, 48, 28, 16, 12] };
 
 export class AirPass extends Pass {
-    /** @param {number} type the scene target's texel type @param {string} tier */
-    constructor(type, tier) {
+    /** @param {number} type the scene target's texel type @param {string} tier @param {object} [mood] the surroundings' (setMood) */
+    constructor(type, tier, mood) {
         super();
         this.needsSwap = true;
         this.enabled = false;
@@ -302,9 +313,12 @@ export class AirPass extends Pass {
             },
             vertexShader: VERT, fragmentShader: AIR_FRAG, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
         });
+        /** Null on a tier without it. */
+        this._near = NearLight.of(type, tier, this._airMat.uniforms, mood?.cast);
+        if (this._near) this._airMat.defines.AO_TAPS = 0;
         this._layMat = new THREE.ShaderMaterial({
-            name: 'air.lay', defines: this._k < 1 ? { COARSE: 1 } : {},
-            uniforms: { tScene: { value: null }, tAir: { value: null }, tDepth: { value: null }, uPx: { value: new THREE.Vector2() },
+            name: 'air.lay', defines: { ...(this._k < 1 ? { COARSE: 1 } : {}), ...(this._near ? { NEARBY: 1 } : {}) },
+            uniforms: { tScene: { value: null }, tAir: { value: null }, tDepth: { value: null }, uPx: { value: new THREE.Vector2() }, tNearby: { value: null }, uNearby: { value: new THREE.Vector4(1, 1, 0, 0) },
                 uRain: this._airMat.uniforms.uRain, uRainA: { value: new THREE.Vector3() }, uRainB: { value: new THREE.Vector3() }, uRainC: { value: new THREE.Vector3() }, uRainCol: { value: new THREE.Vector3() },
                 uRainP: this._airMat.uniforms.uProj, uUpV: this._airMat.uniforms.uUpV, uBow: this._airMat.uniforms.uBow, uBowC: this._airMat.uniforms.uBowC, uBowGo: this._airMat.uniforms.uBowGo },
             vertexShader: VERT, fragmentShader: LAY_FRAG, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
@@ -313,9 +327,10 @@ export class AirPass extends Pass {
         this._layQuad = new FullScreenQuad(this._layMat);
     }
 
-    get materials() { return [this._airMat, this._layMat]; }
+    get materials() { return [this._airMat, this._layMat, ...(this._near?.materials ?? [])]; }
 
     setSize(w, h) {
+        this._near?.setSize(Math.floor(w), Math.floor(h));
         const k = Math.min(this._k, Math.sqrt(MAX_PIXELS / Math.max(w * h, 1)));
         const x = Math.max(1, Math.floor(w * k)), y = Math.max(1, Math.floor(h * k));
         if (x === this._size.x && y === this._size.y) return;
@@ -380,6 +395,7 @@ export class AirPass extends Pass {
             u.uBowGo.value = bow.go;
         }
         for (const k of ['uCastMap', 'uCastX', 'uCastY', 'uCastS', 'uCastO', 'uCastE']) u[k].value = mood.cast[k].value;
+        if (this._near) l.uNearby.value.set(this._near.size.x, this._near.size.y, mood.mist.x + mood.mist.z, mood.k);
     }
 
     render(renderer, writeBuffer, readBuffer) {
@@ -395,6 +411,7 @@ export class AirPass extends Pass {
         u.uRes.value.copy(this._size);
         renderer.setRenderTarget(this._target);
         this._airQuad.render(renderer);
+        if (this._near) lay.tNearby.value = this._near.render(renderer, readBuffer.texture);
         lay.tAir.value = this._target.texture;
         lay.uPx.value.set(1 / this._size.x, 1 / this._size.y);
         lay.tScene.value = readBuffer.texture;
@@ -408,5 +425,6 @@ export class AirPass extends Pass {
         this._target = null;
         this._airMat.dispose();
         this._layMat.dispose();
+        this._near?.dispose();
     }
 }

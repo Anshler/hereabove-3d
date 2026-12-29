@@ -97,6 +97,36 @@ void main() {
 }
 `;
 
+/** The light probes (render/irradiance.js), and the lamps' colour. */
+export const PROBES_CHUNK = /* glsl */`
+const vec3 LAMP = vec3(1.0, 0.66, 0.35);
+const int GI_N = 80, GI_LAYERS = 6;
+const float GI_BOX = 240.0;
+float groundAt(vec2 p) { return textureLod(uGroundN, p / uMapM.x + 0.5, 0.0).r; }
+vec3 probesAt(vec3 p, vec3 n) {
+    vec3 q = p + n * vec3(2.2, 2.2, 0.8);
+    float f = clamp(log2(max((q.z - groundAt(q.xy) + 2.0) / 3.0, 1.0)), 0.0, float(GI_LAYERS) - 1.001), l = floor(f), k = f - l;
+    float inset = 0.5 / float(GI_N);
+    vec2 uv = clamp(q.xy / (2.0 * GI_BOX) + 0.5, inset, 1.0 - inset);
+    vec2 a = vec2((uv.x + l) / float(GI_LAYERS), uv.y), b = a + vec2(1.0 / float(GI_LAYERS), 0.0);
+    vec4 r = mix(textureLod(uGiR, a, 0.0), textureLod(uGiR, b, 0.0), k), g = mix(textureLod(uGiG, a, 0.0), textureLod(uGiG, b, 0.0), k), h = mix(textureLod(uGiB, a, 0.0), textureLod(uGiB, b, 0.0), k);
+    // (Four numbers a colour cannot follow a strong light from one side: away from it they would dip under 0.)
+    vec3 mean = vec3(r.x, g.x, h.x);
+    return max(mean + 0.6667 * vec3(dot(r.yzw, n), dot(g.yzw, n), dot(h.yzw, n)), mean * 0.32);
+}
+`;
+/**
+ * How much of a pixel is soft light, not the Sun's, its own or the mist's (render/ambient.js). What mirrors nothing says so in its alpha, a little
+ * above 1; what mirrors, and leaves, whose alpha adds up, are judged by their brightness.
+ */
+export const SOFT_CHUNK = /* glsl */`
+float softAlpha(float s) { return 1.13 - 0.12 * s; }
+float softOf(float a, vec3 c, float air) {
+    if (a > 1.004 && a < 1.15) return clamp((1.13 - a) / 0.12, 0.0, 1.0);
+    return exp(-air) * (1.0 - 0.75 * smoothstep(0.10, 0.60, dot(c, vec3(0.2126, 0.7152, 0.0722)))) * (a < 1.0 ? 1.0 : 0.6);
+}
+`;
+
 /**
  * Shared shading: ground maps, soft shadows, sky visibility, the air. SHADOW_STEPS (per tier, 0 = none)
  * and AIR_STEPS (lamplight in the mist). The fragment's alpha is 1 − its mirror strength: the
@@ -149,10 +179,7 @@ uniform float uOver;       // an overcast day, 0…1
 uniform vec3 uFlashL;      // where the lightning is (local axes); its light: uFlash (ground.glsl.js)
 uniform vec4 uEye;         // where the eye is (local m); w: how high the ground lies there, for all that counts from the street
 uniform vec2 uCastO;       // the middle of the shadow atlas, along uCastX and uCastY (m)
-const int GI_N = 80, GI_LAYERS = 6;
-const float GI_BOX = 240.0;
 varying vec3 vP;
-const vec3 LAMP = vec3(1.0, 0.66, 0.35);
 
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float hash1(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
@@ -300,19 +327,7 @@ vec3 gilded(vec3 p, vec3 n) {
     if (uGold.x <= 0.0) return vec3(0.0);
     return gild(n, gildOpen(p, n));
 }
-float groundAt(vec2 p) { return textureLod(uGroundN, p / uMapM.x + 0.5, 0.0).r; }
-vec3 probesAt(vec3 p, vec3 n) {
-    vec3 q = p + n * vec3(2.2, 2.2, 0.8);
-    float f = clamp(log2(max((q.z - groundAt(q.xy) + 2.0) / 3.0, 1.0)), 0.0, float(GI_LAYERS) - 1.001), l = floor(f), k = f - l;
-    float inset = 0.5 / float(GI_N);
-    vec2 uv = clamp(q.xy / (2.0 * GI_BOX) + 0.5, inset, 1.0 - inset);
-    vec2 a = vec2((uv.x + l) / float(GI_LAYERS), uv.y), b = a + vec2(1.0 / float(GI_LAYERS), 0.0);
-    vec4 r = mix(textureLod(uGiR, a, 0.0), textureLod(uGiR, b, 0.0), k), g = mix(textureLod(uGiG, a, 0.0), textureLod(uGiG, b, 0.0), k), h = mix(textureLod(uGiB, a, 0.0), textureLod(uGiB, b, 0.0), k);
-    // (Four numbers a colour cannot follow a strong light from one side: away from it they would dip under 0.)
-    vec3 mean = vec3(r.x, g.x, h.x);
-    return max(mean + 0.6667 * vec3(dot(r.yzw, n), dot(g.yzw, n), dot(h.yzw, n)), mean * 0.32);
-}
-#ifndef GI_PASS
+${PROBES_CHUNK}#ifndef GI_PASS
 // By day what the Sun does not reach is blue and violet, whatever the walls across the street send back.
 vec3 cool() { return mix(vec3(1.0), vec3(1.26, 1.33, 1.50), uNoon); }
 // But noon's shade is full of thrown light. Where the Sun lies on the ground before a wall, that ground lights the wall from
@@ -450,7 +465,10 @@ vec3 planes(vec3 c, float r, vec3 d) {
     float h = max(vP.z, 1.0) / 350.0, thick = uMist.z * 19.0 * (1.0 - exp(-h)) / h;
     return mix(c, back * mix(vec3(0.58, 0.72, 0.86), vec3(0.94, 0.96, 0.98), smoothstep(1000.0, 24000.0, r)), uNoon * 0.68 * (1.0 - exp((100.0 - r) * thick)));
 }
-// What the air does to a surface r metres away: haze first, then the mist that pools on the ground and
+float soft = 1.0;
+// (hard: what of its colour c is no soft light.)
+void harden(vec3 hard, vec3 c) { soft = 1.0 - clamp(dot(hard, vec3(0.2126, 0.7152, 0.0722)) / max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4), 0.0, 1.0); }
+${SOFT_CHUNK}// What the air does to a surface r metres away: haze first, then the mist that pools on the ground and
 // thins with height (LAND_LIGHT_CHUNK's throughAir and mistLight, the sky's own).
 vec4 finish(vec3 c, vec3 dW, vec3 e, float r, float mirrorK) {
     float H = uMist.y, a = uEyeM / H, b = max(vP.z - uEye.w, -40.0) / H;
@@ -467,7 +485,7 @@ vec4 finish(vec3 c, vec3 dW, vec3 e, float r, float mirrorK) {
     }
     float A = uCover * smoothstep(0.0, 0.35, uReveal) * uEnter;
     vec3 o = (c + lampAir(e, r)) * A * uDisplay;
-    return vec4(o, uOpaque > 0.5 ? 1.0 - clamp(mirrorK * exp(-low - haze), 0.0, 0.98) : A);
+    return vec4(o, uOpaque <= 0.5 ? A : mirrorK > 0.004 ? 1.0 - clamp(mirrorK * exp(-low - haze), 0.0, 0.98) : softAlpha(soft * exp(-low - haze)));
 }
 `;
 
@@ -818,7 +836,7 @@ ${VIEW_CHUNK}
         float cell = exp2(ceil(log2(max(px * 2.2, 0.004)))), h1 = hash1(vec3(floor(walk / cell), 9.0));
         spark = step(0.9975, h1) * smoothstep(0.6, 1.0, sin(h1 * 9e4 + 60.0 * dot(e, uKeyDir))) * snow * close;
     }
-    vec3 c = base * (mix(uKeyCol, uKeyHigh, smoothstep(200.0, 2000.0, vP.z)) * max(dot(ns, uKeyDir), 0.0) * shadow + round * clamp(vSeen, 0.0, 1.0) * max(1.0 + (0.7 + 0.5 * uFrost.x) * dot(ns - n, vec3(uGlow.xy * 0.6, 1.0)), 0.45)) + uKeyCol * shadow * spark * 1.6;
+    vec3 sunny = mix(uKeyCol, uKeyHigh, smoothstep(200.0, 2000.0, vP.z)) * max(dot(ns, uKeyDir), 0.0) * shadow, c = base * (sunny + round * clamp(vSeen, 0.0, 1.0) * max(1.0 + (0.7 + 0.5 * uFrost.x) * dot(ns - n, vec3(uGlow.xy * 0.6, 1.0)), 0.45)) + uKeyCol * shadow * spark * 1.6;
     c += base / (1.0 + 3.0 * snow) * LAMP * (uFrost.x > 0.0 ? pow(max(cover.a, 0.0), 1.0 + 0.9 * uFrost.x) : cover.a) * uNightK * 2.3;   // the eye settles on snow's own brightness
     c += LAMP * cover.a * uNightK * 0.22 * damp * (0.5 + d1.r);     // (damp, it takes a gleam from every lamp)
     // A dry street has only a dull sheen toward the light at grazing angles.
@@ -935,6 +953,7 @@ ${VIEW_CHUNK}
         vec2 at = (g - id - vec2(0.2 + 0.6 * h1, 0.2 + 0.6 * h2)) / w1;
         c += mix(vec3(1.0, 0.60, 0.26), vec3(0.85, 0.94, 1.0), step(0.62, h1)) * city * step(h2, 0.55) * (0.25 + 1.2 * h1 * h1) * exp(-dot(at, at) * 0.8) * (1.0 - smoothstep(0.5, 1.5, max(w1.x, w1.y)));
     }
+    harden(base * sunny, c);
     gl_FragColor = finish(c, dW, e, r, mirrorK);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -1356,13 +1375,14 @@ ${VIEW_CHUNK}
         }
     }
     if (uWet > 0.0) wall = soaked(wall, drench * (1.0 - (roof ? uSnow : 0.0)), skin == 5 || skin == 1 ? 0.88 : 0.58);
-    vec3 c = wall * (uKeyCol * max(dot(nb, uKeyDir), 0.0) * step(0.0, l.z + (roof ? 1.0 : 0.0)) * key * sun + sky * ao * (1.0 + 0.35 * dot(nb - n, vec3(0.0, 0.0, 1.0))));
+    vec3 sunny = wall * uKeyCol * max(dot(nb, uKeyDir), 0.0) * step(0.0, l.z + (roof ? 1.0 : 0.0)) * key * sun, c = sunny + wall * (sky * ao * (1.0 + 0.35 * dot(nb - n, vec3(0.0, 0.0, 1.0))));
     if (roof && uWet > 0.0) {
         // Water stands on flat roofs too.
         float lies = smoothstep(0.60 - 0.16 * uPool, 0.63 - 0.16 * uPool, textureLod(uGrain, ((vP.xy + uWalk) * 0.35 + seed) / 128.0, 0.0).r) * smoothstep(0.05, 0.25, uPool), dull = pow(max(1.0 + e.z, 0.0), 5.0);
         c = mix(c, skyToward(vec3(e.xy, max(-e.z, 0.004))), (0.03 + 0.90 * dull) * uWet * (1.0 - uSnow) * mix(0.45, 1.0, lies));
     }
     c = mix(c, glass, pane) + glowing;
+    harden(mix(sunny, glass * 0.7, pane) + glowing, c);           // (a window has its depth painted on)
 #if SHADOW_STEPS > 16
     // Edges turned toward a bright sky take a little of it: light wraps round them.
     float rim = pow(max(1.0 - abs(dot(n, e)), 0.0), 4.0);

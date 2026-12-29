@@ -541,7 +541,7 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
     /** The air pass of a tier: its sample counts are defines, so another tier gets another pass. */
     function makeAir(name) {
         airPass?.dispose();
-        airPass = Air && name !== 'low' ? new Air(hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, name) : null;
+        airPass = Air && name !== 'low' ? new Air(hdr ? THREE.HalfFloatType : THREE.UnsignedByteType, name, mood) : null;
     }
 
     /** The composer's buffers: the scene's own (read first) and the plain one the passes work in. */
