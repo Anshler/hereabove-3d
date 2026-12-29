@@ -1530,7 +1530,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
         lamps: Float32Array.from(map.lamps),
         near,
         far: groundMap(map, elev, z0, first ? 256 : n, 4800 / (first ? 256 : n), soil, w, land),
-        rect, pave: st.pave,
+        rect, pave: st.pave, script: st.script,
         flora: lat < -60 ? null : buildFlora({ map, elev, z0, home, tier, colour, fill: fillRings, rect, within: first ? detail.radius : Infinity, soil, town, clear, az, side, w, sunk, land }),
         counts: { buildings: map.buildings.length, found: map.buildings.filter((b) => b.found).length, measured, lamps: map.lamps.length / 4 },
     };

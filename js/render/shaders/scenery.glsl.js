@@ -1109,6 +1109,56 @@ float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt, inout vec3 b
 `;
 
 /**
+ * What is written on signs: strokes that look like writing and say nothing, in the kind of script of the region (uScript.x: 0 upright letters, 1 characters in squares, 2 a line with
+ * strokes over it, 3 strokes under a line). After FRAG_HEAD.
+ */
+export const SCRIPT_CHUNK = /* glsl */`
+uniform vec2 uScript;
+float stroke(vec2 p, vec2 a, vec2 b) { return length(max(max(a - p, p - b), 0.0)); }
+// How far p is from the nearest stroke of a sign: in heights of it, which stands on 0, its middle at x = 0.
+float letter(vec2 p, vec3 id) {
+    float a = hash1(id), b = hash1(id + 17.0), c = hash1(id + 31.0), d = 9.0, w = 0.24;
+    if (uScript.x < 0.5 && a < 0.24) {                 // round, closed or open to the right
+        d = b > 0.5 && p.x > 0.10 && abs(p.y - 0.5) < 0.17 ? 0.3 : abs(length(vec2(p.x * 1.72, p.y - 0.5)) - 0.43) * 0.8;
+    } else if (uScript.x < 0.5 && a < 0.40) {          // slanted, with a bar or without
+        d = max(abs(abs(p.x) - 0.29 * (b < 0.6 ? 1.0 - p.y : p.y)) * 0.96, max(-p.y, p.y - 1.0));
+        if (b < 0.6) d = min(d, stroke(p, vec2(-0.17, 0.32), vec2(0.17, 0.32)));
+    } else if (uScript.x < 0.5) {                      // stems and arms
+        bool one = c > 0.84, two = !one && b > 0.60;
+        float arm = fract(a * 13.0), x = one ? 0.0 : -w;
+        d = stroke(p, vec2(x, 0.07), vec2(x, 0.93));
+        if (two) d = min(d, stroke(p, vec2(w, 0.07), vec2(w, 0.93)));
+        if (one ? arm > 0.4 : two ? arm > 0.7 : arm > 0.3) d = min(d, stroke(p, vec2(-w, 0.93), vec2(w, 0.93)));
+        if (!one && (two ? arm < 0.4 : fract(b * 13.0) > 0.4)) d = min(d, stroke(p, vec2(-w, 0.52), vec2(two ? w : w * 0.7, 0.52)));
+        if (!one && (two ? arm > 0.4 && arm < 0.7 : arm < 0.6)) d = min(d, stroke(p, vec2(-w, 0.07), vec2(w, 0.07)));
+    } else if (uScript.x < 1.5) {
+        for (int i = 0; i < 3; i++) {
+            float u = hash1(id + float(i) * 7.0 + 3.0), v = hash1(id + float(i) * 5.0 + 41.0), y = 0.10 + 0.36 * float(i) + 0.14 * (u - 0.5), x = i < 1 ? 0.0 : (i < 2 ? -0.24 : 0.22) + 0.14 * (u - 0.5);
+            if (v > 0.16) d = min(d, stroke(p, vec2(-0.16 - 0.28 * v, y), vec2(0.44 - 0.30 * fract(v * 9.0), y)));
+            if (u > 0.30) d = min(d, stroke(p, vec2(x, 0.04 + 0.34 * fract(u * 7.0)), vec2(x, 0.98 - 0.24 * fract(v * 5.0))));
+        }
+        if (c > 0.7) d = min(d, abs(max(abs(p.x), abs(p.y - 0.42)) - 0.34));
+    } else {
+        bool over = uScript.x < 2.5;
+        float line = over ? 0.28 : 0.86, tip = over ? 0.45 + 0.5 * a : 0.62 - 0.5 * a, x = 0.3 * (c - 0.5);
+        d = stroke(p, vec2(-0.5, line), vec2(0.5, line));
+        if (b > 0.2) d = min(d, stroke(p, vec2(x, min(line, tip)), vec2(x, max(line, tip))));
+        if (c > 0.5) d = min(d, abs(length(p - vec2(0.12, over ? 0.24 : 0.46)) - 0.14));
+        if (fract(b * 9.0) > 0.55) d = min(d, length(p - vec2(-0.12, over ? 0.72 - 0.75 * step(0.5, fract(c * 7.0)) : 1.04)));
+    }
+    return d;
+}
+// A name in the middle of a board W metres wide, h high, p from its middle: how much of it is there; one pixel is px metres.
+float nameAt(vec2 p, float W, float h, float id, float px) {
+    float square = step(0.5, uScript.x) * step(uScript.x, 1.5), wide = h * (uScript.x < 0.5 ? 0.76 : square > 0.5 ? 1.12 : 0.60), lot = hash1(vec3(id, 5.0, 11.0));
+    float n = clamp(floor(mix(4.0, 11.0, lot) * (1.0 - 0.45 * square)), 1.0, max(floor(0.84 * W / wide), 1.0)), x = p.x / wide + 0.5 * n, k = floor(x);
+    bool there = k >= 0.0 && k < n && abs(p.y) < 0.66 * h && !(n > 6.5 && square < 0.5 && k == floor(n * (0.35 + 0.3 * fract(lot * 7.0))));      // (a gap between two words)
+    float a = 0.7 * px / h, t = square > 0.5 ? 0.048 : 0.075, d = letter(vec2((x - k - 0.5) * wide / h, p.y / h + 0.5), vec3(k, id, 3.0));
+    return there ? mix(1.0 - smoothstep(t - a, t + a, d), 0.34, smoothstep(0.10, 0.34, a)) : 0.0;
+}
+`;
+
+/**
  * Buildings: real outlines and heights, invented faces, laid out wall by wall in geo/town.js (wallOf: bays,
  * floors, the façade's kind, what the wall carries), so balconies and doors built there meet the windows
  * here. A window is a hole: its glass lies back in the wall, the Sun draws the lintel's edge on it, behind
@@ -1124,6 +1174,7 @@ uniform float uSignal;     // the town's clock (render/town.js)
 uniform vec2 uRain;
 ${FRAG_HEAD}
 ${SKIN_CHUNK}
+${SCRIPT_CHUNK}
 // 1 inside |x| < w, b < y < t, with edges a wide.
 float within(vec2 p, float w, float b, float t, vec2 a) {
     vec2 k = smoothstep(-a, a, vec2(w - abs(p.x), min(p.y - b, t - p.y)));
@@ -1483,12 +1534,19 @@ ${VIEW_CHUNK}
 #endif
             } else {
                 // The board over a shop: flat colours and plain shapes, lit from within at night.
-                float y0 = t + 0.14, y1 = min(hh - 0.10, t + 1.05), run = floor(vWall.x / max(bw * 2.0, 5.0)), hue = hash1(vec3(run, seed, 41.0));
+                float y0 = t + 0.14, y1 = min(hh - 0.10, t + 1.05), W0 = max(bw * 2.0, 5.0), run = floor(vWall.x / W0), W = min(W0, L - run * W0), hue = hash1(vec3(run, seed, 41.0));
                 float board = within(vec2(0.0, c.y), 1.0, y0, y1, a);
                 vec3 ink = hue < 0.2 ? vec3(0.42, 0.10, 0.08) : hue < 0.4 ? vec3(0.08, 0.15, 0.25) : hue < 0.55 ? vec3(0.10, 0.21, 0.15) : hue < 0.75 ? vec3(0.70, 0.66, 0.56) : vec3(0.075, 0.07, 0.07);
-                float sx = vWall.x * 1.9, cellX = floor(sx), hx = hash1(vec3(cellX, seed, 6.0));
-                float mark = within(vec2(fract(sx) - 0.5, (c.y - y0) / max(y1 - y0, 0.1)), 0.16 + 0.26 * hx, 0.28, 0.42 + 0.34 * hash1(vec3(cellX, 2.0, seed)), vec2(grid.x * 1.9, grid.y * 1.6)) * step(0.35, hx) * step(0.25, fract(cellX * 0.13 + hue));
-                vec3 face = mix(ink, dot(ink, vec3(0.33)) > 0.3 ? vec3(0.16, 0.12, 0.10) : vec3(0.78, 0.74, 0.64), mark * (1.0 - smoothstep(0.1, 0.4, px)));
+                float mark = 0.0, lot = hash1(vec3(run, seed, 17.0)), high = y1 - y0, id = run * 7.0 + seed;
+                if (board > 0.0 && high > 0.25 && W > 1.4) {
+                    // The shop's name, now and then with a small line under it, or a disc at its end.
+                    vec2 q0 = vec2(vWall.x - run * W0 - 0.5 * W, c.y - 0.5 * (y0 + y1));
+                    float under = step(0.6, lot), badge = step(lot, 0.22) * step(3.0, W);
+                    mark = nameAt(q0 - vec2(0.0, 0.13 * high * under), W - 2.2 * high * badge, high * (0.42 + 0.14 * fract(lot * 5.0)), id, px);
+                    if (under > 0.5) mark = max(mark, nameAt(q0 + vec2(0.0, 0.29 * high), W * 0.8, 0.14 * high, id + 3.0, px));
+                    if (badge > 0.5) { float o = length(q0 - vec2(0.5 * W - 0.6 * high, 0.0)) / high; mark = max(mark, 1.0 - smoothstep(0.33 - px, 0.33 + px, o)); mark *= smoothstep(0.17 - px, 0.17 + px, abs(o - 0.05)); }
+                }
+                vec3 face = mix(ink, dot(ink, vec3(0.33)) > 0.3 ? vec3(0.16, 0.12, 0.10) : vec3(0.60, 0.57, 0.49), mark);
                 wall = mix(wall, mix(face, dot(face, vec3(0.4)) * vec3(0.62, 0.92, 1.12), 0.6 * uFrost.x), board);
                 nb = mix(nb, n, board);
                 float openS = step(hash1(vec3(run, seed, 32.0)), uLit.z);

@@ -281,3 +281,15 @@ test('trimWall: what stands out from a wall lies on it, out of it by a hand and 
         for (const [, , z0, z1] of boxes) assert.ok(z0 < 4 && z1 < 4.01, `${z0} to ${z1} over a wall 4 m high`);
     }
 });
+
+test('signs: every region writes in a script the shader knows, both kinds of sign use it, and it says nothing', () => {
+    const src = (f) => fs.readFileSync(new URL(`../js/render/${f}`, import.meta.url), 'utf8');
+    for (const [lat, lon, script] of [[35.7, 139.7, 1], [37.55, 127, 1], [31.2, 121.5, 1], [28.6, 77.2, 3], [31.6, -8, 2], [48.85, 2.35, 0], [40.7, -74, 0], [21, 105.8, 0]]) assert.equal(regionOf(lat, lon).script, script, `${lat}, ${lon}`);
+    const chunk = /export const SCRIPT_CHUNK = [\s\S]*?\n`;/.exec(src('shaders/scenery.glsl.js'))[0];
+    assert.match(chunk, /uniform vec2 uScript;/);
+    // (Direct3D warns of a function with several ways out, and a healthy console is empty.)
+    assert.equal(chunk.split('float letter(')[1].split('\n}\n')[0].match(/return/g).length, 1);
+    assert.match(src('shaders/scenery.glsl.js'), /mark = nameAt\(/);
+    assert.match(src('shaders/town.glsl.js'), /\$\{SCRIPT_CHUNK\}[\s\S]*letter\(vec2\(f\.x/);
+    assert.match(src('scenery.js'), /uScript: new THREE\.Vector2\(site\.script \?\? 0, 0\)/);
+});

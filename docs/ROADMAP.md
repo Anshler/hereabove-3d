@@ -446,4 +446,5 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   (`render/ambient.js`, High and Max). Windows lie back in their walls and have a room behind them, large panes mirror the houses opposite, and sills, cornices, courses, shop fronts and corner stones are built, to 24 m on High and
   85 m on Max (`geo/trim.js`, `WALLS`). Measured on Max at 2560 × 1600: 6.5 ms a frame in the Forbidden City, 8.7 in New York, 9.8 in Paris, 10.3 in Tokyo on a rainy night; Medium and Low draw what they drew. Three reviewers
   found sixteen faults in the landmarks, the light and the walls, all repaired, among them two older than this work: a flash of lightning before the place was there took the effects of the picture for the rest of the visit, and
-  after a lost graphics context a grey day stayed blue. Open: blank pale squares on shop signs; no lamps hang in the rooms by night; reflections in large panes are softly bent; Big Ben always says eight minutes past ten.
+  after a lost graphics context a grey day stayed blue. Signs, which carried blank pale
+  squares, have names nobody can read, in letters, characters, or lines with strokes, as the region writes (`SCRIPT_CHUNK`, every tier). Open: no lamps hang in the rooms by night; reflections in large panes are softly bent; Big Ben always says eight minutes past ten.

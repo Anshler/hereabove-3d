@@ -139,6 +139,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         uDetail: { value: null },
         uWave: { value: new THREE.Vector3(0, 0, 2) }, uOpenSea: { value: new THREE.Vector2(0, 8) },
         uPave: { value: new THREE.Vector4(1.2, 0.6, 0.22, 0.5) },
+        uScript: { value: new THREE.Vector2() },             // what signs are written in
         uNoon: { value: 0 },                                 // how far the day's own colours are in: 0 up to a 9° Sun
         uGold: { value: new THREE.Vector2() },               // a low Sun in fair weather: how much of it, how much of that is morning (render/moods.js goldAt)
         uGoldCol: { value: new THREE.Vector3() },            // the light of the burning half of the sky
@@ -577,7 +578,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             look: Number.isFinite(site.stand[2]) ? { lat: site.lat, lon: site.lon, azDeg: site.stand[2], side: site.stand[3] } : null, hills: terrainLine, line: skyline,
             is: {
                 uMapM: new THREE.Vector4(site.near.n * site.near.cell, site.near.cell, site.far.n * site.far.cell, site.far.cell), uRect: new THREE.Vector4(...site.rect),
-                uPave: new THREE.Vector4(fitted(site.pave[0], 1), fitted(site.pave[1], 2), site.pave[2], site.pave[3]), uMapO: new THREE.Vector3((over[0] % 500 + 500) % 500, (over[1] % 500 + 500) % 500, over[2]),
+                uPave: new THREE.Vector4(fitted(site.pave[0], 1), fitted(site.pave[1], 2), site.pave[2], site.pave[3]), uScript: new THREE.Vector2(site.script ?? 0, 0), uMapO: new THREE.Vector3((over[0] % 500 + 500) % 500, (over[1] % 500 + 500) % 500, over[2]),
                 uEye: new THREE.Vector4(0, 0, eyeM, 0), uWalk: new THREE.Vector2(), uLay: new THREE.Vector2(), uSunk: new THREE.Vector3(...(site.sunk ? [site.sunk.high && 1, site.sunk.far, site.sunk.most] : [0, 0, 0])),
             },
             topM: Math.max(site.tallest + 40, 60), farLod: Math.log2(1200 / site.far.cell), shadow: shadows.side(), probes: light.side(),

@@ -4,7 +4,7 @@
  * the ground (wires, railings, road paint, small lights), blended over it. Light and air are the
  * surroundings' own (scenery.glsl.js). Fragments end with the tonemapping/colorspace includes.
  */
-import { PROJECT_CHUNK, FRAG_HEAD, VIEW_CHUNK, SKIN_CHUNK } from './scenery.glsl.js';
+import { PROJECT_CHUNK, FRAG_HEAD, VIEW_CHUNK, SKIN_CHUNK, SCRIPT_CHUNK } from './scenery.glsl.js';
 
 /** Is a signal's lamp lit? Sixteen steps: seven green, one amber, eight red; the other street half a round later. */
 const SIGNAL_CHUNK = /* glsl */`
@@ -52,6 +52,7 @@ flat varying ivec2 vMat;
 uniform vec3 uLit;
 ${FRAG_HEAD}
 ${SKIN_CHUNK}
+${SCRIPT_CHUNK}
 ${SIGNAL_CHUNK}
 float line(float x, float period, float half_, float a) { float d = abs(fract(x / period + 0.5) - 0.5) * period; return 1.0 - smoothstep(half_, half_ + a, d); }
 void main() {
@@ -102,12 +103,8 @@ ${VIEW_CHUNK}
         // (Cells of a few strokes: a script nobody can read; some signs carry only a disc and a band.)
         vec2 q = vec2(vUv.x - 0.42, vUv.y) / 0.62, id = vec2(0.0, floor(q.y)), f = vec2(q.x, fract(q.y) - 0.5);
         float k = 1.0 - smoothstep(0.03, 0.16, px), style = hash1(vec3(par, 7.0, 1.0)), h = hash1(vec3(id.y, par, 2.0)), a = px * 1.2 + 0.01, ink = 0.0;
-        if (style < 0.72) for (int i = 0; i < 4; i++) {
-            float u = hash1(vec3(id.y, par, float(i) + 5.0)), v = hash1(vec3(par, id.y, float(i) + 9.0));
-            vec2 at = f - vec2((u - 0.5) * 0.4, (v - 0.5) * 0.56), s = i < 2 ? vec2(0.12 + 0.22 * v, 0.035) : vec2(0.035, 0.10 + 0.20 * u);
-            vec2 g = 1.0 - smoothstep(s - a, s + a, abs(at));
-            ink = max(ink, g.x * g.y * step(0.12, h));
-        } else ink = max(1.0 - smoothstep(0.30 - a, 0.30 + a, length(f)) * 1.0, step(0.44, abs(f.y))) * step(mod(id.y, 3.0), 0.5);
+        if (style < 0.72) ink = step(0.12, h) * (1.0 - smoothstep(0.055 - a, 0.055 + a, letter(vec2(f.x / 0.78, f.y / 0.78 + 0.5), vec3(id.y, par, 5.0))));
+        else ink = max(1.0 - smoothstep(0.30 - a, 0.30 + a, length(f)) * 1.0, step(0.44, abs(f.y))) * step(mod(id.y, 3.0), 0.5);
         ink *= 1.0 - smoothstep(0.36 - a, 0.36 + a, abs(f.x));
         vec3 other = dot(base, vec3(0.33)) > 0.25 ? vec3(0.10, 0.09, 0.11) : vec3(0.62, 0.60, 0.54);
         base = mix(base, other, mix(0.16, ink, k));

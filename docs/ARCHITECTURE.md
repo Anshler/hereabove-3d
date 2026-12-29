@@ -1335,6 +1335,9 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
   neighbours choose alike (`alike`). `dress`, `wallOf`, `relief` and `clutter` go by `b.st`. Where people build wall to wall (`unit`), an outline within 520 m is cut into houses that
   wide (`b.row`); together they are the map's outline, at the map's height (a height nobody measured may differ by a storey). A new skin: `SKIN`, `skinOf` in the shader,
   a word in a table. The wall's fourth byte: skin (bits 0-2, 4, 5), shutters (3), wear (6, 7); the eighth bits of bays and floors: bars before the windows, an empty house.
+- *What signs say* (`SCRIPT_CHUNK` in `scenery.glsl.js`, every tier): nothing. `letter()` puts strokes together at random, in one of four kinds of script (`uScript.x`, from `script` in
+  `geo/town.js` REGIONS): upright letters, characters in squares (East Asia), a line with strokes over it (the Maghreb), strokes under a line (South Asia). `nameAt()` sets them in the middle of the
+  board over a shop, and from far away gives their mean. Hanging signs use the same letters.
 - *Walls and windows* (`WALLS` in `render/scenery.js`: 0 low and medium, 1 high, 2 max; `geo/trim.js`). From high on an opening lies deep in the wall: the shader finds where the
   look meets its side, and whether the Sun does there; the wood stands before the glass (`sash`). A skin has a body: `tilt` is the slope of stones and of what is uneven
   (`lumps`), worked out and gone before it is finer than a pixel; `relief` is for what has edges (beams, plaster that came off, worn corners), and `bumped` takes its slope from
