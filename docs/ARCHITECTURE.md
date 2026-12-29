@@ -173,7 +173,8 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | `js/audio/soundscape.js` | The place's sound, made in code with Web Audio: wind in gusts, leaves, rain, surf wave by wave, the hollow air between houses, a lamp's hum, thunder; nothing that lives, nothing that beats evenly, and no loop one could hear (`stream`: noise that keeps going on from another spot). Whatever can be known beforehand, music and the sounds from afar, is recorded in an `OfflineAudioContext` before it is needed (`print`, echo included) and only played back; silent voices are taken off the desk (`rest`). That is 4 % of a processor core instead of 43: played live, the music stumbled whenever the view moved. `mixFor` and `thunderOf` are pure. |
 | | `js/audio/music.js`, `afar.js` | Its music: short pieces in five moods (mellow, nostalgic, yearning, weird, empty) by hour and weather, long silences between them (`compose`, `moodFor`; pure). What is heard from far off every few minutes, in the silence after the music, the wind holding its breath before it (`nextAfar` pure, `play`). Nothing with a tune sounds together: pieces, sounds from afar and the wind chime take turns (`soundscape.js` `wander`, `tuneAt`). |
 | | `js/render/sea.js`, `shaders/sea.glsl.js` | A part that comes with the first open shore: the sea as a mesh that moves, swell, breaking waves, foam, the wash on the sand. |
-| | `js/render/air.js` | `AirPass`, between the scene and the bloom while the real surroundings show (medium up): soft screen-space occlusion, screen-space reflections where the scenery's alpha says so, beams of light in the mist, past the shadow atlas, and the lamps' light in it by night. Its code comes with the surroundings (`mood.Air`). |
+| | `js/render/ambient.js` | `NearLight`, a part of the air pass on high and max: what stands within six metres takes from the soft light and, on max, gives its own light instead (screen space, half resolution). |
+| | `js/render/air.js` | `AirPass`, between the scene and the bloom while the real surroundings show (medium up): soft screen-space occlusion (medium), screen-space reflections where the scenery's alpha says so, beams of light in the mist, past the shadow atlas, and the lamps' light in it by night. Its code comes with the surroundings (`mood.Air`). |
 | | `js/render/rainfall.js` | The falling rain (and the snow of `weather.js`, laid over the picture the same way): instanced streaks as thin as drops are, about the viewer and in a swarm about every lamp near by (`mood.lamps`). `RainPass` draws them over the finished picture, after the long exposure and the supersampling mean, which would string every drop like beads, and before the bloom; each bends the picture behind it. That picture is kept, so the loop can draw the rain alone between two frames of the scene (`rc.renderRain`). The low tier has the same streaks in the scene. |
 | | `js/core/storm.js` | When and where the lightning of an hour and place strikes, its strokes, its hail: pure, the same for the same moment, never more than three flashes a second. |
 | | `js/render/storm.js`, `shaders/storm.glsl.js` | Lightning and hail, loaded with the first thunderstorm (§7). |
@@ -1471,6 +1472,12 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
     round through the ground map and hold sky light, light off sunlit ground and walls, and lamplight, bounce upon bounce.
     `uWalls` (the houses from above, 2 m a texel) gives each wall its own colour and tells which house has shops.
     Some twenty passes after a change of light, then rest. Low and everything farther out use the analytic part of `indirect()`.
+  - *Light between near things* (`render/ambient.js`, high and max) fills in what the probes, six metres apart, cannot know. At half resolution it looks along
+    half circles through the depth buffer, 32 sectors each, and `air.lay` multiplies the soft part of each pixel by the result, before the air lies over it. On max every
+    hidden sector gives the light of what hides it, against the probes' light there, so the shade beside a sunlit wall brightens in its colour. The filter averages exactly over the 4 × 4 pixels the
+    directions repeat in; there is no history, so nothing trails or flickers in a loop that stops drawing.
+    How large the soft part is, the surface says itself: `harden(hard, c)` before `finish()`, which writes 1.01 … 1.13 into the alpha (`SOFT_CHUNK`; below 1 it is the mirror's strength, above 1.15 a leaf).
+    A new material that leaves `harden` out counts as all soft: in the Sun it would be shaded where it should not.
   - **The low Sun and the overcast day** (`js/render/moods.js`: `goldAt`, `LOOKS.overcast`). In fair weather between about −9° and
     16° `goldAt` gives the hour a light of its own, evening and morning each by its own table: `gilded()` lets the burning side of the sky light
     what looks that way over the roofs, the probes make sunlit walls throw more, windows, streets, leaves and wires take the fire (`uGold`, `uGoldCol`).
@@ -1613,6 +1620,7 @@ change.
 | Atmosphere | analytic | analytic | ray-marched (8 steps) | ray-marched (32 steps) |
 | Stars to mag | 5.0 | 6.0 | 6.5 | 6.5 (the whole catalog) |
 | Flare / twinkle | — / — | ✓ / — | ✓ / ✓ | ✓ / ✓ |
+| Near light in the sky view (`ambient.js`) | — | the air pass's own faint shade | shade: 2 half circles, 8 looks each | 3, 16 looks each, and light given back |
 | Idle supersampling / streak cap | — / — | 8 samples / 14 px | 16 / 24 px | 16 / 32 px |
 | Labels | 12 | 24 | 40 | 80 |
 

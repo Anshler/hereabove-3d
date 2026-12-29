@@ -171,7 +171,7 @@ ${VIEW_CHUNK}
         mir = max(mir, 0.02 + 0.05 * n.z) * hit + mir * (1.0 - hit);
     }
     base = mix(base, mix(vec3(0.56, 0.60, 0.66), vec3(0.66, 0.78, 0.86), uFrost.x), mat > 15 ? 0.0 : max(uSnow, 0.5 * uHoar.x) * smoothstep(0.35, 0.75, n.z));
-    vec3 c = base * (uKeyCol * max(dot(nb, uKeyDir), 0.0) * key + sky * ao * (1.0 + 0.5 * dot(nb - n, vec3(0.0, 0.0, 1.0)))) + glowing;
+    vec3 sunny = base * uKeyCol * max(dot(nb, uKeyDir), 0.0) * key + glowing, c = sunny + base * (sky * ao * (1.0 + 0.5 * dot(nb - n, vec3(0.0, 0.0, 1.0))));
 #if SHADOW_STEPS <= 16
     if (mat < 5) mir = 0.0;                            // (a roof's dull sheen costs a look at the sky)
 #endif
@@ -186,6 +186,7 @@ ${VIEW_CHUNK}
         float F = clamp(mir + (1.0 - mir) * (mat < 5 ? 0.22 : 0.6) * pow(max(1.0 - abs(dot(e, nb)), 0.0), 5.0), 0.0, 1.0) * (1.0 - uSnow * smoothstep(0.35, 0.75, n.z));
         c = mix(c, mix(sky * 0.35, skyToward(R), smoothstep(-0.12, 0.10, R.z)), F);
     }
+    harden(sunny, c);
     gl_FragColor = finish(c, dW, e, r, mirrorK);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>

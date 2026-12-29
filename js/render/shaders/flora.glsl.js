@@ -270,7 +270,9 @@ ${VIEW_CHUNK}
     float nl = dot(n, uKeyDir), sun = vRound.w > 0.0 && nl > 0.0 ? vRound.w * castShade(vP, n) : 0.0;
     vec3 round = vRound.rgb;
     if (uGold.x > 0.0) round += gild(n, vOpen);
-    gl_FragColor = finish(albedo * (uKeyCol * max(nl, 0.0) * sun + round), dW, e, r, 0.0);
+    vec3 sunny = uKeyCol * max(nl, 0.0) * sun, c = albedo * (sunny + round);
+    harden(albedo * sunny, c);
+    gl_FragColor = finish(c, dW, e, r, 0.0);
 ${END}`;
 
 /** What drifts: petals, leaves, dust in low sunbeams (kinds 0 to 2). Nothing in this world lives. */
