@@ -1009,6 +1009,7 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
     const onLost = (e) => {
         e.preventDefault(); // allows the browser to restore the context
         lost = true;
+        fences.length = 0;       // (they went with the context: the next one does not know them)
         releaseLost();
         for (const cb of lostCbs) { try { cb(e); } catch { /* ignore */ } }
     };
