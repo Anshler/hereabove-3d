@@ -80,7 +80,7 @@ test('a walk of several steps, on another tier and in other countries, goes thro
         assert.deepEqual(walk[2].home, first.home, 'home stays home');
         const met = compared(last, back);
         assert.equal(said(met), '', `${place}`);
-        assert.ok(met.checked.shape > 40, `${met.checked.shape} vehicles and small things`);
+        assert.ok(met.checked.shape > 20, `${met.checked.shape} vehicles and small things`);
         assert.equal(said(compared(once, back)), '', `${place}: he who comes back finds what he left`);
     }
 });

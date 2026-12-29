@@ -9,6 +9,7 @@
  * @module geo/parking
  */
 import { NOWHERE, hash } from './anchor.js';
+import { KIND } from './kinds.js';
 import { FINE, between, pick } from './town.js';
 import { poseOn } from './solids.js';
 import { vehicle } from './vehicles.js';
@@ -36,6 +37,10 @@ const WAY = {
 export const waysOf = (lat, lon) => (lat > 21.8 && lat < 25.4 && lon > 119.9 && lon < 122.1 ? 'taiwan' : lat > 1.1 && lat < 1.5 && lon > 103.5 && lon < 104.1 ? 'singapore' : '');
 /** How much of that a place of a size has. */
 const SIZE = { city: 1, town: 0.86, village: 0.42, hamlet: 0.22, isolated_dwelling: 0.12, farm: 0.12 };
+/**
+ * The world is empty: of what would stand in these streets on a working day so much was left behind. One car by itself tells more of that than a row, and every one of them costs time.
+ */
+const LEFT = { kerb: 0.42, lot: 0.35, two: 0.62, row: 0.75, yard: 0.6 };
 /** A place at the kerb (m), one in a car park (wide, deep), one for a scooter. */
 const SLOT = 5.9, STALL = [2.55, 5.0], RIDE = 0.70;
 /** How near (m) nothing stands about him who arrives, beside its own size. */
@@ -78,6 +83,14 @@ export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], w
         }
         return true;
     };
+    /** On what the map knows as a park, a lawn, a garden. (What the satellite sees as green is as often the crown of a street's tree.) */
+    const lawns = (map.green ?? []).filter((g) => g[0]?.length > 5 && g.kind !== KIND.field).map((g) => { const b = [Infinity, Infinity, -Infinity, -Infinity], o = g[0]; for (let i = 0; i < o.length; i += 2) { b[0] = min(b[0], o[i]); b[1] = min(b[1], o[i + 1]); b[2] = max(b[2], o[i]); b[3] = max(b[3], o[i + 1]); } return { b, rings: g }; }).filter(({ b }) => b[0] < R && b[2] > -R && b[1] < R && b[3] > -R);
+    const grass = (x, y) => lawns.some(({ b, rings }) => {
+        if (x < b[0] || x > b[2] || y < b[1] || y > b[3]) return false;
+        let on = false;
+        for (const q of rings) for (let i = 0, j = q.length - 2; i < q.length; j = i, i += 2) if ((q[i + 1] > y) !== (q[j + 1] > y) && x < (q[j] - q[i]) * (y - q[i + 1]) / (q[j + 1] - q[i + 1]) + q[i]) on = !on;
+        return on;
+    });
     const crossing = (x, y, a) => zebras.some(([X, Y]) => hypot(X - x, Y - y) < 6.5 + a), stop = (x, y) => stops.some((p) => hypot(p.x - x, p.y - y) < 11);
     /** How fine what stands (x, y) is drawn; 9: not at all. */
     const levelOf = (x, y, k = 1) => { const d = hypot(x, y) * k; for (let i = 0; i < far.length; i++) if (d < far[i]) return i + 4 - far.length; return 9; };
@@ -134,7 +147,7 @@ export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], w
         const on = (s) => { if (s < q.from) n = 0; while (n < S.length - 1 && s > S[n].from + S[n].line[4]) n++; q = S[n]; const [ax, ay, bx, by, l] = q.line, t = (s - q.from) / l; return [ax + (bx - ax) * t, ay + (by - ay) * t, (bx - ax) / l, (by - ay) / l, q.half]; };
         if (service) { if (way.aisle) aisle(all, on, way); continue; }
         // How many sides have room: a lane of its own stays free between them.
-        const wide = S.reduce((s, g) => s + 2 * g.half * g.line[4], 0) / all, fill = (main ? (way.cls === 'tertiary' ? 0.5 * (use.fill + use.main) : use.main) : use.fill) * much, only = way.lot * 7 % 1 < 0.5 ? 1 : -1, sides = main ? (wide > (way.one ? 7.5 : 10.4) ? [1, -1] : wide > 8.2 ? [only] : []) : wide > 6.9 ? [1, -1] : wide > 4.5 ? [only] : [];
+        const wide = S.reduce((s, g) => s + 2 * g.half * g.line[4], 0) / all, fill = (main ? (way.cls === 'tertiary' ? 0.5 * (use.fill + use.main) : use.main) : use.fill) * much * LEFT.kerb, only = way.lot * 7 % 1 < 0.5 ? 1 : -1, sides = main ? (wide > (way.one ? 7.5 : 10.4) ? [1, -1] : wide > 8.2 ? [only] : []) : wide > 6.9 ? [1, -1] : wide > 4.5 ? [only] : [];
         for (const side of fill > 0 ? sides : []) for (let i = 0; (i + 1.2) * SLOT < all; i++) {
             const s = (i + 0.5 + 0.35 * way.lot) * SLOT, k = (j) => hash(i, H, 100 * (side + 2) + j), stretch = hash(floor(i / 5), H, 90 + side);
             if (k(20) > fill * (0.55 + 0.9 * stretch) || s + 2.5 > all) continue;
@@ -162,12 +175,13 @@ export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], w
         const STRETCH = 13;
         for (const side of [1, -1]) for (let i = 0; (i + 1) * STRETCH < all; i++) {
             const k = (j) => hash(i, H, 1000 + 100 * (side + 2) + j), s0 = i * STRETCH + 2 + 4 * k(1), [X, Y] = on(s0);
-            if (k(0) > use.two * (0.35 * most + 0.65 * much) * (main ? 0.75 : 0.9) || hypot(X, Y) > NEAR + 12 || soil.town(X, Y) < 0.35) continue;
-            const count = 2 + floor(k(2) ** 1.4 * 11 * min(use.two + 0.25, 1)), nose = k(3) < 0.5 ? 1 : -1, slant = (k(4) < 0.4 ? 0.5 : 0) * (k(5) < 0.5 ? 1 : -1);
+            if (k(0) > use.two * (0.35 * most + 0.65 * much) * (main ? 0.75 : 0.9) * LEFT.two || hypot(X, Y) > NEAR + 12 || soil.town(X, Y) < 0.35) continue;
+            const count = 1 + floor(k(2) ** 1.4 * 11 * LEFT.row * min(use.two + 0.25, 1)), nose = k(3) < 0.5 ? 1 : -1, slant = (k(4) < 0.4 ? 0.5 : 0) * (k(5) < 0.5 ? 1 : -1);
             // How far the wall is from the kerb, at the row's middle: judged once for the whole row.
             const [mx, my, mu, mv, h] = on(min(s0 + count * RIDE / 2, all)), wall = (() => { for (let d = h - 0.6; d < h + 7; d += 0.3) if (plan.height(mx - mv * side * d, my + mu * side * d)) return d; return h + 7; })(), room = wall - h;
             const o = room > 2.3 ? h + 1.12 + (room > 4.2 ? 0.25 : 0) : wall - 1.30 - (room < 1 ? 0.12 : 0);
             if (room <= 2.3 && 2 * (h + min(room, 0.6)) - 2.2 < 2.3) continue;                  // (a lane needs its lane)
+            if (grass(mx - mv * side * o, my + mu * side * o)) continue;                        // (nor does anybody park in the flowers)
             for (let j = 0; j < count; j++) {
                 const K = (q) => hash(i * 64 + j, H, 2000 + 100 * (side + 2) + q), s = s0 + j * RIDE + 0.12 * (K(1) - 0.5);
                 if (K(0) < 0.16 || s > all - 1.5) continue;
@@ -194,7 +208,7 @@ export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], w
     function yards(way, all, on, H) {
         for (const side of [1, -1]) for (let i = 0; (i + 1) * 8 < all; i++) {
             const k = (j) => hash(i, H, 3000 + 100 * (side + 2) + j);
-            if (k(0) > use.yard * much) continue;
+            if (k(0) > use.yard * much * LEFT.yard) continue;
             const s = (i + 0.5) * 8, [x0, y0, u0, v0, h] = on(s), name = kindAt(cars, x0, y0, k(21)), M = vehicle(name, 3), E = M.length / 2, B = M.width / 2;
             if (hypot(x0, y0) > OUT) continue;
             let d = h + 0.6;
@@ -207,7 +221,7 @@ export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], w
     }
     /** The stalls on both sides of a car park's lane, between their lines. */
     function aisle(all, on, way) {
-        const H = way.lot * 2 ** 31 | 0, full = clamp(0.62 * much * (0.6 + 0.8 * hash(H, 1, 4)), 0.08, 0.8);
+        const H = way.lot * 2 ** 31 | 0, full = clamp(0.62 * much * LEFT.lot * (0.6 + 0.8 * hash(H, 1, 4)), 0.03, 0.8);
         for (const side of [1, -1]) for (let i = 0; (i + 1) * STALL[0] < all - 1; i++) {
             const s = (i + 0.7) * STALL[0], [x0, y0, u0, v0, h] = on(s);
             if (hypot(x0, y0) > OUT) continue;
@@ -242,7 +256,7 @@ export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], w
         for (const q of map.roads) if (q.line && !q.foot && q.cls !== 'rail') { const [ax, ay, bx, by, l] = q.line, t = clamp(((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / (l * l), 0, 1), d = hypot(x - ax - (bx - ax) * t, y - ay - (by - ay) * t); if (d < least) { least = d; best = [(bx - ax) / l, (by - ay) / l, ((bx - ax) * (y - ay) - (by - ay) * (x - ax)) < 0 ? -1 : 1, d - q.half]; } }
         if (!best) return;
         const [u, v, s] = best, I = round(w.X(x) * 2), J = round(w.Y(y) * 2);
-        if (two) { for (let i = -5; i <= 5; i++) { const k = (j) => hash(I + i * 131, J, 5000 + j), X = x + u * i * RIDE, Y = y + v * i * RIDE; if (k(0) < 0.62 * max(much, 0.4) && w.off(X, Y) > ROOM && free(X, Y, -v * s, u * s, 0.88, 0.28, null, 0.3)) ride(pick(rides, k(21)), X, Y, -v * s, u * s, k); } return; }
-        for (let i = -3; i <= 3; i++) stall(x + u * i * STALL[0], y + v * i * STALL[0], v * s, -u * s, (j) => hash(I + i * 131, J, 6000 + j), clamp(0.7 * much, 0.15, 0.7), null);
+        if (two) { for (let i = -5; i <= 5; i++) { const k = (j) => hash(I + i * 131, J, 5000 + j), X = x + u * i * RIDE, Y = y + v * i * RIDE; if (k(0) < 0.62 * max(much, 0.4) * LEFT.two && w.off(X, Y) > ROOM && !grass(X, Y) && free(X, Y, -v * s, u * s, 0.88, 0.28, null, 0.3)) ride(pick(rides, k(21)), X, Y, -v * s, u * s, k); } return; }
+        for (let i = -3; i <= 3; i++) stall(x + u * i * STALL[0], y + v * i * STALL[0], v * s, -u * s, (j) => hash(I + i * 131, J, 6000 + j), clamp(0.7 * much, 0.15, 0.7) * LEFT.lot, null);
     }
 }
