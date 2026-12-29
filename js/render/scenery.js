@@ -36,6 +36,8 @@ export const EYE_M = 1.7;
 const STEPS = { low: 0, medium: 14, high: 22, max: 32 };
 /** Walls and windows: flat, with relief and deep openings, the street in the glass too. */
 const WALLS = { low: 0, medium: 0, high: 1, max: 2 };
+/** Wider looks round a shadow's edge, for the colours in it (scenery.glsl.js rimOf). */
+const RIM = { low: 0, medium: 0, high: 4, max: 7 };
 /** Looks at the sunny ground a wall takes light from, per tier (scenery.glsl.js thrown). */
 const THROWN = { low: 0, medium: 2, high: 4, max: 9 }, THROWN_M = { low: '60.0', medium: '80.0', high: '190.0', max: '230.0' };
 /** Samples of lamplight in the mist per tier. */
@@ -157,7 +159,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     const shadows = createSunShadow(rc, uniforms), light = createIrradiance(rc, uniforms);
     let tier = 'medium', scans = 0;
     const material = (name, vertexShader, fragmentShader, more = {}) => new THREE.ShaderMaterial({
-        name, uniforms, vertexShader, fragmentShader, defines: { SHADOW_STEPS: STEPS[tier], AIR_STEPS: AIR[tier], LAMPS: LAMPS[tier], SUN_TAPS: SUN_TAPS[tier], THROWN: THROWN[tier], THROWN_M: THROWN_M[tier], WALLS: WALLS[tier], ...(tier === 'low' ? {} : { GI: 1 }), ...(scans > 0 ? { MATTER: scans } : {}) },
+        name, uniforms, vertexShader, fragmentShader, defines: { SHADOW_STEPS: STEPS[tier], AIR_STEPS: AIR[tier], LAMPS: LAMPS[tier], SUN_TAPS: SUN_TAPS[tier], THROWN: THROWN[tier], THROWN_M: THROWN_M[tier], WALLS: WALLS[tier], RIM_TAPS: RIM[tier], ...(tier === 'low' ? {} : { GI: 1 }), ...(scans > 0 ? { MATTER: scans } : {}) },
         transparent: true, depthWrite: true, depthTest: true,
         blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
         blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
@@ -1066,8 +1068,11 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         mood.rim = look.rim;
         // How much the eye may open and close (render/eye.js): by day; the low Sun's hour, the fog and the night are lit as they are meant to be.
         mood.eyed = smooth(3, 14, s) * (1 - 0.6 * gold.k) * (1 - weights.fog) * (1 - 0.5 * weights.winter);
+        // How much of film there is in the picture (render/postfx.js): light that runs over, by day and with the Sun low; and the lens's own fringe, less by night, when one looks at stars.
+        mood.film = Math.min(1, noon + 0.75 * gold.k * smooth(8, 22, s) + 0.25 * gold.k) * (1 - weights.fog) * (1 - 0.6 * weights.winter);
+        mood.lens = 0.35 + 0.65 * smooth(-6, 4, s);
         mood.expo *= gold.expo;
-        mood.bite *= gold.bite;
+        mood.bite *= gold.bite * (1 + 0.05 * noon);
         mood.sat *= gold.sat;
         // Beams in the air: strong while the light stands low, a breath of them at noon.
         mood.beam.copy(own.uKeyCol.value).multiplyScalar(here).multiplyScalar(2.6 - 1.5 * smooth(12, 45, Math.abs(own.uKeyAzAlt.value.y))).multiplyScalar(1 - 0.5 * weights.winter);
@@ -1357,6 +1362,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             m.defines.THROWN = THROWN[tier];
             m.defines.THROWN_M = THROWN_M[tier];
             m.defines.WALLS = WALLS[tier];
+            m.defines.RIM_TAPS = RIM[tier];
             if (tier === 'low') delete m.defines.GI; else m.defines.GI = 1;
             if (scans > 0) m.defines.MATTER = scans; else delete m.defines.MATTER;
             m.needsUpdate = true;

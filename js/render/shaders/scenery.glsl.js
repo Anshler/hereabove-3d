@@ -260,12 +260,30 @@ float hillShade(vec3 p) {
     h = h * h * 60.0;
     return smoothstep(h - 0.45, h + 0.35, uKeyAzAlt.y + 0.032 * sqrt(max(p.z, 0.0)));
 }
+// Light and shade alone are two colours, and a picture of two colours is flat. Where light ends it runs on into the shade, red the farthest: a rim of rose, violet behind it, and only far in
+// the deep blue. gRim: how much of what lies within a hand's breadth is sunny; gNear: within some paces. (Worked out with the shadow, castShade; High and Max.)
+#ifndef RIM_TAPS
+#define RIM_TAPS 0
+#endif
+float gRim = 0.0, gNear = 0.5;
+#if RIM_TAPS > 0
+vec3 rimOf(vec3 n, float s) {
+    float k = max(uNoon, 0.7 * uGold.x), nl = max(dot(n, uKeyDir), 0.0);
+    // (In the half shade itself the three colours end one after the other; on the sunny side of it the light is already a little of peach.)
+    vec3 ends = vec3(pow(max(s, 1e-4), 0.62), pow(max(s, 1e-4), 1.45), pow(max(s, 1e-4), 1.05)) - s, peach = -vec3(0.0, 0.10, 0.17) * s * (1.0 - gRim);
+    // (Thin cloud takes light away everywhere, and is no edge.)
+    return uKeyCol * nl * k * (ends * (1.0 - gRim * gRim) + peach + vec3(0.30, 0.070, 0.155) * gRim * (1.0 - s) * (1.0 - smoothstep(0.7, 1.0, gRim)));
+}
+#else
+vec3 rimOf(vec3 n, float s) { return vec3(0.0); }
+#endif
 // The shadow atlas: a look round for casters tells how far the nearest stand, their distance how soft the edge is.
 float castShade(vec3 p, vec3 n) {
     vec3 q = vec3(dot(p, uCastX) - uCastO.x, dot(p, uCastY) - uCastO.y, dot(p, uCastS));
     float far = max(abs(q.x), abs(q.y));
     int i = far < uCastE.x * 0.93 ? 0 : far < uCastE.y * 0.95 ? 1 : far < uCastE.z * 0.95 ? 2 : 3;
     float E = uCastE[i], tx = 2.0 * E / uCastPx;
+    gRim = gNear = 1.0;
     if (far > E * 0.97) return 1.0;
     // Off the surface by a texel or two, or every wall would shade itself in stripes.
     float lean = 1.0 - clamp(dot(n, uCastS), 0.0, 1.0);
@@ -282,11 +300,21 @@ float castShade(vec3 p, vec3 n) {
         if (h > 0.4) { sum += h; hits += 1.0; }
     }
     float soft = hits > 0.0 ? sum / hits * uSunSoft : 0.0, s = 0.0;
-    float rad = clamp(soft, tx * 0.75, max(wide, tx * 0.75)) * k;
+    float rad = clamp(soft, tx * (RIM_TAPS > 0 ? 1.6 : 0.75), max(wide, tx * 1.6)) * k;      // (never finer than the atlas, or its texels show as teeth)
     for (int j = 0; j < SUN_TAPS; j++) {
         float a = 2.3999632 * float(j), r = sqrt(max((float(j) + 0.5) / float(SUN_TAPS), 0.0)) * rad;
         s += textureGrad(uCastMap, vec3(mid + clamp(c - mid + mat2(ct, st, -st, ct) * vec2(cos(a), sin(a)) * r, -edge, edge), z), vec2(0.0), vec2(0.0));
     }
+#if RIM_TAPS > 0
+    float a0 = 0.0, a1 = 0.0;
+    for (int j = 0; j < RIM_TAPS; j++) {
+        float a = 2.3999632 * float(j) + 1.0, r = sqrt((float(j) + 0.5) / float(RIM_TAPS));
+        vec2 d = mat2(ct, st, -st, ct) * vec2(cos(a), sin(a)) * r * k;
+        a0 += textureGrad(uCastMap, vec3(mid + clamp(c - mid + d * 0.42, -edge, edge), z), vec2(0.0), vec2(0.0));
+        a1 += textureGrad(uCastMap, vec3(mid + clamp(c - mid + d * 3.2, -edge, edge), z), vec2(0.0), vec2(0.0));
+    }
+    gRim = a0 / float(RIM_TAPS); gNear = a1 / float(RIM_TAPS);
+#endif
     return s / float(SUN_TAPS);
 #else
     return textureGrad(uCastMap, vec3(c, z), vec2(0.0), vec2(0.0));   // (Direct3D has no other way to compare without derivatives)
@@ -396,6 +424,13 @@ vec3 indirect(vec3 p, vec3 n) {
     // there, cold from the other side.
     if (uOver > 0.0) c *= mix(vec3(1.0), (0.96 + 0.22 * n.z + 0.20 * dot(n.xy, uGlow.xy)) * mix(vec3(0.93, 0.99, 1.08), vec3(1.08, 1.01, 0.90), 0.5 + 0.5 * dot(n.xy, uGlow.xy)), uOver);
     c = c * cool() + thrown(p, n);
+#if RIM_TAPS > 0
+    // The shade has colours of its own: violet beside the light, navy far in, and slow turns to teal and to plum, or a large one would be one flat sheet.
+    if (uNoon > 0.0) {
+        float turns = grain((p.xy + uWalk) * 0.13 + p.z * 0.21);
+        c *= mix(vec3(1.0), mix(mix(vec3(0.70, 0.92, 1.26), vec3(1.16, 0.88, 1.20), smoothstep(0.0, 0.40, gNear)) * mix(vec3(0.88, 1.07, 1.06), vec3(1.12, 0.94, 1.02), smoothstep(0.25, 0.75, turns)), vec3(1.0), smoothstep(0.45, 0.95, gNear)), uNoon * 0.9);
+    }
+#endif
 #ifndef GILD_LATER
     c += gilded(p, n);
 #endif
@@ -699,6 +734,7 @@ ${VIEW_CHUNK}
     vec3 n = normalize(vN);
     // (Light first, while little else has to be kept: worked out in the middle of all that follows it cost a slow chip a millisecond more.)
     float shadow = sunAt(vP, n), spark = 0.0;
+    float rimS = shadow;
     vec3 round = indirect(vP, n);
     // Streets, water and lawns are known only as far as the vector tiles reach.
     vec2 inset = min(vP.xy - uRect.xy, uRect.zw - vP.xy);
@@ -895,6 +931,7 @@ ${VIEW_CHUNK}
     ns = normalize(ns + vec3(gTilt * mSeen * 0.9, 0.0));
 #endif
     vec3 sunny = mix(uKeyCol, uKeyHigh, smoothstep(200.0, 2000.0, vP.z)) * max(dot(ns, uKeyDir), 0.0) * shadow, c = base * (sunny + round * clamp(vSeen, 0.0, 1.0) * max(1.0 + (0.7 + 0.5 * uFrost.x) * dot(ns - n, vec3(uGlow.xy * 0.6, 1.0)), 0.45)) + uKeyCol * shadow * spark * 1.6;
+    c += base * rimOf(ns, rimS) * (1.0 - water);
     c += base / (1.0 + 3.0 * snow) * LAMP * (uFrost.x > 0.0 ? pow(max(cover.a, 0.0), 1.0 + 0.9 * uFrost.x) : cover.a) * uNightK * 2.3;   // the eye settles on snow's own brightness
     c += LAMP * cover.a * uNightK * 0.22 * damp * (0.5 + d1.r);     // (damp, it takes a gleam from every lamp)
     // A dry street has only a dull sheen toward the light at grazing angles.
@@ -1320,8 +1357,8 @@ ${VIEW_CHUNK}
     float pane = 0.0, ao = 1.0, sun = 1.0, drench = 0.0;
     // The light and the view in the wall's own axes: along, up, out of it (l) or into it (d).
     vec3 l = vec3(dot(uKeyDir, T), uKeyDir.z, dot(uKeyDir, n)), d = vec3(dot(e, T), e.z, max(-dot(e, n), 0.03));
+    float key = sunAt(vP, n), rimG = gRim;
     vec3 sky = indirect(vP, n);
-    float key = sunAt(vP, n);
     if (roof) {
         // Gravel, sheet or painted screed, patched and stained where water stands.
         float k = hash1(vec3(seed, 5.0, 2.0)), rx = max(length(dFdx(vP.xy)), length(dFdy(vP.xy)));
@@ -1680,6 +1717,8 @@ ${VIEW_CHUNK}
     if (!roof) { nb = bumped(n, nb); leans = max(1.0 + dot(nb - n, vec3(uGlow.xy * 0.7, 1.0)), 0.3); }
 #endif
     vec3 sunny = wall * uKeyCol * max(dot(nb, uKeyDir), 0.0) * step(0.0, l.z + (roof ? 1.0 : 0.0)) * key * sun, c = sunny + wall * (sky * ao * leans);
+    gRim = rimG;
+    c += wall * rimOf(nb, key) * sun * step(0.0, l.z + (roof ? 1.0 : 0.0));
     if (roof && uWet > 0.0) {
         // Water stands on flat roofs too.
         float lies = smoothstep(0.60 - 0.16 * uPool, 0.63 - 0.16 * uPool, GRAIN_AT(((vP.xy + uWalk) * 0.35 + seed) / 128.0, 0.0).r) * smoothstep(0.05, 0.25, uPool), dull = pow(max(1.0 + e.z, 0.0), 5.0);

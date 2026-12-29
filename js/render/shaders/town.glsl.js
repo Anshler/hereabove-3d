@@ -62,8 +62,8 @@ ${VIEW_CHUNK}
     if (n.z < 0.0 && mat < 4) n = -n;                  // (a slope's normal may point either way)
     if (dot(n, e) > 0.0) { n = -n; if (mat > 0 && mat < 4) mat = 15; }   // under the eaves: boards
     // (Light first, as on the ground: TERRAIN_FRAG.)
-    vec3 sky = indirect(vP, n);
     float key = sunAt(vP, n);
+    vec3 rim = rimOf(n, key), sky = indirect(vP, n);
 #ifdef MATTER
     mDx = dFdx(vUv); mDy = dFdy(vUv);
 #endif
@@ -183,6 +183,7 @@ ${VIEW_CHUNK}
     }
     base = mix(base, mix(vec3(0.56, 0.60, 0.66), vec3(0.66, 0.78, 0.86), uFrost.x), mat > 15 ? 0.0 : max(uSnow, 0.5 * uHoar.x) * smoothstep(0.35, 0.75, n.z));
     vec3 sunny = base * uKeyCol * max(dot(nb, uKeyDir), 0.0) * key + glowing, c = sunny + base * (sky * ao * (1.0 + 0.5 * dot(nb - n, vec3(0.0, 0.0, 1.0))));
+    c += base * rim;
 #if SHADOW_STEPS <= 16
     if (mat < 5) mir = 0.0;                            // (a roof's dull sheen costs a look at the sky)
 #endif
