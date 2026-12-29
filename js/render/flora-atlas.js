@@ -24,7 +24,7 @@ const FLOWER = polar((a) => 0.5 + 0.5 * abs(cos(a * 2.5)) ** 0.55), DAISY = pola
  * @returns {Generator<null, {width:number, height:number, levels:Uint8Array[]}>} rows from the bottom up
  */
 export function* atlasSteps(unit) {
-    const W = 8 * unit, H = 4 * unit, px = new Uint8Array(W * H * 4);
+    const fine = unit > 200, W = 8 * unit, H = 4 * unit, px = new Uint8Array(W * H * 4);
     let seed = 1, X0 = 0, Y0 = 0, X1 = 0, Y1 = 0;             // the picture being drawn, in pixels
     const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647, off = (v) => (rnd() - 0.5) * v;
     /** Calls paint(i, dx, dy) for the pixels round a line of the picture (units), `r` pixels about; dx, dy from its start. */
@@ -106,10 +106,10 @@ export function* atlasSteps(unit) {
         paint(list, draw, from, to);
     };
     /** Balls of small leaves [x, y, r], light above and dark below, over the middle (y) of a crown `h` high. */
-    const balls = (list, l, y0, h, many = 0.72) => {
+    const balls = (list, l, y0, h, many = 0.72, rag = 0.24) => {
         for (const [x, y, r] of list) {
             paint(Array.from({ length: Math.round(many * 15.7 * r * r / (l * l)) }, () => {
-                const a = rnd() * TAU, d = sqrt(rnd()) * (0.88 + 0.24 * rnd());
+                const a = rnd() * TAU, d = sqrt(rnd()) * (0.88 + rag * rnd());
                 return [x + cos(a) * d * r, y + sin(a) * d * r * 0.88, a + off(2.2), 0.75 + 0.5 * rnd(), rnd() - d * 0.4, 0.24 * sin(a) * d + 0.26 * (y - y0) / h];
             }), (bx, by, a, s, t) => leaf(bx, by, a, l * s, l * 0.6 * s, OVATE, t), 0.28, 0.58);
         }
@@ -157,16 +157,17 @@ export function* atlasSteps(unit) {
             for (let i = 0; i < 50; i++) { const t = (i + 0.7 * rnd()) / 50, l = 0.42 * (1 - t) ** 0.7 * (0.45 + 0.6 * rnd()) + 0.035, a = UP - (i % 2 ? 1 : -1) * (0.95 - 0.35 * t + off(0.4)), y = 0.02 + 0.9 * t, x1 = 0.5 + cos(a) * l, y1 = y + sin(a) * l - 0.10 * l; rib(0.5, y, (0.5 + x1) / 2, (y + y1) / 2 + 0.07 * l, x1, y1, ceil(l / 0.013), 0.036 + 0.014 * rnd(), 0.009, 0.24 + 0.34 * rnd(), [0, 0]); }
         },
         twigs() { for (const a of [-0.2, 0.25]) twig(0.5, 0, UP + a, 0.31, 0.012, unit < 200 ? 3 : 4, 0.42, 0.019); },
-        clump: () => balls(crown(0.5, 0.5, 0.94, 0.94, 10, 0.18), 0.062, 0.5, 1.4),
-        clumpSmall: () => balls(crown(0.5, 0.5, 0.96, 0.94, 13, 0.155), 0.043, 0.5, 1.4),
+        // (With room for them the leaves are half as long, their balls smaller and ragged, and sky shows between: these stand behind trees whose leaves are real.)
+        clump: () => (fine ? balls(crown(0.5, 0.5, 0.88, 0.86, 26, 0.105), 0.030, 0.5, 1.4, 0.62, 0.62) : balls(crown(0.5, 0.5, 0.94, 0.94, 10, 0.18), 0.062, 0.5, 1.4)),
+        clumpSmall: () => (fine ? balls(crown(0.5, 0.5, 0.90, 0.86, 30, 0.095), 0.023, 0.5, 1.4, 0.60, 0.62) : balls(crown(0.5, 0.5, 0.96, 0.94, 13, 0.155), 0.043, 0.5, 1.4)),
         clumpTwigs() { for (let i = -2; i < 3; i++) twig(0.5 + 0.05 * i, 0.04, UP - i * 0.36, 0.27 - 0.02 * abs(i), 0.010, unit < 200 ? 3 : 4, 0.42, 0.016); },
         clumpNeedles: () => paint(Array.from({ length: 62 }, () => { const a = rnd() * TAU, d = 0.4 * sqrt(rnd()); return [0.5 + cos(a) * d, 0.42 + sin(a) * d * 0.72, UP + off(1.4) - cos(a) * d * 1.6, 1, rnd() - sin(a) * d, 0.6 * sin(a) * d]; }), (x, y, a, s, t) => needles(x, y, a, 13, 0.115, 0.012, 1, t)),
         ivy() { for (let i = 0; i < 4; i++) curve(0.1, 0.2 * i + 0.2, 0.5, rnd(), 0.9, 0.2 * i + 0.2 * rnd(), 0.01, 0.005, 0.4, 1); strewn(170, (x, y, i) => star(x, y, Math.PI + off(1.3), 0.045 + 0.03 * rnd(), LOBED, 0.3 + 0.36 * i / 170), 0.12); },
         weed() { for (let i = 0; i < 26; i++) { const s = off(2); leaf(0.5 + s * 0.12, 0.01, UP - s * 1.05, 0.25 + 0.3 * rnd(), 0.055, LANCE, 0.32 + 0.3 * i / 26); } spray(4, 0.1, (x, y, a, s, t) => leaf(x, y, a, 0.12 * s, 0.045, LANCE, t)); },
-        tree() { twig(0.5, 0, UP, 0.27, 0.045, 3); balls(crown(0.5, 0.59, 0.94, 0.8, 21), 0.03, 0.59, 0.8, 0.66); },
+        tree() { twig(0.5, 0, UP, 0.27, 0.045, 3); fine ? balls(crown(0.5, 0.59, 0.90, 0.78, 46, 0.10), 0.018, 0.59, 0.8, 0.6, 0.6) : balls(crown(0.5, 0.59, 0.94, 0.8, 21), 0.03, 0.59, 0.8, 0.66); },
         treeTall() {                                         // a fan of limbs, open between its clouds of leaves
             for (const s of [-1, -0.45, 0.1, 0.6, 1]) curve(0.5, 0, 0.5 + s * 0.05, 0.4, 0.5 + s * 0.27, 0.72 + 0.16 * rnd(), 0.034, 0.005, 0.42, 1);
-            balls(crown(0.5, 0.67, 0.86, 0.62, 16, 0.115), 0.028, 0.67, 0.6);
+            if (fine) balls(crown(0.5, 0.67, 0.84, 0.62, 36, 0.082), 0.017, 0.67, 0.6, 0.6, 0.6); else balls(crown(0.5, 0.67, 0.86, 0.62, 16, 0.115), 0.028, 0.67, 0.6);
         },
         treeBare: () => twig(0.5, 0, UP, 0.31, 0.042, 6, 0.55),
         treeCone: () => fir(0.5, 1, 0.5, 30, 7),
