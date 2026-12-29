@@ -12,7 +12,7 @@
 import { inBox, parched } from '../core/weather-taste.js';
 import { cellKey, gridOf, hash } from './anchor.js';
 import { KIND } from './kinds.js';
-import { KINDS, KIND_ID, LODS, lodOf, sprigMesh } from './sprigs.js';
+import { KINDS, KIND_ID, LODS, SORT, lodOf, sprigMesh } from './sprigs.js';
 import { STILL, growShore, sowFields } from './sown.js';
 
 export { KIND };
@@ -94,7 +94,7 @@ export const GROWTH = Object.freeze(Object.fromEntries([
  * from where on (m) leaves are fewer and larger: as many to a square metre of the picture; `plain`: they have fewer corners so many times nearer.
  */
 export const FINE = Object.freeze({
-    high: Object.freeze({ m: 44, trees: 24, low: 9, sprigs: 60000, tris: 1.0e6, wood: 150000, from: 12, plain: 2.2 }), max: Object.freeze({ m: 96, trees: 64, low: 18, sprigs: 190000, tris: 2.9e6, wood: 420000, from: 30, plain: 1 }),
+    high: Object.freeze({ m: 44, trees: 24, low: 9, sprigs: 60000, tris: 1.0e6, wood: 150000, from: 12, plain: 2.2 }), max: Object.freeze({ m: 96, trees: 64, low: 18, sprigs: 190000, tris: 2.9e6, wood: 420000, from: 30, plain: 1.35 }),
 });
 /**
  * What a plant's sprigs are: their kind and length (m), the leaves' area by that of the crown's clumps, branchlets to a clump, how far they roll out of the level (half turns), how they hang (its twigs' ends too, or they turn up to the light), and
@@ -210,6 +210,8 @@ class Deck {
     }
 }
 
+/** Of a real crown's light a sixth comes through. With as many leaves as one sees from the street none would: so many of the sprigs throw their leaves' shadow. */
+const LACE = 0.45;
 /** No leaf is drawn more than so many times its size, however far off. */
 const LARGEST = 2.6;
 /** Sprigs (geo/sprigs.js), each with its kind and fineness. Of `look` the first number is how much larger than life its leaves are (1 … 5). */
@@ -236,7 +238,26 @@ export class Sprigs extends Deck {
         for (let k = 0; k < KINDS.length * LODS; k++) for (let g = 0; g <= VIEWS; g++) { const a = count[k * G + g * B], e = count[k * G + (g + 1) * B]; if (e > a) runs.push([floor(k / LODS), k % LODS, g, a, e - a]); }
         const pos = new Float32Array(n * 3), src = [this.axis, this.crown, this.look, this.tint].map((a) => new Uint32Array(a.buffer)), out = src.map(() => new Uint32Array(n));
         for (let i = 0; i < n; i++) { const t = count[key[i]]++; for (let q = 0; q < 3; q++) pos[3 * t + q] = this.pos[3 * i + q]; for (let a = 0; a < 4; a++) out[a][t] = src[a][i]; }
-        return { n, runs, pos, axis: new Int8Array(out[0].buffer), crown: new Int8Array(out[1].buffer), look: new Uint8Array(out[2].buffer), tint: new Uint8Array(out[3].buffer) };
+        const laid = { n, runs, pos, axis: new Int8Array(out[0].buffer), crown: new Int8Array(out[1].buffer), look: new Uint8Array(out[2].buffer), tint: new Uint8Array(out[3].buffer) };
+        return { ...laid, cast: this.throwing(laid) };
+    }
+
+    /**
+     * Those that throw shadows, again: a run for each kind of leaf, near and far (as coarse as a shadow is, nearer than the last fineness). In each come first the ones whose leaves do
+     * (LACE); of bare twigs and of blossom all. `runs`: kind, far or not, from which one, how many, of them with leaves. The card need not look at the others, twice a frame.
+     */
+    throwing({ runs, pos, axis, crown, look, tint }) {
+        const order = [], out = [];
+        for (let i = 0; i < runs.length;) {
+            const kind = runs[i][0], far = runs[i][1] === LODS - 1, some = [], rest = [];
+            for (; i < runs.length && runs[i][0] === kind && (runs[i][1] === LODS - 1) === far; i++) for (let s = runs[i][3], end = s + runs[i][4]; s < end; s++) ((tint[4 * s + 3] * 7.3 + look[4 * s + 2] * 3.1) / 255 % 1 > LACE ? rest : some).push(s);
+            if (KINDS[kind].sort !== SORT.leaf) continue;
+            out.push([kind, far, order.length, some.length + rest.length, some.length]);
+            for (const s of some) order.push(s);
+            for (const s of rest) order.push(s);
+        }
+        const n = order.length, pick = (from, size) => { const a = new from.constructor(n * size); for (let i = 0; i < n; i++) for (let q = 0; q < size; q++) a[size * i + q] = from[size * order[i] + q]; return a; };
+        return { n, runs: out, pos: pick(pos, 3), axis: pick(axis, 4), crown: pick(crown, 4), look: pick(look, 4), tint: pick(tint, 4) };
     }
 }
 

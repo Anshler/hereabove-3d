@@ -24,7 +24,9 @@ export const SUN_TAPS = { low: 1, medium: 6, high: 10, max: 18 };
 const MOVED = 0.07, MOVED_FAST = { low: 1.2, medium: 0.8, high: 0.3, max: 0.15 };
 
 /** While leaves move: every how many frames the two nearest squares are drawn again (0: never), by tier. One costs 2 to 3 ms of an integrated GPU at medium. */
-const SWAY = { low: [0, 0], medium: [3, 0], high: [2, 4], max: [1, 2] };
+const SWAY = { low: [0, 0], medium: [3, 0], high: [2, 4], max: [1, 1] };
+/** … and no sooner than so many seconds after the last time, however fast the pictures follow each other: nobody sees a leaf's shadow move finer. */
+const SWAY_S = [0.028, 0.056];
 
 const UP = new THREE.Vector3(0, 0, 1);
 
@@ -63,6 +65,7 @@ export function createSunShadow(rc, uniforms) {
     });
     const materials = new Map();
     let swayed = 0;
+    const drawn = [-1, -1];
     function bind() {
         const { X, Y, S, O, target } = now, u = uniforms;
         u.uCastX.value = X; u.uCastY.value = Y; u.uCastS.value = S; u.uCastO.value = O;
@@ -180,15 +183,16 @@ export function createSunShadow(rc, uniforms) {
             now.stale = now.bare = false;
             return true;
         },
-        /** The trees are moving in the wind, and what they throw on the ground near by moves with them. Once a frame. @returns {boolean} whether something was drawn */
-        sway() {
+        /** The trees are moving in the wind, and what they throw on the ground near by moves with them. Once a frame. @param {number} s the time (s) @returns {boolean} whether something was drawn */
+        sway(s) {
             const [near, next] = SWAY[tier];
             swayed = (swayed + 1) % 60;
             if (now.stale || now.bare || !now.casters.length || now.S.z < 0.02) return false;
-            if (near && swayed % near === 0) draw(0, 1);
-            else if (next && swayed % next === 1) draw(1, 2);
-            else return false;
-            return true;
+            const due = (i, every, turn) => every > 0 && swayed % every === turn && !(s >= drawn[i] && s - drawn[i] < SWAY_S[i]);
+            const a = due(0, near, 0), b = due(1, next, 1 % (next || 1));
+            if (a) { draw(0, 1); drawn[0] = s; }
+            if (b) { draw(1, 2); drawn[1] = s; }
+            return a || b;
         },
         /** One square (0 to 3) of a place that is not shown yet, one a frame: after the last it needs no other for a while. */
         part(i, dir) {

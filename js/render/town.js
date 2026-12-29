@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { SECTORS } from '../geo/scenery.js';
 import { litAt, solarHour } from '../geo/town.js';
-import { TOWN_VERT, TOWN_FRAG, FINE_VERT, FINE_FRAG } from './shaders/town.glsl.js';
+import { TOWN_VERT, TOWN_FRAG, FINE_VERT, FINE_FRAG, FINE_CAST_FRAG } from './shaders/town.glsl.js';
 
 const DEG = Math.PI / 180, SECTOR = 360 / SECTORS;
 /**
@@ -25,6 +25,8 @@ export function seenFrom(eye, az, half, out) {
     out[1] = (Math.abs(off) + half) / 2;
     return out;
 }
+/** Tiers on which rails and bars throw a shadow of their own. */
+const CASTS = new Set(['high', 'max']);
 /** What stands in a sector may lean this far out of it (geo/town.js puts wider things in the near group), degrees. */
 const LEAN = 18;
 /** Smooth noise to tile over walls and streets, one byte a cell: cheaper than working it out per pixel, and its mips cannot shimmer. */
@@ -76,7 +78,7 @@ export function createTown(kit) {
 
     /** @param {(() => void)[]} [later] what it held goes to this list, to be let go of there */
     function clear(later = null) {
-        const old = [...object3d.children, ...casters.map((c) => c.mesh)].map((m) => m.geometry), go = () => { for (const g of old) g.dispose(); };
+        const old = [...new Set([...object3d.children, ...casters.map((c) => c.mesh)].map((m) => m.geometry))], go = () => { for (const g of old) g.dispose(); };
         object3d.clear();
         casters.length = 0;
         runs = [];
@@ -107,8 +109,9 @@ export function createTown(kit) {
             const [m] = meshes(name, t.fine, mat, 1, order);
             m.geometry.setDrawRange(...range);
             made.push(m);
+            if (mat === fineMat && CASTS.has(site.tier ?? kit.tier())) casts.push({ mesh: m, frag: FINE_CAST_FRAG });
         }
-        const geometries = [...made, ...casts.map((c) => c.mesh)].map((m) => m.geometry), loosen = () => { for (const g of geometries) g.dispose(); };
+        const geometries = [...new Set([...made, ...casts.map((c) => c.mesh)].map((m) => m.geometry))], loosen = () => { for (const g of geometries) g.dispose(); };
         return {
             geometries, meshes: made, casters: casts, loosen,
             drop() { if (!taken) loosen(); taken = true; },
@@ -155,7 +158,7 @@ export function createTown(kit) {
     }
 
     return {
-        object3d, standIns, casters, throwers: [{ mesh: solidIn }], prepare, install, clear, update, setQuality,
+        object3d, standIns, casters, throwers: [{ mesh: solidIn }, { mesh: fineIn[0], frag: FINE_CAST_FRAG }], prepare, install, clear, update, setQuality,
         /** Only a step (3 s) that changes a signal asks for frames. While things must stand still nobody asks (app/loop.js living), and their clock stands too. */
         get animating() {
             steps = performance.now() / 3000;

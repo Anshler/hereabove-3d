@@ -349,9 +349,9 @@ test('a total eclipse jump from the globe descends to the Sun, then narrows the 
         if (ms === 1808) atDescent = app.rig.getView();
     });
     assert.equal(app.rig.tweening, false, 'descent and zoom both done');
-    // The descent still lands at the usual 70°; the zoom follows it.
+    // The descent still lands at the usual 56°; the zoom follows it.
     assert.equal(atDescent.mode, 'sky');
-    near(atDescent.fovDeg, 70, 1, 'field at the end of the descent');
+    near(atDescent.fovDeg, 56, 1, 'field at the end of the descent');
     const v = app.rig.getView();
     near(v.fovDeg, 5, 1e-6, 'framed at 5°');
     const sun = snapAt(plan.aimMs, LUXOR).bodies[BODY_INDEX.sun];
@@ -899,7 +899,7 @@ test('releasing a body tracked above the 89° look limit keeps it centred; the l
     h.run(1500, s);
     near(off(), 0, 0.5, 'released: still centred');
     assert.ok(h.rig.getView().altDeg > 89.5, `alt ${h.rig.getView().altDeg}`);
-    // A nudge up stays put; one down lowers the look, which cannot climb back above that after.
+    // A nudge up stays put; one down lowers the look, which cannot climb back above that after (but for the hair, 0.001″, at which a glide counts as over).
     const alt0 = h.rig.getView().altDeg;
     h.rig.nudge(0, 10);
     h.run(800, s);
@@ -910,7 +910,7 @@ test('releasing a body tracked above the 89° look limit keeps it centred; the l
     assert.ok(alt1 < alt0 - 0.01, `lowered: ${alt1}`);
     h.rig.nudge(0, 10);
     h.run(800, s);
-    assert.ok(h.rig.getView().altDeg <= alt1 + 1e-9, `no climb back: ${h.rig.getView().altDeg}`);
+    assert.ok(h.rig.getView().altDeg <= alt1 + 1e-6, `no climb back: ${h.rig.getView().altDeg}`);
 });
 
 test('star-lock near the celestial pole (Polaris, the pole itself) still holds the field', () => {

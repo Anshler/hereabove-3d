@@ -111,7 +111,6 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/geo/pmtiles.js`, `cog.js` | Pure readers of parts of big files: a PMTiles archive, a cloud-optimised GeoTIFF; UTM and S2 cells. |
 | | `js/geo/quarters.js`, `life.js` | Pure, in the worker: which kind of quarter a house stands in (land use, what stands within 105 m of it), how each of some fifty peoples builds there (walls, roofs, wear), rows the map drew as one taken apart into houses; the small signs that somebody lives in them. |
 | | `js/geo/land.js`, `sown.js`, `things.js` | Pure, in the worker: what the map's fields grow (plots, crops by region, climate and slope, rows, a calendar), their plants and those of the water's edge as cards, and the solid things of a region: walls and rails round pasture, tunnels of foil, vine posts, boats, jetties, gravestones, goals, boulders, cacti, wayside shrines. |
-| | `js/geo/town.js`, `flora.js`, `detail.js` | Pure, in the worker: roofs, balconies, wires, road paint, shops and street furniture by region; trees, shrubs, grass and flowers by map, satellite green, climate and season; the street's own texture. All seeded from map coordinates. |
 | | `js/geo/solids.js`, `vehicles.js`, `parking.js`, `kerbside.js` | Pure, in the worker: what stands so near in the street that a box would show. `solids.js` makes shapes with round edges and smooth normals and stamps outlines into them (`Shape.cut`); `vehicles.js` has the cars, scooters, motorcycles and bicycles at four distances, `parking.js` says where people of a country leave them, `kerbside.js` has the small things at the foot of a wall and at the kerb (§7). |
 | | `js/geo/town.js`, `flora.js`, `sprigs.js`, `detail.js` | Pure, in the worker: roofs, balconies, wires, road paint, shops and street furniture by region; trees, shrubs, grass and flowers by map, satellite green, climate and season, close by leaf by leaf (`sprigs.js`: the little meshes these are made of); the street's own texture. All seeded from map coordinates. |
 | | `js/geo/seasons.js` | The mean year's snow and sea ice: the scale of `data/seasons.png`, `yearDay`, `seasonNow(t, out)` (days since the middle of the white season, land and sea, north and south) for `SEASON_CHUNK` in `shaders/earth.glsl.js`. |
@@ -173,6 +172,8 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/render/steps.js` | Steps from place to place in the sky view, by the object it fills in (`ground.steps`): the rings of light on the ground, the way there, the change-over, the last picture that goes out over the new place (§7). |
 | | `js/render/lean.js` | Lean twins of the surroundings' programs, without the weathers and hours that are not now (§7). |
 | | `js/render/town.js`, `flora.js`, `flora-atlas.js`, `flora-worker.js`, `shaders/leaf.glsl.js` | Parts of the surroundings: town detail; plants, their pictures painted in code in a worker of their own, their leaves as real surfaces close by (§7), and what drifts in the air. |
+| | `js/render/matter.js`, `shaders/matter.glsl.js` | Part of the surroundings, High and Max: photographed surfaces and rooms (`data/matter/`, made by `scripts/build-matter.py`) in one array texture; how they are read, and what a surface mirrors (`sheen`). |
+| | `js/render/eye.js` | High and Max, by day: the light of the picture, read back a few times a second without waiting, and how far the eye opens for it (`opens`). |
 | `js/audio/soundscape.js` | The place's sound, made in code with Web Audio: wind in gusts, leaves, rain, surf wave by wave, the hollow air between houses, a lamp's hum, thunder; nothing that lives, nothing that beats evenly, and no loop one could hear (`stream`: noise that keeps going on from another spot). Whatever can be known beforehand, music and the sounds from afar, is recorded in an `OfflineAudioContext` before it is needed (`print`, echo included) and only played back; silent voices are taken off the desk (`rest`). That is 4 % of a processor core instead of 43: played live, the music stumbled whenever the view moved. `mixFor` and `thunderOf` are pure. |
 | | `js/audio/music.js`, `afar.js` | Its music: short pieces in five moods (mellow, nostalgic, yearning, weird, empty) by hour and weather, long silences between them (`compose`, `moodFor`; pure). What is heard from far off every few minutes, in the silence after the music, the wind holding its breath before it (`nextAfar` pure, `play`). Nothing with a tune sounds together: pieces, sounds from afar and the wind chime take turns (`soundscape.js` `wander`, `tuneAt`). |
 | | `js/render/sea.js`, `shaders/sea.glsl.js` | A part that comes with the first open shore: the sea as a mesh that moves, swell, breaking waves, foam, the wash on the sand. |
@@ -407,7 +408,7 @@ critical CSS read them.
   Sun at a 5° field; a partial one paused on its `visibleMs` at 10°; a lunar eclipse seen from
   here on the Moon at 5°. The field rides on the rig's look (`setMode('sky', {look: {azDeg,
   altDeg, fovDeg}})`): one look tween in sky view; from the globe a zoom chained after the descent,
-  which lands at 70° as before. A transit seen from here lands on its `visibleMs` at 2°, a star
+  which lands at 56° as before. A transit seen from here lands on its `visibleMs` at 2°, a star
   occultation on the Moon at 5°, and a meteor shower paused on its best hour here facing `ev.look`
   (the radiant; events without a body carry `look`), on the meteor composite.
 - **Entering Sky view** (`viewModeLook`): the selected body, else where the user last turned to from
@@ -1329,6 +1330,10 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
 - *Fields.* The ground map says what is tilled without a texture of its own: paved (red) and green cannot both be full, so where they are, red is `CODE + 4 × crop` and green the way of the rows
   (`geo/land.js till`); `field()` in TERRAIN_FRAG reads the two bytes unfiltered and hands the rest of the shader a lawn. The rows' wave vector is a whole number to 500 m on the map, in the worker and in the
   shader alike, so plants and furrows agree and no step moves them. `cropsOf` gives colour, cover, height and flooding for the day; the cards and the ground take the same colour from it.
+- *Photographed surfaces* (`matter.js`, High 512², Max 1024²). Walls, streets, roofs and soil take their grain from 24 scans: two layers each, how the colour varies about its mean, and the relief with the roughness.
+  The colour itself stays the place's (`quarters.js`), so a scan changes no street into another. The terrain's and the buildings' programs had their sixteen textures already: the noise that was one of them is layer 0 of the array now
+  (`GRAIN`, `GRAIN_AT`; `MATTER` is how much finer the array is than the noise, as a power of two). After the surfaces come 24 rooms as octahedral maps, which `roomSeen` shows behind the panes. `uMatterK` fades all of it in once it is here;
+  where it cannot be had, everything looks as it does on Medium. Patterns repeat a whole number of times in 500 m, or a step would move them.
 - *Leaf by leaf.* On High and Max nothing that grows close by is a picture (`FINE` in `geo/flora.js`: trees to 44 and 96 m, grass, hedges, creepers and pots to 9 and 18 m). `growFine` gives a tree the
   crown it has from afar (`clumpOf`), on limbs that fork, with branchlets that carry *sprigs*: a twig with a dozen leaves of their true size, one small mesh a kind (`geo/sprigs.js KINDS`), drawn
   many thousand times; `LEAF_VERT` turns, bends and tints each leaf by the sprig's and its own number. Every lot is cast whatever the distance, which only says how much of the tree is drawn: fewer corners a leaf
@@ -1484,6 +1489,11 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
   - *Thrown light* (`thrown` in `scenery.glsl.js`): at a high Sun a wall in shade is lit from the sunny ground before it, cream from
     paving, green from a lawn, by looks into the shadow atlas; and green about the crowns (the second channel of `uGroundN`, `leafyAir`).
     Leaves lie many deep: they take it without the looks (`LEAFY`).
+  - *Noon like film* (`mood.film`, High and Max). A picture of a high Sun was flat beside the drawn films it is measured against: one colour of light, one of shade. Now `goldAt(…, noon)` gives noon the evening's structure with its own
+    colours; the shade holds several (`indirect`: bluer toward the sky, violet and green by turns over some metres); and its edge is lilac inside and warm outside (`rimOf`, from `RIM_TAPS` further looks into the shadow atlas in `castShade`: 4 on
+    High, 7 on Max, none below). `rimOf` adds to the Sun's light only, and nothing on open ground, or thin clouds turn a square pink.
+  - *The lens* (`postfx.js`): by day the glow spills into what is dark beside it and hardly onto what is bright (`uSpill`), its outer rings are redder; red and blue part a little toward the corners (`uFringe`). `render/eye.js` opens the picture by up to
+    0.9 stops in a shady street and closes it by 0.3 before a sunny square; what is bright does not count, or the sky would decide.
 - *Light.* Surfaces take all their light from `shade()`, or from its parts `sunAt(p, n)` and `indirect(p, n)`
   (`scenery.glsl.js`). The land's light and haze (`LAND_LIGHT_CHUNK`) are shared with the plain ground, so the two meet at
   the horizon.

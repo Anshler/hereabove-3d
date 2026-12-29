@@ -160,7 +160,7 @@ test('light worked out at the corners is never carried on past them: centroid on
 
 test('leaves and wood take the low Sun\'s gold pixel by pixel, and nothing takes it twice', async () => {
     const { CARD_VERT, CARD_FRAG, WOOD_VERT, WOOD_FRAG } = await import('../js/render/shaders/flora.glsl.js');
-    assert.match(glsl, /thrown\(p, n\);\s*#ifndef GILD_LATER\s*c \+= gilded\(p, n\);\s*#endif/);
+    assert.match(glsl, /thrown\(p, n\);[\s\S]{0,900}?#endif\s*#ifndef GILD_LATER\s*c \+= gilded\(p, n\);\s*#endif/);
     for (const s of [CARD_VERT, WOOD_VERT]) {
         assert.ok(s.indexOf('#define GILD_LATER') >= 0 && s.indexOf('#define GILD_LATER') < s.indexOf('vec3 indirect('));
         assert.match(s, /if \(uGold\.x > 0\.0\) vOpen = gildOpen\(vP, /);

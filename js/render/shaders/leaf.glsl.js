@@ -8,10 +8,7 @@
 import { FRAG_HEAD, VIEW_CHUNK, litVert } from './scenery.glsl.js';
 import { END, GONE, OPEN, SNOW, WIND_CHUNK } from './flora.glsl.js';
 
-/** The share of the sprigs that throw shadows. */
-const LACE = '0.45';
 export const LEAF_VERT = /* glsl */`
-#define LACE ${LACE}
 ${OPEN}
 ${litVert('uniform vec3 uKeyDir; uniform float uSnow, uWet, uNoon; uniform vec4 uFrost, uHoar;')}
 attribute vec4 aBase;      // where on its sprig a leaf sits, its number (geo/sprigs.js SORT; under 0: a twig from there …
@@ -75,8 +72,6 @@ void main() {
         else L *= step(aTint.a, S.x - 1e-3) * (1.0 - uSnow);
 #ifdef CAST
         if ((sort > 1.0 && sort < 5.0) || sort > 9.0) L = 0.0;
-        // (Of a real crown's light a sixth comes through. With as many leaves as one sees from the street none would: a part of the sprigs casts nothing.)
-        if (sort < 1.0 && fract(aTint.a * 7.3 + rnd * 3.1) > LACE) L = 0.0;
 #endif
         bool lies = sort > 3.0 && sort < 5.0, blade = sort > 1.0 && sort < 3.0, petal = (sort > 5.0 && sort < 7.0) || sort > 9.0;
         float a = aTurn.x + (h.x - 0.5) * 0.5, up = aTurn.y + (h.y - 0.5) * (lies ? 0.1 : 0.5), t = uWind.w, blow = min(uWind.z * 1.6, 1.0);

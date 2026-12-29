@@ -37,10 +37,11 @@ test('the surfaces come late or not at all, and nothing waits for them', () => {
     assert.ok(js.match(/mine === job/g).length >= 2 && /b\.close\(\)/.test(js));
 });
 
-test('by day no more than twice as much blue as red lights the shade, all taken together', () => {
+// The shade of a film's noon is blue; three to four times as much blue as red in its light is what makes it so once pavement and plaster, which are warm, have thrown it back. More, and every street is a swimming pool.
+test('by day the shade is lit blue, and not without end', () => {
     const js = read('scenery.js'), day = js.split('\n').filter((l) => /^ {4}\[(22|60), /.test(l)).map((l) => l.match(/-?[\d.]+/g).map(Number)), cool = /mix\(vec3\(1\.0\), vec3\(([\d.]+), [\d.]+, ([\d.]+)\), uNoon\)/.exec(read('shaders/scenery.glsl.js')).slice(1).map(Number);
     assert.equal(day.length, 2);
-    for (const r of day) { const k = (r[3] / r[1]) * (cool[1] / cool[0]) * (r[12] / r[10]); assert.ok(k > 1.3 && k < 2, `${r[0]}°: ${k.toFixed(2)}`); }
+    for (const r of day) { const k = (r[3] / r[1]) * (cool[1] / cool[0]) * (r[12] / r[10]); assert.ok(k > 2.5 && k < 4.2, `${r[0]}°: ${k.toFixed(2)}`); }
 });
 
 test('the eye: opens in the shade, closes a little in the Sun, and the sky does not decide', () => {

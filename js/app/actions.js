@@ -59,7 +59,7 @@ export const PASS_LEAD_MS = 30000;
 /** An event flight lasts the time sweep plus this (the globe ↔ sky transitions take 1.8 s). */
 const EVENT_FLY_EXTRA_MS = 400;
 /** An event link's sky field when the event names none: the rig's default (camera/rig.js SKY_FOV). */
-const LINK_SKY_FOV_DEG = 70;
+const LINK_SKY_FOV_DEG = 56;
 /** The opening sky look (degrees): low enough for the ground to show, the body OPEN_LIFT above its centre (past OPEN_FIT, out of view). */
 const OPEN_ALT_MIN = 15, OPEN_ALT_MAX = 20, OPEN_LIFT = 12, OPEN_FIT = 42;
 /** With the Sun higher than this (degrees) the first look goes down the street; a lower Sun is looked at itself. */

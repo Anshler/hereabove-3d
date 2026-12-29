@@ -458,6 +458,16 @@ export class Sheet {
         return this;
     }
 
+    /** A round bar from A to B, open at its ends. */
+    pipe(A, B, r) {
+        const x = B[0] - A[0], y = B[1] - A[1], z = B[2] - A[2], l = Math.hypot(x, y, z) || 1, h = Math.hypot(x, y), up = h < 1e-3 * l, s = up ? [1, 0, 0] : [-y / h, x / h, 0], w = up ? [0, 1, 0] : [-x * z / (h * l), -y * z / (h * l), h / l], i = this.n, N = 7;
+        for (let k = 0; k <= N; k++) {
+            const a = k / N * TAU, c = Math.cos(a), t = Math.sin(a), n = s.map((v, q) => v * c + w[q] * t);
+            for (const P of [A, B]) this.vert(P[0] + n[0] * r, P[1] + n[1] * r, P[2] + n[2] * r, ...n, 0, 0);
+        }
+        for (let k = 0; k < N; k++) { const o = i + 2 * k; this.tri(o, o + 2, o + 1); this.tri(o + 1, o + 2, o + 3); }
+    }
+
     /** A drum: the half of its side the origin sees and its lid (`peak` m higher in the middle). */
     drum(x, y, z0, z1, r, peak = 0) {
         const a0 = Math.atan2(-y, -x), s = peak / Math.hypot(peak, r);
@@ -1323,8 +1333,9 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
             wall(0.05, hi + 0.84, true);
             if (!show) return;
             const c = jp ? WHITE : STEEL;
-            for (let a = 0; a <= l + 0.1; a += 2) { const X = x + ux * a, Y = y + uy * a, z = ground(X, Y); m.as(c).rod(X, Y, z, z + 0.84, 0.045); }
-            for (const h of [0.8, 0.5, 0.24]) wire(f, c, [x, y, za + h], [x2, y2, zb + h], h > 0.7 ? 0.075 : 0.045);
+            const near = Math.hypot(mx, my) - l / 2 < (reach.foot ?? 0);           // (farther off ribbons will do)
+            for (let a = 0; a <= l + 0.1; a += 2) { const X = x + ux * a, Y = y + uy * a, z = ground(X, Y); m.as(c); if (near) m.pipe([X, Y, z], [X, Y, z + 0.81], 0.04); else m.rod(X, Y, z, z + 0.84, 0.045); }
+            for (const h of [0.8, 0.5, 0.24]) { const A = [x, y, za + h], B = [x2, y2, zb + h]; if (near) m.as(c).pipe(A, B, h > 0.7 ? 0.034 : 0.022); else wire(f, c, A, B, h > 0.7 ? 0.075 : 0.045); }
             return;
         }
         const [px, py] = kind.split(',').map(Number), k = lots(px, py, 27) / st.fences, h = hi + 0.9 + 0.7 * lots(px, py, 28), e = l / 2 + 0.5, grey = [168, 166, 160];

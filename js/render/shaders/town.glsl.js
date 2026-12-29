@@ -200,7 +200,7 @@ ${VIEW_CHUNK}
     if (mat < 5) mir = 0.0;                            // (a roof's dull sheen costs a look at the sky)
 #endif
 #ifdef MATTER
-    if (worn > 0.0) c += sheen(vP, nb, e, clamp(mRough - 2.0 * mir, 0.25, 1.0), key, aroundAt(vP, reflect(e, nb), mRough)) * worn * (1.0 - uSnow * smoothstep(0.35, 0.75, n.z));
+    if (worn > 0.0) c += sheen(vP, nb, e, clamp(mRough - 2.0 * mir, 0.25, 1.0), key, aroundAt(vP, reflect(e, nb), mRough, mRough, sky)) * worn * (1.0 - uSnow * smoothstep(0.35, 0.75, n.z));
 #endif
     float mirrorK = 0.0;
     if (mat == 0 && vMat.y == 3) {
@@ -244,6 +244,17 @@ void main() {
     vTone = aTone.rgb;
     vMat = ivec2(kind, abs(aN.w) * 127.0 + 0.5);
     vUv = vec3(aUv * 327.67, 1.0);
+#ifdef CAST
+    // Rails, bars and balconies' railings throw a shadow; cables, thinner than it can show, lights and panes do not.
+    if (kind == 0) {
+        float w = aUv.x * 32.767;
+        vec3 s = cross(aN.xyz, uCastS);
+        p += s / max(length(s), 1e-5) * 0.5 * w * sign(aN.w);
+        if (w < 0.04) kind = -1;
+    }
+    vP = p;
+    gl_Position = kind == 0 || kind == 2 ? sceneryClip(p) : vec4(2.0, 2.0, 2.0, 1.0);
+#else
     if (kind == 0) {
         float w = aUv.x * 32.767, W = max(w, px), h = 0.5 * W + 0.6 * px;
         vec3 s = cross(aN.xyz, v);
@@ -259,6 +270,22 @@ void main() {
     else if (kind != 2) p = eye + v * 0.9935;
     vP = p;
     gl_Position = sceneryClip(p);
+#endif
+}
+`;
+/** The shadow of the same: between the bars the light comes through. Where they are finer than the atlas so many of its texels are dark as there is iron. */
+export const FINE_CAST_FRAG = /* glsl */`
+varying vec3 vUv;
+flat varying ivec2 vMat;
+varying float vCastH;
+void main() {
+    if (vMat.x == 2) {
+        float s = vMat.y > 0 ? 0.13 : 0.115, w = vMat.y > 0 ? 0.013 : 0.011, px = max(max(abs(dFdx(vUv.x)), abs(dFdy(vUv.x))), 1e-4), d = abs(fract(vUv.x / s) - 0.5) * s;
+        if (px < 0.3 * s ? d > max(w, px * 0.5) : fract(dot(floor(gl_FragCoord.xy), vec2(0.2, 0.6))) > 0.15) discard;
+    }
+    gl_FragColor = vec4(vCastH, 0.0, 0.0, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
 }
 `;
 

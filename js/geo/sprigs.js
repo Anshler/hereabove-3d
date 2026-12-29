@@ -225,7 +225,7 @@ export function sprigMesh(kind, lod) {
     made.set(key, mesh);
     return mesh;
 }
-const LONG = KINDS.map((k) => { const { leaves } = k.sits(); return leaves.reduce((s, q) => s + q[6], 0) / leaves.length * (k.sort === SORT.flower ? 2 : k.sort === SORT.blade ? 0.5 : 1); });
+const LONG = KINDS.map((k) => { const { leaves } = k.sits(); return leaves.reduce((s, q) => s + q[6], 0) / leaves.length * (k.sort === SORT.flower ? 2 : k.sort === SORT.blade ? 0.3 : 1); });
 /** How fine a sprig m metres long must be, d metres off; `plain`: that so many times nearer. */
 export const lodOf = (kind, m, d, plain = 1) => { const k = d * plain / (LONG[kind] * m); return k < SEEN[0] ? 0 : k < SEEN[1] && d < HALF_M ? 1 : d < HALF_M ? 2 : 3; };
 /** Its first line of twigs as two pieces. */

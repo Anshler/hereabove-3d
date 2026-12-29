@@ -60,8 +60,11 @@ vec3 matterWild(int l, vec2 p, vec2 dx, vec2 dy) {
     if (f > 0.0) { vec2 t = mTilt; float r = mRough; c = mix(c, matter(l, p.yx + b, dx.yx, dy.yx), f); mTilt = mix(t, mTilt.yx, f); mRough = mix(r, mRough, f); }
     return c;
 }
-// What stands and shines round about, seen from p toward R: walls and sky as the probes know them, and the sky itself in what is smooth.
-vec3 aroundAt(vec3 p, vec3 R, float rough_) {
+// What stands and shines round about, seen from p toward R: walls and sky as the probes know them, and the sky itself in what is smooth. What is rough (gleam: how rough, with the wet on
+// it) shows next to nothing of it, and the light from all sides, soft, will do: asking the probes again for every plastered wall cost Max two milliseconds.
+vec3 aroundAt(vec3 p, vec3 R, float rough_, float gleam, vec3 soft) {
+    float own = 1.0 - smoothstep(0.60, 0.74, gleam);
+    if (own <= 0.0) return soft;
 #ifdef GI
     vec2 far = abs(p.xy) / GI_BOX;
     vec3 c = uGiOn > 0.0 && max(far.x, far.y) < 0.95 ? probesAt(p, R) : uAmbient * (0.62 + 0.38 * R.z);
@@ -69,7 +72,7 @@ vec3 aroundAt(vec3 p, vec3 R, float rough_) {
     vec3 c = uAmbient * (0.62 + 0.38 * R.z);
 #endif
     float s = (1.0 - smoothstep(0.25, 0.62, rough_)) * smoothstep(0.0, 0.35, R.z);
-    return s > 0.0 ? mix(c, skyToward(R), s) : c;
+    return mix(soft, s > 0.0 ? mix(c, skyToward(R), s) : c, own);
 }
 // GGX with Smith's shadowing, for what is no metal; and round about it the light from where it mirrors, as blurred as it is rough.
 vec3 sheen(vec3 p, vec3 n, vec3 e, float rough_, float sun, vec3 around) {

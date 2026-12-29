@@ -1308,7 +1308,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         // (Nor while a bolt burns, whose own they are: between its strokes nothing is drawn that has the Sun's.)
         if (!jobs.length && !rc.rain?.flash?.throws) {
             const lit = own.uKeyCol.value.x + own.uKeyHigh.value.x > 1e-4;
-            if (!shadows.update(own.uKeyDir.value, Math.abs(fi.simRate ?? 1) > 120, lit) && lit && parts.some((p) => p.animating)) shadows.sway();
+            if (!shadows.update(own.uKeyDir.value, Math.abs(fi.simRate ?? 1) > 120, lit) && lit && parts.some((p) => p.animating)) shadows.sway(fi.timeS ?? 0);
         }
         if (light.update()) rc.invalidate();
         if (matter.update(Math.min(fi.dtMs || 16, 60) / 1000)) rc.invalidate();

@@ -940,7 +940,7 @@ ${VIEW_CHUNK}
     vec3 hv = normalize(uKeyDir - e);
     c += uKeyCol * shadow * ao * (0.035 * road * (1.0 - film) * (1.0 - mk) + 0.30 * damp) * pow(max(dot(hv, n), 0.0), 24.0);
 #ifdef MATTER
-    if (mSeen > 0.0) c += sheen(vP, ns, e, gRough, shadow, aroundAt(vP, reflect(e, ns), gRough)) * ao * mSeen * (1.0 - film);
+    if (mSeen > 0.0) c += sheen(vP, ns, e, gRough, shadow, aroundAt(vP, reflect(e, ns), gRough, gRough, round)) * ao * mSeen * (1.0 - film);
 #endif
     // Seen along it a dry street takes on the sky it leads to: dark and cool underfoot, falling away to light.
     float skim = street * (0.24 + 0.26 * road) * (1.0 - water) * (1.0 - snow) * (1.0 - film) * pow(clamp(1.0 + e.z, 0.0, 1.0), 13.0) * (0.55 + 0.45 * shadow);
@@ -1728,8 +1728,8 @@ ${VIEW_CHUNK}
     }
 #ifdef MATTER
     if (uMatterK > 0.0) {
-        vec3 R = reflect(e, nb);
-        c += sheen(vP, nb, e, mix(mRough, 0.35, drench), key * sun * step(0.0, l.z + (roof ? 1.0 : 0.0)), aroundAt(vP, R, mRough)) * ao * uMatterK;
+        float gleam = mix(mRough, 0.35, drench);
+        c += sheen(vP, nb, e, gleam, key * sun * step(0.0, l.z + (roof ? 1.0 : 0.0)), aroundAt(vP, reflect(e, nb), mRough, gleam, sky)) * ao * uMatterK;
     }
 #endif
     c = mix(c, glass, pane) + glowing;

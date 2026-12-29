@@ -218,18 +218,11 @@ export function createFlora(kit) {
             Object.assign(m.userData, { kind, as, sector });
             into.push(m);
         };
-        const instances = (from, n) => Object.fromEntries(parts.map(([name, k, size, normalized]) => [name, new THREE.InstancedBufferAttribute(f[k].subarray(from * size, (from + n) * size), size, normalized)]));
+        const instances = (from, n, of = f) => Object.fromEntries(parts.map(([name, k, size, normalized]) => [name, new THREE.InstancedBufferAttribute(of[k].subarray(from * size, (from + n) * size), size, normalized)]));
         const as = (kind) => [kind, ...(KINDS[kind].blossom ? [KIND_ID[KINDS[kind].blossom]] : []), ...(SPRIGS_OF[kind]?.some((i) => LOOK[PLANT_IDS[i]][6] !== undefined) ? [KIND_ID.bare] : [])];
         for (const [kind, lod, sector, from, n] of f.runs) { const own = instances(from, n); for (const k of as(kind)) lay(shown, k, lod, from, n, own, kind, sector); }
         // (Nearer than the last fineness a leaf's shadow is that of its plainest outline.)
-        for (let i = 0; i < f.runs.length;) {
-            const [kind, lod, , from] = f.runs[i], far = lod === LODS - 1;
-            let n = 0;
-            while (i < f.runs.length && f.runs[i][0] === kind && (f.runs[i][1] === LODS - 1) === far) n += f.runs[i++][4];
-            if (KINDS[kind].sort !== SORT.leaf) continue;
-            const own = instances(from, n);
-            for (const k of as(kind)) lay(casters, k, far ? LODS - 1 : LODS - 2, from, n, own, kind, VIEWS);
-        }
+        for (const [kind, far, from, n, leafy] of f.cast.runs) { const own = instances(from, n, f.cast); for (const k of as(kind)) lay(casters, k, far ? LODS - 1 : LODS - 2, from, KINDS[k].sort === SORT.leaf ? leafy : n, own, kind, VIEWS); }
         return { shown, casters };
     }
     /** Which of the sprigs hang on the trees now: leaves, blossom, bare twigs. */
