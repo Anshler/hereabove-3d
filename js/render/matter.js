@@ -16,7 +16,7 @@ const HOMES = ROOMS.reduce((a, n) => a + n, 0), DEPTH = 2 * LAYERS.length + 1 + 
 export function createMatter(rc, uniforms, noise) {
     uniforms.uMatter = { value: null };
     uniforms.uMatterK = { value: 0 };
-    let tex = null, n = 0, job = 0, here = false;
+    let tex = null, n = 0, job = 0, here = false, lost = false;      // (lost: the context itself. rc.lost stays true until everybody has restored his own, this among it)
 
     function allocate() {
         const t = tex = new THREE.DataArrayTexture(null, n, n, DEPTH);
@@ -65,18 +65,18 @@ export function createMatter(rc, uniforms, noise) {
             await Promise.all(Array.from({ length: 6 }, async () => {
                 while (todo.length && mine === job) {
                     const [z, name] = todo.shift(), b = await picture(name);
-                    if (mine === job && !rc.lost) write((put) => put(z, b), false);
+                    if (mine === job && !lost) write((put) => put(z, b), false);
                     b.close();
                 }
             }));
-            if (mine !== job || rc.lost) return;
+            if (mine !== job || lost) return;
             write(() => {}, true);
             here = true;
             rc.invalidate?.();
         } catch { /* it looks as it did without them */ }
     }
     function drop() { job++; here = false; uniforms.uMatterK.value = 0; tex?.dispose(); tex = null; uniforms.uMatter.value = null; }
-    const offLost = rc.onContextLost?.(() => { job++; tex?.dispose(); }), offBack = rc.onContextRestored?.(() => { if (tex) { tex.needsUpdate = true; fill(); load(); } });
+    const offLost = rc.onContextLost?.(() => { lost = true; job++; tex?.dispose(); }), offBack = rc.onContextRestored?.(() => { lost = false; if (tex) { tex.needsUpdate = true; fill(); load(); } });
 
     return {
         get here() { return here; },

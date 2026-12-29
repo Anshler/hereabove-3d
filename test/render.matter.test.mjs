@@ -37,6 +37,30 @@ test('the surfaces come late or not at all, and nothing waits for them', () => {
     assert.ok(js.match(/mine === job/g).length >= 2 && /b\.close\(\)/.test(js));
 });
 
+test('after a lost context the surfaces come back, though the pictures are there before the rest of the picture is restored', async () => {
+    const { createMatter, MATTER_N } = await import('../js/render/matter.js'), THREE = await import('three');
+    const on = {}, gl = new Proxy({}, { get: (_, k) => (/^[A-Z]/.test(String(k)) ? String(k) : (...a) => { if (k === 'texSubImage3D') put.push(a[4]); }) }), kept = new Map(), put = [], fetched = [];
+    const rc = { lost: false, invalidate() {}, onContextLost: (f) => { on.lost = f; }, onContextRestored: (f) => { on.back = f; },
+        renderer: { getContext: () => gl, capabilities: { getMaxAnisotropy: () => 4 }, properties: { get: (t) => kept.get(t) ?? {} }, state: { bindTexture() {}, unbindTexture() {} }, initTexture: (t) => kept.set(t, { __webglTexture: {} }) } };
+    const was = [globalThis.fetch, globalThis.createImageBitmap], u = {}, settle = () => new Promise((r) => setTimeout(r, 30));
+    globalThis.fetch = async (url) => { fetched.push(String(url)); return { ok: true, blob: async () => ({}) }; };
+    globalThis.createImageBitmap = async () => ({ close() {} });
+    try {
+        const noise = new THREE.DataTexture(new Uint8Array(128 * 128), 128, 128, THREE.RedFormat), m = createMatter(rc, u, noise);
+        assert.equal(m.setQuality('high'), Math.log2(MATTER_N.high / 128));
+        await settle();
+        const all = fetched.length;
+        assert.ok(m.here && all > 60 && new Set(put).size > all);
+        while (m.update(0.5));
+        assert.equal(u.uMatterK.value, 1);
+        rc.lost = true; on.lost(); kept.clear(); put.length = 0;
+        on.back(); await settle(); rc.lost = false;      // (js/render/context.js: lost until all have done their part)
+        assert.ok(m.here && fetched.length === 2 * all && new Set(put).size > all, `${m.here}, ${new Set(put).size} layers`);
+        assert.equal(m.update(2), true);
+        assert.equal(u.uMatterK.value, 1);
+    } finally { [globalThis.fetch, globalThis.createImageBitmap] = was; }
+});
+
 // The shade of a film's noon is blue; three to four times as much blue as red in its light is what makes it so once pavement and plaster, which are warm, have thrown it back. More, and every street is a swimming pool.
 test('by day the shade is lit blue, and not without end', () => {
     const js = read('scenery.js'), day = js.split('\n').filter((l) => /^ {4}\[(22|60), /.test(l)).map((l) => l.match(/-?[\d.]+/g).map(Number)), cool = /mix\(vec3\(1\.0\), vec3\(([\d.]+), [\d.]+, ([\d.]+)\), uNoon\)/.exec(read('shaders/scenery.glsl.js')).slice(1).map(Number);
