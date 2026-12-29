@@ -151,7 +151,7 @@ export async function perfProbe({ windowMs, quietMs = 1500, settleMs = 90000, sh
         const tq = performance.now();
         while (performance.now() - tq < settleMs && !ssDone()) await sleep(100);
         // (Some seconds after the last touch the interface steps back, js/ui/still.js, and its lines go from the sky: one more picture, and a rightful one.)
-        while (performance.now() - tq < 12000 && !A.store.get().ui.still) await sleep(100);
+        while (performance.now() - tq < 12000 && A.store.get().ui?.still === false) await sleep(100);
         if (twinkling.includes(A.tier)) {
             while (performance.now() - tq < settleMs && asked()) await sleep(100);
             await sleep(4500);
