@@ -153,7 +153,7 @@ test('road paint lies on the drawn ground, and a crossing\'s stripes stay clear 
     let marks = 0, low = 0;
     for (let i = 0; i < fine.groups[0][1]; i++) {
         const v = fine.index[i];
-        assert.ok([FINE.paint, FINE.lid].includes(fine.tone[4 * v + 3]));
+        assert.ok([FINE.paint, FINE.lid, FINE.under].includes(fine.tone[4 * v + 3]));
         const [x, y, z] = fine.pos.subarray(3 * v, 3 * v + 3), up = z - bare(x, y);
         if (Math.abs(up - 0.012) > 1e-3) { close(z, at(x, y) + 0.012, 1e-3); low++; }
         marks++;
@@ -220,7 +220,7 @@ test('the shaders and the builder speak of the same numbers', () => {
     assert.match(geo, /GROUND = 1\.3;/);
     for (const [name, bit] of Object.entries(BIT)) assert.ok(wall.includes(`(bits & ${bit})`), `flag ${name}`);
     for (const [name, k] of Object.entries(FACE)) if (k) assert.ok(wall.includes(`kind == ${k}`), `façade ${name}`);
-    for (const [name, m] of Object.entries(MAT)) if (m) assert.ok(town.includes(`mat == ${m}`), `material ${name}`);
+    for (const [name, m] of Object.entries(MAT)) if (m) assert.ok((town + read('vehicle.glsl.js')).includes(`mat == ${m}`), `material ${name}`);
 });
 
 test('what the map has standing about is built in every region: whole, on the ground, of a sensible size', () => {

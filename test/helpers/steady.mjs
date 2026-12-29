@@ -18,6 +18,8 @@ export function noted(build, sheet = Sheet) {
     wrap('lid', (s, x, y, z, ux, uy, hx, hy) => keep(s, 'lid', [x, y, z], [hx, hy]));
     wrap('face', (s, x, y, x2, y2, z0, z1) => keep(s, 'face', [(x + x2) / 2, (y + y2) / 2, z0], [Math.hypot(x2 - x, y2 - y)], [z1 - z0]));
     wrap('poly', (s, A, B, C, D) => keep(s, 'poly', D ? mid(A, B, C, D) : mid(A, B, C), [Math.hypot(B[0] - A[0], B[1] - A[1])]));
+    // (Vehicles and the small things at a wall's foot are shapes made before: js/geo/solids.js. How fine one is goes by how near it is.)
+    wrap('set', (s, shape, at) => made.push({ kind: 'shape', at: [...at], what: shape.name }));
     // (Kerbs, quays and banks: js/geo/sunk.js. Their line is the ground map's own, true to a hand's breadth; the stones near by are half as long.)
     wrap('stone', (s, A, B, C, D) => { const l = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1; made.push({ kind: 'stone', at: mid(A, B, C, D), what: '', run: [(B[0] - A[0]) / l, (B[1] - A[1]) / l] }); });
     let from = null;
@@ -49,6 +51,8 @@ export function noted(build, sheet = Sheet) {
     return { site, made, walls };
 }
 
+/** Shapes that take the place of something plainer near by. */
+const SWAPPED = /^(bench|bin|hydrant|vend|bicycle|shopper)$/;
 /** Detail goes by how far a whole wall or tree is, not each thing on it: so much nearer (m) one must be to be sure of it. */
 const SLACK = { tuft: 6, wire: 6, litter: 14, icicle: 9, stone: 9 };
 /** (What is on a house goes by the house's nearest corner, and the last of it comes at 85 m on medium: js/geo/town.js REACH.) */
@@ -60,6 +64,7 @@ const slack = (w, here) => SLACK[w.lod ?? w.kind] ?? (here > 72 ? 12 : 0.5);
 export function compared(a, b, { within = 100, flat = 0.05, up = 0.5 } = {}) {
     const checked = {}, lost = {}, step = latLonToOffset(a.site.at, b.site.at.lat, b.site.at.lon, [0, 0]), rise = b.site.groundM - a.site.groundM, C = 0.5;
     const seg = (p, w) => { const d = w.to.map((v, k) => v - w.at[k]), t = Math.min(1, Math.max(0, d.reduce((s, v, k) => s + v * (p[k] - w.at[k]), 0) / (d.reduce((s, v) => s + v * v, 0) || 1))); return [Math.hypot(w.at[0] + d[0] * t - p[0], w.at[1] + d[1] * t - p[1]), Math.abs(w.at[2] + d[2] * t - p[2])]; };
+    for (const q of [a, b]) q.fine = q.made.filter((v) => v.kind === 'shape' && SWAPPED.test(v.what));
     for (const [p, q, s] of [[a, b, 1], [b, a, -1]]) {
         const cells = new Map(), put = (x, y, w) => { const k = `${Math.floor(x / C)},${Math.floor(y / C)}`; cells.get(k)?.push(w) ?? cells.set(k, [w]); };
         for (const w of q.made) { if (w.kind !== 'wire') { put(w.at[0], w.at[1], w); continue; } const l = Math.hypot(w.to[0] - w.at[0], w.to[1] - w.at[1]), n = Math.ceil(l / C); for (let i = 0; i <= n; i++) put(w.at[0] + (w.to[0] - w.at[0]) * i / (n || 1), w.at[1] + (w.to[1] - w.at[1]) * i / (n || 1), w); }
@@ -80,6 +85,8 @@ export function compared(a, b, { within = 100, flat = 0.05, up = 0.5 } = {}) {
                 const t = ((at[0] - x) * (x2 - x) + (at[1] - y) * (y2 - y)) / (l * l), d = (at[0] - x) * nx + (at[1] - y) * ny, mx = (x + x2) / 2, my = (y + y2) / 2;
                 return t > -1.5 / l && t < 1 + 1.5 / l && d > -2.5 && d < 3 && (nx * x + ny * y >= -0.1 || Math.hypot(mx, my) > Math.hypot(mx + s * step[0], my + s * step[1]) - 0.5);
             })) continue;
+            // Near by a bench, a bin, a bicycle is such a shape, and farther off some boxes and lines.
+            if (!found && !w.both && w.kind !== 'shape' && q.fine.some((v) => Math.hypot(v.at[0] - at[0], v.at[1] - at[1]) < 1.4)) continue;
             if (!found) (lost[w.kind] ??= []).push({ ...w, here: +here.toFixed(1), there: +there.toFixed(1), from: s > 0 ? 'a' : 'b' });
         }
     }

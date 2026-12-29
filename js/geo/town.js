@@ -16,6 +16,10 @@ import { OLD, SKIN, alike } from './quarters.js';
 import { hoistBeam, roofLife, wallLife } from './life.js';
 import { furnish } from './things.js';
 import { trimWall } from './trim.js';
+import { park } from './parking.js';
+import { footOf, kerbsideOf, thingOf } from './kerbside.js';
+import { poseOn, setDown } from './solids.js';
+import { vehicle } from './vehicles.js';
 
 const TAU = 2 * Math.PI, SECTORS = 8;
 /** What hangs lower than this (m) nobody walks under. */
@@ -30,17 +34,17 @@ export const areaOf = (ring) => Math.abs(ringArea2(ring)) / 2;
 /** Façades, wall skins and materials: numbers the shaders know (scenery.glsl.js, town.glsl.js). */
 export const FACE = Object.freeze({ blank: 0, house: 1, flats: 2, office: 3, tower: 4, classic: 5, grid: 6, slab: 7 });
 export { SKIN };
-export const MAT = Object.freeze({ plain: 0, tiles: 1, seam: 2, slate: 3, skin: 4, sign: 5, vending: 6, fan: 7, lamp: 8, mirror: 9, signal: 10, solar: 11, ribs: 12, pane: 13, awning: 14, drift: 16, icicle: 17 });
-export const FINE = Object.freeze({ wire: 0, paint: 1, bars: 2, lid: 3, glow: 4, pool: 5 });
+export const MAT = Object.freeze({ plain: 0, tiles: 1, seam: 2, slate: 3, skin: 4, sign: 5, vending: 6, fan: 7, lamp: 8, mirror: 9, signal: 10, solar: 11, ribs: 12, pane: 13, awning: 14, drift: 16, icicle: 17, coat: 18, rubber: 19, chrome: 20, glass: 21, lens: 22, cabin: 23 });
+export const FINE = Object.freeze({ wire: 0, paint: 1, bars: 2, lid: 3, glow: 4, pool: 5, glass: 6, under: 7 });
 /** A wall's flags beside its façade: tall ground floor, shopfront, balconies built, balconies painted (a house: its door), pitched roof above. */
 export const BIT = Object.freeze({ tall: 8, shop: 16, balcony: 32, painted: 64, pitched: 128 });
 
-/** How far each kind of detail reaches (m), per tier. */
+/** How far each kind of detail reaches (m), per tier. `cars`: how far each of a vehicle's shapes, from the finest on (geo/vehicles.js); a tier with fewer of them begins further down. `foot`: the small things at the foot of a wall and at the kerb (geo/kerbside.js). */
 export const REACH = Object.freeze({
     low: Object.freeze({ roofs: 420, parapet: 300, clutter: 0, relief: 0, street: 0, posts: 90, trim: 0 }),
-    medium: Object.freeze({ roofs: 640, parapet: 420, clutter: 230, relief: 85, street: 110, posts: 160, trim: 0 }),
-    high: Object.freeze({ roofs: 900, parapet: 640, clutter: 480, relief: 170, street: 175, posts: 220, trim: 24 }),
-    max: Object.freeze({ roofs: 1300, parapet: 900, clutter: 700, relief: 230, street: 230, posts: 260, trim: 85 }),
+    medium: Object.freeze({ roofs: 640, parapet: 420, clutter: 230, relief: 85, street: 110, posts: 160, trim: 0, cars: [40, 110] }),
+    high: Object.freeze({ roofs: 900, parapet: 640, clutter: 480, relief: 170, street: 175, posts: 220, trim: 24, cars: [9, 24, 75, 175], foot: 26 }),
+    max: Object.freeze({ roofs: 1300, parapet: 900, clutter: 700, relief: 230, street: 230, posts: 260, trim: 85, cars: [15, 42, 105, 230], foot: 52 }),
 });
 
 // ---- what is usual where --------------------------------------------------------------------------
@@ -482,6 +486,9 @@ export class Sheet {
         return this;
     }
 
+    /** Sets down a shape that is made already (geo/solids.js setDown, geo/vehicles.js, geo/kerbside.js). */
+    set(...how) { return setDown(this, ...how); }
+
     /** The finished arrays: one index with the groups' ranges, the near group last. */
     done() {
         const index = new Uint32Array(this.runs.reduce((s, r) => s + r.n, 0)), groups = [], n = this.n;
@@ -774,7 +781,7 @@ function overhangs(map, plan, region, reach, ground, far) {
     return out;
 }
 /** What hangs on the walls near by: balconies, machines, pipes, awnings and signs, and the light shops throw on the pavement. */
-function relief(m, f, b, st, plan, reach, ground, pots, land, props) {
+function relief(m, f, b, st, plan, reach, ground, pots, land, props, busy) {
     const F = [0, 0, 0, 0], ring = b.rings[0], n = ring.length, S = storeysOf(b), { H, g, fh, floor } = S;
     for (let i = 0; i < n; i += 2) {
         const j = (i + 2) % n, x = ring[i], y = ring[i + 1], x2 = ring[j], y2 = ring[j + 1], L = Math.hypot(x2 - x, y2 - y), ux = (x2 - x) / L, uy = (y2 - y) / L, nx = uy, ny = -ux;
@@ -785,6 +792,7 @@ function relief(m, f, b, st, plan, reach, ground, pots, land, props) {
         const kind = F[2] & 7, bays = F[0] & 127, bay = L / bays;
         if (st.life && !b.great && d < reach.relief) wallLife(m, f, b, st, { at, L, d, i, kind, F, S, nx, ny, ux, uy, r, ground, plan, land, pots, props });
         if (d < reach.trim) trimWall(m, b, st, { at, L, d, kind, F, S, ux, uy });
+        if (d < reach.foot + L / 2) { const run = m.run; footOf(m, b, st, { at, L, d, i, kind, F, S, ux, uy, nx, ny, ground, plan, land, busy, pots, potted: L > 2.5 && !(F[2] & BIT.shop) && r(20) < st.pots, far: reach.foot }); m.run = run; }      // (each of its things is in a group by itself)
         if (F[2] & BIT.balcony && !b.rings[1]) {
             const D = BALCONY_M, style = Math.floor(hash(b.seed, 30) * 3), hx = L / 2 - 0.12, c = style === 1 ? [186, 202, 208] : shade(b.rgb, 1.07), mid = at(L / 2, D / 2), iron = [96, 92, 90], mat = style ? MAT.plain : MAT.skin;
             for (let k = b.shop || F.front ? 1 : 0; k < Math.min(b.floors, 28); k++) {
@@ -1115,7 +1123,8 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
         const place = (r, min = 0.35, any = show) => { for (const o of [Math.max(0, min + r - q.off), 0.9, 1.6, -0.8]) { const X = x + nx * o, Y = y + ny * o; if (free(X, Y, r, 0.25)) { const z = take(X, Y, r); return any ? [X, Y, z] : null; } } return null; };
         if (kind === 'bin') {
             const at = place(0.25);
-            if (at) m.as(k < 0.5 ? [58, 78, 66] : [92, 96, 98]).drum(at[0], at[1], at[2], at[2] + 0.86, 0.23, 0.05).as(DARK).drum(at[0], at[1], at[2] + 0.68, at[2] + 0.76, 0.24);
+            if (at && reach.foot && Math.hypot(x, y) < reach.foot) m.set(thingOf('bin'), at, [1, 0, 0], [0, 1, 0], [0, 0, 1], k < 0.5 ? [58, 78, 66] : [92, 96, 98]);
+            else if (at) m.as(k < 0.5 ? [58, 78, 66] : [92, 96, 98]).drum(at[0], at[1], at[2], at[2] + 0.86, 0.23, 0.05).as(DARK).drum(at[0], at[1], at[2] + 0.68, at[2] + 0.76, 0.24);
         } else if (kind === 'post') {
             const at = land.off(x, y) > 1.6 && !plan.height(x, y) ? [x, y, take(x, y, 0.1)] : null;
             if (at && show) m.as(st.lamp === 'lantern' ? [44, 48, 50] : STEEL).rod(...at, at[2] + 0.88, 0.055).rod(at[0], at[1], at[2] + 0.88, at[2] + 0.94, 0.07, 0.02);
@@ -1202,7 +1211,9 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
     function vend(x, y, z, u, v, nx, ny, at) {
         for (const c of at) {
             const X = x + u * c, Y = y + v * c, tone = pick(SIGNS, land.at(X, Y, 15) * 0.3);
-            m.as(tone).box(X, Y, z - 0.2, z + 1.85, u, v, 0.5, 0.36).as(tone, MAT.vending, 1 + Math.floor(land.at(X, Y, 16) * 126)).face(X + nx * 0.37 + ny * 0.46, Y + ny * 0.37 - nx * 0.46, X + nx * 0.37 - ny * 0.46, Y + ny * 0.37 + nx * 0.46, z + 0.12, z + 1.78, true);
+            // (Near by it has a door, a flap and buttons.)
+            if (reach.foot && X * X + Y * Y < reach.foot ** 2) m.set(thingOf('vend'), [X, Y, z], [ny, -nx, 0], [nx, ny, 0], [0, 0, 1], tone); else m.as(tone).box(X, Y, z - 0.2, z + 1.85, u, v, 0.5, 0.36);
+            m.as(tone, MAT.vending, 1 + Math.floor(land.at(X, Y, 16) * 126)).face(X + nx * 0.37 + ny * 0.46, Y + ny * 0.37 - nx * 0.46, X + nx * 0.37 - ny * 0.46, Y + ny * 0.37 + nx * 0.46, z + 0.12, z + 1.78, true);
         }
     }
     /** A few steps ahead of where one arrives: machines still lit where there are such; at some places an open umbrella or a bicycle, just left. */
@@ -1232,13 +1243,15 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
         const n = k * 97 % 1, bikes = k < st.bikes * 0.45;
         // (What the map knows here is not made up besides.)
         if ((bikes && real('rack', x, y) > 2) || (n >= 0.62 && n < 0.78 && real('bin', x, y) > 3) || (n >= 0.9 && real('post', x, y) > 5)) return;
-        const z = take(x, y, 0.9), P = (a, o) => [x + u * a + nx * o, y + v * a + ny * o];
+        const z = take(x, y, 0.9), near = reach.foot && Math.hypot(x, y) < reach.foot, P = (a, o) => [x + u * a + nx * o, y + v * a + ny * o];
         if (!show || (bikes && Math.hypot(x, y) > 62)) return;
         if (bikes) { for (let i = 0; i < 2 + 4 * n; i++) bike(...P((i - 1.5 - n) * 0.62, 0), nx + 0.25 * u, ny + 0.25 * v, hash(k, i)); } else if (n < 0.34) {                                 // a bench facing the street
             const wood = n < 0.2 ? [132, 96, 66] : [150, 150, 146];
-            m.as(wood, MAT.ribs).box(...P(0, 0), z + 0.40, z + 0.46, u, v, 0.85, 0.22, true).box(...P(0, 0.24), z + 0.56, z + 0.86, u, v, 0.85, 0.025, true).as(DARK);
-            for (const a of [-0.66, 0.66]) m.box(...P(a, 0.05), z, z + 0.42, nx, ny, 0.2, 0.03).rod(...P(a, 0.24), z + 0.4, z + 0.84, 0.025);
+            if (near) m.set(thingOf('bench'), [x, y, z], [-ny, nx, 0], [-nx, -ny, 0], [0, 0, 1], wood);
+            else m.as(wood, MAT.ribs).box(...P(0, 0), z + 0.40, z + 0.46, u, v, 0.85, 0.22, true).box(...P(0, 0.24), z + 0.56, z + 0.86, u, v, 0.85, 0.025, true).as(DARK);
+            for (const a of near ? [] : [-0.66, 0.66]) m.box(...P(a, 0.05), z, z + 0.42, nx, ny, 0.2, 0.03).rod(...P(a, 0.24), z + 0.4, z + 0.84, 0.025);
         } else if (n < 0.62) planter(x, y, z, u, v, 0.7 + 0.5 * k, 0.32);
+        else if (n < 0.78 && near) m.set(thingOf('bin'), [x, y, z], [1, 0, 0], [0, 1, 0], [0, 0, 1], n < 0.7 ? [58, 78, 66] : [92, 96, 98]);
         else if (n < 0.78) m.as(n < 0.7 ? [58, 78, 66] : [92, 96, 98]).drum(x, y, z, z + 0.82, 0.23, 0.05).as(DARK).drum(x, y, z + 0.66, z + 0.74, 0.24);
         else if (n < 0.9) {                                            // a street cabinet: a plinth, two doors, their lock and louvres
             const s = (x - hx) * nx + (y - hy) * ny > 0 ? -1 : 1, F = (a) => [x + u * a + nx * s * 0.194, y + v * a + ny * s * 0.194];
@@ -1256,7 +1269,9 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
     }
     /** A parked bicycle, all of thin lines. */
     function bike(x, y, u, v, k) {
-        const l0 = Math.hypot(u, v), z = ground(x, y), c = pick([[40, 42, 48], [120, 40, 38], [178, 182, 184], [46, 70, 98], [206, 200, 186]], k), P = (a, h, o = 0) => [x + (u * a - v * o) / l0, y + (v * a + u * o) / l0, z + h];
+        const l0 = Math.hypot(u, v), z = ground(x, y), c = pick([[40, 42, 48], [120, 40, 38], [178, 182, 184], [46, 70, 98], [206, 200, 186]], k), far = Math.hypot(x, y);
+        if (reach.foot && far < reach.foot * 0.8) { const [o, F, L, U] = poseOn(ground, x, y, u / l0, v / l0, 0.5, 0.1); m.at(x, y, 1).set(vehicle(k > 0.35 ? 'shopper' : 'bicycle', far < reach.foot * 0.22 ? 0 : far < reach.foot * 0.5 ? 1 : 2), o, F, L.map((q, i) => q + U[i] * 0.09), U.map((q, i) => q - L[i] * 0.09), c, Math.floor(k * 37) % 5); return; }
+        const P = (a, h, o = 0) => [x + (u * a - v * o) / l0, y + (v * a + u * o) / l0, z + h];
         for (const a of [-0.52, 0.52]) for (let t = 0, W = Math.hypot(x, y) < 12 ? 22 : Math.hypot(x, y) < 24 ? 14 : 8; t < W; t++) wire(f, [34, 34, 38], P(a + 0.33 * Math.cos(t * TAU / W), 0.33 + 0.33 * Math.sin(t * TAU / W)), P(a + 0.33 * Math.cos((t + 1) * TAU / W), 0.33 + 0.33 * Math.sin((t + 1) * TAU / W)), 0.032);
         for (const [a, b, w] of [[P(-0.52, 0.33), P(-0.06, 0.29), 0.022], [P(-0.06, 0.29), P(-0.2, 0.84), 0.03], [P(-0.52, 0.33), P(-0.15, 0.66), 0.018], [P(-0.06, 0.29), P(0.37, 0.70), 0.034], [P(-0.14, 0.62), P(0.36, 0.76), 0.03], [P(0.52, 0.33), P(0.33, 0.98), 0.028], [P(0.31, 1, -0.27), P(0.31, 1, 0.27), 0.026],
             [P(-0.32, 0.86), P(-0.08, 0.87), 0.075], [P(-0.7, 0.70), P(-0.22, 0.70), 0.05], [P(-0.52, 0.33), P(-0.64, 0.7), 0.014]]) wire(f, c, a, b, w);
@@ -1391,24 +1406,36 @@ function lampPosts(m, lamps, st, ground, reach) {
     }
 }
 
+/** Does something stand less than r from (x, y)? By what is there now, in cells of four metres. */
+function takenBy(props, parked) {
+    const cells = new Map(), key = (x, y) => Math.floor(x / 4) * 8192 + Math.floor(y / 4), note = (x, y, r) => { const k = key(x, y); cells.get(k)?.push([x, y, r]) ?? cells.set(k, [[x, y, r]]); };
+    for (const [x, y, r] of props) note(x, y, r);
+    for (let i = 0; i < parked.length; i += 3) note(parked[i], parked[i + 1], parked[i + 2]);
+    return (x, y, r) => { for (let i = -4; i < 5; i += 4) for (let j = -4; j < 5; j += 4) for (const p of cells.get(key(x + i, y + j)) ?? []) if (Math.hypot(p[0] - x, p[1] - y) < p[2] + r) return true; return false; };
+}
+
 /** Ground nobody has looked at: paved, no grass (scenery.js soilOf says more). */
 const BARE = { town: () => 1, lawn: () => false };
 /**
  * Builds the town for a site: `map.buildings` dressed (dress), `terrain` the mesh the ground is drawn with, `fill` and
  * `tri` scenery.js's fillRings and triangulate, `w` the frame's anchor. `props`: the places taken on the ground, x, y, radius each (some farther off than anything is
  * drawn); `walls`: garden walls, hedges with their leaves, fences and rails, both ends, half width, top (as high as the ground's own heights count, level all along), whether one sees through; `hedges` (both ends, foot, top, half width) and `pots`
- * (x, y, z, height, a number 0…1): where geo/flora.js lets leaves grow; `hung`: overhangs, as far as one can step.
+ * (x, y, z, height, a number 0…1): where geo/flora.js lets leaves grow; `parked`: the places vehicles take, as `props` (trees do not mind them); `hung`: overhangs, as far as one can step.
  * @returns {{solid:object, fine:object, props:Float64Array, walls:number[], hedges:number[], pots:number[], hung:number[]}|null}
  */
-export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri, soil = BARE, clear = () => true, az, side, w: land = NOWHERE, sunk = null, used = null, marks = null }) {
+export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri, soil = BARE, clear = () => true, az, side, w: land = NOWHERE, sunk = null, used = null, marks = null, who = '' }) {
     const m = new Sheet(), f = new Sheet(), bare = surfaceOf(terrain), ground = sunk?.high ? (x, y) => bare(x, y) - sunk.street(x, y) : bare, green = { hedges: [], pots: [], walls: [], blink: 0 };
     f.run = f.runs[1];
     plan.size = size;
     const props = reach.street ? streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, az, side, land, used) : [];
+    // What is parked goes by the street's own things; those of the walls go by it.
+    const parked = reach.cars ? park({ map, plan, st, reach, ground, m, f, props, zebras: green.zebras, walls: green.walls, soil, clear, w: land, who, most: reach.cars.length > 2 ? 1 : 0.35 }) : [];
+    const busy = reach.foot ? takenBy(props, parked) : null;
+    if (reach.foot) kerbsideOf({ map, plan, ground, m, soil, clear, busy, parked, w: land, far: reach.foot, kerbs: !!sunk?.high });
     sunk?.build(m, bare, { zebras: green.zebras, walls: green.walls, rail: (...a) => { f.quiet = true; bars(f, ...a); f.quiet = false; } });
     delete green.zebras;
     // (Boats, reeds and stones lie on the water, which is lower than its shore.)
-    if (reach.street) furnish({ map, fill, plan, st, reach, ground: sunk ? (x, y) => bare(x, y) - sunk.at(x, y) : ground, m, props, green, soil, clear, used, w: land });
+    if (reach.street) furnish({ map, fill, plan, st, reach, ground: sunk ? (x, y) => bare(x, y) - sunk.at(x, y) : ground, m, props, parked, green, soil, clear, used, w: land });
     lampPosts(m, map.lamps, st, ground, reach);
     for (const b of map.buildings.slice().sort((p, q) => p.near - q.near)) {
         const own = b.st ?? st;
@@ -1418,12 +1445,12 @@ export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri,
         if (b.par) parapet(m, b, b.near < reach.relief, land);
         if (b.roof === 'flat' && b.near < reach.clutter && !b.look) clutter(m, f, b, own, reach, land, green.pots);
         if (b.near < Math.min(reach.relief, 75) && b.min === 0 && !b.on) drifts(m, b, ground, land);
-        if (b.near < reach.relief && b.min === 0 && !b.on && b.area > 14) relief(m, f, b, own, plan, reach, ground, green.pots, land, props);
+        if (b.near < reach.relief && b.min === 0 && !b.on && b.area > 14) relief(m, f, b, own, plan, reach, ground, green.pots, land, props, busy);
     }
     for (const t of map.bodies ?? []) marks.bodyOf(m, t, bare);
     for (const t of map.masts ?? []) marks.mastOf(m, f, t, reach.street > 0);      // (low has no program for what is thin)
     // (Double numbers: a tree keeps off by the very cell they are in.)
-    return m.n || f.n || props.length ? { solid: m.done(), fine: f.done(), props: new Float64Array(props.flat()), hung: overhangs(map, plan, st, reach, ground, 108), ...green } : null;
+    return m.n || f.n || props.length ? { solid: m.done(), fine: f.done(), props: new Float64Array(props.flat()), parked, hung: overhangs(map, plan, st, reach, ground, 108), ...green } : null;
 }
 
 // ---- who is at home -------------------------------------------------------------------------------

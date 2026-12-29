@@ -5,6 +5,7 @@
  * surroundings' own (scenery.glsl.js). Fragments end with the tonemapping/colorspace includes.
  */
 import { PROJECT_CHUNK, FRAG_HEAD, VIEW_CHUNK, SKIN_CHUNK, SCRIPT_CHUNK } from './scenery.glsl.js';
+import { SHELL_CHUNK, SHELL_BASE, SHELL_COAT, PANE_FRAG } from './vehicle.glsl.js';
 
 /** Is a signal's lamp lit? Sixteen steps: seven green, one amber, eight red; the other street half a round later. */
 const SIGNAL_CHUNK = /* glsl */`
@@ -39,7 +40,7 @@ void main() {
         vP.z += high * vUv.x * vUv.x;
         vN = normalize(vec3(aN.xy * high * vUv.x, 1.0));
     }
-    gl_Position = vMat.x > 15 && uFrost.x <= aN.w ? vec4(2.0, 2.0, 2.0, 1.0) : sceneryClip(vP);
+    gl_Position = (vMat.x == 16 || vMat.x == 17) && uFrost.x <= aN.w ? vec4(2.0, 2.0, 2.0, 1.0) : sceneryClip(vP);
 }
 `;
 
@@ -54,11 +55,16 @@ ${FRAG_HEAD}
 ${SKIN_CHUNK}
 ${SCRIPT_CHUNK}
 ${SIGNAL_CHUNK}
+${SHELL_CHUNK}
 float line(float x, float period, float half_, float a) { float d = abs(fract(x / period + 0.5) - 0.5) * period; return 1.0 - smoothstep(half_, half_ + a, d); }
 void main() {
 ${VIEW_CHUNK}
     vec3 n = normalize(vN);
     int mat = vMat.x;
+    // (Lacquer and glass are closed skins: a corner's normal may not look away, and their back is the inside of a car.)
+    bool shell = mat > 17, within = shell && !gl_FrontFacing;
+    float shine = 0.0;
+    if (shell && !within) n = normalize(n - e * max(dot(n, e) + 0.01, 0.0));
     if (n.z < 0.0 && mat < 4) n = -n;                  // (a slope's normal may point either way)
     if (dot(n, e) > 0.0) { n = -n; if (mat > 0 && mat < 4) mat = 15; }   // under the eaves: boards
     // (Light first, as on the ground: TERRAIN_FRAG.)
@@ -152,6 +158,7 @@ ${VIEW_CHUNK}
     } else if (mat == 17) {                            // icicles: the light behind them
         base = vec3(0.20, 0.32, 0.38);
         glowing = skyAt(dW, 3.0) * vec3(0.20, 0.31, 0.35) + uKeyCol * vec3(0.10, 0.34, 0.40) * pow(max(dot(e, uKeyDir), 0.0), 3.0);
+    } else if (shell) {${SHELL_BASE}
     } else if (mat == 15) base = vec3(0.20, 0.17, 0.14) * (0.8 + 0.2 * line(vUv.x, 0.16, 0.06, px));
     else {
         base *= patches;
@@ -174,14 +181,14 @@ ${VIEW_CHUNK}
 #if WALLS > 0
     nb = bumped(n, nb);
 #endif
-    if (uFrost.x > 0.0 && mat < 16 && mat != 8 && mat != 10) base = rimed(base, n, 1.2, vUv + par);
+    if (uFrost.x > 0.0 && (mat < 16 || (shell && shine > 0.0)) && mat != 8 && mat != 10) base = rimed(base, n, 1.2, vUv + par);
     if (uWet > 0.0 && (mat < 5 || mat == 12 || mat == 14)) {
         // Rain: clay, slate, stone and cloth drink it, paint and sheet hardly; all of them shine. What faces the wind and the sky gets it.
         float hit = uWet * smoothstep(-0.05, 0.45, n.z + 0.45 * max(-dot(n.xy, uBlow.xy), 0.0));
         base = soaked(base, hit, mat == 2 ? 0.88 : mat == 0 ? (vMat.y == 3 ? 0.50 : 0.74) : mat > 11 ? 0.72 : 0.56);
         mir = max(mir, 0.02 + 0.05 * n.z) * hit + mir * (1.0 - hit);
     }
-    base = mix(base, mix(vec3(0.56, 0.60, 0.66), vec3(0.66, 0.78, 0.86), uFrost.x), mat > 15 ? 0.0 : max(uSnow, 0.5 * uHoar.x) * smoothstep(0.35, 0.75, n.z));
+    base = mix(base, mix(vec3(0.56, 0.60, 0.66), vec3(0.66, 0.78, 0.86), uFrost.x), mat == 16 || mat == 17 || (shell && shine <= 0.0) ? 0.0 : max(uSnow, 0.5 * uHoar.x) * smoothstep(0.35, 0.75, n.z));
     vec3 sunny = base * uKeyCol * max(dot(nb, uKeyDir), 0.0) * key + glowing, c = sunny + base * (sky * ao * (1.0 + 0.5 * dot(nb - n, vec3(0.0, 0.0, 1.0))));
     c += base * rim;
 #if SHADOW_STEPS <= 16
@@ -196,7 +203,8 @@ ${VIEW_CHUNK}
         if (uFrost.x > 0.0) { vec3 h = carved(vP.xy, px), m = normalize(vec3(-h.xy, 1.0)); c = mix(c, packed(h.z) * (uKeyCol * max(dot(m, uKeyDir), 0.0) * key + sky), uFrost.x * smoothstep(0.2, 0.7, uSnow)); }
         mirrorK = uWet * smoothstep(0.9, 1.0, n.z) * (1.0 - uSnow) * (0.05 + 0.60 * pow(max(1.0 + e.z, 0.0), 5.0));
     }
-    if (mir > 0.0) {
+    if (shine > 0.0) {${SHELL_COAT}
+    } else if (mir > 0.0) {
         vec3 R = reflect(e, nb);
         float F = clamp(mir + (1.0 - mir) * (mat < 5 ? 0.22 : 0.6) * pow(max(1.0 - abs(dot(e, nb)), 0.0), 5.0), 0.0, 1.0) * (1.0 - uSnow * smoothstep(0.35, 0.75, n.z));
         c = mix(c, mix(sky * 0.35, skyToward(R), smoothstep(-0.12, 0.10, R.z)), F);
@@ -242,7 +250,8 @@ void main() {
         float big = vMat.y > 0 ? 1.0 + 7.0 * uFogL.a : 1.0;        // (a signal colours the fog about it)
         p += (a * aN.x + b * aN.y) * s * big * 0.5 - v / max(r, 1e-3) * min(0.3, 0.2 * r) * (0.75 + 0.25 * big);
         vUv = vec3(aN.xy * big, aN.z * 12.7 / s);
-    } else if (kind != 2) p = eye + v * 0.9935;
+    } else if (kind == 6) vUv = aN.xyz;                // (a car's window: its normal)
+    else if (kind != 2) p = eye + v * 0.9935;
     vP = p;
     gl_Position = sceneryClip(p);
 }
@@ -260,6 +269,7 @@ uniform vec3 uLit;
 ${FRAG_HEAD}
 float rough(vec2 p) { return GRAIN(p * 0.0078125).r; }
 ${SIGNAL_CHUNK}
+${SHELL_CHUNK}
 // Paint, worn and cracked, or a cast-iron lid: how much brighter or darker than the asphalt under it.
 vec3 onGround(float px) {
     vec3 k = plaster(vTone) * 2.8 - 1.0;
@@ -278,7 +288,14 @@ void main() {
     int kind = vMat.x;
     float a = 1.0, px = max(max(length(dFdx(vUv.xy)), length(dFdy(vUv.xy))), 1e-4), shown = smoothstep(0.5, 1.0, uReveal) * uEnter;
     if (kind == 1 || kind == 3) { gl_FragColor = vec4(onGround(px) * shown, 0.0); return; }
+    // Under a car: less and less of the sky's light, and nothing at all where it stands.
+    if (kind == 7) { vec2 k = 1.0 - smoothstep(0.55, 1.0, abs(vUv.xy)); gl_FragColor = vec4(vec3(-0.01 * float(vMat.y) * k.x * k.y * shown), 0.0); return; }
 ${VIEW_CHUNK}
+    if (kind == 6) {${PANE_FRAG}
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+        return;
+    }
     vec3 base = plaster(vTone);
     if (kind < 3) base = mix(base, vec3(0.62, 0.74, 0.82), uFrost.x * (kind == 0 ? 0.62 : 0.45));     // (wires and rails carry a line of snow)
     if (kind > 3) {
