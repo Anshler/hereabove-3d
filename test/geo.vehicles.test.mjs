@@ -78,7 +78,7 @@ test('the small things are whole, stand on the ground or hang on the wall, and n
     for (const name of THINGS) for (const k of [0, 1, 2, 3]) {
         const t = thingOf(name, k);
         assert.ok(t.n > 30 && t.index.length / 3 < 2600 && t.pos.every(Number.isFinite), `${name}: ${t.index.length / 3}`);
-        if (/vend|bench|bin|hydrant|gully|cone|barrier/.test(name)) continue;
+        if (/vend|bench|bin|hydrant|umbrella|gully|cone|barrier/.test(name)) continue;
         let out = 0, back = 0;
         for (let i = 0; i < t.n; i++) { out = Math.max(out, t.pos[3 * i + 1]); back = Math.min(back, t.pos[3 * i + 1]); }
         assert.ok(out < (name === 'cellar' ? 1.1 : 0.8) && back > -0.06, `${name} ${k}: from ${back} to ${out}`);

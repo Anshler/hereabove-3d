@@ -10,7 +10,7 @@ const rgb = (s) => s.split(' ').map((h) => [0, 2, 4].map((i) => parseInt(h.slice
 const FRONTS = rgb('7a6f62 5c7a70 8c5a4e 5a6d85 d6ccb6 94866f b8ab90 6f7f74 a89a86'), PAINT = rgb('9caca2 afbac2 dad8cf'), STONE = [196, 188, 172], ALU = [128, 130, 130];
 
 /** What is cut into a storey of a bay: [half width, sill, head (m above the floor)], or null. */
-function opening(b, kind, a, k, bw, hh, bits, bays) {
+export function opening(b, kind, a, k, bw, hh, bits, bays) {
     const seed = Math.floor(b.seed * 255), painted = bits & BIT.painted;
     if (kind === FACE.flats && bits & (BIT.balcony | BIT.painted)) return painted ? null : [Math.min(1.3, bw * 0.38), 0.06, Math.max(0.36, Math.min(2.1, hh - 0.35))];      // (doors to a balcony, on every floor)
     if (kind === FACE.house && painted && !k && a === Math.floor(bays / 2)) return [0.48, 0, 2.08];

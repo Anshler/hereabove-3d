@@ -45,9 +45,10 @@ function dish(m, x, y, z, south, r) {
 
 /**
  * What is on one wall (town.js relief): `at` (a, o): a metres along it, o out of it; `d`: how far off; `r`: its lots.
+ * `fine`: sets a finer letter box down, near by.
  * @param {object} m the solid mesh @param {object} f the fine one
  */
-export function wallLife(m, f, b, st, { at, L, d, i, kind, F, S, nx, ny, ux, uy, r, ground, plan, land, pots, props }) {
+export function wallLife(m, f, b, st, { at, L, d, i, kind, F, S, nx, ny, ux, uy, r, ground, plan, land, pots, props, fine = null }) {
     const { life } = st, bays = F[0] & 127, bw = L / Math.max(bays, 1), { floor, fh, g } = S, own = (k) => hash(b.seed * 431 + 7, k), lot = (a, k, q) => hash(a * 3.17 + k * 7.31 + q * 1.7, b.seed * 53 + i), hhOf = (k) => (k ? fh : g * fh);
     const first = b.shop || F.front === 3 ? 1 : 0, floors = Math.min(b.floors, 14);
     if (st.quarter === 'works' && L > 9 && S.H > 4.4 && r(30) < life.garage && (F.front || L > 18)) {      // gates
@@ -100,7 +101,7 @@ export function wallLife(m, f, b, st, { at, L, d, i, kind, F, S, nx, ny, ux, uy,
     if (kind === FACE.house && F[2] & BIT.painted && d < 60) {
         const a = bw * (0.5 + Math.floor(bays / 2)), z = b.low;
         if (own(9) < life.post) {                         // letters, and a lamp under the little roof
-            if (a + 1.0 < L) m.as(pick(POST, own(10))).box(...at(a + 0.82, 0.07), z + 1.1, z + 1.42, ux, uy, 0.13, 0.07, true);
+            if (a + 1.0 < L && fine) { const run = m.run, [X, Y] = at(a + 0.82, 0); fine(m.at(X, Y, 0.5), X, Y, z + 1.26, nx, ny, pick(POST, own(10))); m.run = run; } else if (a + 1.0 < L) m.as(pick(POST, own(10))).box(...at(a + 0.82, 0.07), z + 1.1, z + 1.42, ux, uy, 0.13, 0.07, true);
             m.as([236, 226, 200], MAT.lamp).box(...at(a, 0.22), z + 2.25, z + 2.35, ux, uy, 0.08, 0.08, true);
             glow(f, ...at(a, 0.3), z + 2.2, 0.9, [255, 206, 150]);
         }

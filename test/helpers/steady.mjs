@@ -52,7 +52,7 @@ export function noted(build, sheet = Sheet) {
 }
 
 /** Shapes that take the place of something plainer near by. */
-const SWAPPED = /^(bench|bin|hydrant|vend|bicycle|shopper)$/;
+const SWAPPED = /^(bench|bin|hydrant|vend|post|bicycle|shopper)$/;
 /** Detail goes by how far a whole wall or tree is, not each thing on it: so much nearer (m) one must be to be sure of it. */
 const SLACK = { tuft: 6, wire: 6, litter: 14, icicle: 9, stone: 9 };
 /** (What is on a house goes by the house's nearest corner, and the last of it comes at 85 m on medium: js/geo/town.js REACH.) */

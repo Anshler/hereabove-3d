@@ -437,8 +437,11 @@ function bicycle(lod, basket) {
 function covered(name, lod) {
     const S = new Shape(), cloth = stuff([255, 255, 255], 14, 1), n = [44, 28, 16, 8][lod], fold = (a, k) => 0.5 * sin(a * 13 + k) + 0.5 * sin(a * 29 + 2.3 * k);
     if (name === 'scooter') {
-        const rows = [[0.10, 1.0, 0.34], [0.32, 0.98, 0.33], [0.60, 0.92, 0.30], [0.80, 0.80, 0.27], [0.98, 0.52, 0.24], [1.10, 0.30, 0.15], [1.13, 0, 0]].map(([z, l, w], j) => Array.from({ length: n }, (_, i) => { const a = i * TAU / n, k = 1 + (0.045 - 0.006 * j) * fold(a, 1.7); return [cos(a) * l * k + 0.10 * z, sin(a) * w * k, z + 0.03 * fold(a, 4) * (j < 1 ? 1 : 0) + (z > 0.75 ? -0.30 * max(-cos(a), 0) * smooth(0.75, 1.1, z) : 0)]; }));
-        return { ...S.grid(rows, { of: cloth, wrap: true }).bake(), length: 2.0, width: 0.72, tall: 1.13 };
+        // From tail to front wheel, each a bow over seat or handlebar down to a hand above the ground.
+        const m = max(6, n / 3 | 0), bows = [[-1.0, 0.50, 0.12, 0.20], [-0.97, 0.70, 0.17, 0.25], [-0.80, 0.785, 0.17, 0.29], [-0.45, 0.79, 0.17, 0.31], [-0.15, 0.80, 0.18, 0.33], [0.05, 0.93, 0.26, 0.35], [0.20, 1.10, 0.34, 0.36], [0.32, 1.12, 0.33, 0.35], [0.46, 0.99, 0.22, 0.31], [0.70, 0.74, 0.14, 0.26], [0.90, 0.60, 0.11, 0.22], [0.96, 0.45, 0.09, 0.19]];
+        const bow = ([x, z, w, low], j) => Array.from({ length: m + 1 }, (_, i) => { const t = 2 * i / m - 1, a = abs(t), side = smooth(0.38, 1, a), y = Math.sign(t) * (a < 0.4 ? w * a / 0.4 : w + (low - w) * side), h = 0.12 + 0.02 * fold(j * 0.6 + i, 3); return [x * (1 + 0.02 * side * fold(j, i)), y * (1 + 0.10 * side * fold(j * 0.9, 2 + Math.sign(t))), a < 0.4 ? z - 0.05 * (a / 0.4) ** 3 : z - 0.05 + (h - z + 0.05) * (a - 0.4) / 0.6]; });
+        const rows = bows.map(bow), shut = (r, d) => r.map(([, y, z]) => [d, y * 0.96, min(z, 0.14)]);
+        return { ...S.grid([shut(rows[0], -1.02), ...rows, shut(rows.at(-1), 0.99)], { of: cloth, flip: true }).bake(), length: 2.0, width: 0.72, tall: 1.13 };
     }
     const K = KINDS[name], L = K.l / 2, W = K.w / 2, belt = curve(K.belt), roof = curve(K.roof);
     const sec = (f, r, w, d, z) => Array.from({ length: n }, (_, i) => { const a = i * TAU / n, c = cos(a), s = sin(a), e = 2 / 3.4, x = (f + r) / 2 + (f - r) / 2 * Math.sign(c) * abs(c) ** e, y = w * Math.sign(s) * abs(s) ** e; void d; return [x, y, z(x, a)]; });
