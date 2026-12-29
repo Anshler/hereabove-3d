@@ -12,6 +12,7 @@ import { NOWHERE, gridOf, hash } from './anchor.js';
 import { KIND } from './kinds.js';
 import { CONTOUR, CROP, WAYS, rowsOf } from './land.js';
 import { MAT, SKIN, areaOf, boxOf } from './town.js';
+import { thingOf } from './kerbside.js';
 
 const { min, max, floor, ceil, hypot, abs, sin, cos, sqrt, PI } = Math, TAU = 2 * PI;
 const pick = (list, k) => list[min(list.length - 1, floor(k * list.length))];
@@ -33,11 +34,12 @@ const OTHER = ['skiff', [[108, 86, 64], [70, 88, 80], [176, 174, 164]]];
  * @param {{map:object, plan:object, st:object, reach:object, ground:(x:number, y:number) => number, m:object, props:number[][], green:object, soil:object, clear:Function, used:object|null, w:object}} o `used`: geo/land.js landOf;
  *   the rest is buildTown's own (geo/town.js). New places go to `props`, walls to `green.walls`
  */
-export function furnish({ map, fill, plan, st, reach, ground, m, props, green, soil, clear, used, w = NOWHERE }) {
+export function furnish({ map, fill, plan, st, reach, ground, m, props, parked = [], green, soil, clear, used, w = NOWHERE }) {
     const R = reach.street, FAR = max(R, 175);
     // The places taken, by cells of four metres.
     const cells = new Map(), key = (x, y) => floor(x / 4) * 8192 + floor(y / 4), note = (p) => { const k = key(p[0], p[1]); cells.get(k)?.push(p) ?? cells.set(k, [p]); };
     props.forEach(note);
+    for (let i = 0; i < parked.length; i += 3) note(parked.slice(i, i + 3));
     const crowded = (x, y, r) => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const p of cells.get(key(x + 4 * i, y + 4 * j)) ?? []) if (hypot(p[0] - x, p[1] - y) < p[2] + r) return true; return false; };
     for (let i = 0; i < map.lamps.length; i += 4) note([map.lamps[i], map.lamps[i + 1], 1.2]);
     /** Is there room for something r wide: on dry land, off walls and ways, away from him who arrives? */
@@ -339,7 +341,8 @@ export function furnish({ map, fill, plan, st, reach, ground, m, props, green, s
             for (let i = 0; i < 2; i++) m.as(pick([[128, 84, 74], [92, 102, 114]], k * 7 % 1)).box(...P(-0.3 + 0.32 * i, 0.02), z + 1.24, z + 1.50, u, v, 0.13, 0.13);
         } else if (kind === 'hydrant') {
             const us = /america|latin|oceania/.test(st.name), c = us ? pick([[164, 142, 86], [128, 66, 56], [164, 164, 156]], k) : [124, 62, 54];
-            if (us) { m.as(c).drum(...P(0, 0), z - 0.05, z + 0.08, 0.17).drum(...P(0, 0), z + 0.08, z + 0.55, 0.115).turned(...P(0, 0), z + 0.55, [[0, 0.14, 0.14], [0.05, 0.14, 0.14], [0.13, 0.09, 0.09], [0.18, 0.03, 0.03]], u, v, 8).as(tone(c, 0.85)).box(...P(0, 0), z + 0.34, z + 0.46, u, v, 0.18, 0.055, true).box(...P(0, -0.1), z + 0.28, z + 0.42, u, v, 0.07, 0.08, true); } else m.as(c).drum(...P(0, 0), z - 0.05, z + 0.86, 0.10, 0.05).as(tone(c, 0.8)).box(...P(0, -0.09), z + 0.46, z + 0.62, u, v, 0.06, 0.05, true);
+            if (us && reach.foot && hypot(x, y) < reach.foot) m.set(thingOf('hydrant'), [x, y, z], [ny, -nx, 0], [-nx, -ny, 0], [0, 0, 1], c);
+            else if (us) { m.as(c).drum(...P(0, 0), z - 0.05, z + 0.08, 0.17).drum(...P(0, 0), z + 0.08, z + 0.55, 0.115).turned(...P(0, 0), z + 0.55, [[0, 0.14, 0.14], [0.05, 0.14, 0.14], [0.13, 0.09, 0.09], [0.18, 0.03, 0.03]], u, v, 8).as(tone(c, 0.85)).box(...P(0, 0), z + 0.34, z + 0.46, u, v, 0.18, 0.055, true).box(...P(0, -0.1), z + 0.28, z + 0.42, u, v, 0.07, 0.08, true); } else m.as(c).drum(...P(0, 0), z - 0.05, z + 0.86, 0.10, 0.05).as(tone(c, 0.8)).box(...P(0, -0.09), z + 0.46, z + 0.62, u, v, 0.06, 0.05, true);
         } else if (kind === 'papers') {
             [[80, 90, 106], [122, 78, 70], [152, 142, 104]].slice(0, k < 0.5 ? 2 : 3).forEach((c, i) => { const a = (i - 0.8) * 0.5; m.as(IRON).rod(...P(a, 0), z, z + 0.42, 0.035).box(...P(a, 0), z - 0.02, z + 0.03, u, v, 0.17, 0.15).as(c).box(...P(a, 0), z + 0.42, z + 1.12, u, v, 0.215, 0.19, true).as([96, 104, 108], MAT.plain, 2).box(...P(a, -0.193), z + 0.74, z + 1.04, u, v, 0.16, 0.004); });
         } else if (kind === 'sort') {

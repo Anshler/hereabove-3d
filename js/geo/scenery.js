@@ -26,6 +26,7 @@ import { nestsOf, standParts, tellHeights, untangle } from './parts.js';
 import { dipDeg } from './horizon.js';
 import { NOWHERE, anchorOf, cellKey, column, gridOf, hash as lots } from './anchor.js';
 import { openGround } from './open-ground.js';
+import { waysOf } from './parking.js';
 import { sunkOf, sunkSheet, buildEdges } from './sunk.js';
 import { streetMesh } from './ground-lod.js';
 
@@ -42,7 +43,7 @@ export const MAX_LAT = 85;
 /** Map layers read from the vector tiles. */
 export const LAYERS = new Set(['building', 'water', 'waterway', 'landcover', 'landuse', 'park', 'transportation', 'poi', 'place']);
 /** The tags of those that anything here reads: the names of ten thousand cafés in sixty languages are not among them. */
-export const TAGS = new Set(['class', 'subclass', 'brunnel', 'oneway', 'colour', 'hide_3d', 'render_height', 'render_min_height', 'intermittent']);
+export const TAGS = new Set(['class', 'subclass', 'brunnel', 'oneway', 'colour', 'hide_3d', 'render_height', 'render_min_height', 'intermittent', 'service']);
 /** The same in the backup service's Shortbread schema (fromShortbread). */
 export const SHORTBREAD = new Set(['buildings', 'ocean', 'water_polygons', 'water_lines', 'land', 'streets', 'street_polygons', 'pois', 'public_transport', 'place_labels']);
 const SB_GREEN = new Set(['forest', 'grass', 'meadow', 'park', 'garden', 'recreation_ground', 'village_green', 'cemetery', 'golf_course', 'scrub', 'heath', 'orchard', 'allotments', 'farmland']);
@@ -1205,7 +1206,7 @@ export function placeAbout({ places, roads, buildings = [] }, x, y, within = Inf
 
 /** Reads the wanted features of every vector tile into the local frame, and the buildings those lack from `feet`, `found` metres round. `w`: its anchor, once the viewer's spot is chosen; `sea`: the shorelines are wanted, and all of the water, near or not. */
 function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = null, sea = false, marks = null) {
-    const map = { places: [], buildings: [], outlines: [], water: [], shore: [], sand: [], rock: [], green: [], pitches: [], roads: [], ways: [], pois: [], uses: [] };
+    const map = { places: [], buildings: [], outlines: [], water: [], shore: [], sand: [], rock: [], green: [], pitches: [], roads: [], ways: [], pois: [], parks: [], uses: [] };
     for (const tile of vec) {
         const L = tile.layers;
         if (!L) continue;
@@ -1248,9 +1249,9 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
         // (Those a tile has of its neighbours too: a city's name may stand well outside of the few tiles there are.)
         for (const f of L.place ?? []) if (f.type === 1 && PLACE_M[f.tags.class]) for (const [x, y] of projectRings(frame, tile, f.rings)) map.places.push({ x, y, cls: f.tags.class });
         for (const f of L.poi ?? []) {
-            const kind = f.type === 1 ? poiKind(f.tags) : '';
-            if (!kind || !near(f)) continue;
-            for (const r of f.rings) if (r[0] >= 0 && r[0] < 1 && r[1] >= 0 && r[1] < 1) { const [[x, y]] = projectRings(frame, tile, [r]); map.pois.push({ x, y, kind }); }
+            const kind = f.type === 1 ? poiKind(f.tags) : '', cars = f.type === 1 && !kind && /^(motorcycle_)?parking$/.exec(f.tags.subclass);
+            if (!(kind || cars) || !near(f)) continue;
+            for (const r of f.rings) if (r[0] >= 0 && r[0] < 1 && r[1] >= 0 && r[1] < 1) { const [[x, y]] = projectRings(frame, tile, [r]); if (kind) map.pois.push({ x, y, kind }); else map.parks.push({ x, y, two: !!cars[1] }); }
         }
         // Green areas, each with its kind. (The park layer holds reserves the size of a county, towns and all: left out.)
         for (const f of [...(L.landcover ?? []), ...(L.landuse ?? [])]) {
@@ -1268,7 +1269,7 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
             const half = ROAD_HALF[cls];
             if (f.type !== 2 || !half) continue;
             for (const r of projectRings(frame, tile, f.rings.flatMap(clipLine))) {
-                const bridge = f.tags.brunnel === 'bridge', way = { cls, half, pts: r, lot: (w ?? NOWHERE).at(r[0], r[1]), segs: [], bridge, one: Number(f.tags.oneway) || 0, rank: foot || cls === 'track' ? 1 : LAMP_ROADS.has(cls) && cls !== 'minor' ? 3 : cls === 'rail' ? 0 : 2 };
+                const bridge = f.tags.brunnel === 'bridge', way = { cls, half, pts: r, lot: (w ?? NOWHERE).at(r[0], r[1]), segs: [], bridge, one: Number(f.tags.oneway) || 0, aisle: f.tags.service === 'parking_aisle', rank: foot || cls === 'track' ? 1 : LAMP_ROADS.has(cls) && cls !== 'minor' ? 3 : cls === 'rail' ? 0 : 2 };
                 for (let i = 0, from = 0; i + 3 < r.length; i += 2) {
                     const [ax, ay, bx, by] = [r[i], r[i + 1], r[i + 2], r[i + 3]], l = Math.hypot(bx - ax, by - ay);
                     from += l;
@@ -1519,7 +1520,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     if (sunk) sunk.build = (sheet, ground, more) => buildEdges(sheet, sunk, ground, { map, soil, fill: fillRings, w, ...more });
     for (const t of [...map.masts ?? [], ...map.bodies ?? []]) t.level = (levels.get(t.foot) ?? marks.levelOf(t, bare)) - z0;
     const buildings = map.buildings.length ? buildingMesh(map.buildings, plan, st, reach) : null;
-    const town = buildTown({ map, plan, st, reach, size, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk, used: land, marks });
+    const town = buildTown({ map, plan, st, reach, size, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk, used: land, marks, who: waysOf(home.lat, home.lon) });
     // (What is judged by the country round about is judged once for a whole walk.)
     home = { ...home, size, scale, ...(marks?.said && { marks: marks.said }), z: home.z ?? (w.off(0, 0) ? elev(hx, hy) : z0), dry: home.dry ?? barren(colour, hx, hy), ...(sure && home.shore === !!coast ? {} : { shore: !!coast, judged: [e0, n0] }) };
     const site = {
@@ -1547,7 +1548,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     site.soak = soakMap(plan.dry, map.roads, sunk?.mask());
     site.sunk = sunk && { ...sunkSheet(terrain, sunk), high: sunk.high, far: sunk.far, most: sunk.far ? 2 : 0.2 };
     site.open = openGround({ map, coast, z0, town, stems: site.flora?.stems, lamps: map.lamps, arm: armOf(st), ground: surfaceOf(terrain), fill: fillRings, w, sunk });
-    for (const part of [town, site.flora]) if (part) { delete part.walls; delete part.stems; delete part.hung; }
+    for (const part of [town, site.flora]) if (part) { delete part.walls; delete part.stems; delete part.hung; delete part.parked; }
     return site;
 }
 

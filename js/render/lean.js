@@ -18,11 +18,11 @@ const STANDS = { uReveal: 1, uEnter: 1, uCover: 1, uOpaque: 1, uProbe: 1 };
  * a dot is one number of a vector whose others go on.
  */
 export const KINDS = [
-    { id: 'wet', off: (u) => !(u.uWet.value > 0 || u.uPool.value > 0 || u.uRain.value.x > 0), is: { uWet: 0, uPool: 0, uStreaks: 0, 'uRain.x': 0 } },
+    { id: 'wet', off: (u) => !(u.uWet.value > 0 || u.uPool.value > 0 || u.uRain.value.x > 0), is: { uWet: 0, uPool: 0, 'uRain.x': 0 } },
     { id: 'winter', off: (u, far) => { const f = u.uFrost.value, h = u.uHoar.value; return !(u.uSnow.value > 0 || f.x > 0 || f.y > 0 || f.z > 0 || h.x > 0 || h.z > 0 || u.uBlow.value.w > 0) && h.y > far; }, is: { uSnow: 0, 'uFrost.x': 0, 'uFrost.y': 0, 'uFrost.z': 0, 'uHoar.x': 0, 'uHoar.y': 1e5, 'uHoar.z': 0, 'uBlow.w': 0 } },
     { id: 'fog', off: (u) => !(u.uFogL.value.w > 0), is: { 'uFogL.a': 0 } },
     { id: 'flash', off: (u, far, flash) => !flash, is: { uFlash: 'vec4(0.0, 0.0, 0.0, 1.0)' } },
-    { id: 'night', off: (u) => !(u.uNightK.value > 0 || u.uSgDome.value > 0), is: { uNightK: 0, uSgDome: 0 } },
+    { id: 'night', off: (u) => !(u.uNightK.value > 0 || u.uSgDome.value > 0), is: { uNightK: 0, uSgDome: 0, uStreaks: 0 } },
     { id: 'noon', off: (u) => !(u.uNoon.value > 0), is: { uNoon: 0 } },
     { id: 'gold', off: (u) => !(u.uGold.value.x > 0), is: { 'uGold.x': 0 } },
     { id: 'over', off: (u) => !(u.uOver.value > 0), is: { uOver: 0 } },

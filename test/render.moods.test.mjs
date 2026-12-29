@@ -129,5 +129,5 @@ test('the side suns stand where Bravais puts them, and all of the winter is behi
     for (const s of [TERRAIN_FRAG, BUILDING_FRAG, TOWN_FRAG]) assert.equal(s.split('uniform vec4 uFrost;').length, 2, 'declared once');
     assert.match(BUILDING_FRAG, /if \(uFrost\.x > 0\.0\) wall = rimed\(/);
     assert.match(TERRAIN_FRAG, /if \(uFrost\.x > 0\.0 && snow > 0\.0\)/);
-    assert.match(TOWN_VERT, /vMat\.x > 15 && uFrost\.x <= aN\.w \? vec4\(2\.0/, 'drifts and icicles are not there in summer');
+    assert.match(TOWN_VERT, /\(vMat\.x == 16 \|\| vMat\.x == 17\) && uFrost\.x <= aN\.w \? vec4\(2\.0/, 'drifts and icicles are not there in summer');
 });

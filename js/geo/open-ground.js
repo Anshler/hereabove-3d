@@ -21,7 +21,7 @@ const YARD = 2500;
 
 /**
  * @param {{map:object, coast:object|null, z0:number, town:object|null, stems?:number[], lamps:ArrayLike<number>, arm:number, ground:(x:number, y:number) => number, fill:Function}} o
- *   `map`: readMap's, its houses dressed; `coast`: geo/surf.js; `town`: buildTown's (`props`, `walls`, `hung`); `stems`: buildFlora's; `ground`: the drawn surface; `fill`: geo/scenery.js fillRings; `w`: the frame's anchor
+ *   `map`: readMap's, its houses dressed; `coast`: geo/surf.js; `town`: buildTown's (`props`, `parked`, `walls`, `hung`); `stems`: buildFlora's; `ground`: the drawn surface; `fill`: geo/scenery.js fillRings; `w`: the frame's anchor
  * @returns {{n:number, cell:number, u:number, v:number, z:Float32Array, top:Float32Array, ok:Uint8Array, hang:Float32Array}} n² cells about the viewer, who is at column `u`, row `v` (row 0 in the south). `z`: the ground (water: its
  *   surface); `top`: how high what stands there blocks the sight, z where nothing does (crowns do not: one sees the ground under them); `ok`: 1 where one can stand. Where something hangs over
  *   open ground (a gateway, a house on stilts) `top` is z − 1 − k, and `hang[2k]`, `hang[2k + 1]` are its underside and its top
@@ -90,9 +90,10 @@ export function openGround({ map, coast, z0, town, stems = [], lamps, arm, groun
             if (d < r) visit(j * n + i, d);
         }
     }, bar = (k) => { ok[k] = 0; };
-    const { props = [], walls = [], hung = [] } = town ?? {};
+    const { props = [], parked = [], walls = [], hung = [] } = town ?? {};
     for (let i = 0; i < hung.length; i += 7) { const under = hung[i + 5] - LOW, over = hung[i + 6] - 0.2; near(hung[i], hung[i + 1], hung[i + 2], hung[i + 3], hung[i + 4] + 0.3, (k) => { if (z[k] > under && z[k] < over) ok[k] = 0; }); }
     for (let i = 0; i < props.length; i += 3) near(props[i], props[i + 1], props[i], props[i + 1], props[i + 2] + ARM, bar);
+    for (let i = 0; i < parked.length; i += 3) near(parked[i], parked[i + 1], parked[i], parked[i + 1], parked[i + 2] + ARM, bar);
     for (let i = 0; i < stems.length; i += 3) near(stems[i], stems[i + 1], stems[i], stems[i + 1], stems[i + 2], bar);
     for (let i = 0; i < lamps.length; i += 4) {
         const a = lamps[i + 3] * 2 * Math.PI, x = lamps[i] - Math.cos(a) * arm, y = lamps[i + 1] - Math.sin(a) * arm;

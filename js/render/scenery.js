@@ -1219,7 +1219,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     function setStreaks(cam, east, north, up) {
         const s = place.sight, most = LAMPS[tier], list = own.uStreak.value;
         let n = 0;
-        if (s && own.uWet.value > 0 && own.uNightK.value > 0) {
+        if (s && (own.uWet.value > 0 || tier === 'max') && own.uNightK.value > 0) {      // (dry, only the paint of cars asks for them: shaders/vehicle.glsl.js)
             cam.getWorldDirection(fwd);
             const x = fwd.dot(east), y = fwd.dot(north), flat = Math.hypot(x, y), t = Math.tan(cam.fov * DEG / 2);
             const near = Math.abs(fwd.dot(up)) > 0.75 ? -1 : Math.cos(Math.min(Math.atan(t * Math.hypot(1, cam.aspect)) / Math.max(flat, 0.3) + 0.1, Math.PI));
