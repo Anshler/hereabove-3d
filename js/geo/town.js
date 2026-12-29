@@ -40,7 +40,7 @@ export const REACH = Object.freeze({
     low: Object.freeze({ roofs: 420, parapet: 300, clutter: 0, relief: 0, street: 0, posts: 90, trim: 0 }),
     medium: Object.freeze({ roofs: 640, parapet: 420, clutter: 230, relief: 85, street: 110, posts: 160, trim: 0 }),
     high: Object.freeze({ roofs: 900, parapet: 640, clutter: 480, relief: 170, street: 175, posts: 220, trim: 24 }),
-    max: Object.freeze({ roofs: 1300, parapet: 900, clutter: 700, relief: 230, street: 230, posts: 260, trim: 48 }),
+    max: Object.freeze({ roofs: 1300, parapet: 900, clutter: 700, relief: 230, street: 230, posts: 260, trim: 85 }),
 });
 
 // ---- what is usual where --------------------------------------------------------------------------

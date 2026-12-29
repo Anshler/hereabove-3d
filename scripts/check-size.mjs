@@ -119,8 +119,9 @@ export const SKY_ENTRIES = ['js/render/scenery.js', 'js/render/weather.js', 'js/
     'js/render/sky-cube.js', 'js/geo/scenery-source.js', 'js/render/steps.js', 'js/app/step.js'];
 // 2026-12-28, an empty world: its music in pieces and what is heard from afar (audio/music.js, afar.js) + 17 KB, and the coarser ground before them (geo/ground-lod.js) + 9: measured 1299 KB.
 // 2026-12-29: buildings that stand (geo/parts.js) + 14 KB, music that is recorded before it is heard (audio/soundscape.js) + 6: measured 1326 KB, budget + ~2 %.
-// 1350 → 1395 KB (2026-12-30): famous buildings as they are (js/geo/landmarks.js, 29 KB; their files, 4.3 MB in all, come one by one when one is near and count for the staged site).
-export const SKY_BUDGET = 1395 * KB;
+// 1350 → 1500 KB (2026-12-30): famous buildings as they are (js/geo/landmarks.js, 29 KB; their files, 4.3 MB in all, come one by one when one is near and count for the staged site), soft light
+// where things meet (js/render/ambient.js) and walls with depth (js/geo/trim.js, shaders; 14 KB each), measured 1.40 MB. The owner wants no tight limit on what Max may show: this one guards against accidents.
+export const SKY_BUDGET = 1500 * KB;
 /** What a visit fetches by itself soon after the start, besides the boot's own lists. */
 export const SOON_ENTRIES = ['js/app/sw-client.js', 'js/astro/satellites.js'];
 /** What comes later, all of it together. */

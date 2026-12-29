@@ -1339,7 +1339,7 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
   look meets its side, and whether the Sun does there; the wood stands before the glass (`sash`). A skin has a body: `tilt` is the slope of stones and of what is uneven
   (`lumps`), worked out and gone before it is finer than a pixel; `relief` is for what has edges (beams, plaster that came off, worn corners), and `bumped` takes its slope from
   the pixels beside. On max a pane shows the street it faces (`facing`): the look is followed over the height map, the house it meets has its colour from `uWalls` and one look at the
-  shadow atlas. `REACH.trim` (24 m, 48 m): so near a wall gets sills, frames, courses, cornices, a plinth and shutters as boxes in the town's mesh. They use the shader's own windows
+  shadow atlas. `REACH.trim` (24 m on High, 85 m on Max): so near a wall gets sills, frames, courses, cornices, a plinth and shutters as boxes in the town's mesh. They use the shader's own windows
   (`life.js windowAt`): whoever moves an opening in `BUILDING_FRAG` moves it there too.
 - *The sea* (`geo/surf.js`, `render/sea.js`). Where the tiles hold open water (`openWater`) the worker imports `surf.js` and hands it to
   `buildSite`. `coastOf` first asks how high the usual waves are (the fetch from 16 sides): below `WORTH` it is null, and nothing of a sea is left in ground,
