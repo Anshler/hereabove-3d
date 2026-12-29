@@ -272,7 +272,7 @@ vec3 rimOf(vec3 n, float s) {
     // (In the half shade itself the three colours end one after the other; on the sunny side of it the light is already a little of peach.)
     vec3 ends = vec3(pow(max(s, 1e-4), 0.62), pow(max(s, 1e-4), 1.45), pow(max(s, 1e-4), 1.05)) - s, peach = -vec3(0.0, 0.10, 0.17) * s * (1.0 - gRim);
     // (Thin cloud takes light away everywhere, and is no edge.)
-    return uKeyCol * nl * k * (ends * (1.0 - gRim * gRim) + peach + vec3(0.30, 0.070, 0.155) * gRim * (1.0 - s) * (1.0 - smoothstep(0.7, 1.0, gRim)));
+    return uKeyCol * nl * k * (0.6 * ends * (1.0 - gRim * gRim) + peach + vec3(0.175, 0.058, 0.098) * gRim * (1.0 - s) * (1.0 - smoothstep(0.7, 1.0, gRim)));
 }
 #else
 vec3 rimOf(vec3 n, float s) { return vec3(0.0); }
@@ -428,7 +428,7 @@ vec3 indirect(vec3 p, vec3 n) {
     // The shade has colours of its own: violet beside the light, navy far in, and slow turns to teal and to plum, or a large one would be one flat sheet.
     if (uNoon > 0.0) {
         float turns = grain((p.xy + uWalk) * 0.13 + p.z * 0.21);
-        c *= mix(vec3(1.0), mix(mix(vec3(0.70, 0.92, 1.26), vec3(1.16, 0.88, 1.20), smoothstep(0.0, 0.40, gNear)) * mix(vec3(0.88, 1.07, 1.06), vec3(1.12, 0.94, 1.02), smoothstep(0.25, 0.75, turns)), vec3(1.0), smoothstep(0.45, 0.95, gNear)), uNoon * 0.9);
+        c *= mix(vec3(1.0), mix(mix(vec3(0.70, 0.92, 1.26), vec3(1.07, 0.92, 1.19), smoothstep(0.0, 0.40, gNear)) * mix(vec3(0.88, 1.07, 1.06), vec3(1.12, 0.94, 1.02), smoothstep(0.25, 0.75, turns)), vec3(1.0), smoothstep(0.45, 0.95, gNear)), uNoon * 0.9);
     }
 #endif
 #ifndef GILD_LATER

@@ -653,7 +653,7 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
                 bloomPass.radius = (bloomCfg.radius + (0.85 - bloomCfg.radius) * s * (1 - n) - 0.10 * n) * (1 - f) + 0.92 * f;
                 for (let i = 0; i < t.length; i++) {
                     const warm = 1 + w * (0.45 - 0.22 * i), out = i / 4;
-                    t[i].set(warm, (1 - 0.07 * w * (i + 1)) * warm, (1 - 0.13 * w * (i + 1)) * warm).multiply(HALO.set(1 + 0.08 * f * out, 1 - 0.22 * f * out, 1 + 0.02 * f * out));
+                    t[i].set(warm, (1 - 0.07 * w * (i + 1)) * warm, (1 - 0.13 * w * (i + 1)) * warm).multiply(HALO.set(1 + 0.05 * f * out, 1 - 0.13 * f * out, 1 + 0.01 * f * out));
                 }
             }
             if (fxaa) fxaa.value = ssPass?.enabled && ssPass.samples + 1 >= SS_NO_FXAA_SAMPLES ? 0 : 1;
