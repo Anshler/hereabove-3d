@@ -284,11 +284,13 @@ export function loadCities(json, { canonTz = (tz) => tz } = {}) {
             .map(([e, s]) => ({ ...e.place, score: Math.round(s * 100) / 100, ...(guesses.has(e) && { guess: guesses.get(e) }) }));
     }
 
-    function nearest(lat, lon, maxKm = Infinity) {
+    /** `cc`: only of that country. */
+    function nearest(lat, lon, maxKm = Infinity, cc = '') {
         const la = Number(lat), lo = Number(lon);
         let best = null, bestKm = Infinity;
         if (Number.isFinite(la) && Number.isFinite(lo)) {
             for (const p of list) {
+                if (cc && p.cc !== cc) continue;
                 const km = distanceKm(la, lo, p.lat, p.lon);
                 if (km < bestKm) {
                     bestKm = km;

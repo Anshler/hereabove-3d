@@ -430,13 +430,14 @@ export function mountLocation(root, ctx) {
      * An option's 'local time · sky' line, filled (and kept fresh) by refreshSky. A place without a
      * zone takes the nearest city's within 300 km, as the observer would (actions.normalizeObserver).
      */
-    function skyLine({ lat, lon, tz }) {
+    function skyLine({ lat, lon, tz, cc }) {
         const el = h('span', { class: 'pal-opt__sky', hidden: true });
         let zone = tz || null;
         if (!zone) {
             try {
-                const r = ctx.services?.cities?.nearest?.(+lat, +lon, 300);
-                if (r?.city?.tz && r.km <= 300) zone = r.city.tz;
+                // (Of its own country first: over a border the clocks may differ.)
+                const own = cc ? ctx.services?.cities?.nearest?.(+lat, +lon, Infinity, cc) : null, r = own?.city?.tz ? own : ctx.services?.cities?.nearest?.(+lat, +lon, 300);
+                if (r?.city?.tz && (r === own || r.km <= 300)) zone = r.city.tz;
             } catch { zone = null; }
         }
         skyEls.push({ el, lat: +lat, lon: +lon, tz: zone });
@@ -466,7 +467,7 @@ export function mountLocation(root, ctx) {
         meta.push(h('span', { class: 'pal-opt__coords' }, ui.latLonText(p.lat, p.lon, 1)));
         return {
             type, icon: type === 'online' ? 'globe' : 'city', place: p, title: p.name,
-            titleNodes: highlight(p.name, query), sub, meta, sky: { lat: p.lat, lon: p.lon, tz: p.tz },
+            titleNodes: highlight(p.name, query), sub, meta, sky: { lat: p.lat, lon: p.lon, tz: p.tz, cc: p.cc },
             label: `${p.name}${sub ? ', ' + sub : ''}`,
         };
     }

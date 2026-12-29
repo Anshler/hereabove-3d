@@ -12,7 +12,7 @@ const slab = (x0, y0, x1, y1) => [x0, y0, x1, y0, x1, y1, x0, y1];
 const area = (r) => { let s = 0; for (let i = 0; i < r.length; i += 2) { const j = (i + 2) % r.length; s += r[i] * r[j + 1] - r[j] * r[i + 1]; } return s / 2; };
 
 /** A site near a place with buildings [{h, ring}] and streets [{cls, pts}] in metres; the land rises 1 m in 50 to the east. */
-function site(lat, lon, buildings, streets = [], tier = 'high') {
+function site(lat, lon, buildings, streets = [], tier = 'high', place = '') {
     const plan = tilePlan(lat, lon, tier), k = 2 ** 14, s = Math.sin(lat * Math.PI / 180), mpp = Math.cos(lat * Math.PI / 180) * 2 * Math.PI * 6378137;
     const cx = (lon + 180) / 360, cy = 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
     for (const t of plan.vec) {
@@ -20,6 +20,7 @@ function site(lat, lon, buildings, streets = [], tier = 'high') {
         t.layers = {
             building: buildings.map((b) => ({ type: 3, tags: { render_height: b.h }, rings: [at(b.ring)] })),
             transportation: streets.map((w) => ({ type: 2, tags: { class: w.cls }, rings: [at(w.pts)] })),
+            place: place ? [{ type: 1, tags: { class: place }, rings: [at([40, 30])] }] : [],
         };
     }
     for (const t of plan.dem) {
@@ -156,6 +157,16 @@ test('road paint lies on the drawn ground, and a crossing\'s stripes stay clear 
         marks++;
     }
     assert.ok(marks > 300 && low > 200, `${marks} ${low}`);
+});
+
+test('nobody puts signals up in a village, nor stripes on the road of a hamlet', () => {
+    const [b, w] = block(), of = (place) => site(...TOKYO, b, w, 'high', place).town, white = (t) => t.fine.pos.length;
+    const [none, city, village, hamlet] = ['', 'city', 'village', 'hamlet'].map(of);
+    assert.ok(none.blink && city.blink, 'a main crossing has them where nothing says how large the place is, and in a city');
+    assert.equal(village.blink, 0);
+    assert.equal(hamlet.blink, 0);
+    assert.equal(white(none), white(city));
+    assert.ok(white(hamlet) < white(village), `the stripes: ${white(hamlet)}, ${white(village)}`);
 });
 
 test('regions of roofs and walls: tiles over Rome\'s tall houses, white cubes in the Aegean, earthen Maghreb, slates in Paris', () => {

@@ -178,6 +178,15 @@ test('defaults keep links short; Live omits t', () => {
     assert.equal(serializeHash({ clock: paused }), '#t=2026-10-11T12:00:00Z&p=0', 'rounded to the second');
 });
 
+test('an evening that runs goes on after a reload; a moment by itself still opens as a picture', () => {
+    const tMs = Date.UTC(2026, 9, 11, 17, 30), running = serializeHash({ clock: { tMs, rate: 1, playing: true, live: false } });
+    assert.equal(running, '#t=2026-10-11T17:30:00Z&p=1');
+    const p = parseHash(running);
+    assert.deepEqual([p.tMs, p.playing, p.live], [tMs, true, false]);
+    assert.notEqual(parseHash('#t=2026-10-11T17:30:00Z').playing, true);
+    assert.equal(serializeHash({ clock: { tMs, rate: 1, playing: true, live: true } }), '', 'now is now');
+});
+
 test('live semantics', () => {
     assert.deepEqual(parseHash(''), {});
     assert.deepEqual(parseHash('#'), {});

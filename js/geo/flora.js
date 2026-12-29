@@ -656,6 +656,8 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
             if (!spots1.size || !stood(x + h(50) - 0.5, y + h(80) - 0.5)) tuft(x + h(50) - 0.5, y + h(80) - 0.5, cell === C.flowers ? max(0.2, size * 1.25) : ear ? size * 1.5 : size, cell, rnd, h(170));
         }
     }
+    // (Creepers climb where it rains in summer: not in a desert, in the Sahel or a savanna, and hardly round the Mediterranean.)
+    const climbs = climate.zone === 'arid' || inBox(home.lat, home.lon, -18, 60, 9, 36) || inBox(home.lat, home.lon, 8, 43, -26, 15) ? 0 : climate.zone === 'mild' ? (Math.abs(home.lat) < 38 ? 0 : 0.05) : climate.zone === 'north' || climate.zone === 'mountain' ? 0.05 : 0.11;
     // Weeds where the paving meets walls and kerbs, and here and there a wall grown over: along a line, `off` to its right.
     const edge = (ax, ay, bx, by, off, many, wall) => {
         const l = hypot(bx - ax, by - ay), dx = (bx - ax) / l, dy = (by - ay) / l, mid = -(ax * dx + ay * dy);
@@ -675,7 +677,7 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
     };
     for (const { near: gap, min: low, h, seed, rings: [r] } of map.buildings) {
         if (gap > reach || low > 0) continue;
-        for (let i = 0; i < r.length; i += 2) edge(r[i], r[i + 1], r[(i + 2) % r.length], r[(i + 3) % r.length], 0.12, 0.75, G.spray && h < 14 && hash(seed * 1e6, 60) < 0.16 ? h : 0.7);
+        for (let i = 0; i < r.length; i += 2) edge(r[i], r[i + 1], r[(i + 2) % r.length], r[(i + 3) % r.length], 0.12, 0.75, G.spray && h < 14 && hash(seed * 1e6, 60) < climbs ? h : 0.7);
     }
     for (const { line, half } of map.roads) if (line && half > 2) for (const s of [-1, 1]) edge(line[0], line[1], line[2], line[3], s * (half + 0.08), 0.5, 0);
 

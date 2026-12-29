@@ -410,3 +410,13 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   (3 to 5 s of work each) and played back; filters wander in steps, silent voices rest, the buffer is 0.28 s. 4 % of a core is left. "Much less", but still "it basically … make the BRRRRR sound for a
   split second a few times when i move too fast": the picture. The test browser had been held to 60 pictures a second, the owner's screen shows 165; let run free, the card was full and the machine
   froze for up to 0.7 s, again and again. The loop keeps a pace now and never lets pictures queue: 19 ms at most in the same turn.
+- 2026-12-29, evening: three more people for a quarter of an hour each (one awake at night, a mother in Cần Thơ with a phone, a travel writer), on the owner's word "do another user simulation again".
+  - *What broke their trust, put right:* a reload gave another street than the search had (coordinates kept finer than the link's) · Lào Cai went by China's clocks, being nearer to a Chinese town (a place goes by the
+    nearest city of its own country now) · a place opened from a link was not among the recent ones · an evening set running stood still after a reload · a bright sky under cirrus was called overcast ("thin high
+    cloud" now: the picture had been right) · gold promised under a closed sky · red creeper at Christmas and on desert walls (it sheds its leaves, and climbs only where it rains in summer) · traffic lights in Geiranger.
+  - *Found on the way:* the map tiles say what a place is (city, town, village, hamlet), which nothing read. It decides on the signals now. Nothing else yet: heights nobody mapped are still guessed from how tightly the
+    ground is built on, and Oia and Merzouga stand five storeys high.
+  - *Wished, not yet decided on:* villages that stay villages; rivers in their own colour; landmarks in plain masonry · keeping one's own moments, a few words of one's own in the link, the ambient mode staying in the street ·
+    "where is it raining now?" · the map of the neighbourhood from a street · the lunar date in Vietnamese · holding a key to walk on · larger letters · the street's name · "take me to the water, to a square".
+  - *Left:* hiding the interface leaves the labels, resting does not · imagined weather travels along to the next place · the postcard's compass letter and "Weather: imagined" stay English · clouds smeared at night ·
+    the first click after arriving did nothing once · on a phone the panel stays open on arrival · the search does not know where one is · the sea lost in haze from 40 m.

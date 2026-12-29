@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { COLS, VARS, chunkFor, createWeather, parseDays, parseHours, weatherMoved, winterFrom } from '../js/geo/weather.js';
-import { cloudNote, weatherText, weatherWords } from '../js/ui/weather.js';
+import { cloudNote, weatherIcon, weatherText, weatherWords } from '../js/ui/weather.js';
 
 const HOUR = 36e5, DAY = 24 * HOUR;
 const NOW = Date.UTC(2026, 11, 26, 15, 30);
@@ -649,6 +649,11 @@ test('the words: what the code says, unless nothing falls; the line, and the nig
     assert.equal(weatherWords(w({ code: 61 })), 'mostly cloudy', 'a rain code without rain');
     assert.equal(weatherWords(w({ code: 3, rainMmH: 0.4 })), 'light rain', 'rain without its code');
     assert.equal(weatherWords(w({ code: 45 })), 'fog');
+    const high = w({ cloud: 0.97, low: 0, mid: 0, high: 0.97 });
+    assert.equal(weatherWords(high), 'thin high cloud', 'whole, but the Sun throws shadows through it');
+    assert.deepEqual([weatherIcon(high), weatherIcon(high, true)], ['wx-partly', 'wx-partly-night']);
+    assert.equal(weatherWords(w({ cloud: 0.97, low: 0.95, high: 0.97 })), 'overcast', 'nothing thin about that');
+    assert.equal(weatherWords(w({ cloud: 0.97, low: undefined, mid: undefined, high: undefined })), 'overcast', 'a service that knows only the whole');
     assert.equal(weatherWords(w({ code: 0, visM: 600, humidity: 0.12 })), 'dust haze', 'no water in that air');
     assert.equal(weatherWords(w({ code: 45, visM: 600, humidity: 0.98 })), 'fog');
     assert.equal(weatherWords(w({ code: 95 })), 'thunderstorm');

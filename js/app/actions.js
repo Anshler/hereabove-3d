@@ -117,6 +117,16 @@ function validZone(zone, tz) {
     }
 }
 
+/** The nearest city of the country a place is in, however far: over a border the clocks may differ (Lào Cai is not on China's time). */
+function cityOf(cities, latDeg, lonDeg, cc) {
+    try {
+        const r = cc ? cities?.nearest?.(latDeg, lonDeg, Infinity, cc) : null;
+        return r?.city?.cc === cc && r.city.tz ? r : null;
+    } catch {
+        return null;
+    }
+}
+
 /** Nearest offline city within NEAR_CITY_KM as {city, km}, or null. */
 function nearestCity(cities, latDeg, lonDeg) {
     try {
@@ -188,8 +198,11 @@ export function normalizeObserver(input, { cities = null, tz = null } = {}) {
     const lat = Number(input?.latDeg);
     const lon = Number(input?.lonDeg);
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new RangeError('Observer coordinates must be finite numbers');
-    const latDeg = clamp(lat, -90, 90);
-    const lonDeg = wrap180(lon);
+    // To the four decimals a link has (11 m), but for a spot somebody has stepped to: where one arrives is found from the very place, and a few metres more or less made
+    // it another street after a reload.
+    const fine = input.spot === true ? (v) => v : (v) => Math.round(v * 1e4) / 1e4;
+    const latDeg = fine(clamp(lat, -90, 90));
+    const lonDeg = wrap180(fine(wrap180(lon)));
     const elev = Number(input.elevM);
     const elevM = Number.isFinite(elev) ? clamp(elev, -500, 9000) : 0;
 
@@ -200,7 +213,7 @@ export function normalizeObserver(input, { cities = null, tz = null } = {}) {
     let tzApprox = !!input.tzApprox;
 
     const near = !zone || !name || !country ? nearestCity(cities, latDeg, lonDeg) : null;
-    if (!zone) ({ zone, approx: tzApprox } = zoneFor(near, lonDeg, tz));
+    if (!zone) ({ zone, approx: tzApprox } = zoneFor(cityOf(cities, latDeg, lonDeg, cc) ?? near, lonDeg, tz));
     if (!name) {
         name = nameFor(near, latDeg);
         if (near && !cc && near.city.cc) cc = near.city.cc;
@@ -537,6 +550,8 @@ export function createActions(deps) {
             if (undoStack.length > MAX_UNDO) undoStack.shift();
         }
         store.set({ observer: { ...NOWHERE, ...next } }, 'actions');
+        // A place somebody sent is one to find again, once one has gone on from it: the place, not the spot one had walked to (steps do not come through here).
+        if (prev?.source === 'url' && prev.name) rememberPlace(prev.from ?? prev);
         persistObserver(next);
         if (USER_SOURCES.includes(next.source)) rememberPlace(next);
         // The UI shows its own Undo toast for click placements; other undoable moves get one here.

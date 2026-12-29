@@ -82,7 +82,8 @@ export function arrivalLine({ light, sunAltDeg, weather, worlds }) {
     // (A winter noon in the north is no high Sun.)
     if (light === 'noon' && sunAltDeg < 35) return t('Soft daylight');
     const hidden = w && Math.max(w.low, w.mid) > 0.7, some = hidden ? [] : worlds.slice(0, 2);
-    if (!some.length) return hidden && light !== 'golden' ? (light === 'night' ? t('A clouded night') : t('Soft light under the clouds')) : t(LINES[light][0]);
+    // (Through gaps the last gold comes under the clouds, too; not through a closed sky.)
+    if (!some.length) return hidden && !(light === 'golden' && Math.max(w.low, w.mid) < 0.9) ? (light === 'night' ? t('A clouded night') : t('Soft light under the clouds')) : t(LINES[light][0]);
     return t(LINES[light][1], { worlds: intl(Intl.ListFormat, { type: 'conjunction' }).format(some) });
 }
 

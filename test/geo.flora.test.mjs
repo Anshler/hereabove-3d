@@ -206,6 +206,15 @@ test('far rows of trees follow the slope they stand on: none sticks out of a hil
     assert.ok(tilt.every((s) => Math.abs(s) <= 1));
 });
 
+test('creepers climb the walls where it rains in summer: none in the desert, the Sahel or a savanna', () => {
+    const rows = [], roads = [road(-300, 0, 300, 0, 3, 'minor')];
+    for (let i = 0; i < 36; i++) for (const s of [-1, 1]) { const x = i * 11 - 198, b = house(x, s * 9 - 4, x + 9, s * 9 + 4); b.seed = (i * 2 + (s > 0)) / 72 + 0.003; rows.push(b); }
+    const ivy = (lat, lon) => pictures(plant({ buildings: rows, roads }, { lat, lon, tier: 'high', sat: () => GREY }))?.ivy ?? 0;
+    const paris = ivy(48.85, 2.35);
+    assert.ok(paris > 0, 'some in Paris');
+    for (const [name, lat, lon] of [['Merzouga', 31.1, -4.01], ['Djenné', 13.9, -4.56], ['Nairobi', -1.29, 36.82], ['Oia', 36.46, 25.38]]) assert.equal(ivy(lat, lon), 0, name);
+});
+
 test('a hedge is leafy on every side one sees, its end too, and no sprig of it is seen on edge', () => {
     const base = { map: { green: [], water: [], roads: [], buildings: [], lamps: new Float32Array(0) }, elev: () => 0, z0: 0, home: { lat: 48, lon: 8, z: 0, dry: false }, tier: 'high', w: anchorOf({ cx: 0.52, cy: 0.35, mpp: 2.6e7 }, 48), fill() {}, rect: [-3000, -3000, 3000, 3000], colour: (x, y, out) => { out[0] = out[1] = out[2] = 120; } };
     // It runs away from the viewer, its near end 3 m off: x 3 … 9, a little to the left.

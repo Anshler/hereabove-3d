@@ -578,7 +578,9 @@ export function serializeHash({ state, clock, cam, extra } = {}) {
             if (!clock.live && Number.isFinite(clock.tMs)) parts.push(`t=${isoSeconds(clamp(clock.tMs, MIN_MS, MAX_MS))}`);
             const r = snapRate(clock.rate);
             if (r !== null && r !== 1) parts.push(`r=${r}`);
+            // (A moment by itself is a picture and opens standing still; one that ran goes on.)
             if (clock.playing === false) parts.push('p=0');
+            else if (!clock.live && Number.isFinite(clock.tMs)) parts.push('p=1');
         }
         if (s.view?.mode !== 'orbit' && VIEW_MODES.includes(s.view?.mode)) parts.push(`view=${s.view.mode}`);
         if (s.view?.earthLock === false) parts.push('lock=0');

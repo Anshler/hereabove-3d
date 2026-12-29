@@ -130,6 +130,10 @@ test('nearest', () => {
     const ocean = idx.nearest(0, -30, 300);
     assert.equal(ocean.city, null, 'nothing within 300 km of the mid-Atlantic');
     assert.ok(ocean.km > 300 && Number.isFinite(ocean.km));
+    const dover = idx.nearest(51.13, 1.31, Infinity, 'FR');
+    assert.equal(dover.city?.cc, 'FR', 'of one country only, though a city of another is nearer');
+    assert.notEqual(idx.nearest(51.13, 1.31).city.cc, 'FR');
+    assert.deepEqual(idx.nearest(51.13, 1.31, Infinity, 'XX'), { city: null, km: Infinity });
     assert.deepEqual(idx.nearest('x', 2), { city: null, km: Infinity });
     assert.deepEqual(loadCities(null).nearest(0, 0), { city: null, km: Infinity });
 });

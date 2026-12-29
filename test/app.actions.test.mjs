@@ -469,6 +469,41 @@ test('normalizeObserver: a link\'s cc= before the city index is in gives no coun
     assert.equal(normalizeObserver({ ...hanoi, country: 'Viet Nam' }, { cities: late }).country, 'Viet Nam', 'a given name is kept');
 });
 
+test('a place is kept to the four decimals its link has, so that a reload finds the same street; a spot stepped to, to the last', () => {
+    const found = { latDeg: 35.7276543, lonDeg: 139.7654321, name: 'Yanaka Ginza', tz: 'Asia/Tokyo', source: 'search' };
+    const at = (o) => { const n = normalizeObserver(o); return [n.latDeg, n.lonDeg]; };
+    assert.deepEqual(at(found), [35.7277, 139.7654]);
+    assert.deepEqual(at(normalizeObserver(found)), at(found));
+    assert.deepEqual(at({ ...found, lonDeg: 179.99999 }), at({ ...found, lonDeg: 180 }), 'no 180.0001');
+    assert.deepEqual(at({ ...found, spot: true }), [found.latDeg, found.lonDeg]);
+});
+
+test('without a zone of its own a place goes by the clocks of its country, not of the nearest city over the border', () => {
+    const hekou = { name: 'Hekou', cc: 'CN', tz: 'Asia/Shanghai' }, yenBai = { name: 'Yen Bai', cc: 'VN', tz: 'Asia/Ho_Chi_Minh' };
+    const cities = { countryName: (cc) => cc, nearest: (_a, _b, _m, cc) => (cc === 'VN' ? { city: yenBai, km: 110 } : cc ? { city: null, km: Infinity } : { city: hekou, km: 2 }) };
+    const laoCai = { latDeg: 22.4856, lonDeg: 103.9707, name: 'Lào Cai', source: 'search' };
+    assert.equal(normalizeObserver({ ...laoCai, cc: 'VN' }, { cities }).tz, 'Asia/Ho_Chi_Minh');
+    assert.equal(normalizeObserver(laoCai, { cities }).tz, 'Asia/Shanghai', 'nobody knows its country: the nearest');
+    assert.equal(normalizeObserver({ ...laoCai, cc: 'LA' }, { cities }).tz, 'Asia/Shanghai', 'no city of it known');
+    assert.equal(normalizeObserver({ ...laoCai, cc: 'VN', tz: 'Asia/Tokyo' }, { cities }).tz, 'Asia/Tokyo', 'its own zone is stronger');
+});
+
+test('a place opened from a link is among the recent ones once one has gone on from it', () => {
+    const saved = {}, link = { latDeg: 36.4618, lonDeg: 25.3753, elevM: 0, tz: 'Europe/Athens', name: 'Oia', country: 'Greece', source: 'url' };
+    const store = createStore({ observer: link, status: { webgl: false } });
+    const actions = createActions({
+        store, clock: { pause() {}, setTime() {} }, bus: { emit() {} }, render: {},
+        prefs: { load: (k, d) => saved[k] ?? d, save(k, v) { saved[k] = v; }, remove() {} },
+    });
+    const recent = () => (saved.recentPlaces ?? []).map((p) => p.name);
+    // A step (app/step.js) sets the spot past the actions.
+    store.set({ observer: { ...link, latDeg: 36.463, spot: true, from: link } });
+    assert.deepEqual(recent(), []);
+    actions.setObserver({ ...LUXOR, source: 'city' });
+    assert.deepEqual(recent(), ['Luxor', 'Oia']);
+    assert.equal(saved.recentPlaces[1].lat, link.latDeg, 'the place, not where one had walked to');
+});
+
 test('choosing the very place the app guessed settles it: saved, and no longer a guess', () => {
     const saved = {};
     const guess = { latDeg: 21.0285, lonDeg: 105.8542, elevM: 0, tz: 'Asia/Ho_Chi_Minh', name: 'Hanoi', country: 'Vietnam', tzApprox: false, source: 'tzguess' };

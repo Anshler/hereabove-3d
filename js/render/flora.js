@@ -35,7 +35,7 @@ const LOOK = {
     ginkgo: ['385439', '9db05c', '7f7568', 0.15, 'a8760c', 'f2c62c', 2], birch: ['375639', '9cb060', 'b4b0a6', 0.25, '9c7412', 'ecc23a', -8],
     evergreen: ['1e362a', '6d8a48', '6e6153', 0.8], pine: ['20352c', '587247', '6b4a38', 0.25], spruce: ['1a2f26', '41643f', '4c3f36', 0.2],
     cypress: ['1d3325', '45663a', '5d4435', 0.2], palm: ['2c4632', '879c56', '776a5a', 0.8], shrub: ['223d2b', '76914c', '54483c', 0.6],
-    grass: ['34482c', '5e7a46', '7a6a4a', 0.2, '665a3c', 'a1916a'], flower: ['33491f', '86a146', 'ffffff', 0.1], ivy: ['223f2c', '718f4c', '4c3f33', 0.6, '6a1c14', 'b5432a'],
+    grass: ['34482c', '5e7a46', '7a6a4a', 0.2, '665a3c', 'a1916a'], flower: ['33491f', '86a146', 'ffffff', 0.1], ivy: ['223f2c', '718f4c', '4c3f33', 0.6, '6a1c14', 'b5432a', -4],
     // Crops (their season and their colour then: geo/land.js cropsOf) and what grows at the water.
     rice: ['3c6a2c', '96b84c', '7a6a4a', 0.15], rice2: ['3c6a2c', '96b84c', '7a6a4a', 0.15], wheat: ['37602e', '86a650', '7a6a4a', 0.1], maize: ['2c5428', '7fa044', '9a8250', 0.3],
     sunflower: ['2f5229', '7c9a46', 'dd9a14', 0.15], rape: ['39602c', '8aa84e', 'd9b81a', 0.2], vine: ['2f5428', '88a548', '4f4033', 0.3, '8a4a16', 'd8942c'], acacia: ['3a5130', '92a055', '6a5a4a', 0.2], eucalypt: ['34493c', '8fa07a', 'b9ae9e', 0.55], olive: ['3b4c3c', '95a183', '6f665a', 0.45], bamboo: ['2c5230', '8fae4e', '7f9152', 0.5],
@@ -45,7 +45,7 @@ const FRESH = ['527a38', 'bcd46e'], PINK = ['ad7389', 'f0dbe0'];      // (nearly
 const cellOf = (name) => CELLS.findIndex((c) => c.name === name), id = (name) => PLANT_IDS.indexOf(name);
 /** 0 leaves · 1 a clump · 2 a whole tree or row · 3 grass · 4 on the ground; and the same picture without its leaves. */
 const kindOf = (n) => (/^clump/.test(n) ? 1 : /^(tree|row)/.test(n) ? 2 : /^(maize|sunflower|cereal|reed|lily|lotus)$/.test(n) ? 3.25 : /^(grass|seeds|flowers|weed)$/.test(n) ? 3 : /^(litter|petals)$/.test(n) ? 4 : 0);
-const bareOf = (n) => cellOf(/^(leaves|small|lobed|fans|blossom)$/.test(n) ? 'twigs' : /^clump(Small)?$/.test(n) ? 'clumpTwigs' : /^tree(Tall)?$/.test(n) ? 'treeBare' : n === 'row' ? 'rowBare' : '');
+const bareOf = (n) => cellOf(/^(leaves|small|lobed|fans|blossom|ivy)$/.test(n) ? 'twigs' : /^clump(Small)?$/.test(n) ? 'clumpTwigs' : /^tree(Tall)?$/.test(n) ? 'treeBare' : n === 'row' ? 'rowBare' : '');
 
 /** A crop's plant: which of cropsOf's it is. */
 const GROWN = { rice: CROP.rice, rice2: CROP.rice2, wheat: CROP.wheat, maize: CROP.maize, sunflower: CROP.sunflower, rape: CROP.rape };

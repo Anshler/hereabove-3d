@@ -376,7 +376,7 @@ function createCitiesProxy() {
         get size() { return index?.size ?? 0; },
         get ready() { return !!index; },
         search(q, limit) { return index ? index.search(q, limit) : []; },
-        nearest(lat, lon, maxKm) { return index ? index.nearest(lat, lon, maxKm) : { city: null, km: Infinity }; },
+        nearest(lat, lon, maxKm, cc) { return index ? index.nearest(lat, lon, maxKm, cc) : { city: null, km: Infinity }; },
         byTz(zone) { return index ? index.byTz(zone) : null; },
         countryName(cc) { return index?.countryName ? index.countryName(cc) : (cc ?? ''); },
         /** @internal */

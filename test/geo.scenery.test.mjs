@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeTile, polygonsOf, ringArea2 } from '../js/geo/mvt.js';
 import {
-    WALLS_N, soilOf, DETAIL, SECTORS, LAYERS, tilePlan, firstTiles, dropBlanks, decodeTerrarium, triangulate, toHalf, openSpot, sightOf, buildSite, skyline, fromShortbread,
+    WALLS_N, soilOf, DETAIL, SECTORS, LAYERS, placeAbout, tilePlan, firstTiles, dropBlanks, decodeTerrarium, triangulate, toHalf, openSpot, sightOf, buildSite, skyline, fromShortbread,
     soakMap, SOAK_N, SOAK_M,
 } from '../js/geo/scenery.js';
 import { band, regionOf } from '../js/geo/town.js';
@@ -406,13 +406,25 @@ test('unmapped heights are estimated from the district: sheds stay low, tight bl
     assert.ok(Math.abs(mean(block(20, 1, 9, 7)) - 7) < 0.05, 'a mapped 7 m stays 7 m');
 });
 
+test('what a place is called: by the nearest name for its size; a village a town has grown round is town', () => {
+    const at = (x, ...list) => placeAbout(list.map(([cls, px]) => ({ cls, x: px, y: 0 })), x, 0);
+    assert.equal(at(0), '');
+    assert.equal(at(300, ['village', 0]), 'village');
+    assert.equal(at(2000, ['village', 0]), '', 'too far to belong to it');
+    assert.equal(at(200, ['village', 0], ['hamlet', 260]), 'hamlet');
+    assert.equal(at(100, ['village', 0], ['city', 2500]), 'city');
+    assert.equal(at(100, ['village', 0], ['city', 4500]), 'village', 'out in the country');
+    assert.equal(at(100, ['neighbourhood', 0], ['city', 2500]), 'neighbourhood');
+});
+
 test('the backup schema (Shortbread) reads as the same map', () => {
     const f = (kind, extra = {}) => ({ type: 2, tags: { kind, ...extra }, rings: [[0, 0, 1, 1]] });
     const m = fromShortbread({ buildings: [{ type: 3, tags: {}, rings: [[0, 0, 1, 0, 1, 1]] }], water_polygons: [f('river')], land: [f('park'), f('quarry')],
-        streets: [f('residential'), f('subway'), f('primary', { tunnel: true })], street_polygons: [f('pedestrian')] });
+        streets: [f('residential'), f('subway'), f('primary', { tunnel: true })], street_polygons: [f('pedestrian')], place_labels: [f('village'), f('state_capital')] });
     assert.equal(m.building[0].tags.render_height, 5, 'no height there: estimated like any other');
     assert.equal(m.landcover.length, 1);
     assert.deepEqual(m.transportation.map((r) => [r.tags.class, r.tags.brunnel]), [['minor', undefined], ['primary', 'tunnel'], ['pedestrian', undefined]]);
+    assert.deepEqual(m.place.map((p) => p.tags.class), ['village', 'city']);
     for (const k of LAYERS) assert.ok(Array.isArray(m[k]), k);
 });
 

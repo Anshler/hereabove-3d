@@ -39,11 +39,11 @@ const NEAR_GROUP_M = 160;
 /** Web Mercator's limit: no tiles beyond it. */
 export const MAX_LAT = 85;
 /** Map layers read from the vector tiles. */
-export const LAYERS = new Set(['building', 'water', 'waterway', 'landcover', 'landuse', 'park', 'transportation', 'poi']);
+export const LAYERS = new Set(['building', 'water', 'waterway', 'landcover', 'landuse', 'park', 'transportation', 'poi', 'place']);
 /** The tags of those that anything here reads: the names of ten thousand cafés in sixty languages are not among them. */
 export const TAGS = new Set(['class', 'subclass', 'brunnel', 'oneway', 'colour', 'hide_3d', 'render_height', 'render_min_height', 'intermittent']);
 /** The same in the backup service's Shortbread schema (fromShortbread). */
-export const SHORTBREAD = new Set(['buildings', 'ocean', 'water_polygons', 'water_lines', 'land', 'streets', 'street_polygons', 'pois', 'public_transport']);
+export const SHORTBREAD = new Set(['buildings', 'ocean', 'water_polygons', 'water_lines', 'land', 'streets', 'street_polygons', 'pois', 'public_transport', 'place_labels']);
 const SB_GREEN = new Set(['forest', 'grass', 'meadow', 'park', 'garden', 'recreation_ground', 'village_green', 'cemetery', 'golf_course', 'scrub', 'heath', 'orchard', 'allotments', 'farmland']);
 const SB_ROAD = { motorway: 'motorway', trunk: 'trunk', primary: 'primary', secondary: 'secondary', tertiary: 'tertiary', residential: 'minor', unclassified: 'minor', living_street: 'minor', service: 'service', pedestrian: 'pedestrian', footway: 'path', path: 'path', cycleway: 'path', steps: 'path', track: 'track', rail: 'rail', tram: 'rail', light_rail: 'rail' };
 
@@ -186,6 +186,7 @@ export function fromShortbread(t) {
         landcover: t.land.flatMap((f) => { const k = f.tags.kind, c = SB_GREEN.has(k) ? 'grass' : /^(beach|sand)$/.test(k) ? 'sand' : /rock|shingle|scree/.test(k) ? 'rock' : ''; return c ? [{ ...f, tags: { class: c, subclass: k } }] : []; }),
         landuse: [],
         park: [],
+        place: (t.place_labels ?? []).map((f) => ({ ...f, tags: { class: /capital$/.test(f.tags.kind) ? 'city' : f.tags.kind } })),
         transportation: [...t.streets, ...t.street_polygons].filter((f) => SB_ROAD[f.tags.kind]).map((f) => ({ ...f, tags: { class: SB_ROAD[f.tags.kind], ...tunnel(f) } })),
     };
 }
@@ -1159,9 +1160,22 @@ function mapRect(frame, vec) {
     return r[2] > r[0] ? r : [0, 0, 0, 0];
 }
 
+/** How far round its name a place usually reaches (m). */
+const PLACE_M = { city: 5000, town: 1600, village: 800, hamlet: 350, isolated_dwelling: 150, farm: 150, suburb: 1100, quarter: 600, neighbourhood: 400 };
+/** What the map calls the place about (x, y): 'city', 'village', …, a part of a town by its own name; '' where nothing near has one. A village a town has grown round is that town. */
+export function placeAbout(places, x, y) {
+    let best = '', least = 1.5, town = '', far = 0.6;
+    for (const { x: px, y: py, cls } of places) {
+        const k = Math.hypot(px - x, py - y) / PLACE_M[cls];
+        if (k < least) { least = k; best = cls; }
+        if (k < far && (cls === 'city' || cls === 'town')) { far = k; town = cls; }
+    }
+    return town && /^(village|hamlet|isolated_dwelling|farm)$/.test(best) ? town : best;
+}
+
 /** Reads the wanted features of every vector tile into the local frame, and the buildings those lack from `feet`, `found` metres round. `w`: its anchor, once the viewer's spot is chosen; `sea`: the shorelines are wanted, and all of the water, near or not. */
 function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = null, sea = false) {
-    const map = { buildings: [], outlines: [], water: [], shore: [], sand: [], rock: [], green: [], pitches: [], roads: [], ways: [], pois: [], uses: [] };
+    const map = { places: [], buildings: [], outlines: [], water: [], shore: [], sand: [], rock: [], green: [], pitches: [], roads: [], ways: [], pois: [], uses: [] };
     for (const tile of vec) {
         const L = tile.layers;
         if (!L) continue;
@@ -1200,6 +1214,7 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
                 if (l > 0.05) map.water.push(Object.assign(band(r[i], r[i + 1], r[i + 2], r[i + 3], l, half), { cls: f.tags.class }));
             }
         }
+        for (const f of L.place ?? []) if (f.type === 1 && PLACE_M[f.tags.class]) for (const r of f.rings) if (r[0] >= 0 && r[0] < 1 && r[1] >= 0 && r[1] < 1) { const [[x, y]] = projectRings(frame, tile, [r]); map.places.push({ x, y, cls: f.tags.class }); }
         for (const f of L.poi ?? []) {
             const kind = f.type === 1 ? poiKind(f.tags) : '';
             if (!kind || !near(f)) continue;
@@ -1501,7 +1516,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     const sunk = tier === 'low' ? null : sunkOf({ map, near, plan, st, soil, coast, fill: fillRings, blur: boxBlur, soak: { n: SOAK_N, m: SOAK_M }, w });
     if (sunk) sunk.build = (sheet, ground, more) => buildEdges(sheet, sunk, ground, { map, soil, fill: fillRings, w, ...more });
     const buildings = map.buildings.length ? buildingMesh(map.buildings, plan, st, reach) : null;
-    const town = buildTown({ map, plan, st, reach, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk, used: land });
+    const town = buildTown({ map, plan, st, reach, about: (x, y) => placeAbout(map.places, x, y), terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk, used: land });
     // (What is judged by the country round about is judged once for a whole walk.)
     home = { ...home, z: home.z ?? (w.off(0, 0) ? elev(hx, hy) : z0), dry: home.dry ?? barren(colour, hx, hy), ...(sure && home.shore === !!coast ? {} : { shore: !!coast, judged: [e0, n0] }) };
     const site = {
