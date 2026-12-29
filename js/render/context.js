@@ -1006,9 +1006,16 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         try { postfx?.dispose(); } catch { /* ignore */ }
         postfx = null;
     }
+    const clears = renderer.autoClear;
+    /** A frame the loss cut short leaves its own target bound, which is gone with the context, and the clearing off: whoever draws next without a target of its own would draw into nothing. */
+    function settle() {
+        renderer.setRenderTarget(null);
+        renderer.autoClear = clears;
+    }
     const onLost = (e) => {
         e.preventDefault(); // allows the browser to restore the context
         lost = true;
+        settle();
         fences.length = 0;       // (they went with the context: the next one does not know them)
         releaseLost();
         for (const cb of lostCbs) { try { cb(e); } catch { /* ignore */ } }
@@ -1017,6 +1024,7 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         lost = false;
         // three re-creates GL state lazily (its own restore listener, added with the renderer, has
         // already reset its bookkeeping); the post chain is built here, for the current tier.
+        settle();
         ensurePostFx();
         forceResize = true;
         resize();

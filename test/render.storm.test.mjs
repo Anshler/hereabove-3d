@@ -286,3 +286,12 @@ test('it stands before what is far, not before what is near, and a mirror has th
     assert.match(air, /if \(uBow\.w > 0\.0\) add \+= bow\(D, uUpV, metres\(at\) > 9e5 \? 1e5 : t\) \* mirrorK/);
     assert.match(read('js/render/weather.js'), /cam\.layers\.mask === 1 << PROBE_LAYER \|\| !\(wets\(\) && rc\.rains\)/, 'in the clouds\' dome only for the light probe, or without that pass');
 });
+
+test('a context lost in the middle of a frame leaves neither its target nor the clearing off behind; a flash before there is a place costs nothing', () => {
+    const src = (f) => fs.readFileSync(new URL(`../js/render/${f}`, import.meta.url), 'utf8'), context = src('context.js');
+    assert.match(context, /function settle\(\) \{\s+renderer\.setRenderTarget\(null\);\s+renderer\.autoClear = clears;/);
+    assert.match(context, /const onLost = [\s\S]{0,160}settle\(\);/);
+    // (Before the new post chain, and whatever draws into it.)
+    assert.match(context, /const onRestored = [\s\S]{0,330}settle\(\);\s+ensurePostFx\(\);/);
+    assert.match(src('scenery.js'), /function strike\(flash, dir, key\) \{\s+if \(!mood\.east\) return;/);
+});
