@@ -96,6 +96,18 @@ test('of the sprigs that throw shadows those with leaves lie first in their run,
     assert.ok(leafy / at > 0.38 && leafy / at < 0.52, `${(leafy / at).toFixed(2)} of them`);
 });
 
+test('wood shows its outside: every triangle of trunks, limbs and twigs is wound the way its normals point', () => {
+    const { wood: { pos, normal, index } } = plant(street, { tier: 'max' });
+    let out = 0, inward = 0;
+    for (let t = 0; t < index.length; t += 3) {
+        const [a, b, c] = [0, 1, 2].map((k) => index[t + k]), u = [0, 1, 2].map((k) => pos[3 * b + k] - pos[3 * a + k]), v = [0, 1, 2].map((k) => pos[3 * c + k] - pos[3 * a + k]);
+        const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], d = [0, 1, 2].reduce((s, k) => s + n[k] * (normal[4 * a + k] + normal[4 * b + k] + normal[4 * c + k]), 0);
+        if (Math.hypot(...n) < 1e-9) continue;
+        if (d > 0) out++; else inward++;
+    }
+    assert.ok(out > 10000 && inward < 0.001 * out, `${out} outward, ${inward} inward`);
+});
+
 test('nobody arrives with his nose in a tree: the nearest trunk is seven metres off, and a low crown keeps clear of him', () => {
     for (const [lat, lon] of [[48.85, 2.35], [10.7769, 106.7009], [35.66, 139.7], [40.72, -74], [51.5, -0.1]]) for (const map of [street, wood]) {
         const f = plant(map, { lat, lon, tier: 'high', green: map === wood });

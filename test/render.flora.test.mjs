@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { register } from 'node:module';
 import { CELLS, PLANTS, PLANT_IDS, Sprigs, growFine, Wood } from '../js/geo/flora.js';
+import { KIND_ID } from '../js/geo/sprigs.js';
 import { atlasSteps } from '../js/render/flora-atlas.js';
 
 register('./helpers/three-hooks.mjs', import.meta.url);
@@ -158,4 +159,20 @@ test('leaf by leaf: green in summer, blossom in April, bare twigs in winter, eac
     assert.equal(leaves().length, 0, 'nothing is left of a place');
     f.dispose();
     assert.ok(f.casters.some(({ mesh }) => mesh.material.name === 'scenery.leaves'), 'the program of their shadow is linked in time');
+});
+
+test('in winter leaves go by the plants that carry them: a birch\'s are not drawn unseen, the shrub in a pot keeps its own', async () => {
+    const leaf = (name, plant) => {
+        const all = new Sprigs(50, 23);
+        for (let i = 0; i < 8; i++) all.set(KIND_ID[name], 3, 9 + i, 2, 0, 1, 0, 0, PLANT_IDS.indexOf(plant), 0.3, 0.5, 0.5, 0.5, 0);
+        return all.laid();
+    };
+    for (const [name, plant, inWinter] of [['small', 'birch', 'bare'], ['ovate', 'shrub', 'ovate'], ['ovate', 'broad', 'bare']]) {
+        const { f, frame } = await part({ sprigs: leaf(name, plant) }), hung = () => [...new Set(f.object3d.children.filter((m) => /^scenery\.leaves/.test(m.name) && !m.userData.idle).map((m) => m.name.split('.')[2]))].join();
+        frame('2026-07-05T03:00:00Z');
+        assert.equal(hung(), name, `${plant} in July`);
+        frame('2026-01-15T03:00:00Z');
+        assert.equal(hung(), inWinter, `${plant} in January`);
+        f.dispose();
+    }
 });

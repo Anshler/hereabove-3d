@@ -8,7 +8,7 @@
  * move, and whoever owns the frames decides. With reduced motion everything stands still.
  */
 import * as THREE from 'three';
-import { CELLS, GROWTH, PLANT_IDS, SPRIGS, VIEWS, climateOf, seasonOf } from '../geo/flora.js';
+import { CELLS, FINE, GROWTH, PLANT_IDS, SPRIGS, VIEWS, climateOf, seasonOf } from '../geo/flora.js';
 import { KINDS, KIND_ID, LODS, SORT, sprigMesh } from '../geo/sprigs.js';
 import { atlasSteps } from './flora-atlas.js';
 import { CROP, cropsOf } from '../geo/land.js';
@@ -89,8 +89,12 @@ export function createFlora(kit) {
     const wood = mesh(woodMat, -48.7, group), cards = Array.from({ length: VIEWS + 1 }, (_, i) => mesh(cardMat, i === VIEWS ? -48.65 : -48.6, group)), drift = mesh(driftMat, -46.5, group);
     // What throws shadows: meshes of their own, never drawn in the picture (which leaves out what is behind the viewer).
     const cast = [mesh(cardMat), mesh(woodMat)];
-    for (const m of [cardMat, woodMat, driftMat, leafMat]) mesh(m, 0, standIns);
-    const throwing = mesh(leafMat);                          // (so that their shadow's program is made in time)
+    for (const m of [cardMat, woodMat, driftMat]) mesh(m, 0, standIns);
+    // (Only where there are such leaves: slow machines need not link their programs.)
+    leafMat.userData.tiers = new Set(Object.keys(FINE));
+    const leafIn = mesh(leafMat), throwing = mesh(leafMat);   // (so that their shadow's program is made in time)
+    const fit = (name) => { if (leafMat.userData.tiers.has(name)) standIns.add(leafIn); else standIns.remove(leafIn); };
+    fit(kit.tier());
     /** The leaves of the place shown: meshes, one a kind, fineness and view sector; and those that throw their shadows. */
     let sprigs = [], thrown = [];
     const quad = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0), square = new THREE.PlaneGeometry(2, 2);
@@ -215,7 +219,8 @@ export function createFlora(kit) {
             m.name = `scenery.leaves.${KINDS[as].name}.${lod}`;
             m.renderOrder = -48.64 + 0.005 * lod;
             m.frustumCulled = m.matrixAutoUpdate = false;
-            Object.assign(m.userData, { kind, as, sector });
+            if (!own.aLook.plants) { const a = own.aLook.array, set = new Set(); for (let i = 1; i < a.length; i += 4) set.add(a[i]); own.aLook.plants = [...set]; }
+            Object.assign(m.userData, { kind, as, sector, plants: own.aLook.plants });
             into.push(m);
         };
         const instances = (from, n, of = f) => Object.fromEntries(parts.map(([name, k, size, normalized]) => [name, new THREE.InstancedBufferAttribute(of[k].subarray(from * size, (from + n) * size), size, normalized)]));
@@ -228,7 +233,8 @@ export function createFlora(kit) {
     /** Which of the sprigs hang on the trees now: leaves, blossom, bare twigs. */
     function turnLeaves() {
         for (const m of [...sprigs, ...thrown]) {
-            const { kind, as } = m.userData, plants = SPRIGS_OF[kind] ?? [], some = (f) => plants.some((i) => f(own.uSeason.value[i].x));
+            // (Leaves and bare twigs go by the plants that are in the run: one leaf serves many, and the shrub in a pot keeps its own. What lies on the ground goes by all that shed it.)
+            const { kind, as } = m.userData, plants = as === KIND_ID.bare || KINDS[as].sort === SORT.leaf ? m.userData.plants : SPRIGS_OF[kind] ?? [], some = (f) => plants.some((i) => f(own.uSeason.value[i].x));
             m.userData.idle = as === KIND_ID.bare ? !some((leaf) => leaf < 0.6) : KINDS[as].sort === SORT.flower ? !(own.uBloom.value > 0) : plants.length > 0 && !some((leaf) => leaf > 0);
         }
     }
@@ -325,7 +331,7 @@ export function createFlora(kit) {
         casters: [{ mesh: cast[0], frag: CARD_CAST_FRAG }, { mesh: cast[1] }, { mesh: throwing }],
         /** @param {object|null} sample geo/weather.js */
         setWeather(sample) { weather = sample; },
-        setQuality(name) { tier = name; edges(); if (site) draw(); },
+        setQuality(name) { tier = name; fit(name); edges(); if (site) draw(); },
         /** True while something here is worth a frame of its own: a wind one can see in plants close by, or things in the air. */
         get animating() { return !reducedMotion && !!site && !!own.uAtlas.value && ((num(weather?.windMs, 2) > CALM_MS && site.life.green > 0.02) || stirring); },
         get counts() { return site?.counts ?? null; },

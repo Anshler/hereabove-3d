@@ -76,7 +76,7 @@ export function createSunShadow(rc, uniforms) {
     bind();
 
     /** The cast material of a caster: its own vertex shader seen from the light. */
-    function materialFor({ mesh, frag }) {
+    function materialFor({ mesh, frag, tiers }) {
         const from = mesh.material;
         let m = materials.get(from);
         if (!m) {
@@ -85,6 +85,7 @@ export function createSunShadow(rc, uniforms) {
                 defines: { ...from.defines, CAST: '' }, side: THREE.DoubleSide, toneMapped: false,
             });
             m.userData.offscreen = true;                     // (context.js compile)
+            m.userData.tiers = tiers ?? from.userData.tiers; // (scenery.js fits)
             materials.set(from, m);
         }
         return m;

@@ -158,7 +158,7 @@ export function createTown(kit) {
     }
 
     return {
-        object3d, standIns, casters, throwers: [{ mesh: solidIn }, { mesh: fineIn[0], frag: FINE_CAST_FRAG }], prepare, install, clear, update, setQuality,
+        object3d, standIns, casters, throwers: [{ mesh: solidIn }, { mesh: fineIn[0], frag: FINE_CAST_FRAG, tiers: CASTS }], prepare, install, clear, update, setQuality,
         /** Only a step (3 s) that changes a signal asks for frames. While things must stand still nobody asks (app/loop.js living), and their clock stands too. */
         get animating() {
             steps = performance.now() / 3000;

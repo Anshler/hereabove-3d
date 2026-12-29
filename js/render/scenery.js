@@ -241,8 +241,10 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         }).catch(() => { seaP = null; });
     }
     /** Programs without the weathers and hours that are not now (render/lean.js), once the place stands. */
+    /** Is it drawn with on this tier? (`userData.tiers`: on these only. Its program is not linked on the others.) */
+    const fits = (m) => m.userData.tiers?.has(tier) ?? true;
     const lean = createLean(rc, uniforms, {
-        materials: () => [terrainMat, buildingMat, ...extra], standIns,
+        materials: () => [terrainMat, buildingMat, ...extra].filter(fits), standIns,
         later(o, wanted, done) {
             tide.push(() => { stage.clear(); if (wanted()) stage.add(speck(o)); }, () => { stage.clear(); done(); });
             waited = Math.min(waited, REST_MS - NEXT_MS);     // (nobody rests: the first has waited for all of them)
@@ -261,9 +263,8 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     // The passes beside the picture need their programs as early: depth first, the shadow atlas, the light probes (none on low).
     const buildingStandIn = new THREE.Mesh(new THREE.BufferGeometry(), buildingMat);
     const casts = [shadows.materialFor({ mesh: buildingStandIn }), ...parts.flatMap((p) => p.throwers ?? p.casters ?? []).map((c) => shadows.materialFor(c))];
-    for (const m of [terrainDepth, buildingDepth, ...casts]) {
-        standIns.add(new THREE.Mesh(new THREE.BufferGeometry(), m));
-    }
+    const passes = [terrainDepth, buildingDepth, ...casts].map((m) => new THREE.Mesh(new THREE.BufferGeometry(), m)), fitPasses = () => { for (const o of passes) if (fits(o.material)) standIns.add(o); else standIns.remove(o); };
+    fitPasses();
     const probes = new THREE.Mesh(new THREE.BufferGeometry(), light.material);
     standIns.add(probes);
 
@@ -1358,6 +1359,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         shadows.setQuality(tier);
         light.setQuality(tier);
         if (tier === 'low') standIns.remove(probes); else standIns.add(probes);
+        fitPasses();
         for (const p of parts) p.setQuality(tier);
         for (const m of [...materials, ...extra]) {
             m.defines.SHADOW_STEPS = STEPS[tier];

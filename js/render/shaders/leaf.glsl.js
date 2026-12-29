@@ -49,7 +49,7 @@ void main() {
 #else
         vec3 to = normalize(uEye.xyz - vP);
         // No thinner than the picture can show: but then so many the fewer, or a crown in winter would be a brush.
-        float least = 0.40 * off / uPxPerRad, one = fract(dot(aBase.xyz + aTurn.xyz, vec3(37.7, 91.3, 53.9)) + rnd * 17.0);
+        float least = 0.40 * off / uPxPerRad, one = fract(rnd * 17.0);      // (one lot a sprig: it goes from its tip inward, and nothing is left hanging in the air)
         L = L >= least ? L : one * least < L ? least : 0.0;
 #endif
         if (aBase.w < -1.5) L *= S.x < 0.6 && !abloom && fract(rnd * 5.3 + aTint.a * 2.9) < 0.5 ? 1.0 : 0.0;      // (what leaves hid need not all be there)
@@ -68,7 +68,7 @@ void main() {
         else if (sort < 3.0) { L = L > 1.6 * uHoar.w + 0.05 ? L - uHoar.w : 0.0; L *= uFrost.x <= 0.0 ? 1.0 : step(uFrost.x * 0.95, h.x) * 0.8; }
         else if (sort < 5.0) L *= step(h.x + 0.001, (who != CHERRY ? S.z : aTurn.w < 0.05 ? uShed.x : uShed.x > 0.01 ? 0.0 : uShed.y) * (1.0 - uSnow));
         else if (sort < 7.0) L *= abloom ? 1.0 : 0.0;
-        else if (sort < 9.0) L *= S.x < 0.6 && !abloom ? 1.0 : 0.0;
+        else if (sort < 9.0) L *= S.x < 0.6 && !abloom && fract(rnd * 5.3 + aTint.a * 2.9) < 0.5 && fract(rnd * 17.0) * 0.40 * off / uPxPerRad < 0.0025 * size ? 1.0 : 0.0;      // (where their twig is)
         else L *= step(aTint.a, S.x - 1e-3) * (1.0 - uSnow);
 #ifdef CAST
         if ((sort > 1.0 && sort < 5.0) || sort > 9.0) L = 0.0;
@@ -121,7 +121,7 @@ void main() {
     if (L > 0.0) {
         vec3 n = normalize(u + N * sign(dot(N, u) + 1e-4) * 0.45);
         if (uGold.x > 0.0) vOpen = gildOpen(vP, n);
-        vRound = vec4(indirect(vP, n) * mix(0.16, 1.05, smoothstep(0.24, 0.98, deep)), sunOver(vP));
+        vRound = vec4(indirect(vP, n) * mix(0.25, 1.65, smoothstep(0.24, 0.98, deep)), sunOver(vP));
     }
 #endif
     gl_Position = L > 0.0 ? sceneryClip(vP) : ${GONE};

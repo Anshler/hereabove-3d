@@ -106,7 +106,7 @@ export const SPRIGS = Object.freeze(Object.fromEntries(Object.entries({
     maple: F('maple', 0.30, 0.55, 20, 0.14, 0.10, 0.12, 'fallenMaple'), ginkgo: F('fan', 0.35, 0.60, 15, 0.5, 0, 0.18, 'fallenFan'), birch: F('small', 0.27, 0.42, 16, 0.4, 0.75, 0.10, 'fallenOvate'),
     evergreen: F('laurel', 0.35, 0.66, 20, 0.5, 0.02, 0.14, ''), pine: F('needle', 0.27, 0.50, 14, 0.3, -0.45, 0.02, ''), shrub: F('laurel', 0.21, 0.70, 12, 0.5, -0.1, 0.1, ''),
     acacia: F('small', 0.21, 0.45, 18, 0.14, 0, 0.12, ''), eucalypt: F('lance', 0.40, 0.42, 16, 0.4, 0.6, 0.2, ''), olive: F('lance', 0.21, 0.50, 16, 0.5, -0.1, 0.12, ''), plane: F('plane', 0.52, 0.62, 17, 0.32, 0.12, 0.2, 'fallenPlane'),
-    bamboo: F('lance', 0.38, 0, 0, 0.3, 0.3, 0, ''), palm: F('frond', 1, 0, 0, 0, 0, 0, ''), spruce: F('bough', 0.44, 0, 0, 0.12, 0.12, 0, ''), cypress: F('bough', 0.34, 0, 0, 0.5, -0.8, 0, ''),
+    bamboo: F('lance', 0.55, 0, 0, 0.3, 0.3, 0, ''), palm: F('frond', 1, 0, 0, 0, 0, 0, ''), spruce: F('bough', 0.44, 0, 0, 0.12, 0.12, 0, ''), cypress: F('bough', 0.34, 0, 0, 0.5, -0.8, 0, ''),
 }).map(([n, f]) => [ID[n], f])));
 /** View sectors the cards are drawn by, and how far off (m) their shadows are thrown. */
 export const VIEWS = 6;
@@ -319,7 +319,7 @@ export class Wood {
                 put(this.bark, 4 * v, 255 * flexOf(x, y, z), seed * 255, 255 * s / sides, min(r * 500, 255));
                 if (!k) continue;
                 const e = base + k * sides + (s + 1) % sides;
-                for (const i of [v - sides, v, e - sides, e - sides, v, e]) this.index[this.i++] = i;
+                for (const i of [v - sides, e - sides, v, e - sides, e, v]) this.index[this.i++] = i;
             }
         }
     }
@@ -499,7 +499,7 @@ const halved = (pts) => pts.filter((_, i) => (i >> 2) % 2 === 0 || i >= pts.leng
 /** Roughly how many triangles of leaves a tree is grown with at the distance d. */
 export function leafCost(t, from, plain = 1) {
     const S = SPECIES[t.id], f = SPRIGS[t.id], d = max(2, hypot(t.d, t.h * 0.5) - t.r * 0.5), mesh = sprigMesh(f.kind, lodOf(f.kind, f.m, d, plain)), tris = mesh.index.length / 3, less = clamp((from / d) ** 2, LARGEST ** -2, 1);
-    const n = S.n ? S.n * 4 * Math.PI * (t.r * S.c * 0.95) ** 2 * (0.35 + 0.65 * S.flat) * f.dense / (mesh.area * f.m * f.m) : t.id === ID.palm ? 38 / less : t.id === ID.bamboo ? 11 * 60 : t.h * t.r * 60;
+    const n = S.n ? S.n * 4 * Math.PI * (t.r * S.c * 0.95) ** 2 * (0.35 + 0.65 * S.flat) * f.dense / (mesh.area * f.m * f.m) : t.id === ID.palm ? 38 / less : t.id === ID.bamboo ? 11 * 180 : t.h * t.r * 60;
     return (S.n ? 1.08 : 0.8) * n * less * tris;
 }
 /**
@@ -558,7 +558,7 @@ export function growFine(t, sprigs, wood) {
             wood.tube(t, [0, 0.35, 0.7, 1].flatMap((s) => [...at(s).map((v, i) => (i > 1 && !s ? -0.2 : v)), 0.045 * (1 - 0.75 * s)]), fine > 1 ? 7 : 4, thick);
             for (let q = 0; q < 30; q++) {
                 const s = 0.28 + 0.72 * (q + lots()) / 30, [x, y, z] = at(s), b = TAU * lots(), e = 0.35 + 0.5 * lots();
-                for (let i = 0; i < 2; i++) { const w = b + (i ? 1.1 : 0) + 0.5 * lots(), o = 0.12 + 0.35 * i * lots(); sprig(f.kind, f.m * (0.8 + 0.5 * lots()), x + sin(b) * o, y + cos(b) * o, z + 0.15 * i, sin(w) * e, cos(w) * e, 0.35 - 0.7 * lots(), (lots() - 0.5) * 0.6, lots); }
+                for (let i = 0; i < 6; i++) { const w = b + 1.1 * i + 0.5 * lots(), o = 0.12 + 0.35 * (i > 0) * lots(); sprig(f.kind, f.m * (0.8 + 0.5 * lots()), x + sin(b) * o, y + cos(b) * o, z + 0.06 * i, sin(w) * e, cos(w) * e, 0.35 - 0.7 * lots(), (lots() - 0.5) * 0.6, lots); }
             }
         }
         return;
@@ -583,12 +583,13 @@ export function growFine(t, sprigs, wood) {
     // (Between the clumps one sees from afar smaller ones, farther in: no crown is a handful of balls.)
     // Main limbs, by the side their clumps are on; the trunk itself goes on into the clumps at the top.
     const shrub = id === ID.shrub, straight = STRAIGHT.has(id), M = straight || shrub ? 0 : 4 + floor(seed * 7) % 3, clumps = Array.from({ length: S.n + round(S.n * (id === ID.pine ? 0 : 0.6)) }, (_, i) => { const more = i >= S.n, q = more ? inner(t, i - S.n, seed) : clumpOf(t, i, seed), [ax, ay] = trunkAt(min(q.bz, h * 0.9)); return { ...q, i, x: ax + sin(q.az) * q.out, y: ay + cos(q.az) * q.out }; });
-    if (!shrub) trunk(straight ? 0.92 : 0.84, straight ? 0.08 : 0.10, straight ? 0.9 : 0.62);
+    const [top, end1, bend] = straight ? [0.92, 0.08, 0.9] : [0.84, 0.10, 0.62], stemR = (z) => girth * mix(1, end1, clamp(z / (top * h), 0, 1) ** bend);      // (no limb is thicker than the trunk it grows from)
+    if (!shrub) trunk(top, end1, bend);
     const limbs = Array.from({ length: M }, () => []);
     for (const c of clumps) if (M && c.out > 0.30 * r) limbs[floor((((c.az - seed * 6) / TAU) % 1 + 1) % 1 * M) % M].push(c);
     for (const [k, own] of limbs.entries()) {
         if (!own.length) continue;
-        const lots = lotsOf(hash(t.seed * 1e6, k, 303)), end = own.reduce((a, b) => (b.bz + b.out * 0.3 > a.bz + a.out * 0.3 ? b : a)), za = clamp(min(fork * (0.70 + 0.36 * lots()), end.bz - 0.3 * end.out), z0 * 0.8, fork * 1.06), r0 = girth * (0.50 + 0.14 * lots()) * Math.sqrt(own.length / 3.4), at = arc([...trunkAt(za), za], [end.x, end.y, end.bz - 0.1 * end.cz], f.rise), pts = along(at, 0, 1, 10, r0, 0.20, 0.035 * end.out, lots());
+        const lots = lotsOf(hash(t.seed * 1e6, k, 303)), end = own.reduce((a, b) => (b.bz + b.out * 0.3 > a.bz + a.out * 0.3 ? b : a)), za = clamp(min(fork * (0.70 + 0.36 * lots()), end.bz - 0.3 * end.out), z0 * 0.8, fork * 1.06), r0 = min(girth * (0.50 + 0.14 * lots()) * Math.sqrt(own.length / 3.4), 0.85 * stemR(za)), at = arc([...trunkAt(za), za], [end.x, end.y, end.bz - 0.1 * end.cz], f.rise), pts = along(at, 0, 1, 10, r0, 0.20, 0.035 * end.out, lots());
         wood.tube(t, fine > 2 ? pts : halved(pts), [0, 5, 7, 11][fine], seed);
         end.limb = { at: (s) => at(0.55 + 0.45 * s), r: r0 * 0.4 };
         for (const c of own) {
@@ -602,7 +603,7 @@ export function growFine(t, sprigs, wood) {
         const lots = lotsOf(hash(t.seed * 1e6, c.i, 304)), area = 4 * Math.PI * c.c * c.c * (0.35 + 0.65 * S.flat) * f.dense * (0.8 + 0.4 * lots());
         lump = (lots() - 0.45) * 26;
         if (!c.limb) {
-            const za = shrub ? 0.05 : clamp(min(c.bz - c.out * (straight ? 0.45 : 0.55), fork * (0.72 + 0.28 * lots())), z0 * 0.8, straight ? h * 0.86 : fork * 1.2), a = shrub ? [0.12 * sin(c.az), 0.12 * cos(c.az), -0.05] : [...trunkAt(za), za], to = arc(a, [c.x, c.y, c.bz - 0.1 * c.cz], f.rise), rr = max(0.012, min(girth * 0.5, 0.022 * c.c + girth * 0.16));
+            const za = shrub ? 0.05 : clamp(min(c.bz - c.out * (straight ? 0.45 : 0.55), fork * (0.72 + 0.28 * lots())), z0 * 0.8, straight ? h * 0.86 : fork * 1.2), a = shrub ? [0.12 * sin(c.az), 0.12 * cos(c.az), -0.05] : [...trunkAt(za), za], to = arc(a, [c.x, c.y, c.bz - 0.1 * c.cz], f.rise), rr = max(0.012, min(girth * 0.5, 0.022 * c.c + girth * 0.16, shrub ? 1 : 0.85 * stemR(za)));
             if (hypot(c.x - a[0], c.y - a[1], c.bz - a[2]) > 0.3) wood.tube(t, along(to, 0, 1, fine > 1 ? 6 : 3, rr, 0.26, 0.05 * c.c, c.i / 97), [0, 4, 5, 7][fine], seed);
             c.limb = { at: (s) => to(0.35 + 0.65 * s), r: rr * 0.5 };
         }
