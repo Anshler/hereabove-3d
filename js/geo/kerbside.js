@@ -16,7 +16,7 @@ import { CHROME, COAT, GLASS, RUBBER } from './vehicles.js';
 
 const { min, max, floor, sin, cos, hypot, PI } = Math, TAU = 2 * PI;
 const rgb = (s) => s.split(' ').map((h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)));
-const IRON = stuff([58, 60, 62], RUBBER), ZINC = stuff([150, 154, 156], CHROME), BLACK = stuff([26, 27, 29], RUBBER), OWN = stuff([255, 255, 255], RUBBER, 1), DEEP = stuff([255, 255, 255], RUBBER, 92), SHINE = stuff([255, 255, 255], COAT, 1), GREY = stuff([168, 170, 168], RUBBER), WHITE = stuff([222, 222, 214], RUBBER), WOOD = stuff([150, 118, 82], 0), CARD = stuff([178, 142, 98], 0), CARD2 = stuff([156, 122, 82], 0), CONCRETE = stuff([164, 161, 153], 4), VOID = stuff([10, 10, 11], 0), RED = stuff([168, 44, 34], RUBBER), CABLE = stuff([34, 35, 38], RUBBER), PALE = stuff([206, 204, 194], RUBBER), SLATE = stuff([38, 42, 42], 0), CHALK = stuff([206, 204, 194], 0);
+const IRON = stuff([58, 60, 62], RUBBER), ZINC = stuff([150, 154, 156], CHROME), BLACK = stuff([26, 27, 29], RUBBER), OWN = stuff([255, 255, 255], RUBBER, 1), DEEP = stuff([255, 255, 255], RUBBER, 92), SHINE = stuff([255, 255, 255], COAT, 1), GREY = stuff([168, 170, 168], RUBBER), WHITE = stuff([222, 222, 214], RUBBER), WOOD = stuff([150, 118, 82], RUBBER), PLANK = stuff([255, 255, 255], RUBBER, 1), CARD = stuff([178, 142, 98], RUBBER), CARD2 = stuff([156, 122, 82], RUBBER), CONCRETE = stuff([164, 161, 153], 4), VOID = stuff([10, 10, 11], 0), RED = stuff([168, 44, 34], RUBBER), CABLE = stuff([34, 35, 38], RUBBER), PALE = stuff([206, 204, 194], RUBBER), SLATE = stuff([38, 42, 42], RUBBER), CHALK = stuff([206, 204, 194], RUBBER);      // (smooth: material 0 is a wall's, plaster and all)
 
 /** x along the wall, y out of it, z up from the ground at its foot. Those of a thing on the wall have their middle's height as `z`. */
 const MAKE = {
@@ -42,7 +42,7 @@ const MAKE = {
     /** A grey box where the cables of the whole row come together, and as many as go on from it. */
     junction(S) {
         S.block([0, 0.07, 2.75], [0.15, 0.07, 0.19], PALE, { r: 0.012 }).block([0, 0.143, 2.75], [0.13, 0.004, 0.17], GREY, { r: 0.003 });
-        for (let i = 0; i < 6; i++) { const y = 0.02 + 0.012 * (i % 3), z = 2.96 + 0.022 * i; S.tube([[-0.08 + i * 0.03, 0.05, 2.93], [-0.08 + i * 0.03, y + 0.02, z - 0.01], [-0.14 + i * 0.01, y, z + 0.012], [-1.1, y, z + 0.02 - 0.05 * sin(i * 2)], [-1.9 - 0.2 * (i % 2), y, z]], 0.008, 4, i % 4 ? CABLE : PALE); }
+        for (let i = 0; i < 6; i++) { const y = 0.02 + 0.012 * (i % 3), z = 2.96 + 0.022 * i; S.tube([[-0.08 + i * 0.03, 0.05, 2.93], [-0.08 + i * 0.03, y + 0.02, z - 0.01], [-0.14 + i * 0.01, y, z + 0.012], [-1.1, y, z + 0.02 - 0.05 * sin(i * 2)], [-1.9 - 0.2 * (i % 2), -0.02, z]], 0.008, 4, i % 4 ? CABLE : PALE); }
         for (let i = 0; i < 4; i++) S.tube([[-0.06 + i * 0.04, 0.05, 2.57], [-0.05 + i * 0.03, 0.03, 2.35], [0.02 + i * 0.012, 0.02, 2.2 - 0.1 * i], [0.02 + i * 0.012, 0.015, 0.4 + 0.5 * i]], 0.0065, 4, i % 2 ? CABLE : PALE);
         S.tube([[0.10, 0.05, 2.57], [0.13, 0.10, 2.40], [0.22, 0.09, 2.36], [0.26, 0.05, 2.52], [0.18, 0.03, 2.62], [0.12, 0.05, 2.50]], 0.007, 4, CABLE);
     },
@@ -141,8 +141,8 @@ const MAKE = {
     /** A bench: slats on two feet of cast iron, arms at its ends; one sits looking along y. */
     bench(S) {
         for (const x of [-0.72, 0.72]) S.tube([[x, 0.24, 0], [x, 0.21, 0.20], [x, 0.20, 0.40], [x, 0.05, 0.415], [x, -0.17, 0.40], [x, -0.24, 0.62], [x, -0.29, 0.86]], [0.026, 0.020, 0.022, 0.022, 0.022, 0.018, 0.016], 8, IRON).tube([[x, -0.27, 0], [x, -0.22, 0.20], [x, -0.17, 0.40]], [0.026, 0.020, 0.020], 8, IRON).tube([[x, 0.215, 0.22], [x, 0.0, 0.17], [x, -0.215, 0.22]], 0.013, 6, IRON).tube([[x, 0.20, 0.40], [x, 0.23, 0.56], [x, 0.18, 0.64], [x, 0.0, 0.645], [x, -0.24, 0.63]], 0.016, 8, IRON);
-        for (let i = 0; i < 5; i++) S.block([0, 0.185 - i * 0.088, 0.432 - 0.006 * i * i * 0.4], [0.86, 0.036, 0.016], WOOD, { r: 0.007 });
-        for (let i = 0; i < 4; i++) S.block([0, -0.203 - i * 0.026, 0.545 + i * 0.098], [0.86, 0.014, 0.038], WOOD, { r: 0.007, roll: 0.26 });
+        for (let i = 0; i < 5; i++) S.block([0, 0.185 - i * 0.088, 0.432 - 0.006 * i * i * 0.4], [0.86, 0.036, 0.016], PLANK, { r: 0.007 });
+        for (let i = 0; i < 4; i++) S.block([0, -0.203 - i * 0.026, 0.545 + i * 0.098], [0.86, 0.014, 0.038], PLANK, { r: 0.007, roll: 0.26 });
     },
     /** A litter bin: a drum of slats about its liner, a hood over it, on a foot. */
     bin(S) {
@@ -196,10 +196,10 @@ const PLASTIC = rgb('8d3a30 35537a b08d3e 3f6b52 6d7174 7a5638'), BIN = rgb('3d5
 const TINT = { crates: PLASTIC, wheelie: BIN, bucket: TUB, stools: rgb('9a3a34 3c5f96 9a3a34 b0b4b0'), letters: POST, bags: BAG };
 
 /**
- * What is on one wall and at its foot (town.js relief): `at` (a, o): a metres along it, o out of it; (ux, uy) along, (nx, ny) out of it. `busy` (x, y, r): does something stand there?
+ * What is on one wall and at its foot (town.js relief): `at` (a, o): a metres along it, o out of it; (ux, uy) along, (nx, ny) out of it. `busy` (x, y, r): does something stand there? `shut` (x, y): is that inside another house?
  * @param {object} m the solid mesh @returns {boolean} whether the down-pipe has its shoe
  */
-export function footOf(m, b, st, { at, L, d, i, kind, F, S, ux, uy, nx, ny, ground, plan, land, busy, pots, potted, far }) {
+export function footOf(m, b, st, { at, L, d, i, kind, F, S, ux, uy, nx, ny, ground, plan, land, busy, pots, potted, far, shut }) {
     if (kind === FACE.tower || b.great || L < 2.2) return false;
     const own = (k) => hash(b.seed * 653 + 17 * i, k), bays = F[0] & 127, bw = bays ? L / bays : 1.5, n = bays || floor(L / 1.5), shop = F[2] & BIT.shop, low = b.low, name = st.name, worn = (b.wear ?? 1) / 3, F3 = [ny, -nx, 0], L3 = [nx, ny, 0], U3 = [0, 0, 1], turn = F3[0] * ux + F3[1] * uy;
     const put = (what, k, a, z, paint, par = 0) => { const [x, y] = at(a, 0); m.at(x, y, 1.4); m.set(thingOf(what, k), [x, y, z], F3, L3, U3, paint, par); };
@@ -212,11 +212,11 @@ export function footOf(m, b, st, { at, L, d, i, kind, F, S, ux, uy, nx, ny, grou
     let left = d < far * 0.5 ? 11 : 6, last = -9;
     for (let k = 0; k <= n && left > 0; k++) {
         const [a, room] = between(k), lot = own(10 + k), [x, y] = at(a, 0.3), wide = { bottles: 0.46, junction: 0.3, letters: 0.55, meter: 0.2, gas: 0.2, pipes: 0.14, lamp: 0.1 };
-        if (a < 0.35 || a > L - 0.35) continue;
+        if (a < 0.35 || a > L - 0.35 || shut(...at(a, 0.3))) continue;      // (or it would hang in the house next door)
         const z = ground(x, y), steep = Math.abs(ground(...at(a - 0.4, 0.3)) - ground(...at(a + 0.4, 0.3)));
         // On the wall, where there is a hand's breadth of it.
         if (lot < 0.32 + 0.30 * worn && !shop) {
-            const what = pick(on, own(60 + k));
+            const asked = pick(on, own(60 + k)), what = asked === 'junction' && (a + 2.25 > L || shut(...at(a + 2.1, 0.3))) ? 'meter' : asked;      // (its cables need the wall to go on)
             if (room > wide[what] && !(what === 'bottles' && (busy(x, y, 0.45) || plan.way(x, y) > 1 || land.off(x, y) < 2.4 || steep > 0.1)) && !(what === 'letters' && kind !== FACE.flats && kind !== FACE.classic) && !(/pipes|junction/.test(what) && S.H < 3.6)) { put(what, 0, a, z, pick(POST, own(110 + k))); left--; if (what === 'bottles') continue; }
         }
         // … and at its foot, a little apart from one another.

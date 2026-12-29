@@ -88,7 +88,7 @@ export const SHELL_BASE = /* glsl */`
         else {
             // Dust and what the wheels throw up: low down, where nobody wipes; on what has stood for long all over, in runs.
             float low = 1.0 - smoothstep(0.12, 0.75, vUv.y), film = rough(vUv * vec2(3.0, 5.0) + par) * 0.6 + rough(vUv * vec2(31.0, 11.0)) * 0.4;
-            dusty = mat == 20 ? 0.4 * dusty : clamp(dusty * (0.75 * low + 0.10) + max(dusty - 0.72, 0.0) * 2.2 * (0.35 + 0.65 * max(n.z, 0.0)), 0.0, 1.0) * smoothstep(0.15, 0.75, film + 0.25);
+            dusty = mat == 20 ? 0.4 * dusty : clamp(dusty * (0.75 * low + 0.10) + max(dusty - 0.72, 0.0) * 2.2 * (0.35 + 0.65 * max(n.z, 0.0)), 0.0, 1.0) * smoothstep(0.15, 0.75, film + 0.25) * (mat == 19 ? 0.5 : 1.0);      // (rubber stays dark)
             if (mat == 18) base = tinge(base, 0.6) * 0.74 * ((vMat.y & 8) != 0 ? 0.62 + 0.52 * pow(max(-dot(n, e), 0.0), 1.6) : 1.0);
             else if (mat == 20) base *= 0.30;
             else if (mat == 21) base = vec3(0.012, 0.015, 0.016);

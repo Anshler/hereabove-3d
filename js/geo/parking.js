@@ -61,8 +61,8 @@ export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], w
     const roads = new Map(), fences = new Map(), stops = map.pois.filter((p) => p.kind === 'bus');
     for (const p of props) note(cells, p[0], p[1], p[0], p[1], p[2], p);
     for (let i = 0; i < map.lamps.length; i += 4) { const a = map.lamps[i + 3] * TAU, x = map.lamps[i] - cos(a) * (st.lamp === 'lantern' ? 0 : 0.95), y = map.lamps[i + 1] - sin(a) * (st.lamp === 'lantern' ? 0 : 0.95); note(cells, x, y, x, y, 0.2, [x, y, 0.2]); }
-    for (let i = 0; i < walls.length; i += 7) { const [x, y, X, Y] = walls.slice(i, i + 4); note(fences, min(x, X), min(y, Y), max(x, X), max(y, Y), 0, [x, y, X, Y]); }
-    for (const q of map.roads) if (q.line && !q.bridge && q.cls !== 'rail') { const [ax, ay, bx, by, l] = q.line; if (hypot(ax + bx, ay + by) / 2 - l / 2 < OUT + 20) note(roads, min(ax, bx), min(ay, by), max(ax, bx), max(ay, by), 10, q); }
+    for (let i = 0; i < walls.length; i += 7) { const [x, y, X, Y] = walls.slice(i, i + 4); note(fences, min(x, X), min(y, Y), max(x, X), max(y, Y), 3, [x, y, X, Y]); }      // (as far round as a car reaches from its middle, or whether one knows of a wall hangs on whose metres are counted)
+    for (const q of map.roads) if (q.line && !q.bridge && q.cls !== 'rail') { const [ax, ay, bx, by, l] = q.line; if (hypot(ax + bx, ay + by) / 2 - l / 2 < OUT + 20) note(roads, min(ax, bx), min(ay, by), max(ax, bx), max(ay, by), 16, q); }
 
     /** Is a rectangle about (x, y), a by b half, along (u, v), free: of walls, water, posts and people's gates; and is it no crossing, no corner? `own`: the street it is in, `gap`: how far it keeps from others. */
     const free = (x, y, u, v, a, b, own, gap) => {
@@ -79,7 +79,7 @@ export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], w
             // (A pavement drawn as a way of its own runs beside; a path that comes across is where people cross.)
             if (q.foot && along > 0.9) { if (side < b + 0.2 && t > 0 && t < l) return false; continue; }
             const wide = q.foot ? q.half + 0.6 : q.cls === 'service' || q.cls === 'track' ? q.half + 1.1 : q.half + gap;
-            if (d < wide + a * along + b * (1 - along)) return false;
+            if (d < wide + a * (1 - along) + b * along) return false;
         }
         return true;
     };
@@ -125,7 +125,7 @@ export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], w
             const a = k(10) * 6 + q.x * 2 + q.y, y1 = q.y * (st.left ? -1 : 1), s1 = Math.sign(y1), c0 = q.turns ? cos(steer) : 1, s0 = q.turns ? sin(steer) : 0;
             const X = [0, 1, 2].map((i) => F[i] * c0 + L[i] * s0), Y = [0, 1, 2].map((i) => (L[i] * c0 - F[i] * s0) * s1), ca = cos(a), sa = sin(a);
             const X1 = [0, 1, 2].map((i) => (X[i] * ca + U[i] * sa) * s1), Z1 = [0, 1, 2].map((i) => U[i] * ca - X[i] * sa);
-            m.set(M.wheel, [0, 1, 2].map((i) => o[i] + (F[i] * q.x + L[i] * y1 + U[i] * q.z) * big), X1, Y, Z1, paint, min(par & 7, 5) + 3, { k: [big, big, big] });
+            m.set(M.wheel, [0, 1, 2].map((i) => o[i] + (F[i] * q.x + L[i] * y1 + U[i] * q.z) * big), X1, Y, Z1, paint, min((par & 7) + 2, 7), { k: [big, big, big] });
         }
     }
     /** … and something on two wheels, leaning on its stand. */

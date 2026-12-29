@@ -15,7 +15,7 @@ const { min, max, abs, sin, cos, hypot, PI } = Math, TAU = 2 * PI, clamp = (x, a
 /** The town shader's numbers for them (geo/town.js MAT). */
 export const COAT = 18, RUBBER = 19, CHROME = 20, GLASS = 21, LENS = 22, CABIN = 23;
 const PAINT = stuff([255, 255, 255], COAT, 1), GAP = stuff([9, 9, 10], RUBBER), BLACK = stuff([30, 31, 33], RUBBER), SATIN = stuff([44, 45, 47], RUBBER), TYRE = stuff([27, 27, 28], RUBBER), STEEL = stuff([150, 152, 155], CHROME), BRIGHT = stuff([196, 198, 202], CHROME), DIM = stuff([92, 94, 98], CHROME);
-const PANE = stuff([26, 32, 32], GLASS), CLEAR = stuff([225, 230, 232], GLASS), HOLLOW = stuff([120, 124, 130], CHROME), RED = stuff([150, 16, 14], LENS), AMBER = stuff([214, 110, 26], LENS), WHITE = stuff([222, 226, 228], LENS), PLATE = stuff([214, 214, 206]), CLOTH = stuff([58, 58, 62], CABIN), CLOTH2 = stuff([74, 73, 74], CABIN), DASH = stuff([46, 47, 50], CABIN);
+const PANE = stuff([26, 32, 32], GLASS), CLEAR = stuff([225, 230, 232], GLASS), HOLLOW = stuff([120, 124, 130], CHROME), RED = stuff([150, 16, 14], LENS), AMBER = stuff([214, 110, 26], LENS), WHITE = stuff([222, 226, 228], LENS), PLATE = stuff([214, 214, 206], RUBBER), CLOTH = stuff([58, 58, 62], CABIN), CLOTH2 = stuff([74, 73, 74], CABIN), DASH = stuff([46, 47, 50], CABIN);
 
 // ---- wheels ---------------------------------------------------------------------------------------
 
@@ -236,7 +236,7 @@ function furnishCar(S, K, { near, L, W, belt, both, roofZ, tw, gw, gf, top }) {
         gap(near ? [[d1 + 0.02, up(d1)], [d1, belt(d1)], [d1, low + 0.05], [d1 + 0.05, low], [d0 - 0.10, low], [d0 - 0.03, low + 0.05], [d0, low + 0.22], [d0 + 0.01, belt(d0) - 0.02], [d0 + 0.02, belt(d0) + 0.03]] : [[d1, up(d1)], [d1, low], [d0 - 0.05, low], [d0, low + 0.12], [d0, belt(d0)]]);
         if (d2 !== null) gap([[d2, belt(d2) + 0.02], ...(near ? [1, 0.75, 0.5, 0.25, 0] : [1, 0.4, 0]).map((t) => bow(a0 + (a1 - a0) * t)), [bow(a0)[0] + 0.05, low], [d1 - 0.05, low], [d1, low + 0.05]]);
         if (K.slide) { const [a, b] = K.slide; gap([[a, belt(a) + 0.7], [a, low + 0.04], [a - 0.04, low], [b + 0.04, low], [b, low + 0.04], [b, belt(b) + 0.7]]); S.line(s, [[b, belt(b) - 0.12], [K.axle[1] - 0.55, belt(b) - 0.12]], 0.018, GAP, zone); }
-        if (!near) { S.loft([{ x: d0 - 0.11, y: (W + 0.10) * (s === 'left' ? 1 : -1), z: belt(1) + 0.13, w: 0.10, h: 0.068 }, { x: d0 + 0.01, y: (W + 0.09) * (s === 'left' ? 1 : -1), z: belt(1) + 0.12, w: 0.06, h: 0.04 }], 8, K.plain || K.l < 3.45 ? SATIN : PAINT); return; }
+        if (!near) { S.loft([{ x: d0 - 0.11, y: (W + 0.10) * (s === 'left' ? 1 : -1), z: belt(1) + 0.13, w: 0.10, h: 0.068 }, { x: d0 + 0.01, y: (W + 0.09) * (s === 'left' ? 1 : -1), z: belt(1) + 0.12, w: 0.06, h: 0.04 }], 8, K.plain || K.l < 3.45 ? SATIN : PAINT).tube([[d0 + 0.04, (W - 0.14) * (s === 'left' ? 1 : -1), belt(1) + 0.07], [d0 - 0.04, (W + 0.07) * (s === 'left' ? 1 : -1), belt(1) + 0.115]], 0.02, 4, SATIN); return; }
         // A strip under the windows; the little door before the tank.
         S.line(s, [[max(K.panes.at(-1)[0], -L + 0.3), belt(K.panes.at(-1)[0]) + 0.036], [K.panes[0][1] - 0.02, belt(K.panes[0][1]) + 0.036]], 0.010, K.rails || K.l > 4.6 && !K.plain ? BRIGHT : SATIN, { zones: ['house', 'deck'] });
         if (s === 'right' && !K.plain && !K.bay) { const c = rounded([[K.axle[1] - 0.09, belt(0) - 0.20], [K.axle[1] + 0.09, belt(0) - 0.20], [K.axle[1] + 0.09, belt(0) - 0.04], [K.axle[1] - 0.09, belt(0) - 0.04]], 0.05, 3); S.line(s, [...c, c[0]], 0.005, GAP, zone); }
@@ -354,6 +354,7 @@ function cub(lod) {
     for (const s of [-1, 1]) S.grid([[0.40, 0.80, 0.055, 0.06], [0.40, 0.66, 0.07, 0.15], [0.355, 0.48, 0.07, 0.205], [0.29, 0.33, 0.07, 0.20], [0.22, 0.27, 0.075, 0.17]].map(([x, z, a, b]) => [[x, s * a, z], [x + 0.022, s * (a + b) / 2, z], [x - 0.02, s * b, z], [x - 0.05, s * (b + 0.004), z]]), { of: cream, flip: s > 0 });
     shell(S, [[0.225, 1.0, 0.05, 0.03], [0.27, 1.0, 0.085, 0.055], [0.33, 0.985, 0.080, 0.062], [0.36, 0.975, 0.066, 0.055]], n, PAINT);
     S.turned([0.345, 0, 0.972], [1, 0, -0.1], [[0, 0.064], [0.022, 0.064], [0.034, 0.045], [0.04, 0]], n, [BRIGHT, WHITE, WHITE], { sharp: [1] });
+    S.tube([[0.36, 0, 0.78], [0.30, 0, 0.98]], 0.028, lod ? 5 : 9, DIM);      // the steering stem, or all of it would hover
     if (mid) handlebar(S, 0.255, 1.0, 0.33, 0.10, lod);
     S.grid(Array.from({ length: lod ? 4 : 8 }, (_, j) => { const a = 0.05 + j * (lod ? 0.75 : 0.32); return Array.from({ length: 5 }, (_, i) => { const t = (i - 2) / 2, r = R + 0.035 - 0.022 * t * t; return [0.63 + cos(a) * r, t * 0.052, R + sin(a) * r]; }); }), { of: PAINT });
     S.grid(Array.from({ length: lod ? 4 : 7 }, (_, j) => { const a = 0.8 + j * (lod ? 0.62 : 0.32); return Array.from({ length: 5 }, (_, i) => { const t = (i - 2) / 2, r = R + 0.045 - 0.022 * t * t; return [-0.60 + cos(a) * r, t * 0.058, R + sin(a) * r]; }); }), { of: PAINT });
@@ -378,6 +379,7 @@ function motorcycle(lod) {
     shell(S, [[-0.76, 0.86, 0.07, 0.025], [-0.66, 0.855, 0.115, 0.045, 3], [-0.36, 0.815, 0.135, 0.050, 3], [-0.12, 0.79, 0.115, 0.045, 3], [-0.03, 0.80, 0.07, 0.03]], n, BLACK);
     shell(S, [[-0.90, 0.80, 0.035, 0.02], [-0.76, 0.775, 0.085, 0.045, 3], [-0.40, 0.715, 0.110, 0.075, 3], [-0.10, 0.67, 0.095, 0.075, 3]], n, PAINT);
     S.turned([0.50, 0, 0.92], [1, 0, -0.08], [[-0.10, 0.03], [-0.07, 0.07], [0.0, 0.088], [0.012, 0.088], [0.03, 0.06], [0.036, 0]], n, [SATIN, SATIN, BRIGHT, WHITE, WHITE], { sharp: [3] });
+    S.tube([[0.44, 0, 0.80], [0.36, 0, 1.045]], 0.024, lod ? 5 : 9, DIM).tube([[0.40, 0, 0.90], [0.51, 0, 0.91]], 0.030, lod ? 4 : 7, SATIN);
     if (mid) handlebar(S, 0.36, 1.04, 0.38, 0.13, lod);
     if (lod > 1) S.block([0.02, 0, 0.45], [0.18, 0.12, 0.15], DIM, { r: 0.04 }); else {
         S.turned([-0.08, 0, 0.38], [0, 1, 0], [[-0.13, 0], [-0.13, 0.10], [-0.10, 0.125], [0.10, 0.125], [0.13, 0.10], [0.13, 0]], n + 4, [DIM, STEEL, DIM, STEEL, DIM], { sharp: [1, 2, 3, 4] }).turned([0.12, 0, 0.36], [0, 1, 0], [[-0.12, 0], [-0.12, 0.085], [-0.10, 0.105], [0.10, 0.105], [0.12, 0.085], [0.12, 0]], n + 2, DIM, { sharp: [1, 2, 3, 4] }).block([0.02, 0, 0.42], [0.14, 0.095, 0.06], DIM, { r: 0.02 });

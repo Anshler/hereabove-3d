@@ -46,7 +46,12 @@ export function createMatter(rc, uniforms, noise, onProblem) {
     function fill() {
         rc.renderer.initTexture(tex);
         const src = noise.image.data, m = noise.image.width, k = n / m, a = new Uint8Array(n * n * 4);
-        for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i += 4) { a[i] = src[Math.floor(y / k) * m + Math.floor(x / k)]; a[i + 3] = 255; }
+        // (Between its cells as the card would have it, over the edges too: copied cell by cell it was hard little squares on snow, dust and dirty panes.)
+        const cell = (v) => { const q = (v + 0.5) / k - 0.5, f = Math.floor(q); return [(f + m) % m, (f + 1) % m, q - f]; }, col = Array.from({ length: n }, (_, x) => cell(x));
+        for (let y = 0, i = 0; y < n; y++) {
+            const [r0, r1, v] = cell(y);
+            for (let x = 0; x < n; x++, i += 4) { const [c0, c1, u] = col[x], p = src[r0 * m + c0], q = src[r1 * m + c0]; a[i] = Math.round((p + (src[r0 * m + c1] - p) * u) * (1 - v) + (q + (src[r1 * m + c1] - q) * u) * v); a[i + 3] = 255; }
+        }
         write((put) => put(0, a), true);
     }
 

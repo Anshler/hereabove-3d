@@ -313,3 +313,15 @@ test('a railing close by is a round bar that takes light and throws a shadow; fa
     assert.equal(rails('max', 0, REACH.max.foot - 8), 0);
     assert.ok(rails('max', REACH.max.foot + 8, 400) > 0);
 });
+
+test('which side they drive on is the country\'s, not the style of its houses', () => {
+    const left = { London: [51.5, -0.12], Dover: [51.13, 1.31], Dublin: [53.35, -6.26], 'St Helier': [49.18, -2.1], Tokyo: [35.68, 139.7], Sapporo: [43.06, 141.35], Naha: [26.2, 127.7], Bangkok: [13.74, 100.51], Phuket: [7.88, 98.39], 'Chiang Mai': [18.79, 98.98],
+        Ubon: [15.23, 104.86], Aranyaprathet: [13.69, 102.5], Singapore: [1.29, 103.85], 'Kuala Lumpur': [3.15, 101.7], Kuching: [1.55, 110.35], Jakarta: [-6.2, 106.82], Ubud: [-8.5, 115.26], Medan: [3.59, 98.67], Makassar: [-5.14, 119.41], 'Hong Kong': [22.28, 114.16], Macau: [22.19, 113.54],
+        Nairobi: [-1.28, 36.82], Zanzibar: [-6.16, 39.19], Kampala: [0.31, 32.58], Lusaka: [-15.4, 28.3], Harare: [-17.83, 31.05], Maputo: [-25.97, 32.58], Lilongwe: [-13.97, 33.79], Gaborone: [-24.65, 25.91], Windhoek: [-22.56, 17.08], 'Cape Town': [-33.92, 18.42], 'Port Louis': [-20.16, 57.5],
+        Nicosia: [35.17, 33.36], Valletta: [35.9, 14.51], Kingston: [18, -76.79], Nassau: [25.06, -77.35], Bridgetown: [13.1, -59.61], 'Port of Spain': [10.66, -61.51], Georgetown: [6.8, -58.16], Colombo: [6.93, 79.86], Kathmandu: [27.71, 85.32], Dhaka: [23.81, 90.41], Delhi: [28.61, 77.21], Karachi: [24.86, 67.0], Sydney: [-33.87, 151.2], Auckland: [-36.85, 174.76], Suva: [-18.14, 178.44] };
+    const right = { Calais: [50.95, 1.86], Dieppe: [49.92, 1.08], Paris: [48.86, 2.35], Vladivostok: [43.12, 131.89], Busan: [35.18, 129.08], Hanoi: [21.03, 105.85], Saigon: [10.78, 106.7], 'Phnom Penh': [11.56, 104.92], 'Siem Reap': [13.36, 103.86], Vientiane: [17.967, 102.6], Yangon: [16.8, 96.16], Manila: [14.6, 121],
+        Shenzhen: [22.543, 114.06], Zhuhai: [22.27, 113.57], Taipei: [25.03, 121.56], Shanghai: [31.23, 121.47], Kabul: [34.53, 69.17], Tehran: [35.7, 51.4], Dubai: [25.2, 55.27], Cairo: [30.04, 31.24], 'Addis Ababa': [9.03, 38.74], Kigali: [-1.94, 30.06], Lubumbashi: [-11.66, 27.48], Luanda: [-8.84, 13.23], Lagos: [6.5, 3.4],
+        Havana: [23.13, -82.36], Miami: [25.76, -80.19], 'San Juan': [18.47, -66.1], 'Fort-de-France': [14.6, -61.08], Caracas: [10.5, -66.9], Cayenne: [4.92, -52.31], Noumea: [-22.27, 166.45], 'New York': [40.71, -74], Athens: [37.98, 23.73], Istanbul: [41.01, 28.98], Beirut: [33.89, 35.5] };
+    for (const [n, at] of Object.entries(left)) assert.equal(regionOf(...at).left, true, n);
+    for (const [n, at] of Object.entries(right)) assert.equal(regionOf(...at).left, false, n);
+});

@@ -94,12 +94,26 @@ const WHERE = [
     ['iceland', 63, 67, -25, -13], ['britain', 49.8, 61, -11, 1.9], ['alps', 45.7, 47.8, 5.9, 14.5], ['mediterranean', 30, 45.7, -10, 36.5], ['france', 45.7, 51.3, -5, 5.9], ['north', 45.7, 71.5, 1.9, 60],
     ['america', 25, 72, -170, -52], ['latin', -56, 32, -118, -34], ['oceania', -48, -10, 112, 180],
 ];
+/**
+ * Where one drives on the left though the building does not say so, and on the right though it does: boxes of south, north, west, east. Thailand and its south; Malaysia, Singapore and Indonesia; Hong Kong and Macau;
+ * Uganda, Kenya, Tanzania, Zambia, Malawi, Mozambique, Zimbabwe, Botswana, Namibia; islands: Mauritius, the Seychelles, Cyprus, Malta, the Channel, the Antilles that were British, Fiji; Guyana and Surinam.
+ * The other way: Calais and Picardy, the Russian Far East, New Caledonia and Vanuatu.
+ */
+const boxes = (s) => s.trim().split(/\s*;\s*/).map((b) => b.split(/\s+/).map(Number));
+const LEFT = boxes(`5.6 9.9 98.2 102.2; 9.9 18 98.54 101; 18 20.44 97.9 100.4; 14.35 17.9 101 104.73; 14.4 15.9 104.7 105.3; 11.6 14.35 101 102.53; 0.8 7.4 99.5 104.6; -11 0.8 95 105; 0.8 6 95 99.5; -11 -5.5 105 127;
+    -4.5 7.4 108.5 119.5; -6 4.8 118.5 131; -11 0.5 127 156; 22.1 22.525 113.82 114.45; 22.1 22.215 113.525 113.6; -1.4 4.2 29.6 34; -4.7 4.6 34 41.9; -11.7 -1 30.9 40.5; -18 -12.35 22 33.7; -12.35 -8.2 28.9 33.7; -17.1 -9.3 32.7 35.9;
+    -26.9 -10.4 32 40.9; -22.4 -15.6 25.2 33.1; -28.9 -17 11.7 25.3; -26.9 -17.8 20 29.4; -20.6 -19.9 57.2 57.9; -10.5 -3.5 46 56.5; 34.5 35.75 32.2 34.65; 35.75 36.1 14.1 14.65; 49.1 49.8 -2.75 -1.95; 17.6 18.6 -78.5 -76.1;
+    19.2 19.8 -81.5 -79.6; 22.8 27.3 -79.4 -73.5; 21.2 22.1 -72.6 -71; 17.6 18.8 -65.1 -64.2; 18.14 18.65 -63.2 -62.9; 16.65 17.8 -62.9 -61.6; 15.2 15.65 -61.5 -61.2; 10 14.12 -61.93 -59.4; 1.2 8.6 -61 -54; 32.2 32.5 -65 -64.6;
+    -52.5 -51 -61.5 -57.6; -22 -13 -180 -171`), RIGHT = boxes('49.8 51.02 1.4 1.9; 49.8 50.4 -2 1.9; 42 46 129.3 139; -23.5 -12.5 158 171.5');
+const among = (list, lat, x) => list.some(([s, n, w, e]) => lat >= s && lat <= n && x >= w && x <= e);
 /** What building and streets usually look like at a place. */
 export function regionOf(lat, lon) {
     const x = ((lon + 180) % 360 + 360) % 360 - 180, name = WHERE.find(([, s, n, w, e]) => lat >= s && lat <= n && x >= w && x <= e)?.[0] ?? 'world';
     // Manhattan's wooden tanks are too well known to leave out.
     const york = name === 'america' && lat > 40.4 && lat < 41 && x > -74.3 && x < -73.6;
-    return { ...BASE, ...REGIONS[name], ...(york && { tank: 'wood', poles: '' }), name, south: lat >= 0 ? -1 : 1 };
+    const own = { ...BASE, ...REGIONS[name], ...(york && { tank: 'wood', poles: '' }), name, south: lat >= 0 ? -1 : 1 };
+    own.left = own.left ? !among(RIGHT, lat, x) : among(LEFT, lat, x);
+    return own;
 }
 
 // ---- the ground plan ------------------------------------------------------------------------------
@@ -792,7 +806,7 @@ function overhangs(map, plan, region, reach, ground, far) {
 }
 const postOf = (m, x, y, z, nx, ny, c) => m.set(thingOf('post'), [x, y, z], [ny, -nx, 0], [nx, ny, 0], [0, 0, 1], c, 3);
 /** What hangs on the walls near by: balconies, machines, pipes, awnings and signs, and the light shops throw on the pavement. */
-function relief(m, f, b, st, plan, reach, ground, pots, land, props, busy) {
+function relief(m, f, b, st, plan, reach, ground, pots, land, props, busy, taken) {
     const F = [0, 0, 0, 0], ring = b.rings[0], n = ring.length, S = storeysOf(b), { H, g, fh, floor } = S;
     for (let i = 0; i < n; i += 2) {
         const j = (i + 2) % n, x = ring[i], y = ring[i + 1], x2 = ring[j], y2 = ring[j + 1], L = Math.hypot(x2 - x, y2 - y), ux = (x2 - x) / L, uy = (y2 - y) / L, nx = uy, ny = -ux;
@@ -804,7 +818,7 @@ function relief(m, f, b, st, plan, reach, ground, pots, land, props, busy) {
         if (st.life && !b.great && d < reach.relief) wallLife(m, f, b, st, { at, L, d, i, kind, F, S, nx, ny, ux, uy, r, ground, plan, land, pots, props, fine: d < reach.foot ? postOf : null });
         if (d < reach.trim) trimWall(m, b, st, { at, L, d, kind, F, S, ux, uy });
         let shod = false;
-        if (d < reach.foot + L / 2) { const run = m.run; shod = footOf(m, b, st, { at, L, d, i, kind, F, S, ux, uy, nx, ny, ground, plan, land, busy, pots, potted: L > 2.5 && !(F[2] & BIT.shop) && r(20) < st.pots, far: reach.foot }); m.run = run; }      // (each of its things is in a group by itself)
+        if (d < reach.foot + L / 2) { const run = m.run; shod = footOf(m, b, st, { at, L, d, i, kind, F, S, ux, uy, nx, ny, ground, plan, land, busy, pots, potted: L > 2.5 && !(F[2] & BIT.shop) && r(20) < st.pots, far: reach.foot, shut: (X, Y) => taken(b, X, Y) }); m.run = run; }      // (each of its things is in a group by itself)
         if (F[2] & BIT.balcony && !b.rings[1]) {
             const D = BALCONY_M, style = Math.floor(hash(b.seed, 30) * 3), hx = L / 2 - 0.12, c = style === 1 ? [186, 202, 208] : shade(b.rgb, 1.07), mid = at(L / 2, D / 2), iron = [96, 92, 90], mat = style ? MAT.plain : MAT.skin;
             for (let k = b.shop || F.front ? 1 : 0; k < Math.min(b.floors, 28); k++) {
@@ -1333,8 +1347,8 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
             wall(0.05, hi + 0.84, true);
             if (!show) return;
             const c = jp ? WHITE : STEEL;
-            const near = Math.hypot(mx, my) - l / 2 < (reach.foot ?? 0);           // (farther off ribbons will do)
-            for (let a = 0; a <= l + 0.1; a += 2) { const X = x + ux * a, Y = y + uy * a, z = ground(X, Y); m.as(c); if (near) m.pipe([X, Y, z], [X, Y, z + 0.81], 0.04); else m.rod(X, Y, z, z + 0.84, 0.045); }
+            const near = Math.hypot(mx, my) - l / 2 < (reach.foot ?? 0), step = l / Math.max(1, Math.round(l / 2));           // (farther off ribbons will do; a post at either end)
+            for (let a = 0; a <= l + 0.1; a += step) { const X = x + ux * a, Y = y + uy * a, z = ground(X, Y); m.as(c); if (near) m.pipe([X, Y, z], [X, Y, z + 0.81], 0.04); else m.rod(X, Y, z, z + 0.84, 0.045); }
             for (const h of [0.8, 0.5, 0.24]) { const A = [x, y, za + h], B = [x2, y2, zb + h]; if (near) m.as(c).pipe(A, B, h > 0.7 ? 0.034 : 0.022); else wire(f, c, A, B, h > 0.7 ? 0.075 : 0.045); }
             return;
         }
@@ -1451,6 +1465,14 @@ export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri,
     // (Boats, reeds and stones lie on the water, which is lower than its shore.)
     if (reach.street) furnish({ map, fill, plan, st, reach, ground: sunk ? (x, y) => bare(x, y) - sunk.at(x, y) : ground, m, props, parked, green, soil, clear, used, w: land });
     lampPosts(m, map.lamps, st, ground, reach);
+    // Is a spot inside another house than b? (The plan's cells are too coarse for the gap between two.)
+    const about = (reach.foot ? map.buildings : []).filter((o) => o.near < reach.foot + 30 && !(o.min >= 1) && o.h > 2.6 && !o.ghost).map((o) => { const r = o.rings[0], e = [Infinity, Infinity, -Infinity, -Infinity]; for (let i = 0; i < r.length; i += 2) { e[0] = Math.min(e[0], r[i]); e[1] = Math.min(e[1], r[i + 1]); e[2] = Math.max(e[2], r[i]); e[3] = Math.max(e[3], r[i + 1]); } return { o, r, e }; });
+    const taken = (b, x, y) => about.some(({ o, r, e }) => {
+        if (o === b || x < e[0] || y < e[1] || x > e[2] || y > e[3]) return false;
+        let c = false;
+        for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > y) !== (r[j + 1] > y) && x < (r[j] - r[i]) * (y - r[i + 1]) / (r[j + 1] - r[i + 1]) + r[i]) c = !c;
+        return c;
+    });
     for (const b of map.buildings.slice().sort((p, q) => p.near - q.near)) {
         const own = b.st ?? st;
         if (b.ghost || b.dist > reach.roofs && b.near > reach.parapet && !b.look) continue;
@@ -1459,7 +1481,7 @@ export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri,
         if (b.par) parapet(m, b, b.near < reach.relief, land);
         if (b.roof === 'flat' && b.near < reach.clutter && !b.look) clutter(m, f, b, own, reach, land, green.pots);
         if (b.near < Math.min(reach.relief, 75) && b.min === 0 && !b.on) drifts(m, b, ground, land);
-        if (b.near < reach.relief && b.min === 0 && !b.on && b.area > 14) relief(m, f, b, own, plan, reach, ground, green.pots, land, props, busy);
+        if (b.near < reach.relief && b.min === 0 && !b.on && b.area > 14) relief(m, f, b, own, plan, reach, ground, green.pots, land, props, busy, taken);
     }
     for (const t of map.bodies ?? []) marks.bodyOf(m, t, bare);
     for (const t of map.masts ?? []) marks.mastOf(m, f, t, reach.street > 0);      // (low has no program for what is thin)
