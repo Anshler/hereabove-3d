@@ -479,13 +479,16 @@ vec4 finish(vec3 c, vec3 dW, vec3 e, float r, float mirrorK) {
     c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), 0.55 * uFogL.a);      // (in fog only the lamps have a colour)
     c = mix(planes(throughAir(c, dW, haze), r, dW), mist, 1.0 - exp(-low));
     // A place comes out of the mist at first; what stands high in it comes out of the sky it stands against, or a tower would shine white before the blue.
+    float clear = exp(-low - haze);
     if (uReveal < 1.0) {
         float up = smoothstep(0.02, 0.16, dot(dW, uUp));
-        c = mix(up > 0.0 ? mix(mist, skyAt(dW, 1.0), up) : mist, c, exp((uReveal - 1.0) * (0.6 + 5.0 * smoothstep(5.0, 400.0, r))));
+        float come = exp((uReveal - 1.0) * (0.6 + 5.0 * smoothstep(5.0, 400.0, r)));
+        c = mix(up > 0.0 ? mix(mist, skyAt(dW, 1.0), up) : mist, c, come);
+        clear *= come;                                       // (nor does water mirror through that mist)
     }
     float A = uCover * smoothstep(0.0, 0.35, uReveal) * uEnter;
     vec3 o = (c + lampAir(e, r)) * A * uDisplay;
-    return vec4(o, uOpaque <= 0.5 ? A : mirrorK > 0.004 ? 1.0 - clamp(mirrorK * exp(-low - haze), 0.0, 0.98) : softAlpha(soft * exp(-low - haze)));
+    return vec4(o, uOpaque <= 0.5 ? A : mirrorK > 0.004 ? 1.0 - clamp(mirrorK * clear, 0.0, 0.98) : softAlpha(soft * clear));
 }
 `;
 
@@ -1139,7 +1142,7 @@ uniform sampler2D uWalls;
 // The other side of the street in a pane; a: how much of it stands before the sky.
 vec4 facing(vec3 p, vec3 R, vec3 n, vec3 T, vec3 sky) {
     vec3 D = R / max(length(R.xy), 0.05), o = p;
-    float dt = 0.7, t = 1.4 + dt * fract(ign(gl_FragCoord.yx) + uSeed), most = -1.0;
+    float dt = 0.7, t = 1.4 + dt * (uSeed > 0.0 ? fract(ign(gl_FragCoord.yx) + uSeed) : 0.5), most = -1.0;      // (other steps for every pixel only where many frames make one picture: in a single one they stand as a hatch on the pane)
     for (int i = 0; i < 30 && most <= 0.0; i++) { o = p + D * t; most = max(most, (reliefAt(o.xy, 0.8 * dt).x - o.z) / t); dt *= 1.07; t += dt; }
     if (most < -0.03) return vec4(0.0);
     for (int i = 0; i < 4 && most > 0.0; i++) { dt *= 0.5; o += D * (reliefAt(o.xy, dt).x > o.z ? -dt : dt); }

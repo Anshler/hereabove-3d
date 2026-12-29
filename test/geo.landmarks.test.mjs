@@ -108,3 +108,18 @@ test('without its file the map\'s own houses stay, and stay for the walk; the la
     assert.equal(near('eiffel')('low').town.fine.pos.length, 0);
     assert.ok(near('eiffel')('medium').town.fine.pos.length > 1000);
 });
+
+test('Tower Bridge: its deck lies under the road, which runs free from bank to bank; Big Ben has four round faces before its walls; the Meridian Gate is whole', () => {
+    const corners = (f, only) => { const out = []; for (const [l, dx, dy, dz] of f.meshes) { if (only && f.stuff[l][1] !== only) continue; for (let i = 0, x = 0, y = 0, z = 0; i < dx.length; i++) out.push([(x += dx[i]) * 0.05, (y += dy[i]) * 0.05, (z += dz[i]) * 0.05]); } return out; };
+    const f = files.get('towerbridge'), tiles = madePlace(...f.at, {}), at = { lat: f.at[0], lon: f.at[1] }, { open } = buildSite({ ...at, tier: 'medium', ...tiles('medium', at), exact: true, marks: marks('towerbridge') });
+    // (The road crosses 23 degrees east of north.)
+    for (let s = -110; s <= 110; s += 5) assert.ok(isOpen(open, s * Math.sin(0.397), s * Math.cos(0.397)), `the way is barred ${s} m from the middle`);
+    for (const [x, y, z] of corners(f)) if (Math.hypot(x, y) < 25 && Math.abs(x * Math.cos(0.397) - y * Math.sin(0.397)) < 5) assert.ok(z < -0.2 || z > 5, `the deck at ${z}`);
+    const w = files.get('westminster'), glass = corners(w, 'lamp'), rings = w.parts.filter(([, , z0, z1]) => z0 < 560 && z1 > 560).map(([, , , , , , r]) => { let x = 0, y = 0; return r.map((v, i) => (i % 2 ? (y += v) : (x += v)) / 10); });
+    const inside = (r, x, y) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if ((r[i + 1] > y) !== (r[j + 1] > y) && x < (r[j] - r[i]) * (y - r[i + 1]) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c; };
+    assert.ok(glass.length > 100);
+    for (const [x, y] of glass) assert.ok(!rings.some((r) => inside(r, x, y)), `a face in the wall at ${[x, y]}`);
+    let south = 0;
+    for (const [, , , , , , r] of files.get('forbidden').parts) south = Math.min(south, r[1] / 10);
+    assert.ok(south < -655);
+});

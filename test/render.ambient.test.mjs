@@ -14,7 +14,9 @@ test('the soft share of a pixel survives in the alpha, apart from what mirrors a
     // (Half floats step by 1/1024 above 1: a hundred shades and more.)
     assert.ok(b * 1024 > 100);
     // What mirrors keeps its alpha below 1, and what tells nothing counts as not told.
-    assert.match(scenery, /uOpaque <= 0\.5 \? A : mirrorK > 0\.004 \? 1\.0 - clamp\(mirrorK \* exp\(-low - haze\), 0\.0, 0\.98\) : softAlpha\(soft \* exp\(-low - haze\)\)/);
+    assert.match(scenery, /uOpaque <= 0\.5 \? A : mirrorK > 0\.004 \? 1\.0 - clamp\(mirrorK \* clear, 0\.0, 0\.98\) : softAlpha\(soft \* clear\)/);
+    // Both go in the air before them, and in the mist a place arrives in, or water would shine through it.
+    assert.match(scenery, /float clear = exp\(-low - haze\);[\s\S]{0,500}?c = mix\([^;]+, c, come\);\s+clear \*= come;/);
     assert.ok(lo > 1 && a - b > lo);
     // Every solid surface says what of its light is hard before its air is laid on.
     for (const [file, n] of [['scenery', 2], ['town', 1], ['flora', 1]]) assert.ok([...read(`js/render/shaders/${file}.glsl.js`).matchAll(/^ {4}harden\(/gm)].length >= n, file);

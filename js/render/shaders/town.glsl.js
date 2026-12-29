@@ -124,9 +124,9 @@ ${VIEW_CHUNK}
     } else if (mat == 7) {                             // the grille of an air conditioner's fan
         float d0 = length(vUv - vec2(0.47, 0.30)), k = 1.0 - smoothstep(0.01, 0.05, px);
         base *= mix(1.0 - 0.30 * (1.0 - smoothstep(0.24, 0.26 + px, d0)), 1.0 - 0.75 * (1.0 - smoothstep(0.24, 0.25 + px, d0)) * step(0.35, fract(d0 * 26.0)), k);
-    } else if (mat == 8) {                             // lamp glass
-        glowing = vec3(1.0, 0.78, 0.48) * uNightK * 3.2;
-        base = vec3(0.62, 0.60, 0.55);
+    } else if (mat == 8) {                             // lamp glass; or a clock's face, lit from behind
+        glowing = (par > 0.5 ? vec3(0.62, 0.56, 0.42) : vec3(3.2, 2.5, 1.54)) * uNightK;
+        base = vec3(0.62, 0.60, 0.55) * (par > 0.5 ? 0.62 : 1.0);
     } else if (mat == 9) { mir = 0.62; base *= 0.35 + 0.2 * patches; }
     else if (mat == 10) { float on = signalOn(vMat.y); glowing = base * (1.6 + 0.8 * uNightK) * on; base *= 0.22 + 0.78 * on; }
     else if (mat == 11) {                              // solar cells

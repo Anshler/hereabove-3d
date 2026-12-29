@@ -265,5 +265,19 @@ test('trimWall: what stands out from a wall lies on it, out of it by a hand and 
         assert.ok(boxes.length > 3, `${kind}: ${boxes.length}`);
         for (const [x, y, z0, z1, , , hx, hy] of boxes) assert.ok(x - hx > -0.35 && x + hx < L + 0.35 && -y - hy > -1e-9 && -y + hy < 0.25 && z1 > z0 && z1 < 13.2, JSON.stringify([kind, x, y, z0, z1, hx, hy]));
         if (kind === FACE.classic) for (let a = 0; a < 5; a++) { const c = (a + 0.5) * L / 5, z = (1 - 1 + g) * fh + 1.5; assert.ok(!boxes.some(([x, , z0, z1, , , hx]) => Math.abs(x - c) < hx && z0 < z && z1 > z), 'the pane is free'); }
+        // Doors to balconies are wider than windows, and as wide on the ground floor and round a courtyard: the stone goes round them, not across.
+        if (kind === FACE.flats && !(i & 1)) {
+            boxes.length = 0;
+            trimWall(m, { ...b, rings: [[], []] }, st, { at, L, kind, F: [5, 4, kind | BIT.balcony, 8], S: { g, fh, floor: (k) => (k ? (k - 1 + g) * fh : 0) }, ux: 1, uy: 0 });
+            const w = Math.min(1.3, L / 5 * 0.38) - 0.01;
+            for (let k = 0; k < 4; k++) for (let a = 0; a < 5; a++) for (const x0 of [-w, 0, w]) for (const h of [0.5, 0.8, 1.4, 2]) { const c = (a + 0.5) * L / 5 + x0, z = k * fh + h; assert.ok(!boxes.some(([x, , z0, z1, , , hx]) => Math.abs(x - c) < hx && z0 < z && z1 > z), `a bar across the door at ${[k, a, x0, h]}`); }
+        }
+    }
+    // What crowns a shop of one storey sits on its wall.
+    for (let i = 0; i < 12; i++) {
+        const g = 1.3, fh = 3.5 / g, b = { seed: (i + 0.5) / 12, rgb: [200, 180, 150], skin: 0, floors: 1, low: 0, eaves: 4, roof: 'flat', rings: [[]] };
+        boxes.length = 0;
+        trimWall(m, b, regionOf(50.09, 14.42), { at, L, kind: FACE.classic, F: [5, 1, FACE.classic | BIT.shop, 8], S: { g, fh, floor: (k) => (k ? (k - 1 + g) * fh : 0) }, ux: 1, uy: 0 });
+        for (const [, , z0, z1] of boxes) assert.ok(z0 < 4 && z1 < 4.01, `${z0} to ${z1} over a wall 4 m high`);
     }
 });

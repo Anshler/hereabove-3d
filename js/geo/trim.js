@@ -10,16 +10,17 @@ const rgb = (s) => s.split(' ').map((h) => [0, 2, 4].map((i) => parseInt(h.slice
 const FRONTS = rgb('7a6f62 5c7a70 8c5a4e 5a6d85 d6ccb6 94866f b8ab90 6f7f74 a89a86'), PAINT = rgb('9caca2 afbac2 dad8cf'), STONE = [196, 188, 172], ALU = [128, 130, 130];
 
 /** What is cut into a storey of a bay: [half width, sill, head (m above the floor)], or null. */
-function opening(b, kind, a, k, bw, hh, painted, bays) {
-    const seed = Math.floor(b.seed * 255);
+function opening(b, kind, a, k, bw, hh, bits, bays) {
+    const seed = Math.floor(b.seed * 255), painted = bits & BIT.painted;
+    if (kind === FACE.flats && bits & (BIT.balcony | BIT.painted)) return painted ? null : [Math.min(1.3, bw * 0.38), 0.06, Math.max(0.36, Math.min(2.1, hh - 0.35))];      // (doors to a balcony, on every floor)
     if (kind === FACE.house && painted && !k && a === Math.floor(bays / 2)) return [0.48, 0, 2.08];
     if (kind === FACE.house && !k && hash1(a, seed, 4) > 0.62 && hash1(a, k, seed) <= 0.9) return [Math.min(1.2, bw * 0.38), 0.08, Math.min(2.1, hh - 0.35)];
-    return windowAt(b, kind, a, k, bw, hh, painted && kind === FACE.flats);
+    return windowAt(b, kind, a, k, bw, hh);
 }
 
 /** One wall (town.js relief): `at` (a, o): a metres along it, o out of it. */
 export function trimWall(m, b, st, { at, L, kind, F, S: { floor, fh, g }, ux, uy }) {
-    const bays = F[0] & 127, bw = L / Math.max(bays, 1), low = b.low, top = b.eaves, lot = (k) => hash(b.seed * 197 + 5, k), shop = bays && F[2] & BIT.shop, first = shop ? 1 : 0, cap = top - floor(b.floors) + (b.floors > 1 ? 0 : (1 - g) * fh);
+    const bays = F[0] & 127, bw = L / Math.max(bays, 1), low = b.low, top = b.eaves, lot = (k) => hash(b.seed * 197 + 5, k), shop = bays && F[2] & BIT.shop, first = shop ? 1 : 0, cap = top - floor(b.floors);
     const is = (...k) => k.includes(b.skin), wood = is(SKIN.timber, SKIN.boards, SKIN.shingle, SKIN.logs), brick = is(SKIN.brick, SKIN.peeled), thin = /^(japan|korea|china|seasia)$/.test(st.name), classic = kind === FACE.classic, grid = kind === FACE.grid, tower = kind === FACE.tower, home = classic || kind === FACE.house || kind === FACE.flats;
     const stone = wood ? [92, 68, 50] : brick || lot(2) < 0.4 ? STONE.map((v, i) => 0.65 * v + 0.35 * b.rgb[i]) : shade(b.rgb, b.rgb[1] > 200 ? 0.88 : 1.13);
     /** A bar along the wall from a0 to a1, z0 to z1, standing out so far; `o`: from there on. */
@@ -35,10 +36,12 @@ export function trimWall(m, b, st, { at, L, kind, F, S: { floor, fh, g }, ux, uy
     }
     if (!home || is(SKIN.adobe, SKIN.rust, SKIN.sheet, SKIN.infill)) return;
     const balcony = F[2] & BIT.balcony && !b.rings[1], framed = !thin && (classic || lot(6) < (/^(med|fra)/.test(st.name) ? 0.8 : /^(alps|north|brit|lat)/.test(st.name) ? 0.55 : 0.3)), W = wood ? 0.10 : framed ? 0.14 : 0, gaps = [];
+    let free = L;                                            // how much wall is left beside the outermost opening
     for (let k = first; k < Math.min(b.floors, 9); k++) for (let a = 0; a < bays; a++) {
-        const w = opening(b, kind, a, k, bw, k ? fh : g * fh, F[2] & BIT.painted, bays);
+        const w = opening(b, kind, a, k, bw, k ? fh : g * fh, F[2], bays);
         if (!w) continue;
         const [hw, sill, head] = w, c = (a + 0.5) * bw, z = floor(k), out = classic ? 0.05 : 0.04, side = hw + W;
+        free = Math.min(free, c - side, L - c - side);
         if (!k && sill < 0.6) gaps.push([c - side, c + side]);
         if (balcony && k) continue;
         if (sill > 0.2) bar(c - side - 0.07, c + side + 0.07, z + sill - (thin ? 0.04 : 0.075), z + sill, thin ? 0.07 : 0.12, thin ? ALU : stone);
@@ -52,7 +55,7 @@ export function trimWall(m, b, st, { at, L, kind, F, S: { floor, fh, g }, ux, uy
         const z = b.roof === 'flat' ? top - cap : top - 0.42;
         if (!balcony) for (let k = 1; k < Math.min(b.floors, classic ? 12 : 2); k++) bar(0, L, floor(k) - 0.01, floor(k) + 0.13, 0.065);
         if (b.roof !== 'm') { bar(0, L, z, z + 0.11, 0.12); bar(0, L, z + 0.11, z + 0.24, 0.24); }
-        if (!b.row && lot(12) < 0.4 && L > 3) for (const e of [0, 1]) for (let z = low + (shop ? g * fh : 0.75), l = 0.46; z < top - 0.6; z += 0.36, l = 0.74 - l) bar(e ? L - l : 0, e ? L : l, z, z + 0.345, 0.028);
+        if (!b.row && lot(12) < 0.4 && L > 3 && free > 0.46) for (const e of [0, 1]) for (let z = low + (shop ? g * fh : 0.75), l = 0.46; z < top - 0.6; z += 0.36, l = 0.74 - l) bar(e ? L - l : 0, e ? L : l, z, z + 0.345, 0.028);
     }
     if (!shop) for (let k = 0, from = 0; k <= gaps.length; k++) { const [a, e] = gaps[k] ?? [L, L]; bar(from, a, low - 0.4, low + 0.32 + 0.4 * lot(9), 0.045, wood || lot(10) < 0.5 ? shade(STONE, 0.72) : shade(b.rgb, 0.80), MAT.skin, lot(11) < 0.5 ? SKIN.stone : 0); from = e; }
 }

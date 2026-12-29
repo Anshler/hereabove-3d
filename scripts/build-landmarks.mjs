@@ -21,11 +21,12 @@ const OVERPASS = 'https://overpass.private.coffee/api/interpreter';
  * style: what the map does not say (js/geo/landmarks.js dressMark, crownOf) · swap: colours calmer than on the map · drop, keep: OSM ids · masts: lattice, which no map has as such
  * usual: [shape, rise by half the width, height (m)] of the houses there of which nothing is said
  * model: number of a CC0 model at 3dmr.eu, which counts from `at`, true north · grid: points nearer than that (m) become one
- * cell: how finely (m) its ground plan is judged, where one walks between its stones
+ * cell: how finely (m) its ground plan is judged, where one walks between its stones · sink: so much (m) of it lies under the ground: a bridge, whose deck the map's road runs on
+ * dials: OSM ids of a clock's face and of its hands, which the map has as half a barrel and three beams: drawn round, with a rim, hours and hands (dialsOf)
  */
 const LANDMARKS = {
     forbidden: {
-        name: 'Forbidden City', at: [39.9172, 116.3908], far: 3000, round: 620, box: [-380, -590, 380, 390],
+        name: 'Forbidden City', at: [39.9172, 116.3908], far: 3000, round: 700, box: [-392, -672, 394, 390],
         style: { wall: '9a3d30', stone: 'cdc5b4', tiles: 'c98d3e', cover: 'tiles', lift: 1.1, ridge: 1, bands: '3d5c66', posts: 4.6, hall: 1 }, swap: { fb994d: 'c98d3e', '#fb994d': 'c98d3e' }, shapes: { hipped: 'wudian' }, usual: ['gabled', 0.34, 6.6],
     },
     eiffel: {
@@ -33,13 +34,14 @@ const LANDMARKS = {
         masts: [{ c: '8a7455', turn: 46, rows: [[0, 624, 250, 0], [280, 470, 195, 5], [570, 352, 150, 5], [860, 268, 122, 5], [1155, 201, 100, 5], [1500, 152, 152, 6], [1950, 110, 110, 8], [2760, 86, 86, 14], [3000, 30, 30, 5], [3300, 12, 12, 5]],
             decks: [[570, 352, 40], [1150, 201, 50], [2760, 86, 40]], arches: [[60, 520, 370]], lights: [[570, 340], [1150, 195], [2760, 84]] }],
     },
-    westminster: { name: 'Palace of Westminster', at: [51.49985, -0.12462], far: 3000, round: 260, whole: [1567699, 123557148, 367642689, 367642699, 367642700, 367642704], style: { wall: 'cdb98f', stone: 'cdb98f', tiles: '5f676b', cover: 'slate', skin: 'stone', face: 'classic' } },
+    westminster: { name: 'Palace of Westminster', at: [51.49985, -0.12462], far: 3000, round: 260, whole: [1567699, 123557148, 367642689, 367642699, 367642700, 367642704], style: { wall: 'cdb98f', stone: 'cdb98f', tiles: '5f676b', cover: 'slate', skin: 'stone', face: 'classic' }, swap: { ddbb55: 'b3975a' },
+        dials: [[1139769330, 1453248398, 1453248399, 1453248400], [1139769331, 1453248395, 1453248396, 1453248397], [1139769332, 1453248392, 1453248393, 1453248394], [1139769333, 1453248389, 1453248390, 1453248391]] },
     notredame: { name: 'Notre-Dame de Paris', model: 85, at: [48.8529729, 2.3499096], far: 3000 },
     taj: { name: 'Taj Mahal', model: 111, at: [27.1750077, 78.0420989], far: 3000 },
     sydney: { name: 'Sydney Opera House', model: 124, at: [-33.8571126, 151.2151244], far: 4000, grid: 1.1 },
     colosseum: { name: 'Colosseum', model: 125, at: [41.8902669, 12.4923463], far: 3000, grid: 0.55 },
     pisa: { name: 'Leaning Tower of Pisa', model: 112, at: [43.7230066, 10.3966324], far: 2500, grid: 0.1 },
-    towerbridge: { name: 'Tower Bridge', model: 122, at: [51.5055426, -0.0753419], far: 4000 },
+    towerbridge: { name: 'Tower Bridge', model: 122, at: [51.5055426, -0.0753419], far: 4000, sink: 10.1, clear: [[-43, -42, 44, -18, 42, 102, -44, 18]] },
     empire: { name: 'Empire State Building', raw: 'esb', at: [40.74844, -73.98566], far: 6000, round: 75, whole: [34633854], style: { wall: 'cfc7b6', tiles: '8d8a82', skin: 'stone', face: 'grid' } },
     hagia: { name: 'Hagia Sophia', model: 135, at: [41.0085368, 28.9799727], far: 3000, grid: 0.6 },
     pyramid: { name: 'Louvre Pyramid', model: 95, at: [48.8610127, 2.3358526], far: 1500 },
@@ -57,6 +59,7 @@ const LANDMARKS = {
 
 /** What the models are made of, by the words of who made them: colour, geo/town.js MAT, and a wall's skin. */
 const STUFF = [
+    [/^dial$/, ['e6e0cf', 'lamp']], [/^dial's paint$/, ['22354f', 'plain']],
     [/sarsen/i, ['a39e92', 'plain']], [/pierres bleues/i, ['78807f', 'plain']], [/trencad/i, ['cdb98d', 'plain']], [/vert-de-gris/i, ['6f9a86', 'plain']], [/brique blanche/i, ['d6d1c4', 'skin', 'brick']], [/nirosta|inox/i, ['b4babf', 'plain']], [/fen[eê]tre|cadran/i, ['33424c', 'pane']], [/m[eé]tal/i, ['8a8a86', 'plain']],
     [/marbre de makrana/i, ['ece7dc', 'skin', 'tile']], [/marbre|carrare|pent[eé]lique/i, ['e4decf', 'skin', 'stone']], [/travertin/i, ['d2c3a3', 'skin', 'stone']], [/brique et tuf|tuf/i, ['b28f6c', 'skin', 'brick']], [/brique/i, ['a5654a', 'skin', 'brick']],
     [/plomb/i, ['87919a', 'seam']], [/toits|ardoise|zinc/i, ['5f6a72', 'slate']], [/tuiles de h/i, ['ece9e0', 'plain']], [/tuiles \(bandes/i, ['ddd8c8', 'plain']], [/tuile/i, ['a86a48', 'tiles']], [/dor[eé]|dorure|\bor\b/i, ['c9a03c', 'plain']], [/cuivre/i, ['6f9a86', 'seam']],
@@ -100,7 +103,7 @@ async function modelOf(n) {
 }
 
 /** A binary glTF's triangles by material: name → [[x, y, z] × 3, …], metres east, north and up. (Ours have Z up and millimetres under one turned root: what the nodes say is done.) */
-function trianglesOf(b) {
+function trianglesOf(b, sink = 0) {
     if (b.readUInt32LE(0) !== 0x46546c67) throw new Error('no glb');
     const n = b.readUInt32LE(12), j = JSON.parse(b.subarray(20, 20 + n).toString('utf8')), bin = b.subarray(28 + n), out = new Map();
     const read = (i) => {
@@ -114,7 +117,7 @@ function trianglesOf(b) {
         const node = j.nodes[i], m = mul(up, own(node));
         for (const p of node.mesh === undefined ? [] : j.meshes[node.mesh].primitives) {
             const pos = read(p.attributes.POSITION), idx = p.indices === undefined ? pos.map((_, k) => k).subarray(0, pos.length / 3) : read(p.indices), name = j.materials?.[p.material]?.name ?? '', list = out.get(name) ?? out.set(name, []).get(name);
-            const at = (k) => { const [x, y, z] = pos.subarray(3 * k, 3 * k + 3), q = [0, 1, 2].map((r) => m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r]); return [q[0], -q[2], q[1]]; };       // (glTF: Y up, Z south)
+            const at = (k) => { const [x, y, z] = pos.subarray(3 * k, 3 * k + 3), q = [0, 1, 2].map((r) => m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r]); return [q[0], -q[2], q[1] - sink]; };       // (glTF: Y up, Z south)
             for (let k = 0; k + 2 < idx.length; k += 3) list.push([at(idx[k]), at(idx[k + 1]), at(idx[k + 2])]);
         }
         for (const c of node.children ?? []) walk(c, m);
@@ -124,16 +127,16 @@ function trianglesOf(b) {
 }
 const UNIT = 0.05;
 /** Its triangles for a file: [look, x, y, z (each point in UNIT m as the way from the last), corners (each as how far back from the newest it is, 0: a new one)]. */
-function meshes(id, L, glb) {
+function meshes(id, L, shapes) {
     const grid = L.grid ?? 0.05, looks = [], out = [];
     let tris = 0;
-    for (const [name, list] of trianglesOf(glb)) {
+    for (const [name, list] of shapes) {
         const tint = /#([0-9a-f]{6})/i.exec(name)?.[1].toLowerCase(), stuff = tint ? [calm(tint), 'plain'] : STUFF.find(([re]) => re.test(name))?.[1];
         if (!stuff) throw new Error(`${id}: what is '${name}'?`);
         // (Points of one cell are one, in the middle of those that are in it; two sheets a hand apart may touch then, which nobody sees from the street.)
         const cells = new Map(), pts = [], seen = new Set(), idx = [], of = (p) => { const key = p.map((v) => Math.round(v / grid)).join(); let c = cells.get(key); if (c === undefined) { cells.set(key, c = pts.length); pts.push([0, 0, 0, 0]); } const q = pts[c]; for (let i = 0; i < 3; i++) q[i] += p[i]; q[3]++; return c; };
         for (const t of list) {
-            if (Math.max(t[0][2], t[1][2], t[2][2]) < -0.3) continue;              // (what is under the ground)
+            if (Math.max(t[0][2], t[1][2], t[2][2]) < (L.sink ? -4 : -0.3)) continue;      // (what is under the ground; a bridge's piers stand in the river)
             const [a, b, c] = t.map(of), key = [a, b, c].sort((p, q) => p - q).join();
             if (a === b || b === c || a === c || seen.has(`${key}/${a < b === b < c}`)) continue;
             seen.add(`${key}/${a < b === b < c}`);
@@ -158,9 +161,9 @@ function meshes(id, L, glb) {
  * Where a model stands and how high it is: [x, y, wide, deep, from, to], …, boxes of whole cells (counted in cells from `at`) and metres. `from` is 0 where one cannot walk: its walls, and
  * what they enclose; under an arch it is the height of the arch.
  */
-function blocksOf(glb, CELL) {
+function blocksOf(glb, CELL, sink) {
     const cells = new Map(), put = (x, y, z) => { const k = `${Math.floor(x / CELL)},${Math.floor(y / CELL)}`, c = cells.get(k) ?? cells.set(k, { lo: Infinity, hi: 0, wall: false }).get(k); c.lo = Math.min(c.lo, z); c.hi = Math.max(c.hi, z); if (z > 0.25 && z < 2.4) c.wall = true; };
-    for (const list of trianglesOf(glb).values()) for (const [a, b, c] of list) {
+    for (const list of trianglesOf(glb, sink).values()) for (const [a, b, c] of list) {
         const long = Math.max(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), Math.hypot(c[0] - a[0], c[1] - a[1], c[2] - a[2]), Math.hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2])), n = Math.min(400, Math.ceil(long / (0.4 * CELL)));
         for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) { const [x, y, z] = [0, 1, 2].map((q) => a[q] + (b[q] - a[q]) * i / n + (c[q] - a[q]) * j / n); if (z > 0.25) put(x, y, z); }
     }
@@ -199,6 +202,22 @@ function joined(ways) {
     return out;
 }
 
+/** A tower clock's faces: glass lit from within, a painted rim, twelve hours, two hands at eight minutes past ten. `items`: the map's parts, of which each face's plan says where it hangs. */
+function dialsOf(id, L, items) {
+    const glass = [], paint = [], faces = L.dials.map(([d]) => items.find((b) => b.id === d)), hub = faces.map((b) => mid(b.o)).reduce((a, m) => a.map((v, i) => v + m[i] / faces.length), [0, 0]);
+    for (const { o, t } of faces) {
+        const [ax, ay] = [0, 1, 2, 3].map((i) => [o[(2 * i + 2) % 8] - o[2 * i], o[(2 * i + 3) % 8] - o[2 * i + 1]]).sort((a, b) => Math.hypot(...b) - Math.hypot(...a))[0], l = Math.hypot(ax, ay), [cx, cy] = mid(o), side = Math.sign((cx - hub[0]) * ay - (cy - hub[1]) * ax), nx = side * ay / l, ny = -side * ax / l, z = (metres(t.min_height) + metres(t.height)) / 2, R0 = l / 2;
+        // (a to the right as one looks at it, b up, `out` before the wall.)
+        const at = (a, b, out) => [cx - ny * a + nx * out, cy + nx * a + ny * out, z + b], round = (r, k, n) => [r * Math.sin(k / n * 2 * Math.PI), r * Math.cos(k / n * 2 * Math.PI)], N = 36;
+        const quad = (list, out, ...p) => { const q = p.map(([a, b]) => at(a, b, out)); list.push([q[0], q[2], q[1]], [q[0], q[3], q[2]]); }, bar = (k, n, r0, r1, w, out) => { const [s, c] = round(1, k, n), P = (r, v) => [s * r + c * v, c * r - s * v]; quad(paint, out, P(r0, -w), P(r1, -w * 0.7), P(r1, w * 0.7), P(r0, w)); };
+        for (let k = 0; k < N; k++) { glass.push([at(0, 0, 0.2), at(...round(R0 * 0.97, k + 1, N), 0.2), at(...round(R0 * 0.97, k, N), 0.2)]); quad(paint, 0.3, round(R0 * 0.91, k, N), round(R0, k, N), round(R0, k + 1, N), round(R0 * 0.91, k + 1, N)); }
+        for (let k = 0; k < 12; k++) bar(k, 12, R0 * 0.70, R0 * 0.86, 0.09, 0.3);
+        bar(10 + 8 / 60, 12, -0.5, R0 * 0.52, 0.17, 0.4); bar(8, 60, -0.7, R0 * 0.82, 0.12, 0.45);
+    }
+    const { looks, meshes: m } = meshes(id, L, new Map([['dial', glass], ["dial's paint", paint]]));
+    return { stuff: looks, meshes: m, cell: 2, blocks: [] };
+}
+
 const SHAPES = new Set('gabled hipped pyramidal dome onion skillion barrel gambrel mansard cone xieshan wudian'.split(' ')), SAME = { round: 'barrel', 'half-hipped': 'xieshan', 'side_hipped': 'xieshan', conical: 'cone', circular: 'dome' };
 
 function build(id, L, json) {
@@ -215,7 +234,7 @@ function build(id, L, json) {
     if (L.whole && wholes.length < L.whole.length) throw new Error(`${id}: an outline is missing`);
     const within = L.whole ? ({ o }) => wholes.some((h) => inRing(h.o, ...mid(o)) || h.o === o) : L.box ? ({ o }) => { const [x, y] = mid(o); return x > L.box[0] && x < L.box[2] && y > L.box[1] && y < L.box[3]; } : () => true;
     // A whole that is drawn in parts is not drawn itself.
-    const shown = items.filter((b) => within(b) && (b.part || !items.some((p) => p.part && inRing(b.o, ...mid(p.o))))).map(({ t, o, inner }, i) => {
+    const clock = new Set((L.dials ?? []).flat()), shown = items.filter((b) => !clock.has(b.id) && within(b) && (b.part || !items.some((p) => p.part && inRing(b.o, ...mid(p.o))))).map(({ t, o, inner }, i) => {
         const levels = metres(t['building:levels']);
         let h = metres(t.height) ?? (levels !== undefined ? (levels + (metres(t['roof:levels']) ?? 0)) * 3.6 : 6);
         const min = Math.min(metres(t.min_height) ?? (metres(t['building:min_level']) ?? 0) * 3.6, h - 0.2);
@@ -249,13 +268,13 @@ function build(id, L, json) {
         return [l, b.rise ? b.shape : 0, Math.round(b.min * 10), Math.round((b.h + b.rise) * 10), Math.round(b.rise * 10), b.dir, ...b.rings.map(packed)];
     });
     const [w, s, e, n] = L.box ?? [], clear = L.clear ?? (L.box ? [[w, s, e, s, e, n, w, n]] : wholes.map((b) => b.o));
-    return { v: 1, id, name: L.name, at: L.at, credit: '© OpenStreetMap contributors, ODbL 1.0', ...(json?.osm3s?.timestamp_osm_base && { of: json.osm3s.timestamp_osm_base.slice(0, 10) }), style: L.style ?? {}, clear: L.clear ? L.clear.map((r) => r.map((v) => v * 10)) : clear.map(packed), looks, parts: rows, ...(L.masts && { masts: L.masts }) };
+    return { v: 1, id, name: L.name, at: L.at, credit: '© OpenStreetMap contributors, ODbL 1.0', ...(json?.osm3s?.timestamp_osm_base && { of: json.osm3s.timestamp_osm_base.slice(0, 10) }), style: L.style ?? {}, clear: L.clear ? L.clear.map((r) => r.map((v) => v * 10)) : clear.map(packed), looks, parts: rows, ...(L.masts && { masts: L.masts }), ...(L.dials && dialsOf(id, L, items)) };
 }
 
 /** A landmark from a model: its triangles, and where it stands. */
 function model(id, L, glb) {
-    const { looks, meshes: m, tris } = meshes(id, L, glb);
-    return { file: { v: 1, id, name: L.name, at: L.at, credit: `3dmr.eu ${L.model}, CC0 1.0; after OpenStreetMap, © OpenStreetMap contributors`, clear: [], looks: [], parts: [], stuff: looks, meshes: m, cell: L.cell ?? 2, blocks: blocksOf(glb, L.cell ?? 2) }, tris };
+    const { looks, meshes: m, tris } = meshes(id, L, trianglesOf(glb, L.sink));
+    return { file: { v: 1, id, name: L.name, at: L.at, credit: `3dmr.eu ${L.model}, CC0 1.0; after OpenStreetMap, © OpenStreetMap contributors`, clear: (L.clear ?? []).map((r) => r.map((v) => v * 10)), looks: [], parts: [], stuff: looks, meshes: m, cell: L.cell ?? 2, blocks: blocksOf(glb, L.cell ?? 2, L.sink) }, tris };
 }
 
 const only = process.argv.slice(2);

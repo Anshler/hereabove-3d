@@ -1081,6 +1081,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
      * @param {THREE.Vector4} flash the light in the cloud @param {THREE.Vector3} dir where it is, local axes @param {number} key the bolt's own light, 0 for none
      */
     function strike(flash, dir, key) {
+        if (!mood.east) return;                              // (no place is there yet)
         shared.uFlash.value.copy(flash);
         own.uFlashL.value.copy(dir);
         shared.uFlashW.value.set(0, 0, 0).addScaledVector(mood.east, dir.x).addScaledVector(mood.north, dir.y).addScaledVector(mood.up, dir.z);
@@ -1422,6 +1423,8 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         get problem() { return problem; },
         /** Changes with every place or quality that appears. */
         get serial() { return serial; },
+        /** The sky its light comes from was not the whole one: the grid of light is made anew. */
+        relight() { light.nudge(); rc.invalidate(); },
         retry,
         /** True while the place still appears out of the mist (keeps frames coming). */
         get revealing() { return revealing && group.visible; },

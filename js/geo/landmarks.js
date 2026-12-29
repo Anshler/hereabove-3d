@@ -244,20 +244,21 @@ export function bodyOf(m, { meshes, stuff, x: X, y: Y, k, level }, ground) {
             for (let i = 0; i < 3; i++) at[next[T[3 * t + i]]++] = t;
         }
         const len = (t) => Math.hypot(N[3 * t], N[3 * t + 1], N[3 * t + 2]) || 1, made = new Map(), out = [0, 0, 0];
-        m.as(rgb(c), MAT[mat] ?? MAT.plain, mat === 'skin' ? SKIN[skin] : 0);
+        m.as(rgb(c), MAT[mat] ?? MAT.plain, mat === 'skin' ? SKIN[skin] : mat === 'lamp' ? 1 : 0);
         for (let t = 0; t < f; t++) {
             const l0 = Math.hypot(N[3 * t], N[3 * t + 1], N[3 * t + 2]);
             if (l0 < 1e-4) continue;                         // (a line, no triangle)
+            // Bricks lie level: along the wall, and up; on the flat, east and north. A round wall goes round in 24 straight steps, or its courses would be drawn out and pressed together.
+            const flat = Math.hypot(N[3 * t], N[3 * t + 1]) > 0.5 * l0, way = flat ? Math.round(Math.atan2(N[3 * t + 1], N[3 * t]) / TAU * 24 + 24) % 24 : 24, ex = Math.cos(way / 24 * TAU), ey = Math.sin(way / 24 * TAU);
             for (let i = 0; i < 3; i++) {
                 const v = T[3 * t + i];
                 let nx = 0, ny = 0, nz = 0;
                 for (let q = from[v]; q < from[v + 1]; q++) { const s = at[q]; if (N[3 * s] * N[3 * t] + N[3 * s + 1] * N[3 * t + 1] + N[3 * s + 2] * N[3 * t + 2] > CREASE * l0 * len(s)) { nx += N[3 * s]; ny += N[3 * s + 1]; nz += N[3 * s + 2]; } }
                 const l1 = Math.hypot(nx, ny, nz) || 1, x = P[3 * v], y = P[3 * v + 1], z = P[3 * v + 2];
                 nx /= l1; ny /= l1; nz /= l1;
-                const key = v * 4096 + (Math.round(nx * 7 + 8) << 8 | Math.round(ny * 7 + 8) << 4 | Math.round(nz * 7 + 8)), h = Math.hypot(nx, ny);
+                const key = (v * 4096 + (Math.round(nx * 7 + 8) << 8 | Math.round(ny * 7 + 8) << 4 | Math.round(nz * 7 + 8))) * 25 + way;
                 let w = made.get(key);
-                // (Bricks lie level: along the wall, and up; on the flat, east and north.)
-                if (w === undefined) made.set(key, w = h > 0.5 ? m.vert(X + x, Y + y, z0 + z, nx, ny, nz, (y * nx - x * ny) / h, z) : m.vert(X + x, Y + y, z0 + z, nx, ny, nz, x, y));
+                if (w === undefined) made.set(key, w = flat ? m.vert(X + x, Y + y, z0 + z, nx, ny, nz, y * ex - x * ey, z) : m.vert(X + x, Y + y, z0 + z, nx, ny, nz, x, y));
                 out[i] = w;
             }
             m.tri(out[0], out[1], out[2]);
