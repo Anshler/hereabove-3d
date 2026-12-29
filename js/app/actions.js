@@ -204,7 +204,7 @@ export function normalizeObserver(input, { cities = null, tz = null } = {}) {
     let tzApprox = !!input.tzApprox;
 
     const near = !zone || !name || !country ? nearestCity(cities, latDeg, lonDeg) : null;
-    if (!zone) ({ zone, approx: tzApprox } = zoneFor(clocksOf(cities, latDeg, lonDeg, cc), lonDeg, tz));
+    if (!zone) ({ zone, approx: tzApprox } = zoneFor(clocksOf(cities, latDeg, lonDeg, cc, near), lonDeg, tz));
     if (!name) {
         name = nameFor(near, latDeg);
         if (near && !cc && near.city.cc) cc = near.city.cc;
