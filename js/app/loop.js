@@ -89,6 +89,14 @@ const RAIN_LATE_MS = 28;
 /** A frame of the living surroundings later than this counts against them. */
 const ALIVE_LATE_MS = 58;
 
+/**
+ * At least this long between two pictures (ms): every one of a display of 60 to 100 Hz, every second of a faster one. Nobody sees 165 a second; a card that draws as many has nothing
+ * left, throttles, and freezes the machine for a moment, sound and all.
+ */
+export const PACE_MS = 9.5;
+/** A picture the card has not finished after this long (ms) is waited for no longer. */
+const STUCK_MS = 250;
+
 /** Looks in a row that found nothing to do before the loop naps between them, and how long at most (ms): a tween nobody announced starts that late. */
 const REST_TICKS = 4;
 export const NAP_MS = 45;
@@ -523,6 +531,9 @@ export function createLoop(deps) {
     function frame(now) {
         handle = 0;
         if (!running) return;
+        // Not before its time, nor on top of pictures the card is still at.
+        const since = now - lastRenderAt;
+        if (rc !== null && !renderPaused && (since < PACE_MS || (since < STUCK_MS && rc.busy?.() === true))) { handle = raf(tick); return; }
         const dt = last > 0 ? Math.min(Math.max(now - last, 0), MAX_DT_MS) : 1000 / 60;
         last = now;
         if (rainLast) { rainLate = dt > RAIN_LATE_MS ? rainLate + 1 : Math.max(0, rainLate - 0.25); rainLast = false; }

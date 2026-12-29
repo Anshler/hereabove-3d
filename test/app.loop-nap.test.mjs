@@ -98,7 +98,7 @@ test('a motion nobody announced starts within a nap, and then every frame is its
 
 test('no nap where something moves by itself, and none left behind', () => {
     const s = stage({ mode: 'sky', falling: () => true });
-    assert.ok(s.run(1000).ticks > 110, 'rain');
+    assert.ok(s.run(1000).ticks > 55, 'rain (at 120 Hz every second look follows a picture too soon)');
     const t = stage();
     t.loop.dispose();
     assert.ok(Object.values(t.heard).every((x) => !x.size), 'its listeners go with it');

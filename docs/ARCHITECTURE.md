@@ -1516,6 +1516,8 @@ Earth with the `landscape` layer on (never under Save-Data), so the boot does no
   shader puts them out of sight until the frost raises them. The sky's own share is `uCold` (dome, clouds, `rc.cold` for the
   Sun's disc) and `uHalo`. Snowflakes and ice crystals are the instanced quads of `weather.fall`, at their true depth.
   Spindrift and crystals ask for frames through `ground.alive`, falling snow through `falling`.
+- *Pace.* No more than some hundred pictures a second (`PACE_MS`: every second one of a 120 to 165 Hz display), and none on top of two the card is still at (`rc.busy()`, fences). Without that a
+  fast turn at 165 Hz filled the card, it throttled, and the machine froze for up to 0.7 s at a time, the sound card repeating its last scrap of sound.
 - *Living motion.* While leaves or water near the viewer move in the wind (`ground.alive`), the loop draws at the same
   pace and blends each frame into the last few (`SS_ALIVE_WEIGHT`), which also calms edges and grain. Plants move from 0.4 m/s on (`swayOf`): half of all hours have
   less than 2.3 m/s, one hears that wind, and what one hears should be seen. The gusts are those of the sound. The nearest shadows are drawn again every few frames for it

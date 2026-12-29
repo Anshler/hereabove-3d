@@ -407,4 +407,6 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
   come from upwind and run through trees and grass, and before something far off is heard the trees stand still too. The nearest shadows move with the leaves. Open: wires, washing and awnings hang still.
 - 2026-12-29: music that does not stumble. Owner: "the music stutter a lot … whenever i move, it start stuttering". It never did in tests here, not with every core busy; but a piece took 43 % of a core, live, five
   strings a note and an echo of five seconds, in a thread that has to deliver every few milliseconds, and moving takes the fast cores. Pieces and far-off sounds are recorded in the silence before them now
-  (3 to 5 s of work each) and played back; filters wander in steps, silent voices rest, the buffer is 0.28 s. 4 % of a core is left. Whether it is gone, only the owner's machine can say.
+  (3 to 5 s of work each) and played back; filters wander in steps, silent voices rest, the buffer is 0.28 s. 4 % of a core is left. "Much less", but still "it basically … make the BRRRRR sound for a
+  split second a few times when i move too fast": the picture. The test browser had been held to 60 pictures a second, the owner's screen shows 165; let run free, the card was full and the machine
+  froze for up to 0.7 s, again and again. The loop keeps a pace now and never lets pictures queue: 19 ms at most in the same turn.
