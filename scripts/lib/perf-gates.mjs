@@ -32,11 +32,13 @@ import { TWINKLE_FRAME_MS } from '../../js/app/loop.js';
  * background, and each view for itself. The globe held (50 and 63: the old budgets stay, they guard the opening);
  * the sky view has the town, the plants, the cloud map and the light probes (none on low): 67 → 74, 82 → 90.
  * 2026-12-28: walking (render/steps.js): the rings, the streaks of the way there and the dissolve: 77 → 80, 92 → 96.
+ * 2026-12-31: leaves one by one and their shadow, the shadow of railings and bars, the eye that opens in the shade (high and max):
+ * high 97 programs in the sky view, 96 → 100. Draw calls held.
  */
 export const PERF_BUDGETS = Object.freeze({
     low: Object.freeze({ programs: Object.freeze({ globe: 56, sky: 80 }), drawCalls: Object.freeze({ globe: 24, sky: 14 }) }),
     medium: Object.freeze({ programs: Object.freeze({ globe: 72, sky: 96 }), drawCalls: Object.freeze({ globe: 42, sky: 31 }) }),
-    high: Object.freeze({ programs: Object.freeze({ globe: 72, sky: 96 }), drawCalls: Object.freeze({ globe: 44, sky: 32 }) }),
+    high: Object.freeze({ programs: Object.freeze({ globe: 72, sky: 100 }), drawCalls: Object.freeze({ globe: 44, sky: 32 }) }),
 });
 
 /** The quiet windows (ms): frames are counted over this long with nothing moving. */
