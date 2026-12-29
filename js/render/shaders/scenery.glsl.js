@@ -265,14 +265,19 @@ float hillShade(vec3 p) {
 #ifndef RIM_TAPS
 #define RIM_TAPS 0
 #endif
-float gRim = 0.0, gNear = 0.5, gVeil = 1.0;      // (gVeil: what clouds and hills let through, which take light away everywhere and have no edge here)
+float gRim = 0.0, gVeil = 1.0, gLace = 0.0;             // (gVeil: what clouds and hills let through, which take light away everywhere and have no edge here; gLace: how much of the shade is a tree's)
+#ifdef LEAFY
+float gNear = 0.5;
+#else
+float gNear = 0.0;                                     // (what turns its back to the Sun never asks: far in, or it would blush the moment the Sun has passed it)
+#endif
 #if RIM_TAPS > 0
 vec3 rimOf(vec3 n, float s) {
     float k = max(uNoon, 0.7 * uGold.x) * gVeil, nl = max(dot(n, uKeyDir), 0.0);
     s = min(s / max(gVeil, 1e-3), 1.0);                      // what stands near by leaves of the light: under a cloud all the ground round a railing would be a rim
     // (In the half shade itself the three colours end one after the other; on the sunny side of it the light is already a little of peach.)
     vec3 ends = vec3(pow(max(s, 1e-4), 0.62), pow(max(s, 1e-4), 1.45), pow(max(s, 1e-4), 1.05)) - s, peach = -vec3(0.0, 0.10, 0.17) * s * (1.0 - gRim);
-    return uKeyCol * nl * k * (0.6 * ends * (1.0 - gRim * gRim) + peach + vec3(0.175, 0.058, 0.098) * gRim * (1.0 - s) * (1.0 - smoothstep(0.7, 1.0, gRim)));
+    return uKeyCol * nl * k * (0.6 * ends * (1.0 - gRim * gRim) + peach + vec3(0.175, 0.058, 0.098) * (1.0 - 0.8 * gLace) * gRim * (1.0 - s) * (1.0 - smoothstep(0.7, 1.0, gRim)));
 }
 #else
 vec3 rimOf(vec3 n, float s) { return vec3(0.0); }
@@ -316,6 +321,10 @@ float castShade(vec3 p, vec3 n) {
         a1 += textureGrad(uCastMap, vec3(mid + clamp(c - mid + d * 3.2, -edge, edge), z), vec2(0.0), vec2(0.0));
     }
     gRim = a0 / float(RIM_TAPS); gNear = a1 / float(RIM_TAPS);
+#ifndef LEAFY
+    // (Under a tree all is edge. A rim round every fleck of light would be a pink shade.)
+    if (gRim > 0.0 && gRim < 1.0) gLace = textureLod(uGroundN, (p.xy + uCastS.xy / max(uCastS.z, 0.3) * 5.0) / uMapM.x + 0.5, 0.0).g;
+#endif
 #endif
     return s / float(SUN_TAPS);
 #else
@@ -352,7 +361,7 @@ float overRoofs(vec3 p, vec2 dir) {
 // (open: how open the low sky is there, for what faces n.)
 vec3 gild(vec3 n, float open) {
     float to = dot(n.xy, uGlow.xy), face = max(0.36 + 0.64 * to, 0.0);
-    return (uGoldCol * face * face + dot(uGoldCol, vec3(0.3)) * mix(vec3(0.58, 0.27, 0.44), vec3(0.17, 0.25, 0.50), uNoon) * smoothstep(0.45, 1.0, -to)) * (0.10 + 0.90 * open);
+    return (uGoldCol * face * face + dot(uGoldCol, vec3(0.3)) * mix(vec3(0.58, 0.27, 0.44), vec3(0.17, 0.25, 0.50), RIM_TAPS > 0 ? uNoon : 0.0) * smoothstep(0.45, 1.0, -to)) * (0.10 + 0.90 * open);
 }
 float gildOpen(vec3 p, vec3 n) { return overRoofs(p + vec3(n.xy * 1.6, 0.0), dot(n.xy, uGlow.xy) > -0.45 ? uGlow.xy : n.xy); }
 vec3 gilded(vec3 p, vec3 n) {
@@ -361,7 +370,7 @@ vec3 gilded(vec3 p, vec3 n) {
 }
 ${PROBES_CHUNK}#ifndef GI_PASS
 // By day what the Sun does not reach is blue and violet, whatever the walls across the street send back.
-vec3 cool() { return mix(vec3(1.0), vec3(0.98, 1.10, 1.46), uNoon); }
+vec3 cool() { return mix(vec3(1.0), RIM_TAPS > 0 ? vec3(0.98, 1.10, 1.46) : vec3(1.26, 1.33, 1.50), uNoon); }
 // But noon's shade is full of thrown light. Where the Sun lies on the ground before a wall, that ground lights the wall from
 // below: cream from paving, green from a lawn, blue from the road; and under and beside leaves the shade itself is green. So a wall
 // in shade goes from warm at its foot to cool at its top.
@@ -455,7 +464,7 @@ vec3 soaked(vec3 c, float k, float keep) {
 }
 // How much white frost is left where so much Sun falls.
 float hoarLeft(float sun) { return 1.0 - 0.9 * sun * smoothstep(0.03, 0.14, uKeyDir.z) * (1.0 - uNightK); }
-vec3 shade(vec3 albedo, vec3 p, vec3 n) { return albedo * (uKeyCol * max(dot(n, uKeyDir), 0.0) * sunAt(p, n) + indirect(p, n)); }
+vec3 shade(vec3 albedo, vec3 p, vec3 n) { float s = sunAt(p, n); return albedo * (uKeyCol * max(dot(n, uKeyDir), 0.0) * s + indirect(p, n)); }      // (the Sun first: indirect() goes by what it found)
 // Seen edge-on, a multisampled triangle's colours are extrapolated far past its corners: under 0 the power is NaN, over 1 it
 // can overflow a half float, and the bloom makes a false sun of that one sample.
 vec3 plaster(vec3 srgb) { return pow(clamp(srgb, 1e-4, 1.0), vec3(2.2)); }
@@ -502,7 +511,8 @@ vec3 planes(vec3 c, float r, vec3 d) {
     }
     vec3 back = mix(mistBack, dot(mistBack, Y) * vec3(0.62, 0.98, 1.56), 0.5);
     float h = max(vP.z, 1.0) / 350.0, thick = uMist.z * 19.0 * (1.0 - exp(-h)) / h;
-    return mix(c, back * mix(vec3(0.80, 0.87, 0.95), vec3(0.95, 0.97, 0.98), smoothstep(600.0, 12000.0, r)), uNoon * 0.68 * (1.0 - exp((100.0 - r) * thick)));
+    vec3 far = RIM_TAPS > 0 ? mix(vec3(0.80, 0.87, 0.95), vec3(0.95, 0.97, 0.98), smoothstep(600.0, 12000.0, r)) : mix(vec3(0.58, 0.72, 0.86), vec3(0.94, 0.96, 0.98), smoothstep(1000.0, 24000.0, r));
+    return mix(c, back * far, uNoon * 0.68 * (1.0 - exp((100.0 - r) * thick)));
 }
 float soft = 1.0;
 // (hard: what of its colour c is no soft light.)
@@ -830,7 +840,8 @@ ${VIEW_CHUNK}
         mended = smoothstep(0.45, 0.55, old) * close;
         crack = (1.0 - d2.b) * smoothstep(0.42, 0.62, d3.g) * close;
         // (By day the road is what most pictures are made of: warm grey where the Sun lies on it, and what blue it has comes from the shade.)
-        tar = mix(tar, mix(vec3(0.098, 0.099, 0.104), vec3(0.152, 0.146, 0.138), slow) * (0.92 + 0.18 * d3.g), uNoon);
+        // (Medium and Low, whose shade has no colours: the road itself is blue and violet, in slow turns.)
+        tar = mix(tar, (RIM_TAPS > 0 ? mix(vec3(0.098, 0.099, 0.104), vec3(0.152, 0.146, 0.138), slow) : mix(vec3(0.082, 0.105, 0.140), vec3(0.130, 0.135, 0.150), slow)) * (0.92 + 0.18 * d3.g), uNoon);
 #ifdef MATTER
         if (mk > 0.0) {
             // Coarse where it is new or mended, split and patched where it is old.
@@ -933,8 +944,11 @@ ${VIEW_CHUNK}
     float mSeen = mk * (1.0 - snow) * (1.0 - water) * (1.0 - frozen) * (1.0 - film * mix(0.5, 1.0, stand));
     ns = normalize(ns + vec3(gTilt * mSeen * 0.9, 0.0));
 #endif
+#if RIM_TAPS > 0
+    round *= mix(vec3(1.0), vec3(0.70, 1.04, 1.36), snow * uNoon);      // (the shade on snow is blue and nothing else)
+#endif
     vec3 sunny = mix(uKeyCol, uKeyHigh, smoothstep(200.0, 2000.0, vP.z)) * max(dot(ns, uKeyDir), 0.0) * shadow, c = base * (sunny + round * clamp(vSeen, 0.0, 1.0) * max(1.0 + (0.7 + 0.5 * uFrost.x) * dot(ns - n, vec3(uGlow.xy * 0.6, 1.0)), 0.45)) + uKeyCol * shadow * spark * 1.6;
-    c += base * rimOf(ns, rimS) * (1.0 - water);
+    c += base * rimOf(ns, rimS) * (1.0 - water) * (1.0 - snow);
     c += base / (1.0 + 3.0 * snow) * LAMP * (uFrost.x > 0.0 ? pow(max(cover.a, 0.0), 1.0 + 0.9 * uFrost.x) : cover.a) * uNightK * 2.3;   // the eye settles on snow's own brightness
     c += LAMP * cover.a * uNightK * 0.22 * damp * (0.5 + d1.r);     // (damp, it takes a gleam from every lamp)
     // A dry street has only a dull sheen toward the light at grazing angles.
@@ -1021,7 +1035,7 @@ ${VIEW_CHUNK}
         float glint = (pow(max(g, 0.0), 2400.0) * 5.0 + pow(max(g, 0.0), 420.0) * 0.22) * (1.0 - film);
         if (water * shadow > 0.0) glint = mix(glint, sparks(vP, e, h, waves.xyz + vec3(0.0, 0.0, 0.003), px, uRain.y), water);      // (on the stillest lake too a low Sun leaves more than a dot)
         vec3 sky = open <= 0.0 ? vec3(0.0) : skyAt(uEast * R.x + uNorth * R.y + uUp * R.z, 0.8 + 2.4 * (1.0 - clean)) + min(uKeyGlint * shadow * glint, uKeyDisc);
-        float f = clamp(0.02 + 0.98 * pow(max(1.0 + min(dot(e, m), 0.0) - 0.07 * film * (1.0 - still), 0.0), 5.0) + 0.03 + 0.09 * film * uNightK, 0.0, 1.0);      // (by night the eye takes in more of what a wet street shows)
+        float f = clamp(0.02 + 0.98 * pow(max(1.0 + min(dot(e, m), 0.0) - 0.07 * film * (1.0 - still), 0.0), 5.0) + 0.03 + (RIM_TAPS > 0 ? 0.09 * film * uNightK : 0.0), 0.0, 1.0);      // (by night the eye takes in more of what a wet street shows)
         // Looking down one sees into it: green-blue, lighter over the shallows at the edge.
         float shore = 1.0 - smoothstep(0.55, 0.98, cover.b * onMap + (1.0 - onMap));
         vec3 body = water <= 0.0 ? vec3(0.0) : mix(vec3(0.010, 0.030, 0.036), vec3(0.055, 0.085, 0.070), shore * 0.8) * (round * 1.5 + uKeyCol * max(uKeyDir.z, 0.0) * shadow * 0.5);
@@ -1101,7 +1115,7 @@ int scanOf(int skin, float seed, out vec2 fit) {
     if (skin == 18) return M_boards;
     if (skin == 6) return M_limestone;
     if (skin == 10) return M_rubble;
-    if (skin == 11) return M_peeled;
+    if (skin == 11) return M_plasterOld;               // (where it has flaked off is drawn: a photograph of that repeats, and reads as camouflage)
     if (skin == 14) return M_rust;
     if (skin == 15) return M_soil;
     if (skin == 12 || skin == 17) return M_concreteOld;
@@ -1114,9 +1128,9 @@ float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt, inout vec3 b
     float worn = rough(vec2(p.x * 1.3 + seed * 3.0, p.y * 0.09)) * 0.55 + rough(p * 0.21 + seed) * 0.45;
     float c = 0.80 + 0.40 * worn;
     vec4 s = vec4(0.0);                                // course: length, height, joint, spread of tones
-    float drawn = 1.0;                                 // (what a photograph brings along need not be drawn: bricks, rubble, flaking lime)
+    float drawn = 1.0;                                 // (what a photograph brings along need not be drawn: bricks, rubble)
 #ifdef MATTER
-    drawn = skin == 2 || skin == 10 || skin == 11 ? 1.0 - uMatterK * (1.0 - smoothstep(0.03, 0.12, px)) : 1.0;
+    drawn = skin == 2 || skin == 10 ? 1.0 - uMatterK * (1.0 - smoothstep(0.03, 0.12, px)) : 1.0;
     c = mix(c, 0.90 + 0.20 * worn, uMatterK);
 #endif
     float bond = 0.5;
@@ -1232,6 +1246,8 @@ float skinOf(int skin, vec2 p, float px, float seed, out vec2 tilt, inout vec3 b
     int l = scanOf(skin, seed, fit);
     vec2 from = vec2(seed * 0.37, seed * 0.11);        // (no house begins where its neighbour does)
     vec3 t = matter(l, p * fit + from, mDx * fit, mDy * fit);
+    // (Rust is orange on the whole: against that its bare iron would be violet, its flakes yellow. It lends its light and dark, and brown where it is dark.)
+    if (skin == 14) { float y = dot(t, vec3(0.2126, 0.7152, 0.0722)); t = y * mix(vec3(1.22, 0.92, 0.72), vec3(1.0), smoothstep(0.7, 1.25, y)); }
     base *= mix(vec3(1.0), t, uMatterK);
     tilt = mix(tilt, tilt * 0.5 + mTilt * (skin == 5 || skin == 14 ? 0.3 : 0.9), uMatterK);
     mRough = mix(0.95, mRough, uMatterK);

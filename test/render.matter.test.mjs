@@ -29,43 +29,64 @@ test('no shader needs a texture more: the noise lies in the stack, as fine as it
     for (const f of ['scenery', 'town', 'winter']) assert.doesNotMatch(read(`shaders/${f}.glsl.js`), /\buGrain\b/, f);
 });
 
-test('the surfaces come late or not at all, and nothing waits for them', () => {
-    const js = read('matter.js');
-    assert.match(js, /catch \{ \/\* it looks as it did without them \*\/ \}/);
-    assert.match(js, /k\.value = Math\.min\(1, k\.value \+ dt \/ FADE_S\)/);
-    // (A tier change, another place or a lost context while they load: what comes back late is thrown away.)
-    assert.ok(js.match(/mine === job/g).length >= 2 && /b\.close\(\)/.test(js));
-});
-
-test('after a lost context the surfaces come back, though the pictures are there before the rest of the picture is restored', async () => {
-    const { createMatter, MATTER_N } = await import('../js/render/matter.js'), THREE = await import('three');
-    const on = {}, gl = new Proxy({}, { get: (_, k) => (/^[A-Z]/.test(String(k)) ? String(k) : (...a) => { if (k === 'texSubImage3D') put.push(a[4]); }) }), kept = new Map(), put = [], fetched = [];
+/** The module on a card that only counts: `answer(url)` false is a 404. */
+async function stack(answer, run) {
+    const { createMatter } = await import('../js/render/matter.js'), THREE = await import('three');
+    const on = {}, put = [], fetched = [], said = [], kept = new Map(), u = {};
+    const gl = new Proxy({}, { get: (_, k) => (/^[A-Z]/.test(String(k)) ? String(k) : (...a) => { if (k === 'texSubImage3D') put.push(a[4]); }) });
     const rc = { lost: false, invalidate() {}, onContextLost: (f) => { on.lost = f; }, onContextRestored: (f) => { on.back = f; },
         renderer: { getContext: () => gl, capabilities: { getMaxAnisotropy: () => 4 }, properties: { get: (t) => kept.get(t) ?? {} }, state: { bindTexture() {}, unbindTexture() {} }, initTexture: (t) => kept.set(t, { __webglTexture: {} }) } };
-    const was = [globalThis.fetch, globalThis.createImageBitmap], u = {}, settle = () => new Promise((r) => setTimeout(r, 30));
-    globalThis.fetch = async (url) => { fetched.push(String(url)); return { ok: true, blob: async () => ({}) }; };
+    const was = [globalThis.fetch, globalThis.createImageBitmap, globalThis.setTimeout], later = globalThis.setTimeout;
+    globalThis.fetch = async (url) => { fetched.push(String(url).split('/').pop()); const ok = answer(fetched.at(-1), fetched); return { ok, status: ok ? 200 : 404, blob: async () => ({}) }; };
     globalThis.createImageBitmap = async () => ({ close() {} });
+    globalThis.setTimeout = (f, ms) => later(f, ms / 500);
     try {
-        const noise = new THREE.DataTexture(new Uint8Array(128 * 128), 128, 128, THREE.RedFormat), m = createMatter(rc, u, noise);
-        assert.equal(m.setQuality('high'), Math.log2(MATTER_N.high / 128));
-        await settle();
-        const all = fetched.length;
-        assert.ok(m.here && all > 60 && new Set(put).size > all);
-        while (m.update(0.5));
-        assert.equal(u.uMatterK.value, 1);
-        rc.lost = true; on.lost(); kept.clear(); put.length = 0;
-        on.back(); await settle(); rc.lost = false;      // (js/render/context.js: lost until all have done their part)
-        assert.ok(m.here && fetched.length === 2 * all && new Set(put).size > all, `${m.here}, ${new Set(put).size} layers`);
-        assert.equal(m.update(2), true);
-        assert.equal(u.uMatterK.value, 1);
-    } finally { [globalThis.fetch, globalThis.createImageBitmap] = was; }
+        const m = createMatter(rc, u, new THREE.DataTexture(new Uint8Array(128 * 128), 128, 128, THREE.RedFormat), () => said.push(m.problem));
+        await run({ m, u, on, rc, put, fetched, said, kept, settle: (ms = 60) => new Promise((r) => later(r, ms)) });
+        m.dispose();
+    } finally { [globalThis.fetch, globalThis.createImageBitmap, globalThis.setTimeout] = was; }
+}
+const ALL = 2 * LAYERS.length + ROOMS.reduce((a, n) => a + n, 0);
+
+test('the surfaces come late, and nothing waits for them; after a lost context they come back, though the pictures are there before all else is restored', () => stack(() => true, async ({ m, u, on, rc, put, fetched, kept, settle }) => {
+    assert.equal(m.setQuality('high'), Math.log2(MATTER_N.high / 128));
+    assert.deepEqual([m.here, u.uMatterK.value, put.length], [false, 0, 1], 'only the noise is there at once');
+    await settle();
+    assert.deepEqual([m.here, m.problem, fetched.length, new Set(put).size], [true, null, ALL, ALL + 1]);
+    while (m.update(0.5));
+    assert.equal(u.uMatterK.value, 1);
+    rc.lost = true; on.lost(); kept.clear(); put.length = 0;
+    on.back(); await settle(); rc.lost = false;              // (js/render/context.js: lost until all have done their part)
+    assert.deepEqual([m.here, fetched.length, new Set(put).size], [true, 2 * ALL, ALL + 1]);
+    assert.equal(m.setQuality('medium'), 0);
+    assert.deepEqual([m.here, u.uMatter.value, u.uMatterK.value], [false, null, 0]);
+}));
+
+test('one picture that fails is asked for again, and done without; only where most are missing the surfaces stay away, and it is said', async () => {
+    await stack((name, all) => name !== 'r3.webp' || all.filter((x) => x === name).length > 1, async ({ m, put, fetched, settle }) => { m.setQuality('high'); await settle(); assert.deepEqual([m.here, fetched.length, new Set(put).size], [true, ALL + 1, ALL + 1]); });
+    await stack((name) => name !== 'r3.webp' && name !== '5n.avif', async ({ m, put, said, settle }) => { m.setQuality('high'); await settle(); assert.deepEqual([m.here, said.length, new Set(put).size], [true, 0, ALL + 1], 'every layer has something'); });
+    let up = false;
+    await stack(() => up, async ({ m, u, said, settle }) => {
+        m.setQuality('high'); await settle(80);
+        assert.deepEqual([m.here, m.problem, u.uMatterK.value, said], [false, 'surfaces', 0, ['surfaces']]);
+        up = true; await settle(250);
+        assert.deepEqual([m.here, m.problem], [true, null], 'later they are there after all');
+    });
 });
 
 // The shade of a film's noon is blue; three to four times as much blue as red in its light is what makes it so once pavement and plaster, which are warm, have thrown it back. More, and every street is a swimming pool.
 test('by day the shade is lit blue, and not without end', () => {
-    const js = read('scenery.js'), day = js.split('\n').filter((l) => /^ {4}\[(22|60), /.test(l)).map((l) => l.match(/-?[\d.]+/g).map(Number)), cool = /mix\(vec3\(1\.0\), vec3\(([\d.]+), [\d.]+, ([\d.]+)\), uNoon\)/.exec(read('shaders/scenery.glsl.js')).slice(1).map(Number);
+    const js = read('scenery.js'), day = js.split('\n').filter((l) => /^ {4}\[(22|60), /.test(l)).map((l) => l.match(/-?[\d.]+/g).map(Number)), cool = /mix\(vec3\(1\.0\), RIM_TAPS > 0 \? vec3\(([\d.]+), [\d.]+, ([\d.]+)\) : /.exec(read('shaders/scenery.glsl.js')).slice(1).map(Number);
     assert.equal(day.length, 2);
     for (const r of day) { const k = (r[3] / r[1]) * (cool[1] / cool[0]) * (r[12] / r[10]); assert.ok(k > 2.5 && k < 4.2, `${r[0]}°: ${k.toFixed(2)}`); }
+});
+
+test('Medium and Low keep the day they had: no eye makes up there for a deeper shade', () => {
+    const js = read('scenery.js'), glsl = read('shaders/scenery.glsl.js');
+    assert.match(js, /const EVEN = \[\[22, 0\.510, 0\.630, 1\.060,.*\[60, 0\.515, 0\.645, 1\.100,/);
+    assert.match(js, /hourAt\(s, hour, rich \? 1 - weights\.fog : 0\)/);
+    assert.match(js, /\* \(rich \? 1 \+ 0\.6 \* noon : 1\), warm/);
+    for (const old of ['vec3(1.26, 1.33, 1.50)', 'vec3(0.58, 0.72, 0.86)', 'vec3(0.082, 0.105, 0.140)']) assert.ok(glsl.includes(`: ${old}`) || glsl.includes(`: mix(${old}`), old);
 });
 
 test('the eye: opens in the shade, closes a little in the Sun, and the sky does not decide', () => {

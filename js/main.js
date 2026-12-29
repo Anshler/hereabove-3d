@@ -1656,6 +1656,7 @@ const NOTICES = {
     terrain: ['warn', N_('Terrain heights could not be loaded: some ground is flatter than it should be.')],
     stretch: ['warn', N_('The next stretch could not be loaded. You can still walk about in this one.')],
     colour: ['info', N_('The colours of the land could not be loaded: plain ones stand in.')],
+    surfaces: ['info', N_('Pictures of walls and streets could not be loaded: drawn ones stand in.')],
     feet: ['info', N_('Buildings missing from the map could not be looked up: this place may be emptier than it is.')],
     tall: ['info', N_('Building heights could not be looked up: they are estimated.')],
     weather: ['warn', N_('The weather service is not answering: the sky is shown clear.')],

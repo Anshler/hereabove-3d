@@ -625,9 +625,11 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
                     g.uSat.value = mood.sat;
                     g.uTone.value.set(mood.expo ?? 1, mood.bite ?? 1, mood.rim ?? 0);
                     g.uNoon.value = mood.noon;
-                    g.uSpill.value = EYED.test(tierName) ? 5 * k * (mood.film ?? 0) : 0;
-                    g.uFringe.value = EYED.test(tierName) ? 0.0055 * k * (mood.lens ?? 0) : 0;
                 }
+                // (Also where there is no street any more, on the globe and on Mars: then none.)
+                const lens = EYED.test(tierName) ? k : 0;
+                g.uSpill.value = 5 * lens * (mood?.film ?? 0);
+                g.uFringe.value = 0.0055 * lens * (mood?.lens ?? 0);
                 // (On the tiers that have the time, and by day.)
                 if (k > 0 && mood.Eye && EYED.test(tierName)) {
                     eye ??= mood.Eye(renderer);
@@ -647,7 +649,8 @@ export function createPostFx(renderer, scene, camera, cfg, size) {
                 const t = bloomPass.bloomTintColors, n = k * (mood?.noon ?? 0);
                 // On High and Max light runs over as on film: all that is sunny a little, far out into the shade beside it, the farther the more to rose and violet (halation); on the others only what burns.
                 const f = EYED.test(tierName) ? k * (mood?.film ?? 0) : 0, w = n * (1 - f);
-                bloomPass.threshold += 0.7 * w + (0.75 - bloomPass.threshold) * f;
+                // (At high noon paving in the Sun does not glow, only what is brighter.)
+                bloomPass.threshold += 0.7 * w + (0.75 + 0.9 * n - bloomPass.threshold) * f;
                 if (bloomPass.materialHighPassFilter?.uniforms.uFilm) bloomPass.materialHighPassFilter.uniforms.uFilm.value = 0.9 * f * n;
                 bloomPass.strength += (0.40 - bloomPass.strength) * f;
                 bloomPass.radius = (bloomCfg.radius + (0.85 - bloomCfg.radius) * s * (1 - n) - 0.10 * n) * (1 - f) + 0.92 * f;

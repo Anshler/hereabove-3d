@@ -134,6 +134,8 @@ const GOLD = [[
     [30, 0.80, 0.690, 0.520, 0.72, 0.82, 1.06, 1.12, 0.99, 0.88, 1.03, 1.16, 1.04, 1.15, 1.05],
     [60, 0.74, 0.680, 0.560, 0.74, 0.84, 1.06, 1.10, 1, 0.91, 1.04, 1.16, 1.04, 1.15, 1.05],
 ]];
+/** … where the day has no share in it (Medium and Low): over at sixteen degrees. */
+const LOW_ONLY = GOLD.map((rows) => [...rows.slice(0, -3), [16, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]]);
 /** A low Sun's light to write into. */
 export const createGold = () => ({ k: 0, glow: [0, 0, 0], sky: [1, 1, 1], key: [1, 1, 1], expo: 1, bite: 1, sat: 1, beam: 1, mist: 1 });
 const eve = new Float64Array(14), morn = new Float64Array(14);
@@ -153,9 +155,10 @@ function goldRow(rows, alt, out) {
  */
 export function goldAt(w, alt, dawn, out, noon = false) {
     const day = noon ? 1 : ramp(16, 9, alt), fair = (1 - w.overcast) * (1 - w.rain) * (1 - w.fog) * (1 - (w.dust ?? 0)) * (1 - 0.6 * w.winter) * day;
-    out.k = fair * ramp(-9, -5, alt) * (1 - 0.6 * ramp(9, 30, alt));
-    goldRow(GOLD[0], alt, eve);
-    goldRow(GOLD[1], alt, morn);
+    out.k = fair * ramp(-9, -5, alt) * (noon ? 1 - 0.6 * ramp(9, 30, alt) : 1);
+    const [evening, morning] = noon ? GOLD : LOW_ONLY;
+    goldRow(evening, alt, eve);
+    goldRow(morning, alt, morn);
     const at = (j) => eve[j] + (morn[j] - eve[j]) * dawn, one = (j) => 1 + (at(j) - 1) * fair;
     for (let i = 0; i < 3; i++) { out.glow[i] = at(i) * fair; out.sky[i] = one(3 + i); out.key[i] = one(6 + i); }
     out.expo = one(9); out.bite = one(10); out.sat = one(11); out.beam = one(12); out.mist = one(13);

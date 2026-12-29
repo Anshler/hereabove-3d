@@ -75,11 +75,15 @@ const HOURS = [
     [22, 0.330, 0.420, 0.690, 0, 0, 0, 0, 0, 0, 0.93, 0.95, 1.12, 1.07, 1.00, 0.90, 0.0010, 0.0016, 0.0050, 1.24, 0.56],
     [60, 0.335, 0.425, 0.700, 0, 0, 0, 0, 0, 0, 0.93, 0.95, 1.12, 1.06, 1.00, 0.91, 0.0010, 0.0016, 0.0050, 1.22, 0.54],
 ];
-function hourAt(alt, out) {
+/** The day as Medium and Low have it, and fog on every tier: even, and lighter in the shade, for no eye opens there (render/eye.js). */
+const EVEN = [[22, 0.510, 0.630, 1.060, 0, 0, 0, 0, 0, 0, 0.88, 0.92, 1.19, 1.12, 1.00, 0.85, 0.0022, 0.0030, 0.0088, 1.34, 0.56], [60, 0.515, 0.645, 1.100, 0, 0, 0, 0, 0, 0, 0.88, 0.92, 1.18, 1.11, 1.00, 0.86, 0.0022, 0.0030, 0.0088, 1.32, 0.54]];
+const DAY = HOURS.length - EVEN.length;
+/** @param {number} film how much of the day is that of High and Max, 0…1 */
+function hourAt(alt, out, film) {
     let i = 0;
     while (i < HOURS.length - 2 && alt > HOURS[i + 1][0]) i++;
-    const a = HOURS[i], b = HOURS[i + 1], t = Math.min(1, Math.max(0, (alt - a[0]) / (b[0] - a[0]))), u = t * t * (3 - 2 * t);
-    for (let k = 1; k < a.length; k++) out[k - 1] = a[k] + (b[k] - a[k]) * u;
+    const a = HOURS[i], b = HOURS[i + 1], c = i < DAY ? a : EVEN[i - DAY], d = i + 1 < DAY ? b : EVEN[i + 1 - DAY], t = Math.min(1, Math.max(0, (alt - a[0]) / (b[0] - a[0]))), u = t * t * (3 - 2 * t);
+    for (let k = 1; k < a.length; k++) { const plain = c[k] + (d[k] - c[k]) * u; out[k - 1] = plain + (a[k] + (b[k] - a[k]) * u - plain) * film; }
     return out;
 }
 
@@ -208,7 +212,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     };
     const parts = [createTown(kit), createFlora(kit)];
     /** Photographed surfaces, on high and max (render/matter.js). */
-    const matter = createMatter(rc, uniforms, uniforms.uGrain.value);
+    const matter = createMatter(rc, uniforms, uniforms.uGrain.value, () => { if (state === 'ready') { state = ''; setState('ready'); } });      // (the same state for another reason is news too)
     for (const p of parts) { group.add(p.object3d); if (p.standIns) standIns.add(p.standIns); }
     /** The sea (render/sea.js) comes with the first shore that waves reach; until it stands ready the ground draws the water, as everywhere else. */
     let sea = null, seaP = null;
@@ -947,8 +951,9 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     function setLight(L) {
         moment = L;
         const s = L.sunAltDeg, w = weather, cloud = w ? Math.min(1, w.low + 0.75 * w.mid * (1 - w.low) + 0.25 * w.high) : 0;
-        hourAt(s, hour);
         lookAt(weigh(w, weights), s, look);
+        const rich = tier === 'high' || tier === 'max';
+        hourAt(s, hour, rich ? 1 - weights.fog : 0);
         // The day's own colours are a fine day's: each other weather has its own (render/moods.js).
         const noon = own.uNoon.value = mood.noon = smooth(9, 22, s) * L.dayGain * (1 - 0.55 * cloud * cloud) * (1 - weights.fog) * (1 - 0.8 * weights.rain) * (1 - weights.winter) * (1 - 0.5 * weights.overcast);
         own.uNoon.value = mood.noon = noon * (1 - 0.85 * weights.overcast) * (1 - weights.dust);
@@ -956,7 +961,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         // (Ice clouds up high soften a noon's light, they do not put it out: its shadows stay.)
         // The low Sun's hours.
         const ex = L.sun.dot(L.east), dawn = smooth(-0.4, 0.4, ex / (Math.hypot(ex, L.sun.dot(L.north)) || 1));
-        goldAt(weights, s, dawn, gold, tier === 'high' || tier === 'max');
+        goldAt(weights, s, dawn, gold, rich);
         own.uGold.value.set(gold.k * L.dayGain, dawn);
         own.uGoldCol.value.fromArray(gold.glow).multiplyScalar(L.dayGain);
         // (From a summit the Sun sets below eye level.)
@@ -976,11 +981,11 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         // What of it reaches the viewer (glitter, the beam in the mist); every other spot asks the hill map itself.
         let here = 1, hid = 0;
         if (key === L.sun) {
-            const e = L.sunExt, k = 5.7 * sunK * (0.55 + 0.45 * smooth(0, 18, s)) * (1 + 0.85 * noon), warm = 0.24 + 0.76 * (1 - smooth(3, 32, s));
+            const e = L.sunExt, k = 5.7 * sunK * (0.55 + 0.45 * smooth(0, 18, s)) * (rich ? 1 + 0.6 * noon : 1), warm = 0.24 + 0.76 * (1 - smooth(3, 32, s));
             here = clear(L.sun, s) * (1 - 0.94 * L.sunVeil) / (1 - 0.94 * L.sunThin);
             own.uKeyCol.value.set(k, k * (1 + (e[1] / e[0] - 1) * warm), k * (1 + (e[2] / e[0] - 1) * warm));
             // By day it is cream, whatever the air takes out of it: the shade beside it is blue.
-            own.uKeyCol.value.multiply(tmp.set(1, 1 - 0.01 * noon, 1 - 0.04 * noon));
+            own.uKeyCol.value.multiply(tmp.set(1, 1 - (rich ? 0.01 : 0.03) * noon, 1 - (rich ? 0.04 : 0.16) * noon));
             // (A Sun this low shines in under the clouds.)
             // … but what the water mirrors is the disc itself: none behind a cloud.
             const bare = clear(L.sun, s) * (1 - L.sunVeil) / (1 - 0.94 * thin);
@@ -1072,7 +1077,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         mood.film = Math.min(1, noon + 0.75 * gold.k * smooth(8, 22, s) + 0.25 * gold.k) * (1 - weights.fog) * (1 - 0.6 * weights.winter);
         mood.lens = 0.35 + 0.65 * smooth(-6, 4, s);
         mood.expo *= gold.expo;
-        mood.bite *= gold.bite * (1 + 0.05 * noon);
+        mood.bite *= gold.bite * (rich ? 1 + 0.05 * noon : 1);
         mood.sat *= gold.sat;
         // Beams in the air: strong while the light stands low, a breath of them at noon.
         mood.beam.copy(own.uKeyCol.value).multiplyScalar(here).multiplyScalar(2.6 - 1.5 * smooth(12, 45, Math.abs(own.uKeyAzAlt.value.y))).multiplyScalar(1 - 0.5 * weights.winter);
@@ -1439,7 +1444,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         get alive() { return group.visible && !reducedMotion && (parts.some((p) => p.animating) || mood.fog.thick > 0 || frost.blow > 0.03 || (frost.dust > 0.1 && own.uKeyAzAlt.value.y > 1) || (!!place && place.waterM < 220 && (place.groundM > 12 ? frost.fresh : frost.sea) < 1 && (weather ? weather.windMs : 2) > 0.4)); },
         /** Metres above sea level under the viewer's feet, or null. */
         get groundM() { return place ? place.groundM + eye.w : null; },
-        get problem() { return problem; },
+        get problem() { return problem ?? matter.problem; },
         /** Changes with every place or quality that appears. */
         get serial() { return serial; },
         /** The sky its light comes from was not the whole one: the grid of light is made anew. */
