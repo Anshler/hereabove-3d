@@ -8,6 +8,7 @@
  * @module geo/quarters
  */
 import { NOWHERE, gridOf, hash as lots } from './anchor.js';
+import { VILLAGE } from './heights.js';
 
 /** What walls are made of: numbers the shaders know (shaders/scenery.glsl.js SKIN_CHUNK). */
 export const SKIN = Object.freeze({
@@ -202,10 +203,11 @@ export const useOf = (tags) => USE.get(tags.class) ?? 0;
 
 /** Cells (m) what stands about is counted by, three of them to a window; and those of the land uses. */
 const CELL = 70, PLOT = 8, PLOTS = 720;
-/** @returns {string} the quarter, by what stands in a window of 210 m about a house: `n` houses, `share` of the ground built on, `mean` footprint (m²), `high`: mean height (m), `slabs`, `tall`, `sheds`: shares of the built ground under long blocks, towers, and wide low halls; `use`: of the land */
-export function quarterOf({ n, share, mean, high, slabs, tall, sheds, use }) {
+/** @returns {string} the quarter, by what stands in a window of 210 m about a house: `n` houses, `share` of the ground built on, `mean` footprint (m²), `high`: mean height (m), `slabs`, `tall`, `sheds`: shares of the built ground under long blocks, towers, and wide low halls; `use`: of the land; `small`, `town`: the map calls the place a village, or a town */
+export function quarterOf({ n, share, mean, high, slabs, tall, sheds, use, small = false, town = false }) {
     if (use === 1 || (sheds > 0.6 && use < 2 && share > 0.1 && share < 0.55)) return 'works';
     if (use === 4) return 'campus';
+    if (small && !(tall > 0.3)) return n < 4.5 && share < 0.08 ? 'farm' : share > 0.30 ? 'old' : 'village';
     if (tall > 0.3 || (use === 2 && high > 11 && share < 0.42)) return slabs > 0.6 && use !== 2 && share < 0.2 ? 'slab' : 'office';
     if (slabs > 0.45 && share < 0.30) return 'slab';
     if (n < 4.5 && share < 0.08) return 'farm';
@@ -213,7 +215,7 @@ export function quarterOf({ n, share, mean, high, slabs, tall, sheds, use }) {
     // (Very small houses wall to wall are no old town but what people built for themselves.)
     if (share > 0.40) return high > 24 ? 'office' : mean < 95 && high < 14 ? 'row' : 'old';
     if (high < 9.5 && mean < 420) return share > 0.24 || n > 130 ? 'row' : 'villa';
-    return high < 9.5 && share < 0.24 ? 'villa' : 'block';
+    return high < 9.5 && share < 0.24 ? 'villa' : town && high < 14 ? 'old' : 'block';
 }
 
 /** Soft hills 0…1 over the map, `m` metres from one to the next, their heights dealt evenly. */
@@ -227,10 +229,14 @@ function hills(X, Y, m, k) {
  * Gives every house (its height known) its quarter's style (`b.st`) and the key its street is in (`b.key`: neighbours choose alike), and takes rows of houses the
  * map has drawn as one apart: where people build wall to wall in narrow plots, a front a hundred metres long is twenty fronts. The outline stays the map's.
  * @param {object} map scenery.js's, heights guessed @param {object} st regionOf's @param {Function} fill scenery.js fillRings @param {Function} boxOf geo/town.js
+ * @param {string} [size] what the map calls the place (scenery.js placeAbout)
  * @param {number} [within] houses whose middle is farther off (m) are not drawn: they count for their neighbours' quarter and get none themselves
  */
-export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE, within = Infinity) {
+export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE, within = Infinity, size = '') {
+    const small = VILLAGE.test(size), town = size === 'town';
     const holy = holyOf(map), styles = stylesOf(st, lat, lon), of = map.buildings, { cell, u: U, v: V } = gridOf(w, PLOTS, PLOT), use = new Uint8Array(PLOTS * PLOTS), out = [];
+    // (In a village or a small town what is tall or large is still a house, no block of flats.)
+    if (small || town) for (const q of ['old', 'row', 'villa', 'village', 'campus']) styles[q] = { ...styles[q], houseH: Math.max(styles[q].houseH, 14.5), houseA: Math.max(styles[q].houseA, 1800) };
     for (const r of map.uses ?? []) fill(r, PLOTS, cell, (i) => { use[i] = r.use; }, U, V);
     // (Two empty cells all round.)
     let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity;
@@ -254,7 +260,7 @@ export function giveQuarters(map, st, lat, lon, fill, boxOf, w = NOWHERE, within
         s.fill(0);
         for (let e = 0; e < 4; e++) for (let a = 0, o = K * ((J + e) * n + I); a < 4; a++, o += K) for (let q = 0, k = P[a] * Q[e]; q < K; q++) s[q] += cells[o + q] * k;
         const built = Math.max(s[1], 1), high = s[2] / built;
-        b.st = styles[quarterOf({ n: s[0], share: s[1] / (9 * CELL * CELL), mean: built / Math.max(s[0], 1), high, slabs: s[3] / built, tall: s[4] / built, sheds: s[5] / built, use: i >= 0 && j >= 0 && i < PLOTS && j < PLOTS ? use[j * PLOTS + i] : 0 })];
+        b.st = styles[quarterOf({ n: s[0], share: s[1] / (9 * CELL * CELL), mean: built / Math.max(s[0], 1), high, slabs: s[3] / built, tall: s[4] / built, sheds: s[5] / built, small, town, use: i >= 0 && j >= 0 && i < PLOTS && j < PLOTS ? use[j * PLOTS + i] : 0 })];
         b.key = hills(X, Y, 95, 3);
         b.row = null;
         // (A place of worship and the parts it is drawn in, and any slender tower over low roofs: not flats.)

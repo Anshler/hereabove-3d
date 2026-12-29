@@ -98,6 +98,7 @@ test('how large the place is, the map says once for a whole walk: signals neithe
         const tiles = madePlace(40.4, -3.7, { ...map, names }), a = site(tiles, 'medium', { lat: 40.4, lon: -3.7 });
         const b = site(tiles, 'medium', offsetToLatLon(a.at, d, 0), { exact: true, home: a.home });
         assert.equal(b.home.size, a.home.size);
+        assert.equal(b.home.scale, a.home.scale);
         return [a, b].map((s) => s.town.blink > 0);
     };
     assert.deepEqual(ask([], 60), [true, true]);

@@ -416,9 +416,15 @@ Use the 1000–3000 range and the unused Astronomy Engine APIs.
     cloud" now: the picture had been right) · gold promised under a closed sky · red creeper at Christmas and on desert walls (it sheds its leaves, and climbs only where it rains in summer) · traffic lights in Geiranger.
     A review on real places found where the first repairs did harm: Réunion and Guam on their mother country's clocks, wards of Surabaya called villages without a light, lights that came and went as one
     walked, a shared day at 1 h/s running off. The size of a place is judged once for a walk now, and by its streets too: villages have 3 to 12 km of them within 500 m, such wards 13 to 18.
-  - *Found on the way:* the map tiles say what a place is (city, town, village, hamlet), which nothing read. It decides on the signals now. Nothing else yet: heights nobody mapped are still guessed from how tightly the
-    ground is built on, and Oia and Merzouga stand five storeys high.
-  - *Wished, not yet decided on:* villages that stay villages; rivers in their own colour; landmarks in plain masonry · keeping one's own moments, a few words of one's own in the link, the ambient mode staying in the street ·
+  - *Found on the way:* the map tiles say what a place is (city, town, village, hamlet), which nothing read. It decides on the signals now, and on heights and shops (next entry).
+  - *Wished, not yet decided on:* rivers in their own colour; landmarks in plain masonry · keeping one's own moments, a few words of one's own in the link, the ambient mode staying in the street ·
     "where is it raining now?" · the map of the neighbourhood from a street · the lunar date in Vietnamese · holding a key to walk on · larger letters · the street's name · "take me to the water, to a square".
   - *Left:* hiding the interface leaves the labels, resting does not · imagined weather travels along to the next place · the postcard's compass letter and "Weather: imagined" stay English · clouds smeared at night ·
     the first click after arriving did nothing once · on a phone the panel stays open on arrival · the search does not know where one is · the sea lost in haze from 40 m.
+- 2026-12-29, night: villages that stay villages. Owner: "so, how do we detect what type of building we should draw, city, village, etc? do we have accurate reference/api or just assuming?", and, of the villages five
+  storeys high, "fix the village first". No free service knows the height or the kind of every house. What was guessed from tightness alone is learned now (`geo/heights.js`): from the heights people have mapped
+  in some 1,700 tiles all over the world and Google's satellite heights of Africa, Asia and Latin America, 139,000 houses in 475 places. The usual house has two storeys in villages and towns alike, three where they
+  stand tight; in cities two to four; half as many in West Africa, half as many again in Korea. What helps most is a place's own measured houses: they set the scale for the rest. On places not learned from, off by 1.0
+  storeys (1.2 before), by 0.6 where one house in twenty is measured; two storeys or more too high in 1 place of 100 (5 before). Shops counted, too: one house in twenty in villages, one in eight in towns, two
+  in five in tight city streets; made up accordingly. In villages and towns what is tall or large is a house, not flats or offices. Seen: Oia, Merzouga, Ronda, Eguisheim, Rothenburg, Zermatt, Hallstatt,
+  Djenné; Paris, Siena, Seville, Yanaka, Hoi An. Open: no desert was measured by anybody, so Merzouga's level is that of the towns nearest to it; the ground plan of a hotel round its court counts as one large house.

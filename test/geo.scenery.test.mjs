@@ -400,9 +400,10 @@ test('unmapped heights are estimated from the district: sheds stay low, tight bl
     const block = (n, gap, size, h = 5) => Array.from({ length: n * n }, (_, i) => { const x = (i % n - n / 2) * (size + gap), y = (Math.floor(i / n) - n / 2) * (size + gap); return { h, rings: [slab(x, y, x + size, y + size)] }; });
     const mean = (list) => { const s = site(list); let sum = 0; const E = s.buildings.edges; for (let i = 4; i < E.length; i += 5) sum += E[i]; return sum / (E.length / 5); };
     const tight = mean(block(20, 1, 9)), loose = mean(block(8, 60, 9)), sheds = mean(block(20, 1, 3.5));
-    assert.ok(tight > 9 && tight < 20, `an old quarter: ${tight.toFixed(1)} m`);
-    assert.ok(loose < 7.5 && loose < tight * 0.75, `scattered houses: ${loose.toFixed(1)} m`);
-    assert.ok(sheds < tight * 0.55, `sheds: ${sheds.toFixed(1)} m`);
+    // (West Africa, where one storey is the rule: geo.heights.test.mjs has the rest.)
+    assert.ok(tight > 4.6 && tight < 7, `wall to wall: ${tight.toFixed(1)} m`);
+    assert.ok(loose < tight - 0.4, `scattered houses: ${loose.toFixed(1)} m`);
+    assert.ok(sheds < tight - 0.4, `sheds: ${sheds.toFixed(1)} m`);
     assert.ok(Math.abs(mean(block(20, 1, 9, 7)) - 7) < 0.05, 'a mapped 7 m stays 7 m');
 });
 
@@ -417,9 +418,12 @@ test('what a place is called: by the nearest name for its size; a part is what i
     assert.equal(at(30, [['neighbourhood', 0], ['village', 140]]), 'village', 'Lauterbrunnen');
     assert.equal(at(0, [['quarter', 750], ['village', 1264]]), 'village', 'Shirakawa-go');
     assert.equal(at(100, [['suburb', 0]]), 'town');
-    assert.equal(at(100, [['suburb', 0], ['town', 3480]]), 'town');
+    assert.equal(at(100, [['suburb', 0], ['town', 3480]], [road(9000)]), 'town');
     assert.equal(at(230, [['village', 0]], [road(11700), road(9000, 'service'), road(9000, 'path')]), 'village', 'the lanes of Pyrgi');
     assert.equal(at(230, [['village', 0]], [road(9000), road(7300, 'primary')]), 'town', 'a ward of Surabaya');
+    assert.equal(at(80, [['town', 0]], [road(3000)]), 'village', 'Monsanto, a town by name');
+    assert.equal(at(80, [['town', 0]], [road(9000)]), 'town');
+    assert.equal(at(80, [['city', 0]], [road(3000)]), 'city');
 });
 
 test('the backup schema (Shortbread) reads as the same map', () => {

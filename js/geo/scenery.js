@@ -20,7 +20,8 @@ import { barren, buildFlora, climateOf, kindOf, KIND } from './flora.js';
 import { cutsOf, landOf, useOf, wayOf } from './land.js';
 import { addFound, measure } from './found.js';
 import { giveShops, poiKind } from './poi.js';
-import { giveQuarters, useOf as quarterUse } from './quarters.js';
+import { giveQuarters, peopleOf, useOf as quarterUse } from './quarters.js';
+import { NO_HEIGHT, guessHeights } from './heights.js';
 import { standParts } from './parts.js';
 import { dipDeg } from './horizon.js';
 import { NOWHERE, anchorOf, cellKey, column, gridOf, hash as lots } from './anchor.js';
@@ -1162,8 +1163,8 @@ function mapRect(frame, vec) {
 
 /** How far round its name a place usually reaches (m); the last three are parts of one. */
 const PLACE_M = { city: 5000, town: 1600, village: 800, hamlet: 350, isolated_dwelling: 150, farm: 150, suburb: 1100, quarter: 600, neighbourhood: 400 }, PART = /^(suburb|quarter|neighbourhood)$/;
-/** Streets (m) within ROUND_M that no village has: those looked at have 3 to 12 km, the wards of Surabaya or Denpasar, villages by name, 13 to 18. */
-const TOWN_STREETS_M = 12500, ROUND_M = 500, STREET = /^(trunk|primary|secondary|tertiary|minor)$/;
+/** Streets (m) within ROUND_M that hardly a village has: those looked at have 3 to 12 km, the wards of Surabaya or Denpasar, villages by name, 13 to 18. And so few hardly a town has: Monsanto and Marvão go by the name of one. */
+const TOWN_STREETS_M = 12500, VILLAGE_STREETS_M = 5500, ROUND_M = 500, STREET = /^(trunk|primary|secondary|tertiary|minor)$/;
 /**
  * What the map calls the place about (x, y): 'city', 'town', 'village', 'hamlet', …; '' where nothing near has a name. What lies in the middle of a town, or has a town's streets, is town,
  * whatever it is called; a part with a name of its own is what the place it belongs to is.
@@ -1178,9 +1179,9 @@ export function placeAbout({ places, roads }, x, y) {
         if (k < far && (cls === 'city' || cls === 'town')) { far = k; town = cls; }
     }
     if (near >= 1.5) return '';
-    if (town || !whole) return town || 'town';
+    if (town === 'city' || !whole) return town || 'town';
     for (const { line, cls } of roads) if (line && STREET.test(cls) && Math.hypot((line[0] + line[2]) / 2 - x, (line[1] + line[3]) / 2 - y) < ROUND_M) streets += line[4];
-    return streets > TOWN_STREETS_M && whole !== 'city' ? 'town' : whole;
+    return whole === 'city' ? whole : town || whole === 'town' ? (streets < VILLAGE_STREETS_M ? 'village' : 'town') : streets > TOWN_STREETS_M ? 'town' : whole;
 }
 
 /** Reads the wanted features of every vector tile into the local frame, and the buildings those lack from `feet`, `found` metres round. `w`: its anchor, once the viewer's spot is chosen; `sea`: the shorelines are wanted, and all of the water, near or not. */
@@ -1362,43 +1363,6 @@ function reverseRing(r) {
 
 /** How far off one still sees what hangs from below (m). */
 const UNDER_M = 1500;
-/** The tiles' height for a building nobody has measured. */
-const NO_HEIGHT = 5;
-/**
- * Buildings without a mapped height (the tiles say 5 m for all of them) get an estimate instead: storeys by
- * how much of the ground around is built on, and by the footprint: a shed stays a shed, a tight old quarter
- * rises to four or five floors. A mapped height is never touched.
- */
-function guessHeights(buildings, w) {
-    const cell = 70;
-    let i0 = Infinity, i1 = -Infinity, j0 = Infinity, j1 = -Infinity;
-    for (const b of buildings) {
-        const r = b.whole ?? b.rings[0];                     // (a tile border cuts a house in two; they stay one)
-        let x = 0, y = 0;
-        for (let i = 0; i < r.length; i += 2) { x += r[i]; y += r[i + 1]; }
-        b.i = w.X(2 * x / r.length) / cell;
-        b.j = w.Y(2 * y / r.length) / cell;
-        b.area = areaOf(r);
-        i0 = Math.min(i0, b.i); i1 = Math.max(i1, b.i); j0 = Math.min(j0, b.j); j1 = Math.max(j1, b.j);
-    }
-    // (Two empty cells all round.)
-    i0 = Math.floor(i0) - 2; j0 = Math.floor(j0) - 2;
-    const n = Math.floor(i1) - i0 + 3, built = new Float64Array(buildings.length ? n * (Math.floor(j1) - j0 + 3) : 0);
-    for (const b of buildings) built[(Math.floor(b.j) - j0) * n + Math.floor(b.i) - i0] += b.area;
-    /** How much of the three cells round v lies in each of the four it touches; and the first of them. */
-    const part = (v, out) => { const i = Math.floor(v - 1.5), f = v - 1.5 - i; out[0] = 1 - f; out[3] = f; return i; }, U = [0, 1, 1, 0], V = [0, 1, 1, 0];
-    for (const b of buildings) {
-        if (b.seen || b.h !== NO_HEIGHT || b.min > 0) continue;
-        let near = 0;
-        // (A window about the house itself, not the cells it happens to be in: one more storey should not hang on where their lines are.)
-        for (let i = part(b.i, U) - i0, j = part(b.j, V) - j0, v = 0; v < 4; v++) for (let u = 0, o = (j + v) * n + i; u < 4; u++) near += U[u] * V[v] * built[o + u];
-        const share = near / (9 * cell * cell), size = smooth(18, 70, b.area) * (1 - 0.45 * smooth(900, 4000, b.area));
-        const storeys = 1 + (0.7 + 4.3 * smooth(0.10, 0.52, share)) * size * (0.55 + 0.75 * hash(b.seed, 5.5));
-        b.storeys = Math.max(1, Math.round(storeys));     // kept: a pitched roof comes on top of them
-        b.h = 0.9 + 3.2 * b.storeys;
-    }
-}
-
 /** Street lamps every 34 m along built-up streets, on alternate sides, off the walls: [e, n, z, turn]… (decoration). */
 function streetLamps(map, plan, st, elev, z0, radius, clear, beach, w) {
     const near = new Set(), block = cellKey(w, 60), corner = cellKey(w, 18);
@@ -1487,8 +1451,9 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     const colour = coast ? (e, n, out) => { dry(e, n, out); const k = coast.spray(e, n); if (k > 0) out[1] += (Math.min(out[1], 0.49 * (out[0] + out[2])) - out[1]) * k; } : dry;
 
     const measured = measure(map.buildings, tall, (e, n) => placeAt(frame, e, n), (b) => b.h === NO_HEIGHT && !(b.min > 0));
-    guessHeights(map.buildings, w);
-    giveQuarters(map, st, home.lat, home.lon, fillRings, boxOf, w, detail.radius + 250);
+    // (How large the place is and how high it is built, those say who have measured something there: once for a whole walk.)
+    const size = home.size ?? placeAbout(map, hx, hy), scale = guessHeights(map.buildings, w, { size, people: peopleOf(home.lat, home.lon, st.name), scale: home.scale, x: hx, y: hy });
+    giveQuarters(map, st, home.lat, home.lon, fillRings, boxOf, w, detail.radius + 250, size);
     let tallest = 0;
     map.buildings = map.buildings.filter((b) => {
         const r = b.rings[0], m = r.length / 2;
@@ -1505,11 +1470,11 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
         if (near < 500) tallest = Math.max(tallest, b.top);
         return true;
     });
-    const plan = groundPlan(map, fillRings, w), size = home.size ?? placeAbout(map, hx, hy);
+    const plan = groundPlan(map, fillRings, w);
     fitStreets(map, plan, st, w);
     plan.lay();
     chooseSides(map, plan, w);
-    giveShops(map, fillRings, w);
+    giveShops(map, fillRings, w, size);
     for (const b of map.buildings) dress(b, st, reach);
     const open = sightOf(az), clear = (x, y, r) => open(x - hx, y - hy, r);
     const beach = (x, y) => (sand?.at(x, y) ?? 0) > 0.3 || (!!coast && coast.at(x, y) > -40 && coast.sandAt(x, y) > 0.4);
@@ -1529,7 +1494,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     const buildings = map.buildings.length ? buildingMesh(map.buildings, plan, st, reach) : null;
     const town = buildTown({ map, plan, st, reach, size, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk, used: land });
     // (What is judged by the country round about is judged once for a whole walk.)
-    home = { ...home, size, z: home.z ?? (w.off(0, 0) ? elev(hx, hy) : z0), dry: home.dry ?? barren(colour, hx, hy), ...(sure && home.shore === !!coast ? {} : { shore: !!coast, judged: [e0, n0] }) };
+    home = { ...home, size, scale, z: home.z ?? (w.off(0, 0) ? elev(hx, hy) : z0), dry: home.dry ?? barren(colour, hx, hy), ...(sure && home.shore === !!coast ? {} : { shore: !!coast, judged: [e0, n0] }) };
     const site = {
         lat, lon, at: { lat: atLat, lon: atLon, mpp: frame.mpp }, home, over: [w.x0 % 1e4, w.y0 % 1e4, w.s], tier, groundM: z0, stand, shore: !!coast, tallest,
         maxEyeM: Math.round(clamp(tallest * 1.15 + 30, 90, 320)),

@@ -249,7 +249,7 @@ export function dress(b, st, reach) {
     if (/^#[0-9a-f]{6}$/i.test(b.colour)) c = rgb(b.colour.slice(1))[0].map((v, i) => c[i] + (v - c[i]) * 0.55);   // leaning toward a mapped colour
     b.rgb = shade(c, 0.90 + 0.16 * r(4));
     // Shops where the map has them; made up only in districts whose shops nobody has mapped (geo/poi.js).
-    b.shop = !shed && !b.great && b.min === 0 && (b.wares ? H0 > 3.3 : H0 > 5.5 && r(5) < (b.quiet ? 0.03 : house ? st.signs * 0.15 : b.st ? st.signs * (b.row ? 1.2 : 0.9) : 0.35 + 0.6 * st.signs));
+    b.shop = !shed && !b.great && b.min === 0 && (b.wares ? H0 > 3.3 : H0 > 5.5 && r(5) < (b.quiet ? 0.03 : (house ? st.signs * 0.15 : b.st ? st.signs * (b.row ? 1.2 : 0.9) : 0.35 + 0.6 * st.signs) * (b.trade ?? 1)));
     b.roof = 'flat';
     b.eaves = b.deck = b.top;
     let q = b.box = b.dist < (b.area < 700 ? reach.roofs : reach.clutter) ? boxOf(ring, b.area) : null;

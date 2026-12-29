@@ -7,6 +7,7 @@
  * @module geo/poi
  */
 import { NOWHERE, cellKey, gridOf } from './anchor.js';
+import { VILLAGE } from './heights.js';
 
 const words = (s, v) => s.split(' ').map((w) => [w, v]);
 /** OpenMapTiles `subclass` (else `class`) → what it is here. */
@@ -33,12 +34,15 @@ const REACH = 520, STRAY = 4;
 
 /**
  * Gives every house the shops the map has in it (`b.wares`: their kinds and places), and marks the houses of districts
- * whose shops are mapped but that have none (`b.quiet`).
+ * whose shops are mapped but that have none (`b.quiet`). In a village one house in twenty has a shop, in a town one in eight, in the tight streets of a city two in five (counted where
+ * they are mapped): nobody makes any up in a village, and few in a town (`b.trade`).
  * @param {{buildings:object[], pois:{x:number, y:number, kind:string}[]}} map
  * @param {Function} fill scenery.js fillRings
- * @param {object} [w] the frame's anchor: districts are cells of the map
+ * @param {object} [w] the frame's anchor: districts are cells of the map @param {string} [size] what the map calls the place (scenery.js placeAbout)
  */
-export function giveShops({ buildings, pois }, fill, w = NOWHERE) {
+export function giveShops({ buildings, pois }, fill, w = NOWHERE, size = '') {
+    const small = VILLAGE.test(size);
+    for (const b of buildings) { b.quiet = small; b.trade = size === 'town' ? 0.3 : 1; }
     const shops = pois.filter((p) => WARES.has(p.kind) && Math.abs(p.x) < REACH && Math.abs(p.y) < REACH), count = new Map(), key = cellKey(w, CELL);
     if (!shops.length) return;
     const n = 2 * REACH + 40, G = gridOf(w, n, 1), whose = new Int32Array(n * n);
@@ -55,6 +59,6 @@ export function giveShops({ buildings, pois }, fill, w = NOWHERE) {
         const c = key(b.cx, b.cy);
         let near = 0;
         for (let v = -1; v < 2; v++) for (let u = -65536; u <= 65536; u += 65536) near += count.get(c + u + v) ?? 0;
-        b.quiet = near >= KNOWN;
+        b.quiet = small || near >= KNOWN;
     }
 }
