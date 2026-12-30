@@ -10,8 +10,8 @@ import { NOWHERE, gridOf } from './anchor.js';
 import { bridgesOf } from './bridges.js';
 
 const { min, max, abs, hypot, floor, ceil } = Math, clamp = (x, a, b) => min(b, max(a, x)), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-/** Cells and their size (m); how far (m) from the middle it is as it should be, and from where on the ground is as the data has it. */
-const N = 512, CELL = 2, SURE = 400, OUT = 500;
+/** The cells' size (m); how many there are, how far (m) from the middle it is as it should be, and from where on the ground is as the data has it: of a place, and of the first glimpse of it. */
+const CELL = 2, WHOLE = [512, 400, 500], GLIMPSE = [384, 300, 360];
 /** A sample of a street's height every so many metres, and over how many to both sides it is evened out. */
 const STEP = 4, EVEN = 3;
 /** The ground beside a street comes back to its own at no more than this slope, within this many metres (no fewer, for farther off the drawn ground is coarse, and would catch a sharp edge now here, now there; and the same from wherever one looks). */
@@ -43,7 +43,8 @@ const SHORE = 20, FLAT = 0.09, QUAY_MOST = 9.5, BANK_MOST = 1.4;
  *   a few metres across, and knows how high a quay is
  * @returns {{elev:(x:number, y:number) => number, depth:((x:number, y:number) => number)|null}} the ground as it is built, and bridges over water; how far (m) water lies under that (NaN: not known here); `depth.level`: how high it lies
  */
-export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = true, surveyed = false, runs: led = null }) {
+export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = true, surveyed = false, runs: led = null, first = false }) {
+    const [N, SURE, OUT] = first ? GLIMPSE : WHOLE;
     const G = gridOf(w, N, CELL), C = G.cell, X = (i) => (i + 0.5 - G.u) * C, Y = (j) => (j + 0.5 - G.v) * C, R = N / 2;
     const near = (x, y, r = OUT + 30) => abs(x) < r && abs(y) < r;
     /** (A lake may have its corners far off all round.) */
@@ -170,20 +171,22 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
             for (let i = 0; i < n; i++) { const o = floor(ys[i] / C + G.v) * N + floor(xs[i] / C + G.u), up = deck(xs[i], ys[i]) - hs[i]; hs[i] += wet[o] ? up : clamp(up, -1.5, 1.5); }
         }
         for (let pass = 0; pass < 2; pass++) { const was = hs.slice(); for (let i = 1; i < n - 1; i++) { const k = min(EVEN, i, n - 1 - i); let s = 0; for (let q = i - k; q <= i + k; q++) s += was[q]; hs[i] = s / (2 * k + 1); } }
-        const half = way.half + (way.rank > 1 ? 0.8 + 2.2 * smooth(0.25, 0.6, town(xs[n >> 1], ys[n >> 1])) : 0.3), far = half + (way.bridge && from ? DECK[1] : from ? QUAYS + 3 : BESIDE[1]);
+        const half = way.half + (way.rank > 1 ? 0.8 + 2.2 * smooth(0.25, 0.6, town(xs[n >> 1], ys[n >> 1])) : 0.3), far = half + (way.bridge && from ? DECK[1] : from ? QUAYS + 3 : BESIDE[1]), far2 = far * far;
         for (let i = 0; i + 1 < n; i++) {
+            if (!near(xs[i], ys[i], OUT + far + 8)) continue;
             const ax = xs[i], ay = ys[i], dx = xs[i + 1] - ax, dy = ys[i + 1] - ay, l2 = dx * dx + dy * dy || 1;
             const i0 = max(0, floor((min(ax, ax + dx) - far) / C + G.u)), i1 = min(N - 1, ceil((max(ax, ax + dx) + far) / C + G.u)), j0 = max(0, floor((min(ay, ay + dy) - far) / C + G.v)), j1 = min(N - 1, ceil((max(ay, ay + dy) + far) / C + G.v));
             for (let j = j0; j <= j1; j++) for (let q = i0, o = j * N + i0; q <= i1; q++, o++) {
                 if (wet[o] && !way.bridge) continue;
-                const x = X(q) - ax, y = Y(j) - ay, t = clamp((x * dx + y * dy) / l2, 0, 1), d = hypot(x - dx * t, y - dy * t);
-                if (d > far) continue;
+                const x = X(q) - ax, y = Y(j) - ay, p = (x * dx + y * dy) / l2, t = p < 0 ? 0 : p > 1 ? 1 : p, ox = x - dx * t, oy = y - dy * t, d2 = ox * ox + oy * oy;
+                if (d2 > far2) continue;
+                const d = Math.sqrt(d2);
                 // (Beside a bridge's end a wall goes down.)
                 const h = hs[i] + (hs[i + 1] - hs[i]) * t;
                 let side = 1 - smooth(half, half + (way.bridge && from ? END : clamp(abs(h - base[o]) / BANK, ...BESIDE)), d);
                 if (way.bridge && decked && d < half + END) decked[o] = 1;
                 // A town's street close to a river has a quay's wall beside it, no slope.
-                if (inland?.[o] && h > base[o]) { const by = (1 - smooth(QUAYS, QUAYS + 4, 2 * inland[o])) * (1 - smooth(half + QUAYS, half + QUAYS + 3, d)) * smooth(0.12, 0.3, beside(X(q), Y(j))); if (by > side) side = by; }
+                if (inland?.[o] && 2 * inland[o] < QUAYS + 4 && d < half + QUAYS + 3 && h > base[o]) { const by = (1 - smooth(QUAYS, QUAYS + 4, 2 * inland[o])) * (1 - smooth(half + QUAYS, half + QUAYS + 3, d)) * smooth(0.12, 0.3, beside(X(q), Y(j))); if (by > side) side = by; }
                 // (By the shore as beside any street, or the quay would climb.)
                 const k = wet[o] && way.bridge ? side + max(0, 1 - smooth(half + DECK[0], half + DECK[1], d) - side) * smooth(1, 4, from[o]) : side;
                 if (k <= 0) continue;
@@ -194,6 +197,7 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
         }
     }
     const ground = base.slice();
+    let top = null;
     for (let j = 0, o = 0; j < N; j++) for (let i = 0; i < N; i++, o++) if (of[o] > 0) {
         const up = (sum[o] / of[o] - base[o]) * much[o];
         // (A bridge keeps its height past where the quays run out: there it is a causeway, but no slide into the river.)
@@ -201,8 +205,9 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
     }
     if (from) {
         // (What a bridge holds up beside it runs out to the water's own height.)
-        for (let o = 0; o < N * N; o++) if (wet[o] && !decked[o]) ground[o] = lev[o] + (ground[o] - lev[o]) * (of[o] > 0 ? much[o] : 0);
-        shored(ground, { N, C, from, decked, lev });
+        // (Not so far off that this is what one sees: a dam.)
+        for (let o = 0; o < N * N; o++) if (wet[o] && !decked[o]) ground[o] = lev[o] + (ground[o] - lev[o]) * (of[o] > 0 && hypot(X(o % N), Y(floor(o / N))) < SURE ? much[o] : 0);
+        top = shored(ground, { N, C, from, decked, lev });
     }
     for (let o = 0; o < N * N; o++) add[o] += ground[o] - base[o];
     const at = (x, y) => { const d = hypot(x, y), k = d >= OUT ? 0 : 1 - smooth(SURE, OUT, d); return (k > 0 ? read(add, x, y) * k : 0) + (k < 1 && levels ? levels.add(x, y) * (1 - k) : 0); };
@@ -213,7 +218,17 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
         let sum = 0, of = 0;
         for (let q = 0; q < 4; q++) { const l = lev[(j + (q >> 1)) * N + i + (q & 1)], k = (q & 1 ? s : 1 - s) * (q >> 1 ? t : 1 - t); if (l === l && k > 0) { sum += l * k; of += k; } }
         return of > 0 ? sum / of : NaN;
-    }), depth = lev && Object.assign((x, y) => max(0, elev(x, y) + at(x, y) - level(x, y)), { level });
+    }), depth = lev && Object.assign((x, y) => max(0, elev(x, y) + at(x, y) - level(x, y)), {
+        level,
+        /** How much higher (m) the ground is drawn over the water at (x, y) for it to be as high as the shore for `wide` m: a coarse mesh has its corners that far out, and nobody sees it there (geo/sunk.js). */
+        lid(x, y, wide) {
+            const u = x / C + G.u - 0.5, v = y / C + G.v - 0.5, i = floor(u), j = floor(v), s = u - i, t = v - j;
+            if (i < 0 || j < 0 || i > N - 2 || j > N - 2 || hypot(x, y) > SURE) return 0;
+            let up = 0;
+            for (let q = 0; q < 4; q++) { const o = (j + (q >> 1)) * N + i + (q & 1); if (from[o] > 0 && !decked[o] && top[o] === top[o]) up += (q & 1 ? s : 1 - s) * (q >> 1 ? t : 1 - t) * max(0, lev[o] + (top[o] - lev[o]) * (1 - smooth(1.4 * wide, 1.4 * wide + 8, from[o] * C)) - ground[o]); }
+            return up;
+        },
+    });
     return { elev: (x, y) => elev(x, y) + at(x, y), depth };
 }
 
@@ -221,6 +236,7 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
  * The edge of a quay runs between two cells, one on land and one over the water. For it to be even, whatever slopes come down to it, the shore is evened out along itself and the ground goes on over the water as high as that
  * for two cells. Not under a bridge and right beside it: there a wall is. Then it comes down to the water's height, as gently as the river is wide: near by nothing of that shows (geo/sunk.js draws the water as low as it lies,
  * and walls down to it), but far off this is the water one sees, and the drawn ground is too coarse there for anything steep: it would have teeth.
+ * @returns {Float32Array} how high the shore is that a cell of water is nearest to (NaN: there is none)
  */
 function shored(ground, { N, C, from, decked, lev }) {
     let most = 0;
@@ -242,6 +258,7 @@ function shored(ground, { N, C, from, decked, lev }) {
         const high = max(0.3, was[o] - lev[o]), down = clamp(high / max(1, (wide[o] - 3) * C * 0.9), FALL[0], FALL[1]);
         ground[o] = max(ground[o], lev[o] + max(0, high - down * max(0, r - 2) * C));
     }
+    return was;
 }
 
 /**

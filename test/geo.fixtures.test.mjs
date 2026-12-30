@@ -82,7 +82,9 @@ test('a tennis court has its net and its lines, and neither grass nor trees; a p
     const map = (pitch, poi) => ({ houses: false, green: [[-200, -200, 200, -12]], pitch, poi }), s = site(48.86, 2.35, 'max', map([['pitch', -18, -60, 18, -42]], [[0, -51, 'pitch', 'tennis']])), none = site(48.86, 2.35, 'max', map([], []));
     const posts = Array.from({ length: s.town.props.length / 3 }, (_, i) => s.town.props.slice(3 * i, 3 * i + 3)).filter(([x, y]) => Math.abs(x) < 1 && y > -60 && y < -42);
     assert.equal(posts.length, 2, 'a net between two posts');
-    assert.ok(s.town.solid.index.length > none.town.solid.index.length + 3000);
+    // (One court of it, whatever tiles have it: about a thousand corners.)
+    const more = s.town.solid.index.length - none.town.solid.index.length;
+    assert.ok(more > 900 && more < 3000, `${more}`);
     const steep = site(48.86, 2.35, 'max', { ...map([['pitch', -18, -60, 18, -42]], [[0, -51, 'pitch', 'tennis']]), tilt: 0.15 }).town.props;
     assert.ok(!Array.from({ length: steep.length / 3 }, (_, i) => steep.slice(3 * i, 3 * i + 3)).some(([x, y]) => Math.abs(x) < 1 && y > -60 && y < -42), 'no net on a hillside');
     const { feet } = s.flora, on = Array.from({ length: feet.length / 5 }, (_, i) => feet.slice(5 * i, 5 * i + 2)).filter(([x, y]) => Math.abs(x) < 17 && y > -59 && y < -43);
@@ -97,4 +99,17 @@ test('the ground\'s shader knows the openings as they are: how many, how large',
     assert.equal(Number(n), WELLS);
     // (A little under the stones round them, no farther than those reach.)
     assert.ok(l > WELL[0] && l < WELL[0] + 0.15 && w > WELL[1] && w < WELL[1] + 0.15);
+});
+
+test('a court across the edge of two tiles is one court: each has a piece of it, cut a little beyond its border', () => {
+    // As the map's tiles do it: the outline clipped to the tile and a strip of 1/64 round it.
+    const lat = 48.86, lon = 2.35, k = 2 ** 14, s = Math.sin(lat * DEG), mpp = Math.cos(lat * DEG) * 2 * Math.PI * 6378137, cx = (lon + 180) / 360, cut = (Math.floor(cx * k) + 1) / k, east = (cut - cx) * mpp;
+    // Stand so that the edge runs through the court's middle, some thirty metres off.
+    const from = offsetToLatLon({ lat, lon }, east - 30, 0), court = [12, -60, 48, -42], got = tiles(from.lat, from.lon, 'max', { houses: false, green: [[-200, -200, 200, -12]], pitch: [['pitch', ...court]], poi: [[30, -51, 'pitch', 'tennis']] }), P = 1 / 64;
+    let pieces = 0;
+    for (const t of got.vec) for (const f of t.layers.landuse) if (f.tags.class === 'pitch') { const c = f.rings[0].map((v) => Math.min(1 + P, Math.max(-P, v))), w = Math.max(...c.filter((_, i) => i % 2 === 0)) - Math.min(...c.filter((_, i) => i % 2 === 0)), h = Math.max(...c.filter((_, i) => i % 2)) - Math.min(...c.filter((_, i) => i % 2)); f.rings = w * h > 1e-7 ? [c] : [[0, 0]]; if (f.rings[0].length > 2) pieces++; }
+    assert.ok(pieces >= 2, `${pieces} pieces`);
+    const { town } = buildSite({ lat: from.lat, lon: from.lon, tier: 'max', ...got, exact: true }), posts = Array.from({ length: town.props.length / 3 }, (_, i) => town.props.slice(3 * i, 3 * i + 3)).filter(([x, y]) => x > 10 && x < 50 && y > -62 && y < -40);
+    assert.equal(posts.length, 2, 'one net between two posts');
+    assert.ok(posts.every(([x]) => Math.abs(x - 30) < 1.5), `in its middle: ${posts.map(([x]) => x.toFixed(1))}`);
 });

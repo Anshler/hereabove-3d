@@ -61,6 +61,10 @@ void main() {
 ${VIEW_CHUNK}
     vec3 n = normalize(vN);
     int mat = vMat.x;
+#if SHADOW_STEPS > 0
+    // The back of a quay's wall or of a bridge's underside: whoever stands on top has all of it before him, under the ground, and it is worth no look (geo/sunk.js LONE).
+    if (mat == 4 && vMat.y > 63 && dot(n, e) > 0.0) { gl_FragColor = vec4(plaster(vTone) * uAmbient * 0.2, 1.0); return; }
+#endif
     // (Lacquer and glass are closed skins: a corner's normal may not look away, and their back is the inside of a car.)
 #if SHADOW_STEPS > 0
     bool shell = mat > 17;
@@ -78,7 +82,7 @@ ${VIEW_CHUNK}
 #ifdef MATTER
     mDx = dFdx(vUv); mDy = dFdy(vUv);
 #endif
-    float par = float(vMat.y), px = max(max(length(dFdx(vUv)), length(dFdy(vUv))), 1e-4), ao = 1.0, mir = 0.0;
+    float par = float(mat == 4 ? vMat.y & 63 : vMat.y), px = max(max(length(dFdx(vUv)), length(dFdy(vUv))), 1e-4), ao = 1.0, mir = 0.0;
     vec3 base = tinge(plaster(vTone) * 0.62, 0.35), glowing = vec3(0.0), T = abs(n.z) > 0.995 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-n.y, n.x, 0.0)), B = cross(n, T);
     vec2 tilt = vec2(0.0);
     float patches = 0.88 + 0.24 * (0.6 * rough(vUv * 0.55 + par) + 0.4 * rough(vec2(vUv.x * 1.9, vUv.y * 0.25) + par));

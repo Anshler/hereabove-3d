@@ -141,7 +141,14 @@ export function groundPlan(map, fill, land = NOWHERE) {
     for (const r of map.water ?? []) fill(r, GN, cell, (i) => { wet[i] = 1; }, u, v);
     for (const b of map.buildings) { const h = clamp(b.h, 1, 255); fill(b.rings, GN, cell, (i) => { if (h > tall[i]) tall[i] = h; }, u, v); }
     const at = (a, x, y) => { const i = Math.floor(x / cell + u), j = Math.floor(y / cell + v); return i < 0 || j < 0 || i >= GN || j >= GN ? 0 : a[j * GN + i]; };
+    // Rails and roads that run up in the air: how much room is under them (in half metres). Poles, lamps and trees have to know.
+    let hangs = null;
+    const hang = ({ segs, half }, wide, room) => { for (const { from, line: [ax, ay, bx, by, l] } of segs) if (Math.hypot(ax, ay) < FAR + l) for (let t = 0, n = Math.max(1, Math.ceil(l / 12)); t < n; t++) { const p = t / n, q = (t + 1) / n, h = clamp(Math.ceil(2 * Math.min(room(from + l * p), room(from + l * q))), 1, 255); hangs ??= new Uint8Array(GN * GN); fill(band(ax + (bx - ax) * p, ay + (by - ay) * p, ax + (bx - ax) * q, ay + (by - ay) * q, l / n, half + wide), GN, cell, (i) => { if (!hangs[i] || h < hangs[i]) hangs[i] = h; }, u, v); } };
+    for (const r of map.rails ?? []) if (r.up) hang(r, 1.2, (s) => r.up(s) - 2);
+    for (const r of map.high ?? []) hang(r, 1, (s) => r.high.z(s) - r.high.under(s) - 1.9);
     return {
+        /** How high (m) there is room over the ground there: Infinity under the sky. */
+        room: (x, y) => { const h = hangs ? at(hangs, x, y) : 0; return h ? h / 2 : Infinity; },
         /** Outlines of what keeps the rain off the ground (geo/scenery.js soakMap). */
         dry: [],
         height: (x, y) => at(tall, x, y), way: (x, y) => at(way, x, y), wet: (x, y) => at(wet, x, y),
@@ -986,7 +993,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
     /** Room for something r metres wide: off the walls and (unless `edge`: on a lane's very edge) the carriageway, away from other things and from him who arrives. */
     const free = (x, y, r, gap = 0.6, edge = 0) => {
         if (land.off(x, y) < 2.6 + r || cell(cross, x, y) || (cell(who, x, y) && cell(who, x, y) !== edge) || plan.height(x, y) || plan.wet(x, y) || plan.rail(x, y)) return false;
-        for (let k = 0; k < 8 && !edge; k++) { const X = x + Math.cos(k * TAU / 8) * r, Y = y + Math.sin(k * TAU / 8) * r; if (cell(who, X, Y) || plan.height(X, Y)) return false; }
+        for (let k = 0; k < 8 && !edge; k++) { const X = x + Math.cos(k * TAU / 8) * r, Y = y + Math.sin(k * TAU / 8) * r; if (cell(who, X, Y) || plan.height(X, Y) || plan.rail(X, Y)) return false; }
         return !crowded(x, y, r + gap);
     };
     const take = (x, y, r) => { occupy(x, y, r); m.at(x, y, r + 1); return ground(x, y); };
@@ -1081,14 +1088,16 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
             const lamps = hung.get(w), pace = w.cls === 'service' ? POLE_M : LAMP_M;
             const stand = (x, y, i) => {
                 const p = { x, y, u: P[i].u, v: P[i].v, z: take(x, y, 0.2), h: (st.poles === 'na' ? 10.5 : 9.6) + 1.6 * land.at(x, y, 3), last: last && Math.hypot(last.x - x, last.y - y) < 52 ? last : null };
+                // (No wire goes through a viaduct.)
+                if (p.last && [0.2, 0.4, 0.5, 0.6, 0.8].some((t) => plan.room(p.last.x + (x - p.last.x) * t, p.last.y + (y - p.last.y) * t) < 14)) p.last = null;
                 poles.push(p);
                 last = p;
             };
             for (let q = 0; ; q++) {
                 const i = Math.floor((q + h0) * pace + (pace === LAMP_M ? 0 : 7 * (lot(q, 3) - 0.5))), lamp = lamps?.get(q);
                 if (i > i1) break;
-                if (lamp && P[Math.round(lamp.at)]) { stand(lamp.x, lamp.y, Math.round(lamp.at)); map.lamps.onPole.add(4 * lamp.i); continue; }
-                const spot = inside(i) && [[0, 0.45], [2, 0.3], [-3, 0.3], [0, -0.2], [4, -0.2], [-4, 0.9]].filter(([d]) => P[i + d]).map(([d, o]) => [...side(i + d, sideOf(w) * (P[i + d].w + o)), i + d, o]).find(([x, y, a, o]) => land.off(x, y) > 9 && clear(x, y) && free(x, y, 0.2, 1, o < 0 ? k + 1 : 0) && !between(plan, x, y, -P[a].v * sideOf(w), P[a].u * sideOf(w)));
+                if (lamp && P[Math.round(lamp.at)] && plan.room(lamp.x, lamp.y) > 14) { stand(lamp.x, lamp.y, Math.round(lamp.at)); map.lamps.onPole.add(4 * lamp.i); continue; }
+                const spot = inside(i) && [[0, 0.45], [2, 0.3], [-3, 0.3], [0, -0.2], [4, -0.2], [-4, 0.9]].filter(([d]) => P[i + d]).map(([d, o]) => [...side(i + d, sideOf(w) * (P[i + d].w + o)), i + d, o]).find(([x, y, a, o]) => land.off(x, y) > 9 && plan.room(x, y) > 14 && clear(x, y) && free(x, y, 0.2, 1, o < 0 ? k + 1 : 0) && !between(plan, x, y, -P[a].v * sideOf(w), P[a].u * sideOf(w)));
                 if (spot) stand(spot[0], spot[1], spot[2]); else last = null;
             }
         }
@@ -1162,7 +1171,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
     const far = RP - 12, [I0, I1, J0, J1] = [land.X(-far), land.X(far), land.Y(-far), land.Y(far)].map((v) => Math.floor(v / SQUARE));
     for (let J = J0; J <= J1; J++) for (let I = I0; I <= I1; I++) {
         const x = land.x((I + 0.5 + 0.3 * (lots(I, J, 21) - 0.5)) * SQUARE), y = land.y((J + 0.5 + 0.3 * (lots(I, J, 22) - 0.5)) * SQUARE);
-        if (lots(I, J, 20) > 0.4 || Math.hypot(x, y) > far || land.off(x, y) < 6.4 || soil.town(x, y) < 0.6 || soil.lawn(x, y) || plan.way(x, y) || [0, 1, 2, 3, 4, 5].some((k) => { const p = x + 6 * Math.cos(k * TAU / 6), q = y + 6 * Math.sin(k * TAU / 6); return plan.height(p, q) || plan.way(p, q) > 1; }) || !free(x, y, 1.6, 9)) continue;
+        if (lots(I, J, 20) > 0.4 || Math.hypot(x, y) > far || land.off(x, y) < 6.4 || soil.town(x, y) < 0.6 || soil.lawn(x, y) || plan.way(x, y) || [0, 1, 2, 3, 4, 5].some((k) => { const p = x + 6 * Math.cos(k * TAU / 6), q = y + 6 * Math.sin(k * TAU / 6); return plan.height(p, q) || plan.way(p, q) > 1 || plan.wet(p, q) || plan.rail(p, q); }) || !free(x, y, 1.6, 9)) continue;
         const by = beside(x, y, 24), turn = lots(I, J, 23) < 0.5, u = by ? (turn ? -by.v : by.u) : Number(turn), v = by ? (turn ? by.u : by.v) : Number(!turn), z = take(x, y, 1.6), show = seen(x, y, 0.6);
         if (show) planter(x, y, z, u, v, 1.1, 0.42);
         if (lots(I, J, 24) < 0.67) thing(0.99, x - v * 1.1, y + u * 1.1, u, v, v, -u, show);
@@ -1519,7 +1528,7 @@ export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri,
     sunk?.build(m, bare, { zebras: green.zebras, walls: green.walls, rail: (...a) => { f.quiet = true; bars(f, ...a); f.quiet = false; } });
     delete green.zebras;
     // (Boats, reeds and stones lie on the water, which is lower than its shore.)
-    if (reach.street) furnish({ map, fill, plan, st, reach, ground: sunk ? (x, y) => bare(x, y) - sunk.at(x, y) : ground, m, bench: (...a) => benchAt(m, reach, ...a), props, parked, green, soil, clear, used, w: land });
+    if (reach.street) furnish({ map, fill, plan, st, reach, ground: sunk ? (x, y) => sunk.low(x, y, bare(x, y)) : ground, m, bench: (...a) => benchAt(m, reach, ...a), props, parked, green, soil, clear, used, w: land });
     lampPosts(m, map.lamps, st, ground, reach);
     // Is a spot inside another house than b? (The plan's cells are too coarse for the gap between two.)
     const about = (reach.foot ? map.buildings : []).filter((o) => o.near < reach.foot + 30 && !(o.min >= 1) && o.h > 2.6 && !o.ghost).map((o) => { const r = o.rings[0], e = [Infinity, Infinity, -Infinity, -Infinity]; for (let i = 0; i < r.length; i += 2) { e[0] = Math.min(e[0], r[i]); e[1] = Math.min(e[1], r[i + 1]); e[2] = Math.max(e[2], r[i]); e[3] = Math.max(e[3], r[i + 1]); } return { o, r, e }; });

@@ -170,7 +170,8 @@ export function furnish({ map, fill, plan, st, reach, ground, m, bench, props, p
                     const soft = soil.lawn(x - nx * 3, y - ny * 3) && !plan.way(x - nx * 2.5, y - ny * 2.5), wide = [5, 8, 11].every((q) => plan.wet(x + nx * q, y + ny * q));
                     if (lot < 0.022 && wide && l > 5) {
                         const o = half + 1.5, X = x + nx * o, Y = y + ny * o, turn = w.at(x, y, 156, 1) < 0.5 ? 1 : -1;
-                        if (![-1, -0.5, 0, 0.5, 1].every((t) => [-half - 0.3, half + 0.3].every((q) => plan.wet(X + u * long * t + nx * q, Y + v * long * t + ny * q) && !plan.way(X + u * long * t + nx * q, Y + v * long * t + ny * q))) || crowded(X, Y, long + 1)) continue;
+                        if (![-1, -0.5, 0, 0.5, 1].every((t) => [-half - 0.3, half + 0.3].every((q) => plan.wet(X + u * long * t + nx * q, Y + v * long * t + ny * q) && !plan.way(X + u * long * t + nx * q, Y + v * long * t + ny * q))) || crowded(X, Y, long + 1)
+                            || ground(X, Y) > ground(x - nx * 1.5, y - ny * 1.5) - 0.2) continue;      // (a square over the water is no water)
                         const show = d < R * 1.2, k = w.at(x, y, 157, 1), z = min(ground(X, Y), ground(X + u * long, Y + v * long), ground(X - u * long, Y - v * long)), c = pick(hulls, w.at(x, y, 158, 1));
                         hold(X, Y, min(long, 3.4));
                         if (show) boat(kind, X, Y, max(z, ground(X, Y) - 0.06), u * turn, v * turn, c, k);

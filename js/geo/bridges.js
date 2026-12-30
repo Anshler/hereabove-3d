@@ -18,7 +18,7 @@ const CONCRETE = [156, 153, 146];
 /** So far (m) on both sides of a street's middle its bridge may reach. */
 const WIDE = 14, PAST = 4;
 /** Its line is followed in steps of so many metres, by how far off (m) it is. */
-export const spanSteps = (r) => (r < 70 ? 0.4 : r < 130 ? 0.8 : 1.6);
+export const spanSteps = (r) => (r < 70 ? 0.4 : r < 130 ? 0.8 : r < 240 ? 1.6 : 2.4);
 
 /** The bridges of the map that belong together: carriageways side by side, and the pieces of one that lie end to end. @returns {object[][]} ways */
 export function bridgesOf(ways) {
@@ -38,12 +38,14 @@ const PYLON = [20, 12];
 export function pylonsOf(buildings, ways, water) {
     const over = ways.filter((q) => q.bridge && !(q.up && q.cls === 'tram'));
     if (!over.length || !water.length) return buildings;
-    const wet = insideOf(water.filter((r) => r.cls !== 'swimming_pool')), out = [];
+    const wet = insideOf(water.filter((r) => r.cls !== 'swimming_pool')), out = [], C = 64, cells = new Set(), key = (i, j) => i * 65536 + j;
+    for (const way of over) for (const { line: [ax, ay, bx, by, l] } of way.segs) for (let t = 0, n = ceil(l / 32); t <= n; t++) { const i = floor((ax + (bx - ax) * t / (n || 1)) / C), j = floor((ay + (by - ay) * t / (n || 1)) / C); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) cells.add(key(i + a, j + b)); }
     for (const b of buildings) {
+        if (b.look || b.min > 3 || b.h < PYLON[1] || !cells.has(key(floor(b.rings[0][0] / C), floor(b.rings[0][1] / C)))) { out.push(b); continue; }
         const r = b.rings[0], n = r.length / 2;
         let x = 0, y = 0, a = 0;
         for (let i = 0; i < n; i++) { const j = (i + 1) % n; x += r[2 * i] / n; y += r[2 * i + 1] / n; a += (r[2 * i] * r[2 * j + 1] - r[2 * j] * r[2 * i + 1]) / 2; }
-        if (b.look || b.min > 3 || b.h < PYLON[1] || abs(a) < PYLON[0] || abs(a) > 2500) { out.push(b); continue; }
+        if (abs(a) < PYLON[0] || abs(a) > 2500) { out.push(b); continue; }
         // The streets that go by it, and how far to its sides.
         const by = [];
         for (const way of over) for (const { line: [ax, ay, bx, by1, l], half } of way.segs) { const u = (bx - ax) / (l || 1), v = (by1 - ay) / (l || 1), t = (x - ax) * u + (y - ay) * v, d = (y - ay) * u - (x - ax) * v; if (t > -2 && t < l + 2 && abs(d) < half + 30) by.push({ u, v, d: -d, half }); }
@@ -156,7 +158,7 @@ export function spansOf({ map, st, deep, whole = deep, ground, read, far, wall, 
                 // Row by row along it: from where to where the deck reaches over water, whatever its outline; `bank`: what ends it is land.
                 let last = null;
                 for (let s = b.from - PAST; ;) {
-                    const r = hypot(s, O), step = spanSteps(r), fine = r < 70 ? 0.25 : 0.5;
+                    const r = hypot(s, O), step = spanSteps(r), fine = r < 70 ? 0.25 : r < 240 ? 0.5 : 1;
                     let row = [];
                     const covers = (o) => { const [x, y] = P(s, o); return o < o1 && hypot(x, y) < far && sea(x, y) && read(2, x, y) < 0.5 && inside[g](x, y); }, dry = (o) => { const [x, y] = P(s, o); return hypot(x, y) < far && !sea(x, y); };
                     // (To two centimetres, or between it and the side there would be a slit.)
@@ -170,7 +172,7 @@ export function spansOf({ map, st, deep, whole = deep, ground, read, far, wall, 
                     // (Along a slanting bank the map has splinters: none is a deck, and none parts one.)
                     row = row.reduce((l, q) => { const p = l.at(-1); if (p && q.a - p.z < 1.2) { p.z = q.z; p.bankZ = q.bankZ; } else l.push(q); return l; }, []).filter((q) => q.z - q.a > 0.9);
                     const point = (R, o) => { const [x, y] = P(R.s, o), h = at(b, x, y); return { x, y, h, up: ground(x, y) - 0.3, lie: [x, y, h.z], foot: [x, y, h.water - 0.4], top: [x, y, ground(x, y) - 0.3] }; };
-                    const now = { s, row }, put = (tone, foot, A, B, C, E, along0, along1, wide) => m.at(A[0], A[1], WIDE).as(tone, MAT.skin, skin).stone(A, B, C, E, 0, wide, along0, along1, foot);
+                    const now = { s, row }, put = (tone, foot, A, B, C, E, along0, along1, wide) => m.at(A[0], A[1], WIDE).as(tone, ...(r < 55 ? [MAT.skin, skin + 64] : [MAT.plain, 5])).stone(A, B, C, E, 0, wide, along0, along1, foot);
                     const wallAcross = (R, a, z, back) => { const n = max(1, ceil((z - a) / 8)); for (let k = 0; k < n; k++) { const p = point(R, a + (z - a) * k / n), q = point(R, a + (z - a) * (k + 1) / n); if (back) put(dark, deepest, q.foot, p.foot, p.top, q.top, 0, 3, (z - a) / n); else put(dark, deepest, p.foot, q.foot, q.top, p.top, 0, 3, (z - a) / n); } };
                     const mate = (list, q) => { let best = null, most = 0.3; for (const p of list) { const w = min(p.z, q.z) - max(p.a, q.a); if (w > most) { most = w; best = p; } } return best; };
                     for (const q of row) {

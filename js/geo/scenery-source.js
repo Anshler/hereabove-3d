@@ -29,6 +29,8 @@ export const SERVICES = {
     vec: [{ name: 'openfreemap', url: null }, { name: 'versatiles', url: 'https://tiles.versatiles.org/tiles/osm/{z}/{x}/{y}' }],
     dem: [{ name: 'mapterhorn', url: 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp' },
         { name: 'aws', url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png' }],
+    /** The surveyed ground near by comes from there or not at all: what stands in for it has nothing finer, and would be taken for a survey. */
+    near: [{ name: 'mapterhorn', url: 'https://tiles.mapterhorn.com/{z}/{x}/{y}.webp' }],
     feet: [{ name: 'vida', archive: 'https://data.source.coop/vida/google-microsoft-osm-open-buildings/pmtiles/goog_msft_osm.pmtiles', head: '../../data/footprints-head.bin' }],
     sat: [{ name: 'eox', url: 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg' }],
 };
@@ -234,7 +236,7 @@ async function heightsAt(lat, lon, signal) {
 }
 
 const openCache = () => (typeof caches === 'undefined' ? Promise.reject(new Error('no cache')) : caches.open(CACHE));
-const cacheKey = (kind, name, { z, x, y }) => new URL(`scenery-tile/${kind}/${name}/${z}/${x}/${y}`, globalThis.location?.href ?? 'http://localhost/').href;
+const cacheKey = (kind, name, { z, x, y }) => new URL(`scenery-tile/${kind === 'near' ? 'dem' : kind}/${name}/${z}/${x}/${y}`, globalThis.location?.href ?? 'http://localhost/').href;
 
 /** What has come and is not yet in the cache, of all places: also what a place given up meanwhile had brought. */
 const fresh = [];

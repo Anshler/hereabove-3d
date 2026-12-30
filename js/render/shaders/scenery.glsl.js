@@ -734,7 +734,7 @@ uniform float uStraw;      // how dry the grass is (render/flora.js)
 uniform vec2 uRain;        // how hard it rains, 0…1, and the time (s)
 ${RINGS_CHUNK}uniform vec3 uWave;        // how far the ripples have run (xy, in tiles), the wind (z, m/s)
 varying vec2 vSink;
-uniform vec3 uSunk;        // whether streets have kerbs; how far off (m) calm water lies lower; so low at most (geo/sunk.js)
+uniform vec3 uSunk;        // whether streets have kerbs; how far off (m) calm water is drawn as low as it lies; so low at most (geo/sunk.js)
 uniform vec4 uWells[6];    // stairs that go down from the pavement: where, and which way they open (geo/fixtures.js WELL)
 uniform int uWellN;
 uniform vec2 uOpenSea;     // 1: the ground draws a shore that waves come to (geo/surf.js); the far map's level of 1200 m to a texel
@@ -761,7 +761,12 @@ ${VIEW_CHUNK}
     if (uSunk.x + uSunk.y > 0.0) {
         float off = length(vP.xy);
         // (The sheet goes on a little under the ground where that begins again: seen flat there would be a slit.)
-        vec2 on = off < max(uSunk.y + (vSink.x > 1.5 ? 10.0 : 0.0), 64.0) ? textureLod(uCoverN, vP.xy / uMapM.x + 0.5, 0.0).rb : vec2(0.0);
+        vec2 on = vec2(0.0);
+        if (off < max(uSunk.y + (vSink.x > 1.5 ? 10.0 : 0.0), 64.0)) {
+            float k = nearK(vP.xy);
+            if (k > 0.0) on = textureLod(uCoverN, vP.xy / uMapM.x + 0.5, 0.0).rb;
+            if (k < 1.0) on = mix(textureLod(uCoverF, vP.xy / uMapM.z + 0.5, 0.0).rb, on, k);
+        }
         if (uSunk.x > 0.0 && off < 64.0 && on.x > 0.2) kerbed = textureLod(uSoak, vP.xy / 128.0 + 0.5, 0.0).b;
         float way = min(on.x, kerbed);
         if (vSink.x < 0.5 ? way > 0.47 || (off < uSunk.y && on.y > max(0.47, on.x)) : vSink.x < 1.5 ? way < 0.38 : vSink.x < 2.5 ? on.y < max(0.35, on.x) : on.y >= max(0.35, on.x)) discard;      // (less water than way: no water, see below)

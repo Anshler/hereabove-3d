@@ -55,7 +55,7 @@ export function groundsOf({ map, st, m, w, soil, ground, free, take, walls, benc
         function line(a, b, c, d, h = 0.035) {
             const l = hypot(c - a, d - b), n = ceil(l / 4), u = (c - a) / l, v = (d - b) / l;
             for (let i = 0; i < n; i++) {
-                const s = l * i / n, e = l * (i + 1) / n, [X, Y] = at(a + u * (s + e) / 2, b + v * (s + e) / 2), P = (t, o) => { const [X, Y] = at(a + u * t - v * o, b + v * t + u * o); return [X, Y, ground(X, Y) + 0.034]; };
+                const s = l * i / n, e = l * (i + 1) / n, [X, Y] = at(a + u * (s + e) / 2, b + v * (s + e) / 2), P = (t, o) => { const [X, Y] = at(a + u * t - v * o, b + v * t + u * o); return [X, Y, ground(X, Y) + 0.042]; };
                 if (hypot(X, Y) < min(show, 120)) m.at(X, Y, 2.1).as(CHALK).poly(P(s, -h), P(e, -h), P(e, h), P(s, h));
             }
         }

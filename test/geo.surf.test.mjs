@@ -258,7 +258,7 @@ test('where the ground draws the sea it is one too: by the shore\'s own word, an
     assert.match(js, /uOpenSea\.value\.x = place\.shore && !\(sea && place\.coast\) \? 1 : 0;/);
     assert.match(js, /farLod: Math\.log2\(1200 \/ site\.far\.cell\)[\s\S]*uOpenSea\.value\.y = p\.farLod;/);
     assert.match(glsl, /sea <= 0\.0 \|\| uOpenSea\.x > 0\.0 \? uOpenSea\.x : sea \* /);
-    assert.doesNotMatch(glsl, /uCoverF, vP\.xy \/ uMapM\.z \+ 0\.5, \d/, 'no level of the far map by number: its texels are another size on every tier');
+    assert.doesNotMatch(glsl, /uCoverF, vP\.xy \/ uMapM\.z \+ 0\.5, (?!0\.0\))\d/, 'no level of the far map by number but the map itself: its texels are another size on every tier');
 });
 
 test('water asks for the far shore along the still water\'s ray, and hills fade out where the look ends', async () => {

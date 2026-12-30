@@ -219,26 +219,26 @@ export function highways({ map, plan, reach, m, ground, works: { high = [], elev
         for (let i = 1; i < P.length; i++) {
             const a = P[i - 1], b = P[i], x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, d = hypot(x, y), len = b.s - a.s;
             if (len < 0.05 || d - len / 2 > far) continue;
-            const Q = (p, o, h) => [p.x - p.v * o, p.y + p.u * o, p.z + h], u0 = a.s % 300, u1 = u0 + len, up = min(a.z - a.low, b.z - b.low);
+            const Q = (p, o, h) => [p.x - p.v * o, p.y + p.u * o, p.z + h], u0 = a.s % 300, u1 = u0 + len, up = min(a.z - a.low, b.z - b.low), made = d < 110 ? [MAT.skin, SKIN.concrete] : [MAT.plain, 5];
             /** From one edge (m to the left, up) to another: seen with the first below or to the right. */
             const face = (o1, h1, o2, h2) => m.stone(Q(a, o1, h1), Q(b, o1, h1), Q(b, o2, h2), Q(a, o2, h2), u0, u1, 0, max(0.2, abs(h2 - h1) + abs(o2 - o1)));
             m.at(x, y, max(len, 2 * half));
-            m.as(foot ? tone(CONCRETE, 0.92) : TAR, MAT.plain, 4); face(-half, 0, half, 0);
+            m.as(foot ? tone(CONCRETE, 0.92) : TAR, MAT.plain, 5); face(-half, 0, half, 0);
             const under = up < 2.2 ? -max(a.z - a.low, b.z - b.low) - 1 : -thick;
             for (const side of [1, -1]) {
                 const e = side * half, open = d < 320 && joined(...Q(a, side * (half + 0.4), 0), track) && joined(...Q(b, side * (half + 0.4), 0), track);
                 // Its side, from the parapet down: the box is narrower than what it carries. (Outside is to the left on the left.)
                 const out = (h1, h2, o1 = e, o2 = e) => (side > 0 ? face(o1, h1, o2, h2) : face(o2, h2, o1, h1));
-                m.as(CONCRETE, MAT.skin, SKIN.concrete);
+                m.as(CONCRETE, ...made);
                 if (open) out(0, -0.5);
                 else {
                     out(H, -0.5);
                     if (d < 500) { if (side > 0) { face(e - 0.22, H, e, H); face(e - 0.22, 0, e - 0.22, H); } else { face(e, H, e + 0.22, H); face(e + 0.22, H, e + 0.22, 0); } }
                 }
                 const inner = up < 2.2 ? e : e * 0.62;
-                m.as(tone(CONCRETE, 0.9), MAT.skin, SKIN.concrete); if (up >= 2.2) out(-0.5, -0.72, e, inner); out(up < 2.2 ? -0.5 : -0.72, under, inner, inner);
+                m.as(tone(CONCRETE, 0.9), ...made); if (up >= 2.2) out(-0.5, -0.72, e, inner); out(up < 2.2 ? -0.5 : -0.72, under, inner, inner);
             }
-            if (up >= 2.2) { m.as(tone(CONCRETE, 0.72), MAT.skin, SKIN.concrete); face(half * 0.62, under, -half * 0.62, under); }
+            if (up >= 2.2) { m.as(tone(CONCRETE, 0.72), ...made); face(half * 0.62, under, -half * 0.62, under); }
             // Lanes: lines at the edges, dashes between.
             if (!foot && d < close * 2.2) {
                 m.as(PAINT, MAT.plain, 1);
@@ -257,7 +257,7 @@ export function highways({ map, plan, reach, m, ground, works: { high = [], elev
             if (up < 2.6 || (foot && borne(cx, cy, z)) || hung(cx, cy, z)) continue;
             const free = (o) => { const [x, y] = at(o); return hypot(x, y) > 400 || (!(plan.way(x, y) > 1) && !(plan.height(x, y) > 0)); }, post = (o, r) => {
                 const [x, y] = at(o), low = min(ground(x, y), elev(x, y)) - 1.2;
-                m.at(x, y, 8).as(tone(CONCRETE, 0.94), MAT.skin, SKIN.concrete);
+                m.at(x, y, 8).as(tone(CONCRETE, 0.94), ...(hypot(x, y) < 110 ? [MAT.skin, SKIN.concrete] : [MAT.plain, 5]));
                 if (span && up > 14) m.box(x, y, low, z - thick - 0.9, u, v, r * 0.9, r * 1.5, true); else m.drum(x, y, low, z - thick - 0.9, r);
                 if (hypot(x, y) < 130) props.push([x, y, r + 0.3]);
             }, R = foot ? 0.45 : clamp(0.05 * up + 0.5, 0.75, 2.6), beam = (o0, o1) => { const [x, y] = at((o0 + o1) / 2); m.at(x, y, 12).as(tone(CONCRETE, 0.9), MAT.skin, SKIN.concrete).box(x, y, z - thick - 1.0, z - thick + 0.05, -v, u, abs(o1 - o0) / 2, max(0.55, R * 0.8), true); };

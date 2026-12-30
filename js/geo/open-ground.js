@@ -49,7 +49,7 @@ export function openGround({ map, coast, z0, town, stems = [], lamps, arm, groun
         spread(H, i, j, (k, h) => { z[k] = h; if (steep) ok[k] = 0; });
     }
     // A carriageway lies a kerb lower, calm water behind its quay (geo/sunk.js): cell by cell, for these are steps.
-    if (sunk) for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) z[k] -= sunk.at((i + 0.5 - U) * cell, (j + 0.5 - V) * cell);
+    if (sunk) for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) z[k] = sunk.low((i + 0.5 - U) * cell, (j + 0.5 - V) * cell, z[k]);
     top.set(z);
     // Water; but whatever way the map leads over it is ground: bridges, piers, quays. (Not over the sea, where only what is paved stands above the waves.)
     const way = new Uint8Array(N), solid = new Uint8Array(N);

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tilePlan, buildSite, SOAK_N, SOAK_M } from '../js/geo/scenery.js';
 import { MAT, REACH, regionOf, surfaceOf } from '../js/geo/town.js';
-import { contours, kerbLeft, kerbOf, quayLeft, KERB_M, QUAY_M } from '../js/geo/sunk.js';
+import { contours, kerbLeft, kerbOf, quayLeft, KERB_M, LONE, QUAY_M, WATER_M } from '../js/geo/sunk.js';
 import { latLonToOffset, offsetToLatLon } from '../js/geo/stepping.js';
 import { TERRAIN_VERT, TERRAIN_FRAG } from '../js/render/shaders/scenery.glsl.js';
 
@@ -103,7 +103,48 @@ test('one step on, the kerbs and quays are where they were', () => {
     assert.equal(a.sunk.high, b.sunk.high);
 });
 
+/** A river 60 m wide that lies 8 m under a town's quays, with bridges at 200 and 310 m to the east. */
+function deepRiver(tier = 'medium') {
+    const [lat, lon] = [48.85, 2.35], plan = tilePlan(lat, lon, tier), k = 2 ** 14, s = Math.sin(lat * Math.PI / 180), wide = Math.cos(lat * Math.PI / 180) * 2 * Math.PI * 6378137, cx = (lon + 180) / 360, cy = 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+    const houses = Array.from({ length: 80 }, (_, i) => slab(-390 + (i % 40) * 20, i < 40 ? 12 : -110, -374 + (i % 40) * 20, i < 40 ? 30 : -92));
+    for (const t of plan.vec) {
+        const to = (r) => r.map((v, i) => (i % 2 ? (cy - v / wide) * k - t.y : (cx + v / wide) * k - t.x));
+        t.layers = {
+            building: houses.map((r) => ({ type: 3, tags: { render_height: 14 }, rings: [to(r)] })),
+            transportation: [200, 310].map((x) => ({ type: 2, tags: { class: 'secondary', brunnel: 'bridge' }, rings: [to([x, -74, x, -6])] })),
+            water: [{ type: 3, tags: { class: 'river' }, rings: [to(slab(-900, -70, 900, -10))] }],
+        };
+    }
+    for (const t of plan.dem) { const kd = 2 ** t.z, n = 512; t.size = n; t.data = Float32Array.from({ length: n * n }, (_, i) => { const y = (cy - (t.y + (Math.floor(i / n) + 0.5) / n) / kd) * wide; return y < -10 && y > -70 ? 92 : 100; }); }
+    return buildSite({ lat, lon, tier, vec: plan.vec, dem: plan.dem, sat: plan.sat, exact: true });
+}
+
+test('a river is level as far as it is drawn, up to its bridges and under them, and beyond the near map as within it', () => {
+    const s = deepRiver(), { pos, sink } = s.sunk, z = { near: [], far: [], under: [] };
+    assert.equal(s.sunk.far, WATER_M);
+    for (let i = 0; i < pos.length / 3; i++) {
+        const [x, y, h] = pos.subarray(3 * i, 3 * i + 3), r = Math.hypot(x, y);
+        if (sink[2 * i] >= 2 && y > -68 && y < -12 && r < WATER_M - 4) (sink[2 * i] >= 3 ? z.under : r < 150 ? z.near : z.far).push(h + r * r * 6.8e-8);
+    }
+    const level = z.near.toSorted((a, b) => a - b)[z.near.length >> 1];
+    assert.ok(z.near.length > 50 && z.far.length > 100 && z.under.length > 8, `${z.near.length} ${z.far.length} ${z.under.length}`);
+    assert.ok(level < -6.5 && level > -9, `the water lies at ${level}`);
+    for (const [where, all] of Object.entries(z)) assert.ok(Math.max(...all) - level < 0.15 && level - Math.min(...all) < 0.15, `${where}: ${Math.min(...all)} … ${Math.max(...all)}, not ${level}`);
+    // A wall all along it, as high as the ground and down into the water; and what is dark from behind looks out over the water.
+    const t = s.town.solid, tall = new Set();
+    let out = 0;
+    for (let q = 0; q < t.index.length; q += 3) {
+        const v = [t.index[q], t.index[q + 1], t.index[q + 2]], [x, y] = [0, 1].map((c) => (t.pos[3 * v[0] + c] + t.pos[3 * v[1] + c] + t.pos[3 * v[2] + c]) / 3), hs = v.map((i) => t.pos[3 * i + 2]), side = Math.abs(y + 10) < 0.6 ? -1 : Math.abs(y + 70) < 0.6 ? 1 : 0;
+        if (!side || Math.abs(t.nor[4 * v[0] + 2]) > 30) continue;
+        if (Math.max(...hs) > -0.8 && Math.min(...hs) < level + 1.6) tall.add(`${side}${Math.round(x / 10)}`);
+        if (t.tone[4 * v[0] + 3] === MAT.skin && t.nor[4 * v[0] + 3] >= LONE && Math.abs(t.nor[4 * v[0] + 1]) > 100) { out++; assert.ok(Math.sign(t.nor[4 * v[0] + 1]) === side, `a wall at ${x.toFixed(0)}, ${y.toFixed(0)} shows its back`); }
+    }
+    for (const side of [1, -1]) for (let x = -37; x <= 37; x++) if (Math.abs(x - 20) > 1 && Math.abs(x - 31) > 1) assert.ok(tall.has(`${side}${x}`), `no wall at ${10 * x} m on side ${side}`);
+    assert.ok(out > 60, `${out} faces of a wall near by`);
+});
+
 test('the shader and the builder speak of the same maps', () => {
     assert.ok(TERRAIN_VERT.includes('attribute vec2 aSink') && TERRAIN_FRAG.includes('vP.xy / 128.0') && SOAK_M === 128 && KERB_M < 64 && QUAY_M < 0.44 * 512);
+    assert.match(TERRAIN_FRAG, /on = mix\(textureLod\(uCoverF, vP\.xy \/ uMapM\.z \+ 0\.5, 0\.0\)\.rb, on, k\)/, 'past the near map the far one says where water is');
     assert.equal(REACH.low.street, 0);
 });

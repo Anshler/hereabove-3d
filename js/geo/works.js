@@ -208,6 +208,9 @@ function rails(o) {
             m.at(x, y, 2.5);
             for (const s of [-1, 1]) {
                 const c = s * g, A = { ...a, z: ground(a.x - a.v * c, a.y + a.u * c) }, B = { ...b, z: ground(b.x - b.v * c, b.y + b.u * c) };
+                // (Where the ground swells between two of its points they go over that, not under it.)
+                const swell = max(0, ground(x - (a.v + b.v) / 2 * c, y + (a.u + b.u) / 2 * c) - (A.z + B.z) / 2) + (d > 25 ? min(0.012, 0.0004 * (d - 25)) : 0);
+                A.z += swell; B.z += swell;
                 if (d < near) {
                     if (low) {
                         // In the street: the head, polished, and the groove beside it.
@@ -260,7 +263,7 @@ function wires(o) {
                 return null;
             };
             let l = look(1), k = look(-1);
-            if (l && k && !l.wall && !k.wall && min(l.d - hi, k.d + lo) < 5) { if (l.d - hi < k.d + lo) k = null; else l = null; }
+            if (l && k && !l.wall && !k.wall && min(l.d - hi, k.d + lo) < 5) { if (l.d - hi < k.d + lo + 0.01) k = null; else l = null; }
             const ends = [l, k].filter(Boolean);
             if (!ends.length) continue;
             for (const e of ends) if (!e.wall) {

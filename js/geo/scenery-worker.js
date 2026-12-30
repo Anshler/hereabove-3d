@@ -68,8 +68,6 @@ const READ = {
         for (let i = 0; i < data.length; i += 997) if (!(data[i] > -12000 && data[i] < 9000)) throw new Error('not elevations');
         return p.size === 256 ? { size: 512, data: doubled(data, 256) } : { size: p.size, data };
     },
-    /** The surveyed ground near by comes from its own service or not at all: what stands in for that has nothing finer, and would be taken for a survey. */
-    near(bytes, service) { if (service !== 'mapterhorn') throw new NoTile(service); return READ.dem(bytes); },
     sat: (bytes) => pixels(bytes),
     async feet(bytes) {
         const layers = decodeTile(bytes[0] === 0x1f && bytes[1] === 0x8b ? await inflate(bytes) : bytes, FEET, FEET_TAGS);
@@ -147,7 +145,7 @@ async function load(plan, { lat, lon, home }, first, loader, signal, onFirst) {
         while (next < jobs.length && !signal.aborted) {
             const [kind, tile] = jobs[next++];
             try {
-                store.put(kind, tile, await loader.get(kind, tile, tile.z === Z_DEM_NEAR && kind === 'dem' ? READ.near : READ[kind], signal));
+                store.put(kind, tile, await loader.get(tile.z === Z_DEM_NEAR && kind === 'dem' ? 'near' : kind, tile, READ[kind], signal));
             } catch (err) {
                 tile.none = err instanceof NoTile;
                 if (tile.none) store.put(kind, tile, { none: true });
@@ -240,7 +238,7 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
         if (!s || !s.buildings) { postMessage({ id, building: false }); return; }
         stand = s.stand;
         was = s.shore;
-        as = { size: s.home.size, scale: s.home.scale, silence: s.home.silence, woods: s.home.woods };
+        as = { size: s.home.size, scale: s.home.scale, silence: s.home.silence, woods: s.home.woods, blown: s.home.blown };
         remember(s.home, plan);
         s.counts.took = plan.took;
         s.counts.loadMs = Math.round(t1 - t0);

@@ -676,7 +676,9 @@ const SHRUBS_M = 90, PALMS_M = 330;
  * @returns {{cards:object, cast:object, wood:object|null, feet:Float32Array, kinds:Uint8Array, stems:number[], life:object, counts:object}|null} `feet`: x, y, z, crown radius
  *   and height of the trees within 200 m, `kinds`: their plants; `stems`: x, y and how near (m) one can come to them; `life` (0…1): how green it is close by, whether there is water, a cherry, trees that shed
  */
-export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, soil = null, town = null, land = null, within = Infinity, clear = () => true, az, side = 1, sunk = null }) {
+export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, soil = null, town = null, land = null, within = Infinity, clear = () => true, az, side = 1, sunk = null, over = null }) {
+    /** How high there is room for a crown r metres wide (town.js groundPlan `room`). */
+    const headroom = over ? (x, y, r) => min(over(x, y), over(x + r, y), over(x - r, y), over(x, y + r), over(x, y - r)) : () => Infinity;
     const props = town?.props;
     // (`within`: only the neighbourhood is being built; the slopes far off come with the rest. As many trees stand in it as there will be then.)
     const full = GROWTH[tier] ?? GROWTH.medium, G = within < full.tree ? { ...full, tree: within, row: 0 } : full, climate = climateOf(home.lat, home.lon, home.z, home.dry), high = climate.zone === 'north' || climate.zone === 'mountain';
@@ -743,6 +745,9 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
         const S = SPECIES[id];
         let h = mix(S.h0, S.h1, hash(s, 1)) * scale * stunt(e), r = h * S.r * (0.88 + 0.26 * hash(s, 2));
         if (r > room) { h *= mix(1, room / r, 0.65); r = room; }
+        // (Under a viaduct and close beside it a tree is no higher than there is room.)
+        const top = headroom(x, y, r) - 0.8;
+        if (h > top) { if (top < 3.5) return; r *= top / h; h = top; }
         // (Three trees at most close by where one arrives: the sky stays in sight.)
         // Nobody arrives with his nose in a crown or a trunk before him: none stands nearer than seven metres, and those with low boughs keep their leaves off him.
         if (room < 1 || (id !== ID.shrub && !clear(x, y, r)) || far < (id === ID.shrub ? 4.5 : h * S.stem < 3 ? max(7, r + 2.6) : 7) || (far < 14 && id !== ID.shrub && framing++ > 2)) return;
