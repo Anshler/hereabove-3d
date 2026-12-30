@@ -15,7 +15,7 @@
  * @module geo/scenery
  */
 import { polygonsOf, ringArea2 } from './mvt.js';
-import { FACE, between, chooseSides, hash, armOf, sideOf, inset, isWired, LAMP_M, REACH, regionOf, groundPlan, band, fitStreets, boxOf, dress, wallOf, areaOf, surfaceOf, buildTown } from './town.js';
+import { FACE, between, chooseSides, setSills, hash, armOf, sideOf, inset, isWired, LAMP_M, REACH, regionOf, groundPlan, band, fitStreets, boxOf, dress, wallOf, areaOf, surfaceOf, buildTown } from './town.js';
 import { barren, buildFlora, climateOf, kindOf, KIND } from './flora.js';
 import { cutsOf, landOf, useOf, wayOf } from './land.js';
 import { addFound, measure } from './found.js';
@@ -1095,7 +1095,7 @@ function buildingMesh(buildings, plan, st, reach) {
             t.set(b.rgb);
             t[3] = b.seed * 255;
             // (What rises out of another is drawn from its roof on, or from where that begins to slope: geo/parts.js untangle.)
-            const ground = b.min > 0 ? b.top - b.h + b.min : b.low, roofs = b.on ? (b.on.roof === 'flat' ? b.on.deck : b.on.eaves) - ground - 0.1 : 0, sunk = roofs > 0 ? -roofs : b.min > 0 ? 0 : 1.5;
+            const ground = b.min > 0 ? b.top - b.h + b.min : b.low, roofs = b.on ? (b.on.roof === 'flat' ? b.on.deck : b.on.eaves) - ground - 0.1 : 0, sunk = roofs > 0 ? -roofs : b.min > 0 ? 0 : 1.5 + b.low - (b.deepest ?? b.low);
             for (const r of b.rings) {
                 const m = r.length / 2, top = b.roof === 'flat' ? b.top : b.eaves, high = top - ground;
                 for (let i = 0; i < m; i++) {
@@ -1645,7 +1645,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
         if (!(near < detail.radius) && !b.look) return false;
         const on = deck?.at(b.ax, b.ay);                       // (a house on a pier)
         for (let i = 0; i < r.length; i += 2) low = Math.min(low, (on ?? elev(r[i], r[i + 1])) - z0);
-        b.cx = x; b.cy = y; b.near = near; b.dist = near; b.low = low;
+        b.cx = x; b.cy = y; b.near = near; b.dist = near; b.low = low; b.pier = on !== undefined && on !== null;
         b.top = (b.foot ? (levels.get(b.foot) ?? levels.set(b.foot, marks.levelOf(b, bare)).get(b.foot)) : on ?? Math.max(elev(b.ax, b.ay), bare(b.ax, b.ay))) - z0 + b.h;      // (the shore's shape is for the ground, no roof comes down with it)
         if (near < (b.foot ? 900 : 500)) tallest = Math.max(tallest, b.top);
         return true;
@@ -1655,6 +1655,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     plan.lay();
     inStreets(map.rails, plan.way);
     chooseSides(map, plan, w);
+    setSills(map.buildings, plan, (x, y) => elev(x, y) - z0);
     giveShops(map, fillRings, w, size);
     for (const b of map.buildings) if (b.look) marks.dressMark(b); else dress(b, st, reach);
     const open = sightOf(az), clear = (x, y, r) => open(x - hx, y - hy, r);

@@ -334,6 +334,37 @@ function near(p, x, y, x2, y2, L) {
     return Math.hypot(x + (x2 - x) * t - p.x, y + (y2 - y) * t - p.y);
 }
 
+/** What lies in front of a wall's middle, seen from (mx, my) along its normal: the highest rank of a street before the next house. */
+function frontOf(plan, mx, my, nx, ny) {
+    let front = 0;
+    for (let d = 2.5; d < 16; d += 1.5) { if (plan.height(mx + nx * d, my + ny * d) > 3) break; front = Math.max(front, plan.way(mx + nx * d, my + ny * d)); }
+    return front;
+}
+/**
+ * On a slope a house has one ground floor, and it is where its way in is: level with the pavement before its street side (or, where it has none, with the middle of the ground round it). Below that its walls go on down
+ * plain, `deepest`: to its lowest corner. Its eaves are not under the street either: what it was measured from may lie far down behind it. `foot`: the ground (x, y).
+ */
+export function setSills(buildings, plan, foot) {
+    plan.foot = foot;
+    for (const b of buildings) {
+        if (b.look || b.foot || b.on || b.pier || b.pylon || b.min > 0 || b.ghost) continue;
+        const r = b.rings[0], n = r.length, at = [];
+        for (let i = 0; i < n; i += 2) at.push(foot(r[i], r[i + 1]));
+        at.sort((p, q) => p - q);
+        if (at[at.length - 1] - at[0] < 0.3) continue;
+        let best = 0, sill = at[at.length >> 1];
+        for (let i = 0; i < n && b.dist < FAR; i += 2) {
+            const j = (i + 2) % n, x = r[i], y = r[i + 1], L = Math.hypot(r[j] - x, r[j + 1] - y);
+            if (L < 3) continue;
+            const nx = (r[j + 1] - y) / L, ny = (x - r[j]) / L, mx = (x + r[j]) / 2, my = (y + r[j + 1]) / 2, k = frontOf(plan, mx, my, nx, ny) * 100 + Math.min(L, 60);
+            if (k > best && k >= 100) { best = k; sill = foot(mx + nx * 0.7, my + ny * 0.7); b.door = x; }
+        }
+        b.deepest = b.low;
+        b.low = Math.max(b.low, sill);
+        b.top = Math.max(b.top, b.low + 0.75 * b.h);
+    }
+}
+
 /**
  * One wall's façade: [bays, floors, façade + BIT flags, skin]. Blank where a neighbour stands against it; a shop
  * where it faces a main street; balconies toward the Sun or the street; `front`: the rank of the street it faces.
@@ -345,17 +376,15 @@ export function wallOf(b, x, y, x2, y2, L, plan, st, reach, out) {
     let kind = b.face, bits = (b.shop ? BIT.tall : 0) | (b.roof === 'flat' ? 0 : BIT.pitched), front = 0, party = 0;
     if (b.dist < FAR && kind !== FACE.blank) {
         for (const t of [-0.3, 0, 0.3]) if (plan.height(mx + (x2 - x) * t + nx * 1.8, my + (y2 - y) * t + ny * 1.8) > (b.on ? 0.4 * b.on.h : 0) + 0.6 * b.h) party++;
-        for (let d = 2.5; d < 16 && party < 2; d += 1.5) {
-            if (plan.height(mx + nx * d, my + ny * d) > 3) break;
-            front = Math.max(front, plan.way(mx + nx * d, my + ny * d));
-        }
+        if (party < 2) front = frontOf(plan, mx, my, nx, ny);
     }
     // (Where one row ends its last house shows a bare side, and what was once painted on it.)
     const side = !front && !!b.row && Math.abs(nx * b.row[0] + ny * b.row[1]) > 0.8;
     if (party > 1 || L < 1.7 || side) kind = FACE.blank;
     if (kind === FACE.blank && b.face !== FACE.blank && L > 6 && b.eaves - b.low > 6.5 && life && hash(b.seed, 8.3) < life.ad * 1.6) bits |= BIT.painted;
     if (kind !== FACE.blank) {
-        if (b.shop && L > (b.wares ? 2.4 : 3.2) && (b.wares ? front > 0 || b.wares.some((p) => near(p, x, y, x2, y2, L) < 2.5) : front === 3 || (front && b.seed < 0.5))) bits |= BIT.shop;
+        // (Where the street climbs over its floor a wall has no shop window.)
+        if (b.shop && L > (b.wares ? 2.4 : 3.2) && !(b.deepest !== undefined && plan.foot && Math.max(plan.foot(x, y), plan.foot(x2, y2)) > b.low + 1.3) && (b.wares ? front > 0 || b.wares.some((p) => near(p, x, y, x2, y2, L) < 2.5) : front === 3 || (front && b.seed < 0.5))) bits |= BIT.shop;
         if (kind === FACE.flats && L > 4.5 && hash(b.seed, 6.6) < st.balcony && (ny * st.south > 0.3 || front > 1)) bits |= b.near < reach.relief && !b.on ? BIT.balcony : BIT.painted;
         // A house's way in: in the first of its walls that faces a street.
         if (kind === FACE.house && front && L > 3 && !(bits & BIT.shop) && (b.door ??= x) === x) bits |= BIT.painted;      // (a shop has a door of its own)
