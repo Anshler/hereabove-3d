@@ -173,25 +173,33 @@ export function spansOf({ map, st, deep, whole = deep, ground, read, far, wall, 
                     // (Along a slanting bank the map has splinters: none is a deck, and none parts one.)
                     row = row.reduce((l, q) => { const p = l.at(-1); if (p && q.a - p.z < 1.2) { p.z = q.z; p.bankZ = q.bankZ; } else l.push(q); return l; }, []).filter((q) => q.z - q.a > 0.9);
                     const point = (R, o) => { const [x, y] = P(R.s, o), h = at(b, x, y); return { x, y, h, up: ground(x, y) - 0.3, lie: [x, y, h.z], foot: [x, y, h.water - 0.4], top: [x, y, ground(x, y) - 0.3] }; };
-                    const now = { s, row }, put = (tone, foot, A, B, C, E, along0, along1, wide) => m.at(A[0], A[1], WIDE).as(tone, ...(r < 55 ? [MAT.skin, skin + 64] : [MAT.plain, 6])).stone(A, B, C, E, 0, wide, along0, along1, foot);
-                    const wallAcross = (R, a, z, back) => { const n = max(1, ceil((z - a) / 8)); for (let k = 0; k < n; k++) { const p = point(R, a + (z - a) * k / n), q = point(R, a + (z - a) * (k + 1) / n); if (back) put(dark, deepest, q.foot, p.foot, p.top, q.top, 0, 3, (z - a) / n); else put(dark, deepest, p.foot, q.foot, q.top, p.top, 0, 3, (z - a) / n); } };
+                    const now = { s, row, v: 0 }, put = (tone, foot, A, B, C, E, v0, v1, u0, u1) => m.at(A[0], A[1], WIDE).as(tone, ...(r < 55 ? [MAT.skin, skin + 64] : [MAT.plain, 6])).stone(A, B, C, E, u0, u1, v0, v1, foot), tall = (p) => p.top[2] - p.foot[2];
+                    const wallAcross = (R, a, z, back) => { const n = max(1, ceil((z - a) / 8)); for (let k = 0; k < n; k++) { const p = point(R, a + (z - a) * k / n), q = point(R, a + (z - a) * (k + 1) / n); const u0 = a + (z - a) * k / n - o0, u1 = u0 + (z - a) / n; if (back) put(dark, deepest, q.foot, p.foot, p.top, q.top, 0, tall(p), u1, u0); else put(dark, deepest, p.foot, q.foot, q.top, p.top, 0, tall(p), u0, u1); } };
                     const mate = (list, q) => { let best = null, most = 0.3; for (const p of list) { const w = min(p.z, q.z) - max(p.a, q.a); if (w > most) { most = w; best = p; } } return best; };
-                    for (const q of row) {
+                    // (What each goes on from, and which are the outermost that go on from the same one.)
+                    const from = row.map((q) => last && mate(last.row, q)), first = (p) => row[from.indexOf(p)], end = (p) => row[from.lastIndexOf(p)], isle = (s, a, z) => z - a > 0.3 && !sea(...P(s, (a + z) / 2));
+                    // What it is laid of is measured along its face, up its arches and down its piers: a pier's side, three centimetres of the way, would show streaks else. Its banks have a measure of their own.
+                    if (last) { const i = from.findIndex((p) => p), o = i < 0 ? O : (max(row[i].a, from[i].a) + min(row[i].z, from[i].z)) / 2, rise = point(now, o).h.z - point(last, o).h.z; now.v = (last.v + hypot(s - last.s, Number.isFinite(rise) ? rise : 0)) % 300; }
+                    for (const [i, q] of row.entries()) {
+                        q.la = q.lz = 0;
                         for (let k = 0, n = max(1, ceil((q.z - q.a) / 2)); k <= n; k++) below.push(...P(s, q.a + (q.z - q.a) * k / n));
-                        const p = last && mate(last.row, q);
+                        const p = from[i];
                         if (!p) { if (!sea(...P(s - step, (q.a + q.z) / 2))) wallAcross(now, q.a, q.z, false); continue; }
-                        // (Where it widens or splits, each goes on from what lies before it.)
-                        const a = abs(p.a - q.a) < 2.5 ? p.a : clamp(q.a, p.a, p.z), z = abs(p.z - q.z) < 2.5 ? p.z : clamp(q.z, p.a, p.z), n = max(1, ceil((q.z - q.a) / 6)), t0 = last.s % 300, t1 = t0 + s - last.s;
+                        // (Where it widens or splits, each goes on from what lies before it. A bank is followed however slantwise the bridge meets it: where it runs almost square to the bridge a row ends many metres before the last one.)
+                        const a = abs(p.a - q.a) < 2.5 || (q.bankA && first(p) === q) ? p.a : clamp(q.a, p.a, p.z), z = abs(p.z - q.z) < 2.5 || (q.bankZ && end(p) === q) ? p.z : clamp(q.z, p.a, p.z), n = max(1, ceil((q.z - q.a) / 6)), t0 = last.v, t1 = now.v < t0 ? now.v + 300 : now.v, on = (A, C) => hypot(C.x - A.x, C.y - A.y);
                         let A = point(last, a), C = point(now, q.a);
-                        if (q.bankA && p.bankA) put(dark, deepest, C.foot, A.foot, A.top, C.top, 0, 3, s - last.s);
+                        if (q.bankA || p.bankA) { q.la = p.la + on(A, C); put(dark, deepest, C.foot, A.foot, A.top, C.top, 0, tall(A), q.la, p.la); }
                         for (let k = 1; k <= n; k++) {
                             const B = point(last, a + (z - a) * k / n), E = point(now, q.a + (q.z - q.a) * k / n), low = (v) => (v.h.solid ? deepest : dark);
-                            if (!(A.h.solid && B.h.solid && C.h.solid && E.h.solid)) put(low(C), low(A), A.lie, B.lie, E.lie, C.lie, t0, t1, (q.z - q.a) / n);
+                            if (!(A.h.solid && B.h.solid && C.h.solid && E.h.solid)) put(low(C), low(A), A.lie, B.lie, E.lie, C.lie, t0, t1, q.a - o0 + (q.z - q.a) * (k - 1) / n, q.a - o0 + (q.z - q.a) * k / n);
                             A = B; C = E;
                         }
-                        if (q.bankZ && p.bankZ) put(dark, deepest, A.foot, C.foot, C.top, A.top, 0, 3, s - last.s);
+                        if (q.bankZ || p.bankZ) { q.lz = p.lz + on(A, C); put(dark, deepest, A.foot, C.foot, C.top, A.top, 0, tall(A), p.lz, q.lz); }
                     }
                     // Where the water ends under it a wall goes down.
+                    // (And round an island that begins or ends there.)
+                    for (let i = 1; i < row.length; i++) if (from[i] && from[i] === from[i - 1] && isle(s, row[i - 1].z, row[i].a)) wallAcross(last, row[i - 1].z, row[i].a, true);
+                    if (last) for (let i = 1, on = last.row.map((p) => mate(row, p)); i < on.length; i++) if (on[i] && on[i] === on[i - 1] && isle(last.s, last.row[i - 1].z, last.row[i].a)) wallAcross(now, last.row[i - 1].z, last.row[i].a, false);
                     if (last) for (const p of last.row) if (!mate(row, p) && !sea(...P(s, (p.a + p.z) / 2))) wallAcross(last, p.a, p.z, true);
                     last = now;
                     if (s >= b.to + PAST) break;

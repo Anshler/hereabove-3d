@@ -73,3 +73,34 @@ test('its underside has no slits, though the bank slants and the map is ragged t
         assert.ok(looked > 700, `${looked}`);
     }
 });
+
+test('its ends are closed however slantwise it meets the bank: whoever looks under it sees a bank there, never the sky', () => {
+    // The bank almost square to the bridge, or quite: 30 m wide, from the middle of the river to both sides.
+    const eye = { at() { return this; }, as() { return this; } };
+    for (const K of [0, 0.02, 0.05, 0.09, 0.14, -0.05, -0.11, 0.3]) for (const away of [0, 90]) {
+        const river = Object.assign([[-30 - 60 * K, -60 + away, 30 - 60 * K, -60 + away, 30 + 60 * K, 60 + away, -30 + 60 * K, 60 + away]], { cls: 'river' }), road = way([-70, away, 70, away], 15), walls = [];
+        const s = spansOf({ map: { ways: [road], water: [river] }, st: { name: 'france' }, deep: () => 6, ground: () => 0, read: (k, x, y) => (Math.abs(y - away) < 15 ? 0 : 1), far: 224, wall: [180, 170, 150], skin: 1, top: [200, 190, 170] });
+        s.build({ ...eye, stone(A, B, C, D) { if (Math.abs(A[2] - D[2]) > 1.2 && Math.hypot(A[0] - D[0], A[1] - D[1]) < 0.1) walls.push([A[0], A[1], B[0], B[1]]); return this; } });
+        let open = 0, looked = 0;
+        for (const side of [-1, 1]) for (let y = -13.8; y < 13.9; y += 0.31) for (const lean of [-0.12, 0, 0.12]) {
+            // From under the last arch to two metres behind the bank: does a wall lie across the way, the bank's or the last pier's?
+            const x0 = side * 24, x1 = side * 32 + y * K, y0 = away + y - lean, y1 = away + y + lean;
+            looked++;
+            if (!walls.some(([a, b, c, d]) => { const p = (x, y) => (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0), q = (x, y) => (c - a) * (y - b) - (d - b) * (x - a); return p(a, b) * p(c, d) <= 0 && q(x0, y0) * q(x1, y1) <= 0; })) open++;
+        }
+        assert.ok(looked > 500 && open === 0, `bank ${K}, ${away} m off: ${open} of ${looked} ways lead out`);
+    }
+});
+
+test('what it is laid of is as large everywhere: on an arch, down a pier\'s side and on the bank under it', () => {
+    const river = Object.assign([[-33, -60, 27, -60, 33, 60, -27, 60]], { cls: 'river' }), road = way([-70, 0, 70, 0], 15), bad = [];
+    let n = 0, steep = 0;
+    spansOf({ map: { ways: [road], water: [river] }, st: { name: 'france' }, deep: () => 6, ground: () => 0, read: (k, x, y) => (Math.abs(y) < 15 ? 0 : 1), far: 224, wall: [180, 170, 150], skin: 1, top: [200, 190, 170] }).build({ at() { return this; }, as() { return this; }, stone(A, B, C, D, u0, u1, v0, v1) {
+        const len = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]), up = len(A, D), wide = len(A, B);
+        n++;
+        if (up > 1) { steep++; if (Math.abs(Math.abs(v1 - v0) / up - 1) > 0.1) bad.push(['up', up, v1 - v0]); }
+        if (wide > 1 && Math.abs(Math.abs(u1 - u0) / wide - 1) > 0.35) bad.push(['along', wide, u1 - u0]);
+        return this;
+    } });
+    assert.ok(n > 300 && steep > 20 && !bad.length, `${bad.length} of ${n}: ${JSON.stringify(bad.slice(0, 4))}`);
+});

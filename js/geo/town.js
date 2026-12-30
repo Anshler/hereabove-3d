@@ -471,15 +471,15 @@ export class Sheet {
         return this;
     }
 
-    /** A face through four points that is one of many along a line, stone by stone: `u`, `v` its texture's from and to (m), `foot` the colour of its first two corners. */
-    stone(A, B, C, D, u0, u1, v0, v1, foot = this.c) {
+    /** A face through four points that is one of many along a line, stone by stone: `u`, `v` its texture's from and to (m), `foot` the colour of its first two corners, `vb` where the second begins (its lower side may climb). */
+    stone(A, B, C, D, u0, u1, v0, v1, foot = this.c, vb = v0) {
         const c = this.c, x = B[0] - A[0], y = B[1] - A[1], z = B[2] - A[2], p = D[0] - A[0], q = D[1] - A[1], r = D[2] - A[2], i = this.n;
         let nx = y * r - z * q, ny = z * p - x * r, nz = x * q - y * p;
         const l = Math.hypot(nx, ny, nz) || 1;
         nx /= l; ny /= l; nz /= l;
         this.c = foot;
         this.vert(...A, nx, ny, nz, u0, v0);
-        this.vert(...B, nx, ny, nz, u1, v0);
+        this.vert(...B, nx, ny, nz, u1, vb);
         this.c = c;
         this.vert(...C, nx, ny, nz, u1, v1);
         this.vert(...D, nx, ny, nz, u0, v1);
@@ -634,7 +634,9 @@ function roofOf(m, f, b, st, plan, tri, aerials, land) {
                 if (lift && seen && b.near < 45) icicles(m, land, o[2 * i], o[2 * i + 1], o[2 * j], o[2 * j + 1], low - 0.17);
             } else {
                 if (seen) m.as(b.rgb, MAT.skin, b.skin).poly(at(r, i, z), at(r, j, z), at(up, j, top), at(up, i, top));
-                if (lift) for (const k of [i, j]) m.as(trim).poly(at(o, k, low - 0.18), at(over, k, top - 0.05), at(over, k, top + lift + 0.01), at(o, k, low + 0.01));
+                // (In a row the roof ends with the wall: its board is before the wall, not in it.)
+                const out = b.row ? 0.025 : 0, on = (q, k, h) => [q[2 * k] + nx * out, q[2 * k + 1] + ny * out, h];
+                if (lift) for (const k of [i, j]) m.as(trim).poly(on(o, k, low - 0.18), on(over, k, top - 0.05), on(over, k, top + lift + 0.01), on(o, k, low + 0.01));
             }
             if (!mans || L < 2 || !(party || seen)) continue;
             const ux = -ny, uy = nx, c = shade(b.rgb, 1.05), P = (a, d, w) => [x + ux * a + nx * d, y + uy * a + ny * d, w];
@@ -667,7 +669,7 @@ function roofOf(m, f, b, st, plan, tri, aerials, land) {
     const u = tops[0], ax = u[2] - u[0], ay = u[3] - u[1], l = Math.hypot(ax, ay), cx = (u[0] + u[2]) / 2, cy = (u[1] + u[3]) / 2, k = (i) => hash(b.seed, 20 + i);
     if (b.roof === 's') return;
     if (b.roof === 'g' && st.life?.hoist) hoistBeam(m, b, st, top);
-    if (b.cover === tiles && l > 1) m.as(shade(b.tileRgb, 0.86)).box(cx, cy, top + 0.05, top + 0.30, ax / l, ay / l, l / 2 + 0.2, 0.13);
+    if (b.cover === tiles && l > 1) m.as(shade(b.tileRgb, 0.86)).box(cx, cy, top + 0.05, top + 0.30, ax / l, ay / l, l / 2 + (b.row ? -0.005 : 0.2), 0.13);      // (in a row up to the next house's, not into it)
     if (b.area > 45 && k(1) < st.chimneys) {
         const X = b.box.x + b.box.ux * (k(2) - 0.5) * b.box.hx * 1.3, Y = b.box.y + b.box.uy * (k(2) - 0.5) * b.box.hx * 1.3;
         m.as(brick ? [146, 92, 72] : shade(b.rgb, 0.92), MAT.skin, brick ? SKIN.brick : 0).box(X, Y, z, top + 0.75, b.box.ux, b.box.uy, 0.33, 0.45);
@@ -1453,10 +1455,10 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
         if (best) span(best);
         if (!show) return;
         m.at(x, y, 1.2).as(big ? [160, 156, 148] : [112, 92, 74], MAT.skin, big ? 0 : SKIN.boards).rod(x, y, z - 0.3, z + h, 0.17, 0.10);
-        if (big && d < 90 && land.at(x, y, 31) < 0.5) for (let k = 0; k < 5; k++) m.as(k % 2 ? DARK : YELLOW).rod(x, y, z + 0.5 + k * 0.28, z + 0.78 + k * 0.28, 0.178);
+        if (big && d < 90 && land.at(x, y, 31) < 0.5) for (let k = 0, q = 1 - 0.012 / d; k < 5; k++) m.as(k % 2 ? DARK : YELLOW).rod(x * q, y * q, z + 0.5 + k * 0.28, z + 0.78 + k * 0.28, 0.178);      // (round it, so a finger nearer than its middle)
         for (const a of big ? [z + h - 0.35, z + h - 1.5] : [z + h - 0.6]) {
             m.as(DARK).box(x, y, a, a + 0.09, -v, u, 0.95, 0.045, true);
-            if (d < 70) for (const o of [-0.8, 0, 0.8]) m.rod(x - v * o, y + u * o, a + 0.09, a + 0.28, 0.05);
+            if (d < 70) for (const o of [-0.8, 0.8]) m.rod(x - v * o, y + u * o, a + 0.09, a + 0.28, 0.05);      // (the third wire's is behind the pole)
         }
         for (const s of land.at(x, y, 32) < 0.4 ? (land.at(x, y, 33) < 0.3 ? [1, -1] : [1]) : []) m.as([136, 142, 146]).drum(x + u * 0.42 * s, y + v * 0.42 * s, z + h - 3.1, z + h - 2.15, 0.3, 0.05);
         if (d < 100) m.as([70, 72, 76]).box(x - v * 0.2, y + u * 0.2, z + 3.6, z + 4.3, -v, u, 0.09, 0.17);

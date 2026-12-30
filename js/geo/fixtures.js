@@ -196,12 +196,12 @@ const MAKE = {
             for (const s of [1, -1]) { const p = [[E, s * W, z], [-L, s * W, z], [-L, s * W, H], [E, s * W, H]]; S.flat(s > 0 ? p : p.reverse(), dim(TILE, -1.5)); S.tube([[L - 0.1, s * (W - 0.07), 0.88], [-L, s * (W - 0.07), 0.88 - deep]], 0.022, lod ? 5 : 8, STEEL); }
             S.block([-L - 0.7, 0, H - 0.02], [0.5, 0.07, 0.02], stuff([255, 240, 208], LAMP), { r: 0 });
         } else S.flat([[-L, -W, 0.03], [L, -W, 0.03], [L, W, 0.03], [-L, W, 0.03]], VOID);
-        // A rim of stone, and what keeps one from falling in.
-        const T = 0.09, y = W + T, B = (o, h, of) => S.block(o, h, of, { r });
+        // A rim of stone (a finger behind the tiles, not in one plane with them), and what keeps one from falling in.
+        const T = 0.09, y = W + T + 0.01, back = -L - T - 0.01, B = (o, h, of) => S.block(o, h, of, { r });
         for (const s of [1, -1]) B([0, s * y, -0.22], [L + 2 * T, T, 0.32], CONCRETE);
-        B([-L - T, 0, -0.22], [T, W, 0.32], CONCRETE);
+        B([back, 0, -0.22], [T, W, 0.32], CONCRETE);
         B([L + 0.07, 0, -0.10], [0.08, W, 0.125], CONCRETE);
-        const back = -L - T, n = [9, 6, 4][lod], rail = (z, t, of) => S.tube([[L, y, z], [back, y, z], [back, -y, z], [L, -y, z]], t, n, of);
+        const n = [9, 6, 4][lod], rail = (z, t, of) => S.tube([[L, y, z], [back, y, z], [back, -y, z], [L, -y, z]], t, n, of);
         if (v === 2) {
             const of = stuff([188, 190, 186], 4), GLAZE = paint(204, 208, 206);
             for (const s of [1, -1]) B([-0.05, s * y, 0.52], [L, 0.07, 0.46], of);

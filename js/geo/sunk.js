@@ -339,7 +339,7 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
                     q.low = Math.min(h.z - q.z, -thick); q.wet = h.water - q.z; q.solid = h.solid; q.look = spans.look(h.b); q.arch = h.arch;
                     if (last) {
                         const { c, skin: made, edge } = q.look, V = (p, o, z) => P(p, o, z), foot = (last.solid || q.solid) ? c.map((v, k) => v * [0.40, 0.45, 0.36][k]) : shade(c, 0.70);
-                        m.as(shade(c, 0.86), ...(r < BOND ? [MAT.skin, made + LONE] : [plain, ALONE])).stone(V(q, 0.02, q.low), V(last, 0.02, last.low), V(last, 0.02, -thick), V(q, 0.02, -thick), q.u, last.u, last.low, -thick, foot);
+                        m.as(shade(c, 0.86), ...(r < BOND ? [MAT.skin, made + LONE] : [plain, ALONE])).stone(V(q, 0.02, q.low), V(last, 0.02, last.low), V(last, 0.02, -thick), V(q, 0.02, -thick), q.u, last.u, q.low, -thick, foot, last.low);
                         // The ring of an arch's own stones.
                         if (q.arch && !q.solid && !last.solid && r < 110) { const up = (p) => Math.min(p.low + 0.42, -thick + 0.02); m.as(shade(edge, 0.80), plain, 3).stone(V(last, 0.05, last.low), V(q, 0.05, q.low), V(q, 0.05, up(q)), V(last, 0.05, up(last)), last.u, q.u, 0, 0.42); }
                     }
@@ -354,7 +354,7 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
             if (r > 90 || D < 0.6 || half < 0.45 || read(2, a.x + a.nx * 9, a.y + a.ny * 9) < 0.5) return;      // (nobody moors in a brook)
             // Now and then steps go down to the water, or there is a ladder, a ring, a bollard: each at its own spot of the map.
             const n = Math.max(3, Math.round(D / 0.17)), l = lot(a, 75), put = (o, s, h, h2, hx, hy) => m.box(x + ux * s - uy * o, y + uy * s + ux * o, z + h, z + h2, ux, uy, hx, hy, true);
-            if (!fenced && block(9, 78) < 0.07) for (let k = 0; k < n; k++) { const o = (k + 1) * 0.16 + 0.02; m.as(TOP.map((v, q) => v * (0.8 + 0.03 * (k % 2)) * (k > n - 4 ? [0.62, 0.68, 0.55][q] : 1)), plain, 3); put(o, 0, -D - 0.4, -(k + 0.55) * D / n, half, o); }
+            if (!fenced && block(9, 78) < 0.07) for (let k = 0, o = 0; k < n; k++) { const e = (k + 1) * 0.32 + 0.04; m.as(TOP.map((v, q) => v * (0.8 + 0.03 * (k % 2)) * (k > n - 4 ? [0.62, 0.68, 0.55][q] : 1)), plain, 3); put((o + e) / 2, 0, -D - 0.4, -(k + 0.55) * D / n, half, (e - o) / 2); o = e; }
             else if (l < 0.035) {
                 m.as([96, 78, 64]);
                 for (const s of [-0.22, 0.22]) put(0.13, s, -D - 0.3, 0.05, 0.022, 0.03);

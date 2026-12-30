@@ -175,7 +175,7 @@ function crate(S, [x, y, z], yaw) {
     const from = S.parts.length, w = 0.205, d = 0.15, h = 0.245;
     // Posts at the corners, rims, and slats with a hold in the short sides.
     for (const i of [-1, 1]) for (const j of [-1, 1]) S.block([i * (w - 0.012), j * (d - 0.012), h / 2], [0.016, 0.016, h / 2], OWN, { r: 0 });
-    for (const j of [-1, 1]) { S.block([0, j * d, h - 0.022], [w, 0.006, 0.022], OWN, { r: 0.004 }).block([0, j * d, 0.075], [w, 0.005, 0.06], OWN, { r: 0 }).block([0, j * d, 0.163], [w, 0.004, 0.012], DEEP, { r: 0 }); S.block([j * w, 0, h - 0.016], [0.006, d, 0.016], OWN, { r: 0.004 }).block([j * w, 0, 0.08], [0.005, d, 0.066], OWN, { r: 0 }); }
+    for (const j of [-1, 1]) { S.block([0, j * d, h - 0.022], [w, 0.006, 0.022], OWN, { r: 0.004 }).block([0, j * d, 0.075], [w, 0.005, 0.06], OWN, { r: 0 }).block([0, j * d, 0.163], [w, 0.0025, 0.012], DEEP, { r: 0 }); S.block([j * w, 0, h - 0.016], [0.006, d, 0.016], OWN, { r: 0.004 }).block([j * w, 0, 0.08], [0.005, d, 0.066], OWN, { r: 0 }); }
     S.block([0, 0, 0.012], [w - 0.01, d - 0.01, 0.006], DEEP, { r: 0 });
     S.move(from, [x, y, z], yaw);
 }

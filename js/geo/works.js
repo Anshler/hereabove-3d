@@ -326,11 +326,15 @@ function viaducts(o) {
     for (const r of ways) { const k = round(r.high); levels.get(k)?.push(r) ?? levels.set(k, [r]); }
     for (const [k, list] of levels) levels.set(k, beside(list));
     /** What the rails lie on, across: beams close by, farther off their picture (TOWN_FRAG, plain 7). */
+    // (Where tracks part their ties lie over each other: every track's a few millimetres lower than the last one's.)
+    let nth = 0;
     const near = reach.foot ? 46 : 0, bed = (a, b, d, face, c) => {
-        if (d >= near) { if (d < FARTHER[1]) { m.as(c, MAT.plain, 7); face(() => -1.22, -0.17, () => 1.22, -0.17); } return; }
-        for (let q = ceil(a.s / TIES - 0.5); (q + 0.5) * TIES < b.s; q++) { const t = ((q + 0.5) * TIES - a.s) / (b.s - a.s), X = a.x + (b.x - a.x) * t, Y = a.y + (b.y - a.y) * t, z = a.z + (b.z - a.z) * t; m.as(tone(c, 0.8 + 0.3 * w.at(X, Y, 212))).box(X, Y, z - 0.37, z - 0.17, -a.v, a.u, 1.22, 0.115); }
+        const top = -0.17 - 0.004 * (nth % 4);
+        if (d >= near) { if (d < FARTHER[1]) { m.as(c, MAT.plain, 7); face(() => -1.22, top, () => 1.22, top); } return; }
+        for (let q = ceil(a.s / TIES - 0.5); (q + 0.5) * TIES < b.s; q++) { const t = ((q + 0.5) * TIES - a.s) / (b.s - a.s), X = a.x + (b.x - a.x) * t, Y = a.y + (b.y - a.y) * t, z = a.z + (b.z - a.z) * t; m.as(tone(c, 0.8 + 0.3 * w.at(X, Y, 212))).box(X, Y, z - 0.37, z + top, -a.v, a.u, 1.22, 0.115); }
     };
     for (const r of ways) {
+        nth++;
         const next = levels.get(round(r.high)), steel = mannerOf(st, r.kind) === 'steel', L = r.segs.at(-1).from + r.segs.at(-1).line[4], P = sampled(r.segs, 8, far + 10);
         for (const p of P) if (p) {
             // (The deck does not follow every wave of the ground, or of the street that dips under it.)
@@ -383,7 +387,7 @@ function viaducts(o) {
                     if (d < close * 1.6) { const e1 = e(0.02), Q = (p, h) => [p.x - p.v * e1(p), p.y + p.u * e1(p), p.z + h]; for (const h of [0.95, 1.4]) wire(f, tone(IRON, 0.8), Q(a, h), Q(b, h), 0.045); for (const p of [a]) m.as(IRON).rod(p.x - p.v * e1(p), p.y + p.u * e1(p), p.z + 0.4, p.z + 1.42, 0.03); }
                 }
                 // Beams from girder to girder.
-                if (d < close * 1.4) for (let q = ceil(a.s / 4); q * 4 < b.s; q++) { const t = (q * 4 - a.s) / (b.s - a.s), mid = (a.left + a.right) / 2, X = a.x + (b.x - a.x) * t - a.v * mid, Y = a.y + (b.y - a.y) * t + a.u * mid, z = a.z + (b.z - a.z) * t; m.as(tone(IRON, 0.7)).box(X, Y, z + under, z - 0.42, -a.v, a.u, (a.left - a.right) / 2, 0.11, true); }
+                if (d < close * 1.4) for (let q = ceil(a.s / 4); q * 4 < b.s; q++) { const t = (q * 4 - a.s) / (b.s - a.s), mid = (a.left + a.right) / 2, X = a.x + (b.x - a.x) * t - a.v * mid, Y = a.y + (b.y - a.y) * t + a.u * mid, z = a.z + (b.z - a.z) * t; m.as(tone(IRON, 0.7)).box(X, Y, z + under, z - 0.42, -a.v, a.u, (a.left - a.right) / 2 - 0.03, 0.11, true); }
             } else {
                 m.as(CONCRETE, MAT.skin, SKIN.concrete);
                 m.as(tone(CONCRETE, 0.86), MAT.skin, SKIN.concrete); face(Rt(), -0.26, Lf(), -0.26);
