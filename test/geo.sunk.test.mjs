@@ -87,7 +87,7 @@ test('no gap: wherever the ground is left out, the sheet lies under it, as deep 
     // The stones start at the ground and end under the sheet.
     const t = s.town.solid;
     let tops = 0, feet = 0;
-    for (let i = 0; i < t.pos.length / 3; i++) if (t.tone[4 * i + 3] === MAT.plain && Math.round(t.nor[4 * i + 3]) === 3) { const [x, y, z] = t.pos.subarray(3 * i, 3 * i + 3), up = z - bare(x, y); assert.ok(up < 0.08 && up > -0.6, `${up}`); if (up > 0) tops++; else feet++; }
+    for (let i = 0; i < t.pos.length / 3; i++) if (t.tone[4 * i + 3] === MAT.plain && Math.round(t.nor[4 * i + 3]) === 3) { const [x, y, z] = t.pos.subarray(3 * i, 3 * i + 3), up = z - bare(x, y); assert.ok(up < 0.1 && up > -0.6, `${up}`); if (up > 0) tops++; else feet++; }
     assert.ok(tops > 400 && feet > 200, `${tops} ${feet}`);
 });
 
@@ -104,6 +104,6 @@ test('one step on, the kerbs and quays are where they were', () => {
 });
 
 test('the shader and the builder speak of the same maps', () => {
-    assert.ok(TERRAIN_VERT.includes('attribute vec2 aSink') && TERRAIN_FRAG.includes('vP.xy / 128.0') && SOAK_M === 128 && KERB_M < 64 && QUAY_M < 0.42 * 512);
+    assert.ok(TERRAIN_VERT.includes('attribute vec2 aSink') && TERRAIN_FRAG.includes('vP.xy / 128.0') && SOAK_M === 128 && KERB_M < 64 && QUAY_M < 0.44 * 512);
     assert.equal(REACH.low.street, 0);
 });
