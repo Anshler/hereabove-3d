@@ -549,7 +549,7 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
 
     const regionOf = () => Math.round((place - REGION[1]) / REGION[0]) * REGION[0] + REGION[1];
     /** Which hour's clouds these are, and which region's; whether the clock was moved by hand since, and when (s). */
-    const sky = { hour: NaN, region: NaN, byHand: false, at: 0 };
+    const sky = { hour: NaN, region: NaN, byHand: false, at: 0, x: 0, y: 0 };
     /** The wind has carried them so far (km, by the wind near the ground); `limit`: no layer farther than so many of its heights. */
     function carry(run, wx, wy, limit = Infinity) {
         for (let k = 0; k < 6; k++) {
@@ -630,6 +630,8 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
         // the moment one lands in; and so they are, a moment later, after the clock was drawn by hand into another hour.
         const a = num(sample.windDeg) * Math.PI / 180, wx = -Math.sin(a), wy = -Math.cos(a), ms = num(sample.windMs), rate = Math.abs(num(fi.simRate));
         if (!Number.isFinite(lastMs)) { settle(wx, wy, ms); scape.restart(); }
+        // (The day's real wind arrives when the first clouds stand already: from one frame to the next no wind turns like that by itself.)
+        else if (rate <= 1 && Math.hypot(wx * ms - sky.x, wy * ms - sky.y) > 0.005 + Math.abs(fi.tMs - lastMs) * 1e-5) { settle(wx, wy, ms); scape.cut(); }
         else if (sky.region !== regionOf() || (sky.byHand && fi.tMs === lastMs && sky.hour !== Math.floor(fi.tMs / HOUR) && now - sky.at > 0.4)) { settle(wx, wy, ms); scape.cut(); }
         else if (fi.tMs !== lastMs) {
             const run = (fi.tMs - lastMs) / 1e6 * ms, jump = rate <= 1 && (Math.abs(fi.tMs - lastMs) > 6e5 || Math.abs(run) * ALOFT[0] > 0.6);
@@ -637,6 +639,7 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
             else { carry(run, wx, wy, rate > 1 ? 0.45 * Math.max(dt, 0.004) : Infinity); scape.drift(drifted.x, drifted.y); }
             sky.byHand = rate === 0; sky.at = now;
         }
+        sky.x = wx * ms; sky.y = wy * ms;
         if (sky.byHand && sky.hour !== Math.floor(fi.tMs / HOUR)) rc.invalidate?.();       // (a frame to see that it rests)
         const slot = Math.floor(fi.tMs / TRAIL_MS);
         if (slot !== trailAt) { trailAt = slot; trail = trailOf(slot, place, [u.uSunL.value, u.uMoonL.value]); }

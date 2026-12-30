@@ -180,6 +180,10 @@ test('a sky belongs to its place and its moment, however one came there: by a li
     const near = await sky((frame) => { frame(0.03, end - 4e5); for (let t = end - 4e5; t <= end; t += 2e4) frame(0.03, t); }), other = await sky((frame) => frame(0.03, end)), hour = await layer();
     assert.ok(off(link, jump) < 1e-6 && off(link, near) < 1e-6 && off(link, other) < 1e-9, `${off(link, jump)} ${off(link, near)}`);
     assert.ok(off(link, hand) < 1e-6, `drawn by hand out of another hour: ${off(link, hand)}`);
+    // The day's wind comes a moment after the first clouds.
+    const late = await layer();
+    late.w.setWeather({ ...S, windMs: 3, windDeg: 40 }); late.frame(0.03, end); late.frame(0.03, end + 500); late.w.setWeather(S); for (let i = 0; i < 9; i++) late.frame(0.03, end);
+    assert.ok(off(link, tap(late.u)) < 1e-6, `the wind arrives late: ${off(link, tap(late.u))}`);
     hour.w.setWeather(S); hour.frame(0.03, end + 3.6e6);
     assert.ok(off(link, tap(hour.u)) > 0.02, 'another hour has another sky');
 });
