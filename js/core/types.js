@@ -61,7 +61,7 @@
  *     aurora:'quiet'|'typical'|'storm', red:boolean,     // red: night vision (a device preference, never in links; so are the next ones)
  *     fade:boolean, lively:boolean, sound:boolean, music:boolean, volume:number},     // (core/store.js)
  *   quality:{setting:'auto'|'low'|'medium'|'high'|'max', active:'low'|'medium'|'high'|'max', ceiling:'low'|'medium'|'high'},
- *   ui:{panel:'sky'|'details'|'events'|'explore'|'display', sheet:'peek'|'half'|'full', cinema:boolean, help:boolean, palette:boolean,
+ *   ui:{panel:'sky'|'details'|'events'|'explore'|'display', sheet:'peek'|'half'|'full', cinema:boolean, help:boolean, palette:boolean|'compare'|'mars'|'earth'|'denied',
  *       ruler?:RulerState|null, aim?:AimState|null,
  *       eclipse:EclipseFocus|null, tour:TourState|null, scope:object|null, chase:{rising:boolean, home:object}|null, trip:boolean, still:boolean},
  *   status:{phase:'boot'|'loading'|'ready'|'error', progress:number, webgl:boolean, onlineSearch:'unknown'|'ok'|'down',

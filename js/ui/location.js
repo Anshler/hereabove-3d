@@ -6,6 +6,7 @@
  * actions.setObserver). The footer's status is the one place an outage is reported. The input is
  * an ARIA combobox over a listbox with `aria-activedescendant`; Esc closes in one press.
  *
+ * `ui.palette === 'denied'` ("Use my location" was refused) puts above the foot what to do about it (ui/locate-help.js).
  * `ui.palette === 'mars'` (Explore's Stand on Mars, or opening it on Mars) swaps the search for
  * the landing sites and an areographic lat/lon form; `'compare'` picks the second place.
  *
@@ -23,6 +24,7 @@ import { icon } from './icons.js';
 import { MARS_SITES } from '../astro/mars-clock.js';
 import { BODY_INDEX, hostBodies } from '../astro/bodies.js';
 import { SKY_LUT, skyLutIndex } from './sky-palette.js';
+import { locateSteps } from './locate-help.js';
 import { t, N_ } from '../core/i18n.js';
 
 const MAX_RECENT = 6;
@@ -210,6 +212,17 @@ export function mountLocation(root, ctx) {
         h('p', { class: 'note' }, t('Or any place, in planetocentric degrees (east longitude):')),
         marsForm, marsErr,
         h('div', { class: 'btn-row' }, earthSearchBtn, homeBtn));
+    // The location was refused: which switches there are, and the page's own reload, without which some browsers go on saying no.
+    const reloadBtn = h('button', { class: 'btn btn--soft btn--sm', type: 'button' }, t('Reload the page'));
+    const deniedBox = h('div', { class: 'palette__denied', role: 'status', hidden: true });
+    const showDenied = (on) => {
+        if (on) {
+            const nav = globalThis.navigator ?? {}, steps = locateSteps({ userAgent: nav.userAgent, platform: nav.platform, maxTouchPoints: nav.maxTouchPoints, standalone: nav.standalone === true });
+            deniedBox.replaceChildren(h('p', null, t('This browser was not allowed to see your location.')),
+                h('ol', null, steps.map(({ text, app }) => h('li', null, t(text, app ? { app: t(app) } : undefined)))), ...(steps.length > 1 ? [reloadBtn] : []));
+        }
+        deniedBox.hidden = !on;
+    };
     const statusText = h('span', { class: 'badge badge--dot badge--muted' });
     const status = h('span', { class: 'palette__status' }, statusText);
     const dialog = h('div', { class: 'palette glass', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Change location') },
@@ -218,7 +231,7 @@ export function mountLocation(root, ctx) {
             h('span', { class: 'palette__icon', 'aria-hidden': 'true' }, icon('search', { size: 20 })),
             input, clearBtn, escHint, closeBtn),
         list,
-        marsBox,
+        marsBox, deniedBox,
         h('div', { class: 'palette__foot' }, h('div', { class: 'btn-row' }, locateBtn, pickBtn, uncompareBtn), status));
     const layer = h('div', { class: 'modal-layer palette-layer', hidden: true }, h('div', { class: 'modal-backdrop' }), dialog);
     root.appendChild(layer);
@@ -592,6 +605,9 @@ export function mountLocation(root, ctx) {
 
     // ---------------------------------------------------------------- events
     offs.push(on(input, 'input', runSearch));
+    // (Whoever searches has chosen the other way.)
+    offs.push(on(input, 'input', () => { if (store.get().ui.palette === 'denied') store.set({ ui: { ...store.get().ui, palette: true } }); }));
+    offs.push(on(reloadBtn, 'click', () => globalThis.location.reload()));
     offs.push(on(input, 'keydown', (e) => {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault();
@@ -647,7 +663,8 @@ export function mountLocation(root, ctx) {
         setText(locateLabel, t('Use my location'));
         const after = store.get().observer;
         if (after !== before && after?.source === 'geo') ui.closePalette();
-        else if (!layer.hidden) input.focus();
+        // (After a refusal the phone's keyboard goes: it would cover what to do about it.)
+        else if (!layer.hidden) { if (store.get().ui.palette === 'denied') input.blur(); else input.focus(); }
     }));
     offs.push(on(uncompareBtn, 'click', () => {
         ui.act('setObserver2', null);
@@ -718,7 +735,7 @@ export function mountLocation(root, ctx) {
         dialog.classList.toggle('is-compare', on);
     }
 
-    function show(open) {
+    function show(open, first = input) {
         if (open === !layer.hidden) return;
         layer.hidden = !open;
         layer.classList.toggle('is-open', open);
@@ -728,7 +745,7 @@ export function mountLocation(root, ctx) {
             input.value = '';
             mouse = null;
             runSearch();
-            release = trapFocus(dialog, { initial: input });
+            release = trapFocus(dialog, { initial: first });
         } else {
             clearTimeout(debounce);
             stopWaiting();
@@ -757,7 +774,8 @@ export function mountLocation(root, ctx) {
         const was = comparing;
         setCompare(v === 'compare');
         const mars = v === 'mars' || (v === true && store.get().host?.id === 'mars');
-        show(!!v);
+        showDenied(v === 'denied');
+        show(!!v, v === 'denied' ? locateBtn : input);
         setMars(mars);
         if (mars) marsSites.querySelector('button')?.focus();
         else if (v && was !== comparing) { input.value = ''; runSearch(); input.focus(); }
