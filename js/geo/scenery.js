@@ -176,11 +176,11 @@ export function decodeTerrarium(rgba, size) {
     return h;
 }
 
-/** Shortbread layers in the shape of the OpenMapTiles ones (no building heights there). */
+/** Shortbread layers in the shape of the OpenMapTiles ones. (Heights of buildings where somebody has mapped one, and nothing where not.) */
 export function fromShortbread(t) {
     const tunnel = (f) => (f.tags.tunnel ? { brunnel: 'tunnel' } : null);
     return {
-        building: t.buildings.map((f) => ({ ...f, tags: { render_height: NO_HEIGHT } })),
+        building: t.buildings.map((f) => ({ ...f, tags: { render_height: Number(f.tags.height) || NO_HEIGHT, render_min_height: Number(f.tags.min_height) || 0, hide_3d: f.tags.hide_3d } })),
         water: [...(t.ocean ?? []).map((f) => ({ ...f, tags: { class: 'ocean' } })), ...t.water_polygons.map((f) => ({ ...f, tags: { ...f.tags, class: f.tags.kind === 'water' ? 'lake' : f.tags.kind } }))],
         waterway: (t.water_lines ?? []).map((f) => ({ ...f, tags: { class: f.tags.kind, brunnel: f.tags.tunnel ? 'tunnel' : undefined } })),
         poi: [...(t.pois ?? []).map((f) => ({ ...f, tags: { class: f.tags.shop ? 'shop' : undefined, subclass: f.tags.amenity || f.tags.tourism || f.tags.shop } })),

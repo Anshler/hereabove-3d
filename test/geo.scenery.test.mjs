@@ -435,9 +435,9 @@ test('what a place is called: by the nearest name for its size; a part is what i
 
 test('the backup schema (Shortbread) reads as the same map', () => {
     const f = (kind, extra = {}) => ({ type: 2, tags: { kind, ...extra }, rings: [[0, 0, 1, 1]] });
-    const m = fromShortbread({ buildings: [{ type: 3, tags: {}, rings: [[0, 0, 1, 0, 1, 1]] }], water_polygons: [f('river')], land: [f('park'), f('quarry')],
+    const m = fromShortbread({ buildings: [{}, { height: 186, min_height: 12, part: true }, { height: 200, hide_3d: true }].map((tags) => ({ type: 3, tags, rings: [[0, 0, 1, 0, 1, 1]] })), water_polygons: [f('river')], land: [f('park'), f('quarry')],
         streets: [f('residential'), f('subway'), f('primary', { tunnel: true })], street_polygons: [f('pedestrian')], place_labels: [f('village'), f('state_capital')] });
-    assert.equal(m.building[0].tags.render_height, 5, 'no height there: estimated like any other');
+    assert.deepEqual(m.building.map(({ tags: q }) => [q.render_height, q.render_min_height, !!q.hide_3d]), [[5, 0, false], [186, 12, false], [200, 0, true]], 'where nobody has mapped one it is estimated like any other');
     assert.equal(m.landcover.length, 1);
     assert.deepEqual(m.transportation.map((r) => [r.tags.class, r.tags.brunnel]), [['minor', undefined], ['primary', 'tunnel'], ['pedestrian', undefined]]);
     assert.deepEqual(m.place.map((p) => p.tags.class), ['village', 'city']);

@@ -5,7 +5,7 @@
  * want to know the app; what a service can see is which tiles, so roughly which place, is viewed.
  *
  *  - buildings, streets, water: OpenFreeMap (OpenStreetMap, OpenMapTiles schema; ODbL), else VersaTiles
- *    (the same data in the Shortbread schema, without building heights);
+ *    (the same data in the Shortbread schema);
  *  - elevation: Mapterhorn (Terrarium WebP, various open licences), else the Terrain Tiles on AWS
  *    (Mapzen's compilation, Terrarium PNG);
  *  - land colour: EOX Sentinel-2 cloudless 2016 (CC BY 4.0; later years are non-commercial), else none;
