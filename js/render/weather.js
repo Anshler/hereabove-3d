@@ -33,6 +33,11 @@ const HIDES = [1, 1, 0.5];
 export const NIGHT_DEPTH = 3;
 /** Wind aloft against the 10 m wind (illustrative). */
 const ALOFT = [1.6, 2.4, 3.5];
+/**
+ * A sky belongs to its place and its moment, not to the way one came there: a link shows what was seen by whoever sent it. Every hour has clouds of its own, which stand as they were drawn so far (ms) into it and drift with the wind before and after;
+ * all that lies within half a degree or so has the same (`REGION`: degrees of latitude and 1.7 times those of longitude; from where they are counted), or a few steps down the street would change the sky.
+ */
+const HOUR = 3.6e6, HELD = 1684e3, REGION = [0.5, 0.4091788];
 /** Two taps per layer: tile (km), turn (rad), weights of the noise channels (heaps, cells, fibres, swells), the tile across. */
 export const TAPS = [
     [17, 0.3, [0.58, 0.28, 0, 0], 17], [5.3, 1.9, [0.10, 0.14, 0, 0], 5.3],
@@ -238,6 +243,7 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
     /** … and of those far off: turretsOf() for the moment; o: how far they have come (km), and their billows have risen. */
     const far = { n: 0, a: new Float32Array(TURRETS * 8), high: 0, o: new THREE.Vector3() }, farOf = { grow: 0, many: 0, hours: 0, x: 0, y: 0, sunAz: 0, sunAlt: 0, at: 0 };
     let farSeed = 1, farK = 0;
+    const drifted = new THREE.Vector2();
     const scape = createCloudscape(rc, { field, heaps, far, key, onBegin: () => { if (sample && noise) shape(); } });
     const u = {
         ...field, ...scape.uniforms, uLay: { value: HEIGHT.map((h) => new THREE.Vector4(1, 0.1, 0, h)) },
@@ -533,13 +539,40 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
     function seed(h) {
         fitted = NaN;
         for (let k = 0; k < 6; k++) {
-            const a = Math.sin(h * 12.9898 + place * 78.233 + k * 37.719) * 43758.5453;
+            const a = Math.sin(h * 12.9898 + sky.region * 78.233 + k * 37.719) * 43758.5453;
             tapO[k].set(a, a * 7.31);
             wrap(tapO[k]);
         }
         far.o.set(0, 0, 0);
-        farOf.at = Math.atan2(key.x, key.y);
-        farSeed = Math.floor(hash(h, Math.round(place * 100)) * 1e5);
+        farSeed = Math.floor(hash(h, Math.round(sky.region * 100)) * 1e5);
+    }
+
+    const regionOf = () => Math.round((place - REGION[1]) / REGION[0]) * REGION[0] + REGION[1];
+    /** Which hour's clouds these are, and which region's; whether the clock was moved by hand since, and when (s). */
+    const sky = { hour: NaN, region: NaN, byHand: false, at: 0 };
+    /** The wind has carried them so far (km, by the wind near the ground); `limit`: no layer farther than so many of its heights. */
+    function carry(run, wx, wy, limit = Infinity) {
+        for (let k = 0; k < 6; k++) {
+            const l = k >> 1, most = limit * HEIGHT[l], way = clamp(run * ALOFT[l] * (k & 1 ? 1.12 : 1), -most, most), km = l ? way : way * heaps.wide, O = tapO[k], q = k * 4;
+            O.x -= (tapM[q] * wx + tapM[q + 2] * wy) * km; O.y -= (tapM[q + 1] * wx + tapM[q + 3] * wy) * km;
+            wrap(O);
+            if (!k) { far.o.x += wx * way; far.o.y += wy * way; drifted.set(wx * way, wy * way); }
+        }
+    }
+    /** The clouds of this moment (HOUR), wherever they were. */
+    function settle(wx, wy, ms) {
+        sky.hour = Math.floor(nowMs / HOUR); sky.region = regionOf(); sky.byHand = false;
+        const ago = nowMs - sky.hour * HOUR - HELD;
+        seed(sky.hour);
+        // (Where the Sun stood then: the tallest of the far clouds are put to one side of it.)
+        const p = at.lat * Math.PI / 180, sinD = key.z * Math.sin(p) + key.y * Math.cos(p), east = key.x, up = key.z * Math.cos(p) - key.y * Math.sin(p), turn = -ago / HOUR * Math.PI / 12, x = east * Math.cos(turn) - up * Math.sin(turn), v = east * Math.sin(turn) + up * Math.cos(turn);
+        farOf.at = Math.atan2(x, sinD * Math.cos(p) - v * Math.sin(p));
+        shape();
+        carry(ago / 1e6 * ms, wx, wy);
+        scape.hold(drifted.x, drifted.y);
+        // (How much they hide is fitted to where they are now.)
+        fitted = NaN;
+        shape();
     }
 
     /** The bow follows the Sun's coming and going behind the clouds within a few seconds. */
@@ -593,21 +626,18 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
         u.uFade.value = blend * smooth(0, 1, shown);
         u.uDisplay.value = skyViewExposure(sunAlt, blend, obsc);
         u.uDip.value = rc.dip ?? 0;                          // (ground.js)
-        // The real wind carries the clouds as simulated time runs. A jump lands in another part of the
-        // noise; running fast, the clouds go no faster than the eye can follow.
+        // The real wind carries the clouds as simulated time runs; running fast, they go no faster than the eye can follow. After a jump they are those of
+        // the moment one lands in; and so they are, a moment later, after the clock was drawn by hand into another hour.
         const a = num(sample.windDeg) * Math.PI / 180, wx = -Math.sin(a), wy = -Math.cos(a), ms = num(sample.windMs), rate = Math.abs(num(fi.simRate));
-        if (!Number.isFinite(lastMs)) { seed(Math.floor(fi.tMs / 3.6e6)); shape(); scape.restart(); }
+        if (!Number.isFinite(lastMs)) { settle(wx, wy, ms); scape.restart(); }
+        else if (sky.region !== regionOf() || (sky.byHand && fi.tMs === lastMs && sky.hour !== Math.floor(fi.tMs / HOUR) && now - sky.at > 0.4)) { settle(wx, wy, ms); scape.cut(); }
         else if (fi.tMs !== lastMs) {
             const run = (fi.tMs - lastMs) / 1e6 * ms, jump = rate <= 1 && (Math.abs(fi.tMs - lastMs) > 6e5 || Math.abs(run) * ALOFT[0] > 0.6);
-            for (let k = 0; k < 6; k++) {
-                const l = k >> 1, most = rate > 1 ? 0.45 * HEIGHT[l] * Math.max(dt, 0.004) : Infinity;
-                const way = clamp(run * ALOFT[l] * (k & 1 ? 1.12 : 1), -most, most), km = l ? way : way * heaps.wide, O = tapO[k], q = k * 4;
-                O.x -= (tapM[q] * wx + tapM[q + 2] * wy) * km; O.y -= (tapM[q + 1] * wx + tapM[q + 3] * wy) * km;
-                wrap(O);
-                if (!k && !jump) { scape.drift(wx * way, wy * way); far.o.x += wx * way; far.o.y += wy * way; }
-            }
-            if (jump) { shape(); scape.cut(); }
+            if (jump) { settle(wx, wy, ms); scape.cut(); }
+            else { carry(run, wx, wy, rate > 1 ? 0.45 * Math.max(dt, 0.004) : Infinity); scape.drift(drifted.x, drifted.y); }
+            sky.byHand = rate === 0; sky.at = now;
         }
+        if (sky.byHand && sky.hour !== Math.floor(fi.tMs / HOUR)) rc.invalidate?.();       // (a frame to see that it rests)
         const slot = Math.floor(fi.tMs / TRAIL_MS);
         if (slot !== trailAt) { trailAt = slot; trail = trailOf(slot, place, [u.uSunL.value, u.uMoonL.value]); }
         const tk = u.uTrailK.value, clearK = trail ? smooth(-4, 1, sunAlt) * (1 - smooth(0.25, 0.5, cover[0])) * (1 - smooth(0.4, 0.7, cover[1])) * (1 - smooth(0.4, 0.75, cover[2])) : 0;
