@@ -64,6 +64,9 @@ export function sunkOf({ map, near, plan, st, soil, coast, fill, blur, soak, w =
         for (const q of map.roads) if (!q.line && !q.foot) fill(q.rings, N, C, (i) => { lay[i] = q.bridge ? 1 : 0; });      // (a bridge's deck has its kerb at the railing)
         paint(flush, 0);
         paint(own, 1);
+        // (Where a tram runs beside a carriageway with kerbs that goes on under its rails.)
+        const kerbs = (x, y) => { const i = Math.floor(x / C + N / 2), j = Math.floor(y / C + N / 2); return i >= 0 && j >= 0 && i < N && j < N && lay[j * N + i] === 1; }, rails = map.roads.filter(({ cls, street, line }) => cls === 'tram' && street && [0.25, 0.5, 0.75].some((t) => [0, 2.7, -2.7].some((o) => kerbs(line[0] + (line[2] - line[0]) * t - (line[3] - line[1]) / line[4] * o, line[1] + (line[3] - line[1]) * t + (line[2] - line[0]) / line[4] * o))));
+        paint(rails.map((q) => grownBand(q.line, q.half + 0.35)), 1);
         blur(lay, N, 2);
         const far = (KERB_M / C) ** 2, h = N / 2 - 0.5;
         for (let j = 0, o = 0; j < N; j++) for (let i = 0; i < N; i++, o++) if ((i - h) ** 2 + (j - h) ** 2 > far || (lay[o] && tilled((i - h) * C, (j - h) * C))) lay[o] = 0;

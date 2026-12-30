@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeTile } from '../js/geo/mvt.js';
-import { SOIL, codeOf, encode, isRaw, isWet, lineOf, madeOf, mannerOf, pavedBetween, raise, sampled, settle, silenceOf, wandering } from '../js/geo/lines.js';
+import { Laid, SOIL, codeOf, encode, isRaw, isWet, lineOf, madeOf, mannerOf, pavedBetween, raise, sampled, settle, silenceOf, wandering } from '../js/geo/lines.js';
 import { LAYERS, TAGS, buildSite, fromShortbread, skyline } from '../js/geo/scenery.js';
 import { createHit, isOpen, groundAt, offsetToLatLon, standNear } from '../js/geo/stepping.js';
 import { regionOf, REACH } from '../js/geo/town.js';
@@ -32,10 +32,14 @@ test('what nobody has said anything about goes by what is marked round about, by
 });
 
 test('the ground map says of what a way is by the share of its water byte: water stays water, and a way no water', () => {
-    const cover = Uint8Array.from([255, 0, 0, 9, 140, 60, 0, 9, 120, 0, 130, 9, 0, 0, 255, 9, 255, 0, 0, 9]), mark = Uint8Array.from([SOIL.earth, SOIL.setts, SOIL.earth, SOIL.earth, 0]);
-    encode(cover, mark);
+    const cover = Uint8Array.from([255, 0, 0, 9, 140, 60, 0, 9, 120, 0, 130, 9, 0, 0, 255, 9, 255, 0, 0, 9]), laid = new Laid(3);
+    [SOIL.earth, SOIL.setts, SOIL.earth, SOIL.earth].forEach((s, i) => laid.put(i, s, 1));
+    encode(cover, laid);
     for (const [i, s] of [[0, SOIL.earth], [1, SOIL.setts]]) assert.ok(Math.abs(cover[4 * i + 2] / cover[4 * i] - codeOf(s)) < 0.005 && !isWet(cover, 4 * i), String(i));
     assert.ok(cover[10] === 130 && isWet(cover, 12) && cover[18] === 0, 'at a shore, on water and on tar nothing is written');
+    // Tar over half of a cell of concrete, and earth that only touches it.
+    laid.put(5, SOIL.concrete, 1); laid.put(5, 0, 0.5); laid.put(5, SOIL.earth, 0.2);
+    assert.deepEqual([laid.kind[5], laid.much[5]], [SOIL.concrete, 127]);
     // Five kinds, told apart from 0.6 of the way's edge on.
     for (let r = 153; r < 256; r++) for (const s of Object.values(SOIL)) assert.equal(Math.floor((Math.round(r * codeOf(s)) / r - 0.82) / 0.03 + 0.5), s);
 });

@@ -32,8 +32,8 @@ export function madeOf(word) {
 /** Is it bare ground one drives on: no kerb, no paint, no drain? */
 export const isRaw = (soil) => soil === SOIL.earth || soil === SOIL.gravel;
 
-/** Half widths (m): rails between their ballast's edges, a tram's track in the street, a lane of buses, a runway and a taxiway of an airport. */
-export const HALF = Object.freeze({ rail: 1.9, tram: 1.25, busway: 3.3, runway: 22.5, taxiway: 11.5 });
+/** Half widths (m): rails between their ballast's edges, the room a tram needs, a lane of buses, a runway and a taxiway of an airport. */
+export const HALF = Object.freeze({ rail: 1.9, tram: 2.1, busway: 3.3, runway: 22.5, taxiway: 11.5 });
 /** What a feature of the transportation layer is, where it is no street: {to: 'rail' | 'pier' | 'rope' | 'bus', kind}; null: a street, or nothing we draw. */
 export function lineOf({ class: c, subclass: s }) {
     if (c === 'rail' || c === 'transit') return { to: 'rail', kind: s === 'tram' ? 'tram' : s === 'subway' || s === 'light_rail' ? 'metro' : s === 'monorail' ? 'mono' : s === 'funicular' ? 'funicular' : 'rail' };
@@ -73,6 +73,8 @@ export function silenceOf({ ways }, lat, lon, size, off = () => 0) {
 /** Settles of what every way is (`soil`, on it and on its segments; `raw`: isRaw). A track through the fields is bare, unless somebody says no: but for Japan's and Korea's, which are of concrete. */
 export function settle(map, st, silence) {
     const bare = BARE.test(st.name) ? SOIL.earth : SOIL.gravel;
+    // (On an airfield no poles stand beside the way.)
+    for (const w of map.mown?.length ? map.ways : []) { const { line: [ax, ay, bx, by] } = w.segs[w.segs.length >> 1]; w.field = map.mown.some((r) => inside(r, (ax + bx) / 2, (ay + by) / 2)); }
     for (const w of [...map.ways, ...map.roads.filter((q) => !q.line)]) {
         if (w.cls === 'rail' || w.cls === 'tram') { w.soil = w.cls === 'rail' ? SOIL.ballast : 0; for (const q of w.segs) q.soil = w.soil; continue; }
         let s = w.said;
@@ -92,14 +94,29 @@ export function wandering({ line: [ax, ay, bx, by, l], from, way }, half) {
     for (let i = right.length - 1; i >= 0; i--) left.push(...right[i]);
     return [left];
 }
+/** Which stretches of a tram's track lie in a street or at its side (`street`): the carriageway goes on under them. `way` (x, y): the rank of the street there (town.js groundPlan). */
+export function inStreets(rails, way) {
+    for (const r of rails) if (r.kind === 'tram' && !r.up) for (const q of r.segs) {
+        const [ax, ay, bx, by, l] = q.line, u = (bx - ax) / l, v = (by - ay) / l, n = max(1, Math.ceil(l / 6));
+        let on = 0;
+        for (let i = 0; i < n; i++) { const t = (i + 0.5) * l / n; if ([0, 1.4, -1.4, 2.6, -2.6].some((o) => way(ax + u * t - v * o, ay + v * t + u * o) > 1)) on++; }
+        q.street = on * 2 > n;
+    }
+}
 /** How much of the paving between the houses is left where the streets are bare. */
 export const pavedBetween = (share) => 1 - 0.95 * smooth(0.35, 0.7, share);
 
-/**
- * Writes into a finished ground map of what its ways are: `mark` n² cells, 0 or SOIL. (After it is softened: the share of the two bytes is true to the edge of the ramp.)
- */
-export function encode(cover, mark) {
-    for (let i = 0, o = 0; i < mark.length; i++, o += 4) if (mark[i] && cover[o] > 2 && cover[o + 2] < 20) cover[o + 2] = round(cover[o] * codeOf(mark[i]));
+/** Of what the ways are, cell by cell (SOIL), and how much of the cell: a joint between tar and concrete runs true between the cells. */
+export class Laid {
+    constructor(n) { this.kind = new Uint8Array(n * n); this.much = new Uint8Array(n * n); }
+    /** A way of this kind (0: tar) takes the share `a` of cell i. */
+    put(i, soil, a) {
+        if (soil) { if (this.kind[i] !== soil && a > 0.5) { this.kind[i] = soil; this.much[i] = 255 * a; } else if (!this.kind[i] || this.kind[i] === soil) { this.kind[i] = soil; this.much[i] = max(this.much[i], 255 * a); } } else this.much[i] *= 1 - a;
+    }
+}
+/** Writes it into a finished ground map. (After that is softened: the share of the two bytes is true to the edge of the ramp.) @param {{kind:Uint8Array, much:Uint8Array}} laid */
+export function encode(cover, { kind, much }) {
+    for (let i = 0, o = 0; i < kind.length; i++, o += 4) if (much[i] && cover[o] > 2 && cover[o + 2] < 20) cover[o + 2] = round(cover[o] * codeOf(kind[i]) * much[i] / 255);
 }
 /** Is a cell of the ground map open water, and no way that is not of tar? */
 export const isWet = (cover, o, least = 127) => cover[o + 2] > least && cover[o + 2] > cover[o];

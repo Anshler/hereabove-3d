@@ -15,7 +15,7 @@ import { inside, isRaw, mannerOf, sampled } from './lines.js';
 const { min, max, hypot, abs, floor, ceil, round, sin, cos, PI } = Math;
 const clamp = (x, a, b) => min(b, max(a, x)), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const tone = (c, k) => c.map((v) => min(255, v * k));
-const RAIL = [142, 140, 136], TIE = [98, 84, 70], TIE_C = [168, 164, 156], CONCRETE = [178, 174, 165], DARK = [58, 60, 62], ROPE = [54, 56, 60], WOOD = [138, 116, 92];
+const RAIL = [142, 140, 136], TIE = [98, 84, 70], TIE_C = [168, 164, 156], CONCRETE = [178, 174, 165], DARK = [58, 60, 62], ROPE = [54, 56, 60], WOOD = [124, 112, 97];
 
 /** Metres between a track's rails: the tram's, the railway's. */
 const gaugeOf = (st, lat, lon, tram) => {
@@ -99,14 +99,14 @@ function piers(o) {
             const pace = d.large ? 6 : 3.2, count = floor(l / pace);
             for (let k = 0; k <= count; k++) {
                 const s = count ? k * l / count : l / 2, x = ax + ux * s - uy * 0.16, y = ay + uy * s + ux * 0.16, far1 = hypot(x, y);
-                if (far1 > far * 0.6 || ground(x, y) > z - 0.4) continue;
+                if (far1 > far * 0.6 || ground(x, y) > max(z - 0.4, sea + 0.6)) continue;
                 m.at(x, y, 1).as(d.wood ? (d.large ? [74, 78, 76] : tone(c, 0.7)) : tone(c, 0.8)).rod(x, y, sea - 3, d.large ? z - 0.3 : z + (k % 2 ? 0 : 0.55), d.large ? 0.2 : 0.1);
             }
             if (!d.large || !near) continue;
             for (let s = 0; s < l - 0.2; s += 4) {
                 const e = min(l, s + 4), P = (a) => [ax + ux * a - uy * 0.2, ay + uy * a + ux * 0.2], [X1, Y1] = P(s), [X2, Y2] = P(e), mx = (X1 + X2) / 2, my = (Y1 + Y2) / 2, out = 2.5;
                 // (Where land lies at its side, or another part of it, one walks on.)
-                if (hypot(mx, my) > near * 1.6 || ground(mx + uy * out, my - ux * out) > z - 0.7 || deck.at(mx + uy * 1.2, my - ux * 1.2) !== null || (plan.height(mx, my) > 0)) continue;
+                if (hypot(mx, my) > near * 1.6 || ground(mx + uy * out, my - ux * out) > max(z - 0.7, sea + 0.6) || deck.at(mx + uy * 1.2, my - ux * 1.2) !== null || (plan.height(mx, my) > 0)) continue;
                 walls.push(X1, Y1, X2, Y2, 0.08, z + 1, 1);
                 m.at(mx, my, 3).as([86, 98, 96]).rod(X1, Y1, z, z + 1.12, 0.035);
                 if (hypot(mx, my) < near) { f.as([86, 98, 96], FINE.bars, 0).poly([X1, Y1, z + 0.08], [X2, Y2, z + 0.08], [X2, Y2, z + 1.06], [X1, Y1, z + 1.06]); }
@@ -118,7 +118,7 @@ function piers(o) {
         const G = gridOf(w, 2 * ceil((size + 8) / 7) + 2, 7), mid = [cx, cy];
         for (let j = 0; j < G.n; j++) for (let i = 0; i < G.n; i++) {
             const x = (i + 0.5 - G.u) * G.cell + round(mid[0] / G.cell) * G.cell, y = (j + 0.5 - G.v) * G.cell + round(mid[1] / G.cell) * G.cell;
-            if (hypot(x, y) < far * 0.35 && inside(d.rings, x, y) && ground(x, y) < z - 1) m.at(x, y, 1).as([66, 70, 68]).rod(x, y, sea - 3, z - 0.1, 0.18);
+            if (hypot(x, y) < far * 0.35 && inside(d.rings, x, y) && ground(x, y) < max(z - 1, sea + 0.6)) m.at(x, y, 1).as([66, 70, 68]).rod(x, y, sea - 3, z - 0.1, 0.18);
         }
     }
     return walls;
@@ -208,8 +208,8 @@ function rails(o) {
                 if (d < near) {
                     if (low) {
                         // In the street: the head, polished, and the groove beside it.
-                        m.as([176, 174, 170], MAT.plain, 2); ribbon(m, a, b, A.z, B.z, c - 0.03, 0.014, c + 0.03, 0.014);
-                        m.as([38, 38, 40], MAT.plain); ribbon(m, a, b, A.z, B.z, c - s * 0.03, 0.013, c - s * 0.075, 0.013);
+                        m.as([146, 146, 146], MAT.plain, 2); ribbon(m, a, b, A.z, B.z, c - 0.025, 0.014, c + 0.025, 0.014);
+                        m.as([38, 38, 40], MAT.plain); ribbon(m, a, b, A.z, B.z, c - s * 0.025, 0.013, c - s * 0.06, 0.013);
                     } else {
                         m.as([112, 92, 78], MAT.plain); ribbon(m, a, b, A.z, B.z, c - 0.045, 0.06, c - 0.03, 0.215); ribbon(m, a, b, A.z, B.z, c + 0.03, 0.215, c + 0.045, 0.06);
                         m.as([184, 182, 176], MAT.plain, 2); ribbon(m, a, b, A.z, B.z, c - 0.033, 0.218, c + 0.033, 0.218);
@@ -309,11 +309,14 @@ function beside(ways) {
 const DECK = 2.25, SHARE = 5.6;
 /** Rails up in the air on a deck, by the manner of the country: plate girders on iron portals, or a box of concrete on single pillars. @returns {{props:number[][], over:object[]}} what stands on the ground; what hangs over it */
 function viaducts(o) {
-    const { map, plan, st, reach, m, f, ground, w, works: { elev } } = o, ways = map.rails.filter((r) => r.up), props = [], over = [];
+    const { map, plan, st, reach, m, f, ground, w, works: { elev } } = o, ways = map.rails.filter((r) => r.up).sort((a, b) => b.high - a.high), props = [], over = [];
     if (!ways.length) return { props, over };
-    const next = beside(ways), far = reach.roofs * 1.6, close = reach.street * 0.75, america = st.name === 'america', IRON = america ? [122, 112, 100] : st.name === 'north' ? [92, 108, 100] : [98, 102, 104], wood = tone(TIE, 0.8);
+    // (Only those as high as it share its deck: over one line there may run another.)
+    const levels = new Map(), far = reach.roofs * 1.6, close = reach.street * 0.75, america = st.name === 'america', IRON = america ? [122, 112, 100] : st.name === 'north' ? [92, 108, 100] : [98, 102, 104], wood = tone(TIE, 0.8);
+    for (const r of ways) { const k = round(r.high); levels.get(k)?.push(r) ?? levels.set(k, [r]); }
+    for (const [k, list] of levels) levels.set(k, beside(list));
     for (const r of ways) {
-        const steel = mannerOf(st, r.kind) === 'steel', L = r.segs.at(-1).from + r.segs.at(-1).line[4], P = sampled(r.segs, 8, far + 10);
+        const next = levels.get(round(r.high)), steel = mannerOf(st, r.kind) === 'steel', L = r.segs.at(-1).from + r.segs.at(-1).line[4], P = sampled(r.segs, 8, far + 10);
         for (const p of P) if (p) {
             // (The deck does not follow every wave of the ground, or of the street that dips under it.)
             let h = 0;
@@ -402,7 +405,8 @@ function viaducts(o) {
                 continue;
             }
             const wide = (hi - lo) / 2 + 1.5, one = !bad(mid), R = up > 12 ? 1.05 : 0.85;
-            const post = (e) => { const [x, y] = at(e); m.as(tone(CONCRETE, 0.96), MAT.skin, SKIN.concrete).drum(x, y, foot(e), z - 3.0, R); if (abs(x) + abs(y) < 420) roundBack(m, x, y, foot(e), z - 3.0, R); props.push([x, y, R + 0.1]); };
+            // (What carries the line above goes through this one's deck, too.)
+            const post = (e) => { const [x, y] = at(e); if (props.some((q) => hypot(q[0] - x, q[1] - y) < 2.8)) return; m.as(tone(CONCRETE, 0.96), MAT.skin, SKIN.concrete).drum(x, y, foot(e), z - 3.0, R); if (abs(x) + abs(y) < 420) roundBack(m, x, y, foot(e), z - 3.0, R); props.push([x, y, R + 0.1]); };
             if (one || bad(hi + 5) && bad(lo - 5) && !house(mid)) {
                 post(mid);
                 // The head spreads to carry the deck.

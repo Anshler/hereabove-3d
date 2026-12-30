@@ -29,7 +29,7 @@ import { openGround } from './open-ground.js';
 import { waysOf } from './parking.js';
 import { sunkOf, sunkSheet, buildEdges } from './sunk.js';
 import { streetMesh } from './ground-lod.js';
-import { HALF, SOIL, encode, inside, isWet, lineOf, madeOf, pavedBetween, raise, settle, silenceOf, wandering } from './lines.js';
+import { HALF, Laid, SOIL, encode, inStreets, inside, isWet, lineOf, madeOf, pavedBetween, raise, settle, silenceOf, wandering } from './lines.js';
 import { deckOf, stripsOf } from './works.js';
 
 const DEG = Math.PI / 180;
@@ -633,11 +633,11 @@ function groundMap(map, elev, z0, n, cell, soil, w = NOWHERE, land = null) {
     for (const r of map.sand) put(r, -1);
     for (const r of map.water) put(r, 2);
     // Ground for walking is paved like the squares; the carriageways lie on top of it.
-    // (A tram's rails lie in whatever ground there is. What is of anything but tar is marked: geo/lines.js.)
-    const mark = map.roads.some((q) => q.soil && q.cls !== 'tram') ? new Uint8Array(N) : null, wide = 3 * cell, order = (q) => (q.cls === 'rail' ? 0 : q.raw ? 1 : 2);
-    for (const foot of [true, false]) for (const q of map.roads) if (!!q.foot === foot && q.cls !== 'tram' && q.half * 2 > cell * 0.5) put(q.raw && q.line && cell < 2 ? wandering(q, q.half) : q.rings, foot && !q.soil ? -1 : 0);
+    // (A tram's rails lie in the carriageway, or else in whatever ground there is. What is of anything but tar is marked: geo/lines.js.)
+    const mark = map.roads.some((q) => q.soil && q.cls !== 'tram') ? new Laid(n) : null, wide = 3 * cell, order = (q) => (q.cls === 'rail' ? 0 : q.raw ? 1 : 2);
+    for (const foot of [true, false]) for (const q of map.roads) if (!!q.foot === foot && (q.cls !== 'tram' || q.street) && q.half * 2 > cell * 0.5) put(q.raw && q.line && cell < 2 ? wandering(q, q.half) : q.rings, foot && !q.soil ? -1 : 0);
     if (mark) for (const k of [0, 1, 2]) for (const q of map.roads) if (order(q) === k && q.cls !== 'tram' && !(q.foot && !q.soil) && q.half * 2 > cell * 0.5) {
-        const lay = (r) => fillRings(r, n, cell, (i) => { mark[i] = q.soil ?? 0; });
+        const lay = (r) => coverRings(r, n, cell, (i, a) => mark.put(i, q.soil ?? 0, a));
         if (!q.soil || !q.line) lay(q.rings); else lay(band(...q.line, q.half + wide + (q.raw ? 0.45 : 0)));
         if (q.soil && !q.line) for (const r of q.rings) for (let i = 0, m = r.length; i < m; i += 2) { const j = (i + 2) % m, l = Math.hypot(r[j] - r[i], r[j + 1] - r[i + 1]); if (l > 0.05) lay(band(r[i], r[i + 1], r[j], r[j + 1], l, wide)); }
     }
@@ -1344,7 +1344,8 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
     map.strips = stripsOf(map.strips, map.roads);
     for (const r of map.strips) map.roads.push(...r.segs);
     if (map.piers.length) {
-        const on = ({ foot, line }) => foot && line && map.piers.some((p) => p.rings && inside(p.rings, (line[0] + line[2]) / 2, (line[1] + line[3]) / 2));
+        const areas = map.piers.filter((p) => p.rings).map(({ rings }) => { const r = rings[0], b = [Infinity, Infinity, -Infinity, -Infinity]; for (let i = 0; i < r.length; i += 2) { b[0] = Math.min(b[0], r[i]); b[1] = Math.min(b[1], r[i + 1]); b[2] = Math.max(b[2], r[i]); b[3] = Math.max(b[3], r[i + 1]); } return { rings, b }; });
+        const on = ({ foot, line }) => { if (!foot || !line) return false; const x = (line[0] + line[2]) / 2, y = (line[1] + line[3]) / 2; return areas.some(({ rings, b }) => x > b[0] && y > b[1] && x < b[2] && y < b[3] && inside(rings, x, y)); };
         map.piers = map.piers.filter((p) => p.rings || !on({ foot: true, line: p.segs[p.segs.length >> 1].line }));
         map.roads = map.roads.filter((q) => !on(q));
         for (const way of map.ways) if (way.foot) way.segs = way.segs.filter((q) => !on(q));
@@ -1466,7 +1467,7 @@ function streetLamps(map, plan, st, elev, z0, radius, clear, beach, w) {
     };
     // In a tight lane the post stands on its very edge; none stands in the face of who arrives.
     // (The plan's cells are wider than a post: `well`, half a cell to every side of it is asked for as well, or it may stand in the wall.)
-    const free = (x, y, well = false) => !(plan.height(x, y) || (well && (plan.height(x - 0.75, y) || plan.height(x + 0.75, y) || plan.height(x, y - 0.75) || plan.height(x, y + 0.75)))) && w.off(x, y) > 8 && clear(x, y);
+    const free = (x, y, well = false) => !(plan.height(x, y) || (well && (plan.height(x - 0.75, y) || plan.height(x + 0.75, y) || plan.height(x, y - 0.75) || plan.height(x, y + 0.75)))) && !plan.rail(x, y) && w.off(x, y) > 8 && clear(x, y);
     const out = [], taken = new Set();
     map.lampOf = [];
     for (const q of map.roads) {
@@ -1499,7 +1500,7 @@ function streetLamps(map, plan, st, elev, z0, radius, clear, beach, w) {
         }
     }
     // Nobody arrives in the dark: in a town one lamp always lights the surroundings of the spot. (Not on a beach, where the waves would run round its foot.)
-    const reach = armOf(st), { hx, hy } = w, dark = w.off(0, 0) < radius - 40 && !out.some((v, i) => i % 4 === 0 && w.off(v, out[i + 1]) < 21) && !beach(hx, hy) && map.buildings.some(({ rings: [r] }) => r.some((v, i) => i % 2 && w.off(r[i - 1], v) < 260));
+    const reach = armOf(st), { hx, hy } = w, dark = w.off(0, 0) < radius - 40 && !out.some((v, i) => i % 4 === 0 && w.off(v, out[i + 1]) < 21) && !beach(hx, hy) && !map.mown.some((r) => inside(r, hx, hy)) && map.buildings.some(({ rings: [r] }) => r.some((v, i) => i % 2 && w.off(r[i - 1], v) < 260));
     for (let k = 0; k < 90 && dark; k++) {
         const a = k * 2.39996, d = 9.5 + k * 0.1, x = hx + Math.cos(a) * d, y = hy + Math.sin(a) * d, u = -Math.cos(a), v = -Math.sin(a), X = x - u * reach, Y = y - v * reach;
         if (!free(x, y) || beach(x, y) || plan.height(X, Y) || plan.way(X, Y) > 1 || plan.wet(X, Y)) continue;
@@ -1574,6 +1575,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     const plan = groundPlan(map, fillRings, w);
     fitStreets(map, plan, st, w);
     plan.lay();
+    inStreets(map.rails, plan.way);
     chooseSides(map, plan, w);
     giveShops(map, fillRings, w, size);
     for (const b of map.buildings) if (b.look) marks.dressMark(b); else dress(b, st, reach);

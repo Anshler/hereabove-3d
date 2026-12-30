@@ -134,7 +134,8 @@ const RANK = { path: 1, pedestrian: 1, track: 1, service: 2, minor: 2, tertiary:
  * @param {object} [land] the frame's anchor: the plan's cells lie on the map
  */
 export function groundPlan(map, fill, land = NOWHERE) {
-    const { cell, u, v } = gridOf(land, GN, GC), tall = new Uint8Array(GN * GN), way = new Uint8Array(GN * GN), wet = new Uint8Array(GN * GN);
+    const { cell, u, v } = gridOf(land, GN, GC), tall = new Uint8Array(GN * GN), way = new Uint8Array(GN * GN), wet = new Uint8Array(GN * GN), track = map.rails?.some((r) => !r.up) ? new Uint8Array(GN * GN) : null;
+    if (track) for (const r of map.rails) if (!r.up) for (const q of r.segs) if (Math.hypot(q.line[0], q.line[1]) < FAR + q.line[4]) fill(band(...q.line, 1.7), GN, cell, (i) => { track[i] = 1; }, u, v);
     for (const r of map.water ?? []) fill(r, GN, cell, (i) => { wet[i] = 1; }, u, v);
     for (const b of map.buildings) { const h = clamp(b.h, 1, 255); fill(b.rings, GN, cell, (i) => { if (h > tall[i]) tall[i] = h; }, u, v); }
     const at = (a, x, y) => { const i = Math.floor(x / cell + u), j = Math.floor(y / cell + v); return i < 0 || j < 0 || i >= GN || j >= GN ? 0 : a[j * GN + i]; };
@@ -142,6 +143,8 @@ export function groundPlan(map, fill, land = NOWHERE) {
         /** Outlines of what keeps the rain off the ground (geo/scenery.js soakMap). */
         dry: [],
         height: (x, y) => at(tall, x, y), way: (x, y) => at(way, x, y), wet: (x, y) => at(wet, x, y),
+        /** Do rails lie there? Nothing may stand on them. */
+        rail: (x, y) => track !== null && at(track, x, y) > 0,
         /** Draws the streets in, once their widths are known (fitStreets). */
         lay() { for (const q of map.roads) { const k = RANK[q.cls] ?? 0; if (k && !q.bridge && !(q.line && Math.hypot(q.line[0], q.line[1]) > FAR + q.line[4])) fill(q.rings, GN, cell, (i) => { if (k > way[i]) way[i] = k; }, u, v); } },
     };
@@ -911,7 +914,7 @@ export function chooseSides(map, plan, land = NOWHERE) {
         w.side = bad[first] > bad[-first] ? -first : first;
     }
 }
-export const isWired = (st, w) => !!st.poles && !w.bridge && (RANK[w.cls] === 2 || (w.cls === 'tertiary' && st.poles === 'jp'));
+export const isWired = (st, w) => !!st.poles && !w.bridge && !w.field && (RANK[w.cls] === 2 || (w.cls === 'tertiary' && st.poles === 'jp'));
 
 /** Metres of street from lamp to lamp, whose poles carry the wires where there are any; and from pole to pole where there are no lamps. */
 export const LAMP_M = 34;
@@ -950,7 +953,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
     };
     /** Room for something r metres wide: off the walls and (unless `edge`: on a lane's very edge) the carriageway, away from other things and from him who arrives. */
     const free = (x, y, r, gap = 0.6, edge = 0) => {
-        if (land.off(x, y) < 2.6 + r || cell(cross, x, y) || (cell(who, x, y) && cell(who, x, y) !== edge) || plan.height(x, y) || plan.wet(x, y)) return false;
+        if (land.off(x, y) < 2.6 + r || cell(cross, x, y) || (cell(who, x, y) && cell(who, x, y) !== edge) || plan.height(x, y) || plan.wet(x, y) || plan.rail(x, y)) return false;
         for (let k = 0; k < 8 && !edge; k++) { const X = x + Math.cos(k * TAU / 8) * r, Y = y + Math.sin(k * TAU / 8) * r; if (cell(who, X, Y) || plan.height(X, Y)) return false; }
         return !crowded(x, y, r + gap);
     };

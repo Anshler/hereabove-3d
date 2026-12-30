@@ -731,6 +731,18 @@ uniform vec3 uSunk;        // whether streets have kerbs; how far off (m) calm w
 uniform vec2 uOpenSea;     // 1: the ground draws a shore that waves come to (geo/surf.js); the far map's level of 1200 m to a texel
 ${FRAG_HEAD}
 ${WET_CHUNK}${SEA_CHUNK}${FIELD_CHUNK}${MATTER_CHUNK}
+// Of what the way at p is (geo/lines.js SOIL): of the four cells about it the one that says it loudest.
+float sortAt(vec2 p) {
+    float best = 0.0;
+    bool near = nearK(p) > 0.5;
+    ivec2 i = ivec2(floor((p / (near ? uMapM.x : uMapM.z) + 0.5) * vec2(near ? textureSize(uCoverN, 0) : textureSize(uCoverF, 0)) - 0.5));
+    for (int k = 0; k < 4; k++) {
+        ivec2 q = i + ivec2(k & 1, k >> 1);
+        vec2 c = near ? texelFetch(uCoverN, q, 0).rb : texelFetch(uCoverF, q, 0).rb;
+        if (c.y < c.x && c.x > 0.1) best = max(best, c.y / c.x);
+    }
+    return clamp(floor((best - 0.82) / 0.03 + 0.5), 1.0, 5.0);
+}
 void main() {
     vec4 tone = clamp(vTone, 0.0, 1.0);                      // (see plaster)
 ${VIEW_CHUNK}
@@ -763,7 +775,7 @@ ${VIEW_CHUNK}
     if (cover.b > 0.08 && cover.b < cover.r) {
         other = smoothstep(0.40, 0.72, cover.b / cover.r);
         laid = smoothstep(1.02, 1.12, (cover.r + cover.b) / max(onMap, 0.001)) * other;
-        sort = floor((cover.b / cover.r - 0.82) / 0.03 + 0.5);
+        sort = sortAt(vP.xy);
         bare = laid * (1.0 - step(2.5, sort));
         // (Trodden and driven on, not laid: its edge wanders.)
         cover.r -= 0.25 * cover.b * (1.0 - smoothstep(0.6, 0.9, cover.r)) - bare * close * (1.0 - cover.r) * 0.9 * (GRAIN_AT((vP.xy * uMapO.z + uMapO.xy) * 0.016, log2(max(px * 2.0, 1.0))).r + 0.6 * GRAIN_AT((vP.xy * uMapO.z + uMapO.xy) * 0.064, log2(max(px * 8.0, 1.0))).r - 0.86);
@@ -845,7 +857,7 @@ ${VIEW_CHUNK}
         }
         base = mix(base, crop.rgb * (0.80 + 0.5 * d1.r * fine) * (0.82 + 0.36 * d2.g), crop.w);
     }
-    if (road > 0.0 && laid < 1.0) {
+    if (road > 0.0 && other < 1.0) {
         // Asphalt: grit, old repairs a shade darker, open cracks, a polished track where the wheels run.
         vec3 tar = mix(vec3(0.150, 0.150, 0.157), vec3(0.200, 0.194, 0.185), clamp(d3.g * 1.5 - 0.28, 0.0, 1.0));
         mended = smoothstep(0.45, 0.55, old) * close;
@@ -872,7 +884,7 @@ ${VIEW_CHUNK}
             gTilt = mix(gTilt, a, road); gRough = mix(gRough, ra, road);
         }
 #endif
-        base = mix(base, tar * (1.0 + (0.75 - 0.35 * uNoon) * grit * (1.0 - 0.8 * mk) + 0.7 * stain) * (1.0 - 0.07 * mended) * (1.0 - (0.50 - 0.25 * mk) * crack), road);
+        base = mix(base, tar * (1.0 + (0.75 - 0.35 * uNoon) * grit * (1.0 - 0.8 * mk) + 0.7 * stain) * (1.0 - 0.07 * mended) * (1.0 - (0.50 - 0.25 * mk) * crack), road * (1.0 - other));
     }
     float mud = road * bare, ruts = 0.0;
     if (road * laid > 0.0) {
@@ -910,9 +922,9 @@ ${VIEW_CHUNK}
             bool stones = sort > 4.5;
             vec2 bay = map / 6.25, at = abs(fract(bay) - 0.5) * 6.25;
             float seam = stones ? 0.0 : (1.0 - smoothstep(0.02, 0.035 + px, 3.125 - max(at.x, at.y))) * min(1.0, 0.07 / px);
-            way = (stones ? mix(vec3(0.190, 0.186, 0.182), vec3(0.235, 0.215, 0.190), d3.g) : mix(vec3(0.262, 0.254, 0.236), vec3(0.310, 0.300, 0.280), d3.g) * (0.94 + 0.12 * hash1(vec3(mod(floor(bay), 80.0), 5.0)))) * (1.0 + 0.6 * stain);
+            way = (stones ? mix(vec3(0.190, 0.186, 0.182), vec3(0.235, 0.215, 0.190), d3.g) : mix(vec3(0.226, 0.219, 0.204), vec3(0.268, 0.260, 0.243), d3.g) * (0.94 + 0.12 * hash1(vec3(mod(floor(bay), 80.0), 5.0)))) * (1.0 + 0.6 * stain);
 #ifdef MATTER
-            if (mk > 0.0) { way *= mix(vec3(1.0), stones ? LAY(matter, M_setts, map) : LAY(matterWild, M_concreteOld, map), mk); gTilt = mix(gTilt, mTilt, on); gRough = mix(gRough, mRough, on); }
+            if (mk > 0.0) { way *= mix(vec3(1.0), stones ? LAY(matter, M_setts, map) : LAY(matter, M_concreteOld, map), mk); gTilt = mix(gTilt, mTilt, on); gRough = mix(gRough, mRough, on); }
 #endif
             way *= (1.0 + 0.4 * grit * (1.0 - mk)) * (1.0 - 0.6 * seam);
         }
