@@ -557,9 +557,9 @@ export function glow(f, x, y, z, size, c, code = 0) {
     f.tri(i, i + 2, i + 3);
 }
 /** An upright see-through panel of bars (kind 1: wrought iron) under its rail. */
-export function bars(f, x, y, x2, y2, z, high, c, kind = 0) {
-    f.as(c, FINE.bars, kind).poly([x, y, z], [x2, y2, z], [x2, y2, z + high], [x, y, z + high]);
-    wire(f, c, [x, y, z + high], [x2, y2, z + high], 0.05);
+export function bars(f, x, y, x2, y2, z, high, c, kind = 0, z2 = z) {
+    f.as(c, FINE.bars, kind).poly([x, y, z], [x2, y2, z2], [x2, y2, z2 + high], [x, y, z + high]);
+    wire(f, c, [x, y, z + high], [x2, y2, z2 + high], 0.05);
 }
 
 /** Is a square of half size r round (x, y) inside the outline and clear of its courtyards? */

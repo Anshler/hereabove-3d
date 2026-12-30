@@ -736,6 +736,8 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
     };
     const pick = (list, t) => list[min(list.length - 1, floor(t * list.length))], stunt = (e) => clamp((climate.lineM - e) / 700, 0.3, 1);
     const plant = (x, y, id, seed, scale, pit = null) => {
+        // (Its square in the paving does not reach over a quay's edge.)
+        if (pit && [[1.8, 0], [-1.8, 0], [0, 1.8], [0, -1.8]].some(([a, b]) => on(x + a, y + b) === 3)) return;
         const d = hypot(x, y), far = w.off(x, y), e = elev(x, y), s = seed * 1e6, room = wallM(x, y) + 0.7;
         if (e > climate.lineM && id !== ID.shrub) { if (hash(s, 3) > 0.25) return; id = ID.shrub; }
         const S = SPECIES[id];

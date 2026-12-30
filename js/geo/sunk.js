@@ -275,9 +275,9 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
                     m.as(shade(TOP, 0.86), MAT.skin, skin); band(0.09, 0.03, 0.09, 0.84, 0, 0.8); band(-0.21, 0.03, -0.21, 0.84, 0, 0.8);
                     m.as(shade(TOP, 0.95), plain, 3); band(0.13, 0.92, -0.25, 0.92, 0.05, 0.4); band(0.13, 0.83, 0.13, 0.92, 0, 0.1); band(-0.25, 0.83, -0.25, 0.92, 0, 0.1);
                 } else {
-                    rail(X, Y, X2, Y2, low, 1, iron ?? grey);
-                    m.as(iron ?? grey).rod(X, Y, a.z + top - 0.02, low + 1.04, 0.03);
-                    if (!fencedAt(run[i + 1])) m.rod(X2, Y2, b.z + top - 0.02, low + 1.04, 0.03);
+                    rail(X, Y, X2, Y2, a.z + top, 1, iron ?? grey, 0, b.z + top);      // (as the ground climbs)
+                    m.as(iron ?? grey).rod(X, Y, a.z + top - 0.02, a.z + top + 1.04, 0.03);
+                    if (!fencedAt(run[i + 1])) m.rod(X2, Y2, b.z + top - 0.02, b.z + top + 1.04, 0.03);
                 }
                 walls.push(X, Y, X2, Y2, 0.12, low + 0.95, 1);
             }

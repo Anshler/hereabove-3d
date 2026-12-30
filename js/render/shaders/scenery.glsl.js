@@ -1131,6 +1131,8 @@ ${VIEW_CHUNK}
         c += (uAmbient * 0.24 + LAMP * cover.a * uNightK * 1.1) * drop * 0.55;      // the splash
         c *= 1.0 - 0.35 * smoothstep(0.30, 0.45, cover.b) * (1.0 - smoothstep(0.45, 0.62, cover.b)) * onMap;   // the wet line along the bank
         mirrorK = max(mirrorK, k * f * (1.0 - open) * (1.0 - 0.4 * uFogL.a) * mix(1.0, keeps, water) * (1.0 - min(waves.w, 1.0)));
+        // (Under a bridge the ray meets its underside, which no picture shows; but where it comes out beside it.)
+        if (vSink.x > 2.5) { vec2 q = vP.xy + R.xy / max(R.z, 0.02) * max(relief.x - vP.z - 0.8, 0.1); if (textureLod(uCoverN, q / uMapM.x + 0.5, 0.0).b < 0.5) mirrorK = 0.0; }
         if (film > 0.0) {
             vec3 M = normalize(vec3(tilt + slope, 1.0));
             // (Grass, soil and rock scatter the light; far off no grain is as large as a pixel.)

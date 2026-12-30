@@ -147,7 +147,7 @@ void main() {
             vec3 D = reflect(e, M), low = D;
             // (The lowest of them see the foot of what stands there: that says how far it is.)
             if (sway > 0.002) low -= uUpV * min(1.5 * sway * fract(n0 * 3.7 + 0.2), max(dot(D, uUpV) - 0.004, 0.0));
-            float t = 0.25 + 0.02 * r, step = 0.0, hit = 0.0, wide = mix(0.16, SSR_STEPS > 30 ? 0.20 : 0.27, dry);      // (dry, it is water, and the far shore a long way off)
+            float t = 0.25 + 0.02 * r, step = 0.0, hit = 0.0, lid = 1.0, wide = mix(0.16, SSR_STEPS > 30 ? 0.20 : 0.27, dry);      // (dry, it is water, and the far shore a long way off)
             vec2 at = vUv;
             for (int i = 0; i < SSR_STEPS; i++) {
                 step = t * (wide + 0.10 * n0) + 0.12;
@@ -167,10 +167,14 @@ void main() {
                         if (-s.z > metres(at)) hi = m; else lo = m;
                     }
                     hit = 1.0;
+                    // Nothing that lies flat shows its upper side to a ray that rises: what is there is under it, a deck's or a roof's, and dark.
+                    vec2 px = 1.5 / vec2(textureSize(tScene, 0));
+                    vec3 a = viewAt(at, metres(at)), n = cross(viewAt(at + vec2(px.x, 0.0), metres(at + vec2(px.x, 0.0))) - a, viewAt(at + vec2(0.0, px.y), metres(at + vec2(0.0, px.y))) - a);
+                    if (abs(dot(n, uUpV)) > 0.955 * length(n)) { hit = 0.0; lid = 0.3; }
                     break;
                 }
             }
-            if (hit < 0.5 && D.z < -0.05) {      // past everything: the sky the picture shows there
+            if (hit < 0.5 && lid == 1.0 && D.z < -0.05) {      // past everything: the sky the picture shows there
                 vec2 far = uvOf(D * 1e4);
                 if (min(far.x, far.y) > 0.0 && max(far.x, far.y) < 1.0 && metres(far) > 9e5) { at = far; hit = 1.0; t = 1e4; }
             }
@@ -200,7 +204,7 @@ void main() {
                 vec3 s = viewAt(at, min(metres(at), 400.0));
                 seen += vec3(1.0, 0.66, 0.35) * uLampK * lampHaze(normalize(vec3(dot(s, uEastV), dot(s, uNorthV), dot(s, uUpV))), length(s), n0);
             }
-            add += mix(uMiss, seen, hit * edge.x * edge.y) * mirrorK;
+            add += mix(uMiss * lid, seen, hit * edge.x * edge.y) * mirrorK;
             if (uBow.w > 0.0) add += bow(D, uUpV, metres(at) > 9e5 ? 1e5 : t) * mirrorK * (1.0 - 0.6 * matte);
         }
     }
