@@ -103,7 +103,7 @@ test('one step on, the kerbs and quays are where they were', () => {
     assert.equal(a.sunk.high, b.sunk.high);
 });
 
-/** A river 60 m wide that lies 8 m under a town's quays, with bridges at 200 and 310 m to the east. */
+/** A river 60 m wide that lies 8 m under a town's quays, with bridges at 200 and 310 m to the east and a footbridge at 40 that first runs along the quay. */
 function deepRiver(tier = 'medium') {
     const [lat, lon] = [48.85, 2.35], plan = tilePlan(lat, lon, tier), k = 2 ** 14, s = Math.sin(lat * Math.PI / 180), wide = Math.cos(lat * Math.PI / 180) * 2 * Math.PI * 6378137, cx = (lon + 180) / 360, cy = 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
     const houses = Array.from({ length: 80 }, (_, i) => slab(-390 + (i % 40) * 20, i < 40 ? 12 : -110, -374 + (i % 40) * 20, i < 40 ? 30 : -92));
@@ -111,7 +111,7 @@ function deepRiver(tier = 'medium') {
         const to = (r) => r.map((v, i) => (i % 2 ? (cy - v / wide) * k - t.y : (cx + v / wide) * k - t.x));
         t.layers = {
             building: houses.map((r) => ({ type: 3, tags: { render_height: 14 }, rings: [to(r)] })),
-            transportation: [200, 310].map((x) => ({ type: 2, tags: { class: 'secondary', brunnel: 'bridge' }, rings: [to([x, -74, x, -6])] })),
+            transportation: [200, 310, 40].map((x) => ({ type: 2, tags: { class: x < 100 ? 'path' : 'secondary', brunnel: 'bridge' }, rings: [to(x < 100 ? [20, -5.5, 44, -6.5, 54, -74] : [x, -74, x, -6])] })),
             water: [{ type: 3, tags: { class: 'river' }, rings: [to(slab(-900, -70, 900, -10))] }],
         };
     }
@@ -139,8 +139,30 @@ test('a river is level as far as it is drawn, up to its bridges and under them, 
         if (Math.max(...hs) > -0.8 && Math.min(...hs) < level + 1.6) tall.add(`${side}${Math.round(x / 10)}`);
         if (t.tone[4 * v[0] + 3] === MAT.skin && t.nor[4 * v[0] + 3] >= LONE && Math.abs(t.nor[4 * v[0] + 1]) > 100) { out++; assert.ok(Math.sign(t.nor[4 * v[0] + 1]) === side, `a wall at ${x.toFixed(0)}, ${y.toFixed(0)} shows its back`); }
     }
-    for (const side of [1, -1]) for (let x = -37; x <= 37; x++) if (Math.abs(x - 20) > 1 && Math.abs(x - 31) > 1) assert.ok(tall.has(`${side}${x}`), `no wall at ${10 * x} m on side ${side}`);
+    for (const side of [1, -1]) for (let x = -37; x <= 37; x++) if (Math.abs(x - 20) > 1 && Math.abs(x - 31) > 1 && !(x > 1 && x < 7)) assert.ok(tall.has(`${side}${x}`), `no wall at ${10 * x} m on side ${side}`);
     assert.ok(out > 60, `${out} faces of a wall near by`);
+});
+
+test('the bank is as high beside a bridge\'s foot as anywhere: no pavement sinks to the water there', () => {
+    const s = deepRiver(), g = surfaceOf(s.terrain);
+    for (let x = 14; x <= 60; x++) for (const y of [-9.8, -9.3, -8.5, -7, -5]) assert.ok(g(x, y) > -0.3, `${g(x, y).toFixed(2)} m at ${x}, ${y}`);
+});
+
+test('the ground\'s own depth goes ahead under all that is seen of the water and its walls, and elsewhere just under the ground', () => {
+    const s = deepRiver(), { low, sunk, terrain: t, near, town: { solid: w } } = s, pos = t.pos.slice(), wet = (x, y) => { const o = 4 * (Math.floor(y / near.cell + near.n / 2) * near.n + Math.floor(x / near.cell + near.n / 2)); return near.cover[o + 2] > 100; };
+    assert.equal(low.length, pos.length / 3);
+    for (let i = 0; i < low.length; i++) pos[3 * i + 2] -= low[i] ? sunk.most : 0.25;      // (TERRAIN_VERT AHEAD)
+    const ahead = surfaceOf({ pos, A: t.A, K: t.K }), seen = { water: 0, wall: 0 }, level = Math.max(...Array.from({ length: sunk.pos.length / 3 }, (_, i) => (sunk.sink[2 * i] >= 2 && Math.abs(sunk.pos[3 * i + 1] + 40) < 20 && Math.abs(sunk.pos[3 * i]) < 90 ? sunk.pos[3 * i + 2] : -99)));
+    // (What of a wall is under water nobody sees.)
+    const under = (what, x, y, z) => { const r = Math.hypot(x, y); if (r > WATER_M - 6 || r < 2 || z < level - 0.05) return; seen[what]++; assert.ok(ahead(x, y) < z + 0.02, `${what} at ${x.toFixed(0)}, ${y.toFixed(0)}: ${z.toFixed(2)} lies behind ${ahead(x, y).toFixed(2)}`); };
+    for (let i = 0; i < sunk.pos.length / 3; i++) { const [x, y, z] = sunk.pos.subarray(3 * i, 3 * i + 3); if (sunk.sink[2 * i] >= 2 && y > -69 && y < -11 && (Math.abs(x) > 250 || wet(x, y) || sunk.sink[2 * i] >= 3)) under('water', x, y, z); }
+    for (let i = 0; i < w.pos.length / 3; i++) if (w.tone[4 * i + 3] === MAT.skin && w.nor[4 * i + 3] >= LONE) under('wall', ...w.pos.subarray(3 * i, 3 * i + 3));
+    assert.ok(seen.water > 100 && seen.wall > 200, JSON.stringify(seen));
+    for (let i = 0; i < low.length; i++) if (low[i]) { const y = t.pos[3 * i + 1], r = Math.hypot(t.pos[3 * i], y); assert.ok(r > 300 || (y < 25 && y > -105), `low at ${y.toFixed(0)}, ${r.toFixed(0)} m off, where no water is`); }
+    // And what of the ground nobody sees over the water costs next to nothing.
+    let over = 0, all = 0;
+    for (const [a, n] of t.street) for (let k = a; k < a + n; k += 3) { const v = [0, 1, 2].map((q) => t.index[k + q]); if (Math.hypot(t.pos[3 * v[0]], t.pos[3 * v[0] + 1]) > 200) continue; all++; if (v.every((i) => t.pos[3 * i + 1] < -26 && t.pos[3 * i + 1] > -54)) over++; }
+    assert.ok(over < 0.09 * all, `${over} of ${all} triangles lie over the middle of the river`);
 });
 
 test('the shader and the builder speak of the same maps', () => {

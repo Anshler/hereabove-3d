@@ -63,6 +63,9 @@ flat varying vec2 vWide;
 attribute vec2 aSink;                                    // (geo/sunk.js) 1: this sheet shows the carriageways, 2: calm water, 3: the same under a bridge; how far under the ground it lies here
 varying vec2 vSink;
 uniform vec3 uSunk;
+#ifdef AHEAD
+attribute float aLow;
+#endif
 ${PROJECT_CHUNK}
 void main() {
     vSink = aSink;
@@ -72,8 +75,8 @@ void main() {
     vSeen = aNormal.w;                                   // the share of the sky the hills leave (geo/scenery.js hillMap)
     vTone = aTone;
 #ifdef AHEAD
-    // (Ahead of the picture goes only its depth: below all that is sunk, or it would hide it.)
-    gl_Position = sceneryClip(position - vec3(0.0, 0.0, uSunk.z));
+    // (Ahead of the picture goes only its depth: below what is sunk here, or it would hide it; geo/sunk.js lowOver.)
+    gl_Position = sceneryClip(position - vec3(0.0, 0.0, mix(min(uSunk.z, 0.25), uSunk.z, aLow)));
 #else
     gl_Position = sceneryClip(position);
 #endif

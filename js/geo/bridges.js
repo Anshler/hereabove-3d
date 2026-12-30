@@ -38,17 +38,18 @@ const PYLON = [20, 12];
 export function pylonsOf(buildings, ways, water) {
     const over = ways.filter((q) => q.bridge && !(q.up && q.cls === 'tram'));
     if (!over.length || !water.length) return buildings;
-    const wet = insideOf(water.filter((r) => r.cls !== 'swimming_pool')), out = [], C = 64, cells = new Set(), key = (i, j) => i * 65536 + j;
-    for (const way of over) for (const { line: [ax, ay, bx, by, l] } of way.segs) for (let t = 0, n = ceil(l / 32); t <= n; t++) { const i = floor((ax + (bx - ax) * t / (n || 1)) / C), j = floor((ay + (by - ay) * t / (n || 1)) / C); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) cells.add(key(i + a, j + b)); }
+    const wet = insideOf(water.filter((r) => r.cls !== 'swimming_pool')), out = [], C = 64, cells = new Map(), key = (i, j) => i * 65536 + j;
+    for (const way of over) for (const seg of way.segs) for (let { line: [ax, ay, bx, by, l] } = seg, t = 0, n = ceil(l / 32); t <= n; t++) { const i = floor((ax + (bx - ax) * t / (n || 1)) / C), j = floor((ay + (by - ay) * t / (n || 1)) / C); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = key(i + a, j + b), q = cells.get(k); if (!q) cells.set(k, [seg]); else if (q.at(-1) !== seg) q.push(seg); } }
     for (const b of buildings) {
-        if (b.look || b.min > 3 || b.h < PYLON[1] || !cells.has(key(floor(b.rings[0][0] / C), floor(b.rings[0][1] / C)))) { out.push(b); continue; }
+        const near = b.look || b.min > 3 || b.h < PYLON[1] ? null : cells.get(key(floor(b.rings[0][0] / C), floor(b.rings[0][1] / C)));
+        if (!near) { out.push(b); continue; }
         const r = b.rings[0], n = r.length / 2;
         let x = 0, y = 0, a = 0;
         for (let i = 0; i < n; i++) { const j = (i + 1) % n; x += r[2 * i] / n; y += r[2 * i + 1] / n; a += (r[2 * i] * r[2 * j + 1] - r[2 * j] * r[2 * i + 1]) / 2; }
         if (abs(a) < PYLON[0] || abs(a) > 2500) { out.push(b); continue; }
         // The streets that go by it, and how far to its sides.
         const by = [];
-        for (const way of over) for (const { line: [ax, ay, bx, by1, l], half } of way.segs) { const u = (bx - ax) / (l || 1), v = (by1 - ay) / (l || 1), t = (x - ax) * u + (y - ay) * v, d = (y - ay) * u - (x - ax) * v; if (t > -2 && t < l + 2 && abs(d) < half + 30) by.push({ u, v, d: -d, half }); }
+        for (const { line: [ax, ay, bx, by1, l], half } of near) { const u = (bx - ax) / (l || 1), v = (by1 - ay) / (l || 1), t = (x - ax) * u + (y - ay) * v, d = (y - ay) * u - (x - ax) * v; if (t > -2 && t < l + 2 && abs(d) < half + 30) by.push({ u, v, d: -d, half }); }
         if (!by.length || !wet(x, y)) { out.push(b); continue; }
         const { u, v } = by.reduce((p, q) => (abs(q.d) < abs(p.d) ? q : p));
         let s0 = Infinity, s1 = -Infinity, o0 = Infinity, o1 = -Infinity;
@@ -172,7 +173,7 @@ export function spansOf({ map, st, deep, whole = deep, ground, read, far, wall, 
                     // (Along a slanting bank the map has splinters: none is a deck, and none parts one.)
                     row = row.reduce((l, q) => { const p = l.at(-1); if (p && q.a - p.z < 1.2) { p.z = q.z; p.bankZ = q.bankZ; } else l.push(q); return l; }, []).filter((q) => q.z - q.a > 0.9);
                     const point = (R, o) => { const [x, y] = P(R.s, o), h = at(b, x, y); return { x, y, h, up: ground(x, y) - 0.3, lie: [x, y, h.z], foot: [x, y, h.water - 0.4], top: [x, y, ground(x, y) - 0.3] }; };
-                    const now = { s, row }, put = (tone, foot, A, B, C, E, along0, along1, wide) => m.at(A[0], A[1], WIDE).as(tone, ...(r < 55 ? [MAT.skin, skin + 64] : [MAT.plain, 5])).stone(A, B, C, E, 0, wide, along0, along1, foot);
+                    const now = { s, row }, put = (tone, foot, A, B, C, E, along0, along1, wide) => m.at(A[0], A[1], WIDE).as(tone, ...(r < 55 ? [MAT.skin, skin + 64] : [MAT.plain, 6])).stone(A, B, C, E, 0, wide, along0, along1, foot);
                     const wallAcross = (R, a, z, back) => { const n = max(1, ceil((z - a) / 8)); for (let k = 0; k < n; k++) { const p = point(R, a + (z - a) * k / n), q = point(R, a + (z - a) * (k + 1) / n); if (back) put(dark, deepest, q.foot, p.foot, p.top, q.top, 0, 3, (z - a) / n); else put(dark, deepest, p.foot, q.foot, q.top, p.top, 0, 3, (z - a) / n); } };
                     const mate = (list, q) => { let best = null, most = 0.3; for (const p of list) { const w = min(p.z, q.z) - max(p.a, q.a); if (w > most) { most = w; best = p; } } return best; };
                     for (const q of row) {

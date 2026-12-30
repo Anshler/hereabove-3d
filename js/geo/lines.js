@@ -155,7 +155,10 @@ export function raise(rails, lows, st) {
     }
     // Where the ground's own rails begin, or a tunnel's: from there it climbs.
     const ground = new Map(), put = (x, y) => { const c = key(x, y); ground.get(c)?.push([x, y]) ?? ground.set(c, [[x, y]]); };
-    for (let i = 0; i < lows.length; i += 2) put(lows[i], lows[i + 1]);
+    // (Only what is by a knot: the streets have points by the ten thousand.)
+    const B = 512, some = new Uint8Array(B * B), spot = (x, y) => (floor(y / C) & (B - 1)) * B + (floor(x / C) & (B - 1));
+    for (const k of knots) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) some[spot(k.x + i * C, k.y + j * C)] = 1;
+    for (let i = 0; i < lows.length; i += 2) if (some[spot(lows[i], lows[i + 1])]) put(lows[i], lows[i + 1]);
     const todo = [];
     for (const k of knots) {
         k.h = k.of.reduce((s, r) => s + r.high, 0) / k.of.length;

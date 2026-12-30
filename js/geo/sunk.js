@@ -17,8 +17,8 @@ const TAU = 2 * Math.PI, clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 /** So far (m) off one sees how a wall is laid; its colour does farther on, and costs less. */
 export const BOND = 95;
-/** Added to a skin: nobody sees that from behind, or if, it is dark (TOWN_FRAG). */
-export const LONE = 64;
+/** Added to a skin, or a plain face's number: nobody sees that from behind, or if, it is dark (TOWN_FRAG). */
+export const LONE = 64, ALONE = 6;
 /** Deeper (m) than that nobody leaves a quay without a railing. */
 const FALL = 2.6;
 /** So far (m) from the middle kerbs go, running out over the last of it; so do walls beside water of which nobody knows how low it lies. */
@@ -28,7 +28,9 @@ export const KERB_M = 61, QUAY_M = 224;
  * went up to its bridges like a ramp.) Past `RIM` m from the middle, along either axis, the shader goes over from the near map to the far one: scenery.glsl.js nearK.
  */
 export const WATER_M = 400;
-const RIM = [0.42 * 512, 0.49 * 512], nearBy = (x, y) => 1 - smooth(...RIM, Math.max(Math.abs(x), Math.abs(y)));
+/** So far (m) the water's sheet has a quarter of the spokes it has farther out. */
+const INNER = 90;
+const RIM = [0.42 * 512, 0.49 * 512], nearBy = (x, y) => { const m = Math.max(Math.abs(x), Math.abs(y)); return m <= RIM[0] ? 1 : m >= RIM[1] ? 0 : 1 - smooth(RIM[0], RIM[1], m); };
 export const kerbLeft = (r) => 1 - smooth(48, 59, r), quayLeft = (r) => 1 - smooth(172, 220, r);
 
 const { concrete, stone, brick } = SKIN, grey = [92, 98, 104];
@@ -121,13 +123,13 @@ export function sunkOf({ map, near, far: wide_ = null, reach = 0, plan, st, soil
     if (!kerbs.length && !shores.length) return null;
     const drop = (x, y) => K.h * kerbLeft(Math.hypot(x, y));
     return {
-        kerbs, shores, st, kerb: K, quay: Q, moors: !/japan|korea/.test(st.name), high: kerbs.length ? K.h : 0, far: shores.length ? reaches : 0, drop, deep, depth, level, road, read, near,
+        kerbs, shores, st, kerb: K, quay: Q, moors: !/japan|korea/.test(st.name), high: kerbs.length ? K.h : 0, far: shores.length ? reaches : 0, drop, deep, depth, level, road, read, near, wide: beyond,
         /** How far (m) the carriageway lies under the ground here; 0 beside it. */
         street: (x, y) => (road(x, y) >= 0.5 ? drop(x, y) : 0),
         /** … or whatever is sunk here. */
         at(x, y) { const s = this.street(x, y); return s || (deep && x * x + y * y < reaches * reaches && read(2, x, y) >= 0.5 ? deep(x, y) : 0); },
         /** … as high (m) as that is where the drawn ground is `z` high. */
-        low(x, y, z) { const s = this.street(x, y); if (s) return z - s; const d = this.at(x, y), l = d && level ? level(x, y) : NaN; return l === l ? Math.min(z, l) : z - d; },
+        low(x, y, z) { const s = this.street(x, y); if (s) return z - s; if (!deep || x * x + y * y >= reaches * reaches || !(read(2, x, y) >= 0.5)) return z; const l = level ? level(x, y) : NaN; return l === l ? Math.min(z, l) : z - deep(x, y); },
         /** Where kerbs are, for the soak map's third byte. */
         mask: () => { const out = new Uint8Array(N * N); for (let i = 0; i < out.length; i++) out[i] = 255 * lay[i]; return out; },
     };
@@ -293,7 +295,7 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
         const fencedAt = (q) => { if (!q || !q[4]) return false; const [a, b, , , k] = q; return k === 2 || Math.min(deep(a.x, a.y), deep(b.x, b.y)) > FALL || (hash(Math.round(w.X((a.x + b.x) / 2) / 40), Math.round(w.Y((a.y + b.y) / 2) / 40), 77) < rails && Math.max(deep(a.x, a.y), deep(b.x, b.y)) > 0.6 && read(1, a.x - a.nx * 1.4, a.y - a.ny * 1.4) < 0.5); };
         run.forEach(([a, b, ux, uy, k], i) => {
             for (const p of [a, b]) { p.z = ground(p.x, p.y); p.d = deep(p.x, p.y); }
-            const D = Math.max(a.d, b.d), r = Math.min(a.r, b.r), laid = r < BOND ? [MAT.skin, skin + LONE] : [plain, 5], u0 = a.u % 300, u1 = u0 + b.u - a.u, x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, z = (a.z + b.z) / 2, half = Math.hypot(b.x - a.x, b.y - a.y) / 2, block = (c, q) => hash(Math.round(w.X(x) / c), Math.round(w.Y(y) / c), q);
+            const D = Math.max(a.d, b.d), r = Math.min(a.r, b.r), laid = r < BOND ? [MAT.skin, skin + LONE] : [plain, ALONE], u0 = a.u % 300, u1 = u0 + b.u - a.u, x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, z = (a.z + b.z) / 2, half = Math.hypot(b.x - a.x, b.y - a.y) / 2, block = (c, q) => hash(Math.round(w.X(x) / c), Math.round(w.Y(y) / c), q);
             /** A face along the stone, from o, h (out, up) to another; `under`: its lower edge's colour. */
             const band = (o, h, o2, h2, v0, v1, foot) => m.stone(P(a, o, h), P(b, o, h), P(b, o2, h2), P(a, o2, h2), u0, u1, v0, v1, foot);
             /** The same, looking out over the water: only so may its back be dark (LONE). */
@@ -334,7 +336,7 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
                     q.low = Math.min(h.z - q.z, -thick); q.wet = h.water - q.z; q.solid = h.solid; q.look = spans.look(h.b); q.arch = h.arch;
                     if (last) {
                         const { c, skin: made, edge } = q.look, V = (p, o, z) => P(p, o, z), foot = (last.solid || q.solid) ? c.map((v, k) => v * [0.40, 0.45, 0.36][k]) : shade(c, 0.70);
-                        m.as(shade(c, 0.86), ...(r < BOND ? [MAT.skin, made + LONE] : [plain, 5])).stone(V(q, 0.02, q.low), V(last, 0.02, last.low), V(last, 0.02, -thick), V(q, 0.02, -thick), q.u, last.u, last.low, -thick, foot);
+                        m.as(shade(c, 0.86), ...(r < BOND ? [MAT.skin, made + LONE] : [plain, ALONE])).stone(V(q, 0.02, q.low), V(last, 0.02, last.low), V(last, 0.02, -thick), V(q, 0.02, -thick), q.u, last.u, last.low, -thick, foot);
                         // The ring of an arch's own stones.
                         if (q.arch && !q.solid && !last.solid && r < 110) { const up = (p) => Math.min(p.low + 0.42, -thick + 0.02); m.as(shade(edge, 0.80), plain, 3).stone(V(last, 0.05, last.low), V(q, 0.05, q.low), V(q, 0.05, up(q)), V(last, 0.05, up(last)), last.u, q.u, 0, 0.42); }
                     }
@@ -361,12 +363,36 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
 }
 
 /**
+ * Where the ground's own depth, which goes ahead of the picture, has to stay under what is sunk (TERRAIN_VERT AHEAD): 255 at every corner of the mesh that has water, a bridge over it or stairs that go down (`wells`) in one of its triangles, as
+ * they are drawn from high up or from the street; 0 elsewhere: there it hides whatever lies behind it, and nobody works on that for nothing. (All of it as low as the lowest water hid next to nothing.) @returns {Uint8Array}
+ */
+export function lowOver({ pos, A, K, index, street }, sunk, wells = []) {
+    const C = 4, far = Math.max(sunk?.far ?? 0, ...wells.map(([x, y]) => Math.hypot(x, y) + 8)), M = sunk?.wet ? sunk.wet.M : 2 * Math.ceil((far + 24) / C), W = M + 1, on = new Uint8Array(M * M), sum = new Int32Array(W * W), low = new Uint8Array(A * K), slot = (v) => clamp(Math.floor(v / C + M / 2), 0, M - 1);
+    if (!(far > 0)) return low;
+    if (sunk?.wet) on.set(sunk.wet.on);
+    for (const [x, y] of wells) for (const a of [-3, 0, 3]) for (const b of [-3, 0, 3]) on[slot(y + b) * M + slot(x + a)] = 1;
+    // (How many of them lie before each: whether any is in a rectangle takes four looks.)
+    for (let j = 0; j < M; j++) for (let i = 0, s = 0; i < M; i++) { s += on[j * M + i]; sum[(j + 1) * W + i + 1] = sum[j * W + i + 1] + s; }
+    const any = (...v) => {
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (const p of v) { const x = pos[3 * p], y = pos[3 * p + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        const a = slot(x0 - 1), b = slot(x1 + 1) + 1, c = slot(y0 - 1), d = slot(y1 + 1) + 1;
+        if (sum[d * W + b] - sum[c * W + b] - sum[d * W + a] + sum[c * W + a] > 0) for (const p of v) low[p] = 255;
+    };
+    let last = 1;
+    while (last < K - 1 && pos[3 * last * A + 1] < far + 12) last++;
+    for (let k = 0; k < last; k++) for (let a = 0; a < A; a++) { const p = k * A + a, q = k * A + (a + 1) % A; any(p, q, q + A, p + A); }
+    for (const [first, count] of street) for (let k = first; k < first + count; k += 3) if (Math.min(index[k], index[k + 1], index[k + 2]) < last * A) any(index[k], index[k + 1], index[k + 2]);
+    return low;
+}
+
+/**
  * The sheet that shows what is sunk: the terrain's own mesh where there is some of it, as much lower; `sink`: 1 a carriageway, 2 water (2.3 by a bridge), 3 water under it, and how deep.
  * `most`: nothing of it lies lower (m) than that under the ground.
  * @param {{pos:Float32Array, normal:Int8Array, tone:Uint8Array, A:number, K:number}} terrain
  */
 export function sunkSheet(terrain, sunk) {
-    const { pos, normal, tone, A, K } = terrain, { n: n0, cell, cover } = sunk.near, C = 4, M = 2 * Math.ceil((Math.max(sunk.far, QUAY_M) + 40) / C), parts = [], decked = new Uint8Array(M * M), { min, max } = Math;
+    const { pos, normal, tone, A, K, street } = terrain, { n: n0, cell, cover } = sunk.near, C = 4, M = 2 * Math.ceil((Math.max(sunk.far, QUAY_M) + 40) / C), parts = [], decked = new Uint8Array(M * M), { min, max } = Math;
     for (const [kind, far, depth] of [[1, sunk.high && KERB_M + 3, sunk.drop], [2, sunk.far && sunk.far + 12, sunk.deep], [3, sunk.below?.length && sunk.far + 3, sunk.deep]]) {
         if (!far) continue;
         // Which squares of 4 m have any of it.
@@ -377,22 +403,38 @@ export function sunkSheet(terrain, sunk) {
             // (Read smoothly it reaches a cell farther.)
             if (!on[o] && (kind === 2 || sunk.road(x, y) > 0.15)) on[o] = 1;
         }
-        if (kind === 2 && far > QUAY_M + 12) for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) {
-            const x = (i + 0.5 - M / 2) * C, y = (j + 0.5 - M / 2) * C;
-            if (max(Math.abs(x), Math.abs(y)) > RIM[0] - C && Math.hypot(x, y) < far + C && [0, -2, 2].some((a) => [0, -2, 2].some((b) => sunk.read(2, x + a, y + b) > 0.17))) on[j * M + i] = 1;
+        // (Past the near map by the far one, cell by cell: read smoothly each reaches as far as its neighbours.)
+        if (kind === 2 && far > QUAY_M + 12) for (let { n, cell: c, cover: a } = sunk.wide, R = min(n / 2, Math.ceil((far + C) / c)), j = n / 2 - R; j < n / 2 + R; j++) for (let i = n / 2 - R, y = (j + 0.5 - n / 2) * c; i < n / 2 + R; i++) {
+            const p = 4 * (j * n + i), x = (i + 0.5 - n / 2) * c;
+            if (a[p + 2] < 60 || a[p + 2] < 0.6 * a[p] || max(Math.abs(x), Math.abs(y)) < RIM[0] - c || x * x + y * y > (far + 2 * C) ** 2) continue;
+            for (let v = slot(y - c), v1 = slot(y + c), u1 = slot(x + c); v <= v1; v++) for (let u = slot(x - c); u <= u1; u++) on[v * M + u] = 1;
         }
-        // (Paint lies on the carriageway to a hair; nothing does on the water, so four of the mesh's cells are one.)
-        const verts = [], index = [], wide = kind > 1 ? 4 : 1;
-        if (kind === 2 && sunk.below?.length) for (let i = 0; i < sunk.below.length; i += 2) { const a = slot(sunk.below[i]), b = slot(sunk.below[i + 1]); for (let v = max(0, b - 2); v <= min(M - 1, b + 2); v++) for (let u = max(0, a - 2); u <= min(M - 1, a + 2); u++) decked[v * M + u] = 1; }
+        if (kind > 1) { sunk.wet ??= { on: new Uint8Array(M * M), M }; for (let o = 0; o < on.length; o++) if (on[o]) sunk.wet.on[o] = 1; }
+        const verts = [], index = [];
+        if (kind === 2 && sunk.below?.length) for (let i = 0; i < sunk.below.length; i += 2) { const a = slot(sunk.below[i]), b = slot(sunk.below[i + 1]); for (let v = max(0, b - 3); v <= min(M - 1, b + 3); v++) for (let u = max(0, a - 3); u <= min(M - 1, a + 3); u++) decked[v * M + u] = 1; }
         let last = 1;
         while (last < K - 1 && pos[3 * last * A + 1] < far + 2) last++;
+        // (Paint lies on the carriageway to a hair, so that is what the ground beside it is drawn of, for an eye in the street: geo/ground-lod.js; nothing does on the water, and it is level: there a cell is some metres wide, and past `INNER` m, where fewer spokes are left out, the two reach over each other.)
+        const ringAt = (k) => pos[3 * k * A + 1], bands = kind === 1 ? [] : (() => { let k = 0; while (k < last && ringAt(k) < INNER) k++; const step = (r) => clamp(0.07 * r, 1, 7); return [{ k0: 0, k1: k, wide: 16, step }, { k0: max(0, k - 2), k1: last, wide: 4, step }]; })();
         const at = new Int32Array((last + 1) * A).fill(-1), vert = (p) => { if (at[p] < 0) at[p] = verts.push(p) - 1; return at[p]; };
-        for (let k = 0, p = 0; k < last; k++) for (let a = 0; a < A; a += wide, p += wide) {
-            const q = k * A + (a + wide) % A, r = p + A, t = q + A, x1 = pos[3 * p], x2 = pos[3 * q], x3 = pos[3 * r], x4 = pos[3 * t], y1 = pos[3 * p + 1], y2 = pos[3 * q + 1], y3 = pos[3 * r + 1], y4 = pos[3 * t + 1];
+        if (kind === 1) for (const [first, count] of street) for (let k = first; k < first + count; k += 3) {
+            const [a, b, c] = [terrain.index[k], terrain.index[k + 1], terrain.index[k + 2]], ring = Math.floor(min(a, b, c) / A);
+            if (ring >= last) continue;
+            const x1 = pos[3 * a], x2 = pos[3 * b], x3 = pos[3 * c], y1 = pos[3 * a + 1], y2 = pos[3 * b + 1], y3 = pos[3 * c + 1], i0 = slot(min(x1, x2, x3) - 0.6), i1 = slot(max(x1, x2, x3) + 0.6), j1 = slot(max(y1, y2, y3) + 0.6);
+            let any = 0;
+            for (let j = slot(min(y1, y2, y3) - 0.6); j <= j1 && !any; j++) for (let i = i0; i <= i1; i++) any |= on[j * M + i];
+            if (any) index.push(vert(a), vert(b), vert(c));
+        }
+        for (const { k0, k1, wide, step } of bands) for (let k = k0, next = k; k < k1; k = next) {
+            next = k + 1;
+            while (next < k1 && ringAt(next + 1) - ringAt(k) < step(ringAt(k))) next++;
+            for (let a = 0; a < A; a += wide) {
+            const p = k * A + a, q = k * A + (a + wide) % A, r = next * A + a, t = next * A + (a + wide) % A, x1 = pos[3 * p], x2 = pos[3 * q], x3 = pos[3 * r], x4 = pos[3 * t], y1 = pos[3 * p + 1], y2 = pos[3 * q + 1], y3 = pos[3 * r + 1], y4 = pos[3 * t + 1];
             const i0 = slot(min(x1, x2, x3, x4) - 0.6), i1 = slot(max(x1, x2, x3, x4) + 0.6), j1 = slot(max(y1, y2, y3, y4) + 0.6);
             let any = 0;
             for (let j = slot(min(y1, y2, y3, y4) - 0.6); j <= j1 && !any; j++) for (let i = i0; i <= i1; i++) any |= on[j * M + i];
             if (any) { const e = vert(p), g = vert(t); index.push(e, vert(q), g, e, g, vert(r)); }
+            }
         }
         parts.push({ kind, depth, verts, index, decked: kind === 2 ? (x, y) => decked[slot(y) * M + slot(x)] : null });
     }

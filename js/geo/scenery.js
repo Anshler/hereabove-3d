@@ -30,7 +30,7 @@ import { dipDeg } from './horizon.js';
 import { NOWHERE, anchorOf, cellKey, column, gridOf, hash as lots } from './anchor.js';
 import { openGround } from './open-ground.js';
 import { waysOf } from './parking.js';
-import { sunkOf, sunkSheet, buildEdges, QUAY_M, WATER_M } from './sunk.js';
+import { sunkOf, sunkSheet, buildEdges, lowOver, QUAY_M, WATER_M } from './sunk.js';
 import { streetMesh } from './ground-lod.js';
 import { HALF, Laid, SOIL, encode, inStreets, inside, isWet, lineOf, madeOf, pavedBetween, raise, settle, silenceOf, wandering } from './lines.js';
 import { deckOf, stripsOf } from './works.js';
@@ -72,7 +72,7 @@ export const WELLS = 6;
 /** So far (m) one walks before it is judged anew whether waves come to a shore (geo/surf.js). */
 const JUDGE_M = 250;
 /** What stands in for a tier's numbers while only the neighbourhood is built (buildSite `first`). */
-const FIRST = Object.freeze({ radius: 430, az: 384, grow: 1.045, raster: 512 });
+const FIRST = Object.freeze({ radius: 430, az: 384, grow: 1.045, fine: 1.09, raster: 512 });
 
 /** The viewer stands at most about this far (m) from the place asked for (openSpot). */
 const ASIDE = 160;
@@ -341,6 +341,11 @@ function blownUp(frame, g) {
 function settled(g) {
     const { w, h, data } = g, out = new Float32Array(data.length);
     for (let y = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++, o++) {
+        if (x > 0 && y > 0 && x < w - 1 && y < h - 1) {
+            // (Nearly everywhere all nine are known: what is not makes the sum none.)
+            const u = o - w, d = o + w, v = (4 * data[o] + 2 * (data[o - 1] + data[o + 1] + data[u] + data[d]) + data[u - 1] + data[u + 1] + data[d - 1] + data[d + 1]) / 16;
+            if (v === v) { out[o] = v; continue; }
+        }
         let s = 0, k = 0;
         for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const i = x + a, j = y + b; if (i < 0 || j < 0 || i >= w || j >= h) continue; const v = data[j * w + i]; if (v === v) { const q = (2 - Math.abs(a)) * (2 - Math.abs(b)); s += v * q; k += q; } }
         out[o] = data[o] === data[o] ? s / k : NaN;
@@ -745,8 +750,8 @@ function groundMap(map, elev, z0, n, cell, soil, w = NOWHERE, land = null, deepO
         if (!q.soil || !q.line) lay(q.rings); else lay(band(...q.line, q.half + wide + (q.raw ? 0.45 : 0)));
         if (q.soil && !q.line) for (const r of q.rings) for (let i = 0, m = r.length; i < m; i += 2) { const j = (i + 2) % m, l = Math.hypot(r[j] - r[i], r[j + 1] - r[i + 1]); if (l > 0.05) lay(band(r[i], r[i + 1], r[j], r[j + 1], l, wide)); }
     }
-    // The ground is even enough to be sampled every few metres, linear between.
-    const S = Math.max(1, 2 ** Math.floor(Math.log2(5 / cell))), m = n / S + 1, coarse = new Float32Array(m * m);
+    // The ground is even enough to be sampled every few metres, linear between. (The far map every ten: the data has no more to say there.)
+    const S = Math.max(1, 2 ** Math.floor(Math.log2((cell > 2 ? 10 : 5) / cell))), m = n / S + 1, coarse = new Float32Array(m * m);
     for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) coarse[y * m + x] = elev((x * S - n / 2) * cell, (y * S - n / 2) * cell) - z0;
     const share = Float64Array.from({ length: S }, (_, q) => (q + 0.5) / S);
     for (let y = 0, t = 0; y < n; y++) {
@@ -1185,7 +1190,7 @@ function terrainRings({ grow, fine = 0 }, shore) {
  */
 function terrainMesh(elev, colour, z0, detail, soil, shore, water = null) {
     const A = detail.az, radii = terrainRings(detail, shore), K = radii.length;
-    const pos = new Float32Array(A * K * 3), normal = new Int8Array(A * K * 4), tone = new Uint8Array(A * K * 4);
+    const pos = new Float32Array(A * K * 3), normal = new Int8Array(A * K * 4), tone = new Uint8Array(A * K * 4), hidden = water ? new Uint8Array(A * K) : null;
     const c = [0, 0, 0];
     for (let k = 0; k < K; k++) {
         const r = radii[k], s = Math.max(4, r * 0.007), drop = r * r * DROP;
@@ -1197,6 +1202,8 @@ function terrainMesh(elev, colour, z0, detail, soil, shore, water = null) {
             const dx = (hE - hW) / (2 * s), dy = (hN - hS) / (2 * s), l = 127 / Math.hypot(dx, dy, 1);
             pos[3 * i] = e; pos[3 * i + 1] = n; pos[3 * i + 2] = h - z0 - drop;
             normal[4 * i] = -dx * l; normal[4 * i + 1] = -dy * l; normal[4 * i + 2] = l;
+            // (Two cells in, or as far as the mesh's corners lie apart: what is nearer the shore may still draw it.)
+            if (hidden && r < water.far - 40 && water.out(e, n) > 4 + 1.5 * step) hidden[i] = 1;
             colour(e, n, c);
             tone[4 * i] = c[0]; tone[4 * i + 1] = c[1]; tone[4 * i + 2] = c[2];
             // (The ground a sea has been given is not flat, and water all the same.)
@@ -1204,7 +1211,7 @@ function terrainMesh(elev, colour, z0, detail, soil, shore, water = null) {
             tone[4 * i + 3] = flat && c[2] > c[0] * 1.15 && c[0] + c[1] + c[2] < 230 ? 255 : r < 2400 ? 100 * soil.town(e, n) : 0;
         }
     }
-    const { index: few, groups: street } = streetMesh({ pos, normal, tone, A, K }, SECTORS), index = new Uint32Array(few.length + (K - 1) * A * 6), groups = [];
+    const { index: few, groups: street } = streetMesh({ pos, normal, tone, A, K }, SECTORS, hidden), index = new Uint32Array(few.length + (K - 1) * A * 6), groups = [];
     index.set(few);
     let o = few.length;
     for (let g = 0; g < SECTORS; g++) {
@@ -1731,7 +1738,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     const land = landOf({ fields: map.green.filter((g) => g.kind === KIND.field), use: useOf(home.lat, home.lon, st.name, climateOf(home.lat, home.lon, home.z ?? z0, home.dry ?? barren(colour, hx, hy)).zone), elev, fill: fillRings, w });
     // (As far as the water is drawn lower than the ground.)
     const deepTo = tier === 'low' || !depth ? 0 : first ? QUAY_M : WATER_M, lies = deepTo ? (x, y) => depth(x, y) * (x * x + y * y < deepTo * deepTo ? 1 : 0) : null, m = first ? 256 : n;
-    const terrain = terrainMesh(elev, colour, z0, detail, soil, coast, deepTo ? { far: deepTo, lid: depth.lid } : null), near = groundMap(map, elev, z0, n, 512 / n, soil, w, land, lies), far = groundMap(map, elev, z0, m, 4800 / m, soil, w, land, lies);
+    const terrain = terrainMesh(elev, colour, z0, detail, soil, coast, deepTo ? { far: deepTo, lid: depth.lid, out: depth.out } : null), near = groundMap(map, elev, z0, n, 512 / n, soil, w, land, lies), far = groundMap(map, elev, z0, m, 4800 / m, soil, w, land, lies);
     if (deepTo) shoresPastIt(far, depth, deepTo);
     // Carriageways between their kerbs and calm water lie lower than the ground (geo/sunk.js).
     const sunk = tier === 'low' ? null : sunkOf({ map, near, far, reach: deepTo, plan, st, soil, coast, fill: fillRings, blur: boxBlur, soak: { n: SOAK_N, m: SOAK_M }, w, depth, level: depth && ((x, y) => depth.level(x, y) - z0 - (x * x + y * y) * DROP) });
@@ -1768,6 +1775,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     site.open = openGround({ map, coast, z0, town, stems: site.flora?.stems, lamps: map.lamps, arm: armOf(st), ground: surfaceOf(terrain), fill: fillRings, w, sunk, deck: deck && ((x, y) => { const z = deck.at(x, y); return z === null ? null : z - z0; }), over: town?.over });
     // (The ground is left out over the nearest stairs that go down from it: TERRAIN_FRAG.)
     site.wells = Float32Array.from((town?.wells ?? []).sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1])).slice(0, WELLS).flat());
+    site.low = sunk?.far || site.wells.length ? lowOver(terrain, sunk, Array.from({ length: site.wells.length / 4 }, (_, i) => site.wells.subarray(4 * i, 4 * i + 4))) : null;
     for (const part of [town, site.flora]) if (part) { delete part.walls; delete part.wells; delete part.stems; delete part.hung; delete part.parked; delete part.over; }
     return site;
 }

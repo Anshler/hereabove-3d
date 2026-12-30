@@ -64,6 +64,7 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
 
     const base = new Float32Array(N * N), wet = new Uint8Array(N * N), add = new Float32Array(N * N);
     for (let j = 0, o = 0; j < N; j++) for (let i = 0; i < N; i++, o++) base[o] = elev(X(i), Y(j));
+    const bare = base.slice();
     const read = (a, x, y) => {
         const u = clamp(x / C + G.u - 0.5, 0, N - 1.001), v = clamp(y / C + G.v - 0.5, 0, N - 1.001), i = u | 0, j = v | 0, s = u - i, t = v - j, o = j * N + i;
         return (a[o] * (1 - s) + a[o + 1] * s) * (1 - t) + (a[o + N] * (1 - s) + a[o + N + 1] * s) * t;
@@ -101,12 +102,9 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
         for (let j = 0, o = 0; j < N; j++) for (let i = 0; i < N; i++, o++) { const h = from[o] >= 0 ? raw(X(i), Y(j)) : NaN; low[o] = h === h ? min(h, base[o]) : base[o]; }
         const was = new Float32Array(N * N), cells = Int32Array.from({ length: from.reduce((s, v) => s + (v >= 0), 0) });
         for (let j = 1, o = N + 1, k = 0; j < N - 1; j++, o += 2) for (let i = 1; i < N - 1; i++, o++) if (from[o] >= 0) cells[k++] = o;
-        for (let pass = 0; pass < 4; pass++) { was.set(low); for (const o of cells) { let v = was[o]; if (was[o - 1] < v) v = was[o - 1]; if (was[o + 1] < v) v = was[o + 1]; if (was[o - N] < v) v = was[o - N]; if (was[o + N] < v) v = was[o + N]; low[o] = v; } }
+        lowered(low, was, cells, N, 4);
         // Even along the shore and over the water; and what does not flow is level.
-        for (const a of [bank, low]) for (let pass = 0; pass < 8; pass++) {
-            was.set(a);
-            for (const o of cells) { let s = was[o], n = 1; if (from[o - 1] >= 0) { s += was[o - 1]; n++; } if (from[o + 1] >= 0) { s += was[o + 1]; n++; } if (from[o - N] >= 0) { s += was[o - N]; n++; } if (from[o + N] >= 0) { s += was[o + N]; n++; } a[o] = s / n; }
-        }
+        for (const a of [bank, low]) evened(a, was, cells, from, N, 8);
         // A lake's height is known: where its shore seems no higher that gives way. A river's is even over a hundred metres (levelOf); if its banks are lower than that all along, all of it lies lower.
         const flows = new Uint8Array(N * N), short = [];
         for (const o of cells) {
@@ -144,7 +142,7 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
         const still = new Float32Array(N * N);
         if (surveyed) for (let o = 0; o < N * N; o++) still[o] = base[o];      // (a survey's own unevenness, too)
         for (const o of land) still[o] += add[o];
-        for (let pass = 0; pass < (surveyed ? 6 : 4); pass++) { was.set(still); for (const o of land) { let v = 2 * was[o], n = 2; for (const q of [o - 1, o + 1, o - N, o + N]) if (q >= 0 && q < N * N && !wet[q]) { v += was[q]; n++; } still[o] = v / n; } }
+        stilled(still, was, Int32Array.from(land), wet, N, surveyed ? 6 : 4);
         for (const o of land) add[o] = surveyed ? still[o] - base[o] : still[o];
         for (const o of cells) if (wet[o]) { lev[o] = low[o]; add[o] = bank[o] - base[o]; }
         for (let o = 0; o < N * N; o++) base[o] += add[o];
@@ -171,10 +169,10 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
             for (let i = 0; i < n; i++) { const o = floor(ys[i] / C + G.v) * N + floor(xs[i] / C + G.u), up = deck(xs[i], ys[i]) - hs[i]; hs[i] += wet[o] ? up : clamp(up, -1.5, 1.5); }
         }
         for (let pass = 0; pass < 2; pass++) { const was = hs.slice(); for (let i = 1; i < n - 1; i++) { const k = min(EVEN, i, n - 1 - i); let s = 0; for (let q = i - k; q <= i + k; q++) s += was[q]; hs[i] = s / (2 * k + 1); } }
-        const half = way.half + (way.rank > 1 ? 0.8 + 2.2 * smooth(0.25, 0.6, town(xs[n >> 1], ys[n >> 1])) : 0.3), far = half + (way.bridge && from ? DECK[1] : from ? QUAYS + 3 : BESIDE[1]), far2 = far * far;
-        for (let i = 0; i + 1 < n; i++) {
-            if (!near(xs[i], ys[i], OUT + far + 8)) continue;
-            const ax = xs[i], ay = ys[i], dx = xs[i + 1] - ax, dy = ys[i + 1] - ay, l2 = dx * dx + dy * dy || 1;
+        const pieces = straights(xs, ys), half = way.half + (way.rank > 1 ? 0.8 + 2.2 * smooth(0.25, 0.6, town(xs[n >> 1], ys[n >> 1])) : 0.3), far = half + (way.bridge && from ? DECK[1] : from ? QUAYS + 3 : BESIDE[1]), far2 = far * far, by = 0.5 + 0.85 * half / STEP;
+        for (let k = 0; k + 1 < pieces.length; k++) {
+            const i = pieces[k], e = pieces[k + 1], ax = xs[i], ay = ys[i], dx = xs[e] - ax, dy = ys[e] - ay, l2 = dx * dx + dy * dy || 1;
+            if (max(min(ax, xs[e]), -max(ax, xs[e]), min(ay, ys[e]), -max(ay, ys[e])) > OUT + far + 8) continue;
             const i0 = max(0, floor((min(ax, ax + dx) - far) / C + G.u)), i1 = min(N - 1, ceil((max(ax, ax + dx) + far) / C + G.u)), j0 = max(0, floor((min(ay, ay + dy) - far) / C + G.v)), j1 = min(N - 1, ceil((max(ay, ay + dy) + far) / C + G.v));
             for (let j = j0; j <= j1; j++) for (let q = i0, o = j * N + i0; q <= i1; q++, o++) {
                 if (wet[o] && !way.bridge) continue;
@@ -182,7 +180,7 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
                 if (d2 > far2) continue;
                 const d = Math.sqrt(d2);
                 // (Beside a bridge's end a wall goes down.)
-                const h = hs[i] + (hs[i + 1] - hs[i]) * t;
+                const at = i + (e - i) * t, a = min(at | 0, e - 1), h = hs[a] + (hs[a + 1] - hs[a]) * (at - a);
                 let side = 1 - smooth(half, half + (way.bridge && from ? END : clamp(abs(h - base[o]) / BANK, ...BESIDE)), d);
                 if (way.bridge && decked && d < half + END) decked[o] = 1;
                 // A town's street close to a river has a quay's wall beside it, no slope.
@@ -190,8 +188,8 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
                 // (By the shore as beside any street, or the quay would climb.)
                 const k = wet[o] && way.bridge ? side + max(0, 1 - smooth(half + DECK[0], half + DECK[1], d) - side) * smooth(1, 4, from[o]) : side;
                 if (k <= 0) continue;
-                // (Where two streets meet the nearer one says more.)
-                const say = k * k * k / (0.3 + d * d / (half * half));
+                // (Where two streets meet the nearer one says more, and the one of which more lies near.)
+                const say = k * k * k / (0.3 + d * d / (half * half)) * (min(e, at + by) - max(i, at - by));
                 sum[o] += h * say; of[o] += say; much[o] = max(much[o], k);
             }
         }
@@ -218,7 +216,10 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
         let sum = 0, of = 0;
         for (let q = 0; q < 4; q++) { const l = lev[(j + (q >> 1)) * N + i + (q & 1)], k = (q & 1 ? s : 1 - s) * (q >> 1 ? t : 1 - t); if (l === l && k > 0) { sum += l * k; of += k; } }
         return of > 0 ? sum / of : NaN;
-    }), depth = lev && Object.assign((x, y) => max(0, elev(x, y) + at(x, y) - level(x, y)), {
+    }), all = new Float32Array(N * N), inner = (R - 3) * C;
+    // (The answer for every cell once: whoever asks reads that, and need not go down through tiles, what is left of bridges and all of the above again.)
+    for (let j = 0, o = 0; j < N; j++) for (let i = 0; i < N; i++, o++) { const x = X(i), y = Y(j), d2 = x * x + y * y; all[o] = bare[o] + (d2 < SURE * SURE ? add[o] : d2 < OUT * OUT ? at(x, y) : levels ? levels.add(x, y) : 0); }
+    const laid = (x, y) => (x < inner && x > -inner && y < inner && y > -inner ? read(all, x, y) : elev(x, y) + (x * x + y * y < OUT * OUT ? at(x, y) : levels ? levels.add(x, y) : 0)), depth = lev && Object.assign((x, y) => max(0, laid(x, y) - level(x, y)), {
         level,
         /** How much higher (m) the ground is drawn over the water at (x, y) for it to be as high as the shore for `wide` m: a coarse mesh has its corners that far out, and nobody sees it there (geo/sunk.js). */
         lid(x, y, wide) {
@@ -228,8 +229,61 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
             for (let q = 0; q < 4; q++) { const o = (j + (q >> 1)) * N + i + (q & 1); if (from[o] > 0 && !decked[o] && top[o] === top[o]) up += (q & 1 ? s : 1 - s) * (q >> 1 ? t : 1 - t) * max(0, lev[o] + (top[o] - lev[o]) * (1 - smooth(1.4 * wide, 1.4 * wide + 8, from[o] * C)) - ground[o]); }
             return up;
         },
+        /** How far (m) into the water a spot is; 0 on land. */
+        out: (x, y) => { const i = floor(x / C + G.u), j = floor(y / C + G.v); return i < 0 || j < 0 || i >= N || j >= N || from[j * N + i] <= 0 || decked[j * N + i] ? 0 : from[j * N + i] * C; },
     });
-    return { elev: (x, y) => elev(x, y) + at(x, y), depth };
+    return { elev: laid, depth };
+}
+
+/** Where a line (points some STEP apart) has to be parted for each piece to be straight to a hand's breadth: the numbers of those points. (Laid in pieces of STEP every cell beside a street was asked ten times.) */
+function straights(xs, ys) {
+    const n = xs.length, out = [0];
+    for (let i = 0; i < n - 1;) {
+        let e = i + 1;
+        for (; e < n - 1 && e - i < 16; e++) {
+            const dx = xs[e + 1] - xs[i], dy = ys[e + 1] - ys[i], l = hypot(dx, dy) || 1, one = l / (e + 1 - i);
+            let off = false;
+            // (As far along as aside: its heights go by where on it one is.)
+            for (let q = i + 1; q <= e && !off; q++) { const x = xs[q] - xs[i], y = ys[q] - ys[i]; off = abs(x * dy - y * dx) > 0.12 * l || abs((x * dx + y * dy) / l - (q - i) * one) > (e + 1 === n - 1 ? STEP : 0.3); }
+            if (off) break;
+        }
+        out.push(e);
+        i = e;
+    }
+    return out;
+}
+// (Small functions of their own: in the middle of a large one the engine makes nothing of such loops.)
+/** Each of the cells as low (`how` -1), as high (1) or as the mean (0) of itself and those beside it that are known. */
+function spread(a, was, cells, n, how) {
+    for (let i = 0; i < cells.length; i++) was[cells[i]] = a[cells[i]];
+    for (let i = 0; i < cells.length; i++) {
+        const o = cells[i], w = was[o - 1], e = was[o + 1], d = was[o - n], u = was[o + n];
+        let v = was[o], k = 1;
+        if (how === 0) { if (w === w) { v += w; k++; } if (e === e) { v += e; k++; } if (d === d) { v += d; k++; } if (u === u) { v += u; k++; } a[o] = v / k; continue; }
+        if (how < 0) { if (w < v) v = w; if (e < v) v = e; if (d < v) v = d; if (u < v) v = u; } else { if (w > v) v = w; if (e > v) v = e; if (d > v) v = d; if (u > v) v = u; }
+        a[o] = v;
+    }
+}
+/** Each of the cells as low as the lowest beside it, `passes` times. */
+function lowered(a, was, cells, N, passes) {
+    for (let pass = 0; pass < passes; pass++) {
+        was.set(a);
+        for (let i = 0; i < cells.length; i++) { const o = cells[i]; let v = was[o]; if (was[o - 1] < v) v = was[o - 1]; if (was[o + 1] < v) v = was[o + 1]; if (was[o - N] < v) v = was[o - N]; if (was[o + N] < v) v = was[o + N]; a[o] = v; }
+    }
+}
+/** … as high as the mean of those beside it that count (`from` not below 0). */
+function evened(a, was, cells, from, N, passes) {
+    for (let pass = 0; pass < passes; pass++) {
+        was.set(a);
+        for (let i = 0; i < cells.length; i++) { const o = cells[i]; let s = was[o], n = 1; if (from[o - 1] >= 0) { s += was[o - 1]; n++; } if (from[o + 1] >= 0) { s += was[o + 1]; n++; } if (from[o - N] >= 0) { s += was[o - N]; n++; } if (from[o + N] >= 0) { s += was[o + N]; n++; } a[o] = s / n; }
+    }
+}
+/** … of those on land, itself twice. */
+function stilled(a, was, cells, wet, N, passes) {
+    for (let pass = 0; pass < passes; pass++) {
+        was.set(a);
+        for (let i = 0; i < cells.length; i++) { const o = cells[i]; let v = 2 * was[o], n = 2; if (o > 0 && !wet[o - 1]) { v += was[o - 1]; n++; } if (o < N * N - 1 && !wet[o + 1]) { v += was[o + 1]; n++; } if (o >= N && !wet[o - N]) { v += was[o - N]; n++; } if (o < N * (N - 1) && !wet[o + N]) { v += was[o + N]; n++; } a[o] = v / n; }
+    }
 }
 
 /**
@@ -248,7 +302,8 @@ function shored(ground, { N, C, from, decked, lev }) {
     const edge = rings[0].filter((o) => !decked[o]);
     for (let pass = 0; pass < 8; pass++) { for (const o of edge) was[o] = ground[o]; for (const o of edge) { let s = 2 * was[o], n = 2; for (const k of about) if (from[o + k] === 0 && !decked[o + k]) { s += was[o + k]; n++; } ground[o] = s / n; } }
     was.fill(NaN);
-    for (const o of edge) was[o] = ground[o];
+    // (Beside a bridge's foot, too, the bank is as high as that: with nothing said there the ground would fall to the water at once, and draw the pavement with it.)
+    for (const o of rings[0]) was[o] = ground[o];
     for (let r = 1; r <= most; r++) for (const o of rings[r]) {
         let s = 0, n = 0;
         for (const k of about) if (from[o + k] >= 0 && from[o + k] < r && was[o + k] === was[o + k]) { s += was[o + k]; n++; }
@@ -265,10 +320,12 @@ function shored(ground, { N, C, from, decked, lev }) {
  * How high a bridge begins at one of its ends: as high as the streets that lead there get within RUN of it, for the data has the bank mixed with the water there.
  * @returns {(x:number, y:number) => {h:number, runs:[object, {at:number, h:number, flat:number}][]}} `runs`: those streets, how far along them (m) the bridge begins, how high, and for how far they are level
  */
-export function headsOf(ways, high) {
-    // (Each street by the points of its line, in squares of four metres.)
+export function headsOf(ways, high, ends) {
+    // (Each street by the points of its line, in squares of four metres; only those by where it will be asked of: `ends`, x, y, …)
+    const B = 1024, some = new Uint8Array(B * B), spot = (x, y) => (floor(y / 4) & (B - 1)) * B + (floor(x / 4) & (B - 1));
+    for (let e = 0; e < ends.length; e += 2) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) some[spot(ends[e] + 4 * i, ends[e + 1] + 4 * j)] = 1;
     const cells = new Map(), key = (x, y) => floor(x / 4) * 1e5 + floor(y / 4);
-    for (const way of ways) if (!way.bridge) for (let i = 0, from = 0, p = way.pts; i < p.length; i += 2) { if (i) from += hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); const q = { way, x: p[i], y: p[i + 1], at: from }, k = key(q.x, q.y); cells.get(k)?.push(q) ?? cells.set(k, [q]); }
+    for (const way of ways) if (!way.bridge) for (let i = 0, from = 0, p = way.pts; i < p.length; i += 2) { if (i) from += hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); if (!some[spot(p[i], p[i + 1])]) continue; const q = { way, x: p[i], y: p[i + 1], at: from }, k = key(q.x, q.y); cells.get(k)?.push(q) ?? cells.set(k, [q]); }
     return (x, y) => {
         const own = high(x, y), on = [], runs = [], met = new Map();
         let h = own;
@@ -292,7 +349,7 @@ export function headsOf(ways, high) {
  * @returns {{decks:Map<object, (x:number, y:number) => number>, runs:Map<object, {at:number, h:number, flat:number}[]>}} `runs`: the streets that lead onto one (headsOf)
  */
 function decksOf(ways, high, wet) {
-    const decks = new Map(), runs = new Map(), head = headsOf(ways, high), start = (x, y) => { const { h, runs: list } = head(x, y); for (const [way, run] of list) runs.set(way, [...runs.get(way) ?? [], run]); return h; };
+    const decks = new Map(), runs = new Map(), head = headsOf(ways, high, ways.flatMap((q) => (q.bridge ? [q.pts[0], q.pts[1], q.pts.at(-2), q.pts.at(-1)] : []))), start = (x, y) => { const { h, runs: list } = head(x, y); for (const [way, run] of list) runs.set(way, [...runs.get(way) ?? [], run]); return h; };
     for (const own of bridgesOf(ways.filter((q) => q.bridge))) {
         const all = own.flatMap(({ pts: p }) => [[p[0], p[1]], [p.at(-2), p.at(-1)]]), dry = all.filter(([x, y]) => !wet(x, y)), at = (dry.length > 1 ? dry : all).map(([x, y]) => [x, y, dry.length > 1 ? start(x, y) : high(x, y)]);
         // (Each end counts by how near it is: between two that is a straight line.)
@@ -330,21 +387,14 @@ function levelOf({ water, elev, raw, fill, w, thin = () => {} }) {
     }
     // (And a cell beyond, or its edge would lean again.)
     const own = level.slice();
-    for (let o = n; o < n * (n - 1); o++) if (own[o] !== own[o]) for (const q of [o - 1, o + 1, o - n, o + n]) if (own[q] === own[q]) { level[o] = own[q]; break; }
+    for (let o = n; o < n * (n - 1); o++) if (own[o] !== own[o]) { const q = own[o - 1] === own[o - 1] ? o - 1 : own[o + 1] === own[o + 1] ? o + 1 : own[o - n] === own[o - n] ? o - n : own[o + n] === own[o + n] ? o + n : -1; if (q >= 0) level[o] = own[q]; }
     const flow = new Float32Array(n * n).fill(NaN), cells = [], broad = new Uint8Array(n * n), wets = (i) => { if (flow[i] === flow[i] || level[i] === level[i]) return; flow[i] = raw((i % n + 0.5 - G.u) * C, (floor(i / n) + 0.5 - G.v) * C); if (flow[i] === flow[i]) cells.push(i); };
     for (const r of water) if (/river|canal/.test(r.cls ?? 'river')) fill(r, n, C, (i) => { broad[i] = 1; wets(i); }, G.u, G.v);
     // (A canal of Venice's is narrower than a cell: near by every cell counts that has some of it.)
     thin((x, y) => { const i = floor(x / C + G.u), j = floor(y / C + G.v); if (i > 0 && j > 0 && i < n - 1 && j < n - 1) wets(j * n + i); });
     if (cells.length) {
         // (Down and up again: what is narrower than that goes, and a slope stays. Then even over some hundred metres.)
-        const list = Int32Array.from(cells), was = new Float32Array(n * n).fill(NaN), pass = (how) => {
-            for (const o of list) was[o] = flow[o];
-            for (const o of list) {
-                let v = was[o], k = 1;
-                for (let q = 0; q < 4; q++) { const p = was[q === 0 ? o - 1 : q === 1 ? o + 1 : q === 2 ? o - n : o + n]; if (p === p) { if (how === 0) v += p; else if (how < 0 ? p < v : p > v) v = p; k++; } }
-                flow[o] = how === 0 ? v / k : v;
-            }
-        };
+        const list = Int32Array.from(cells), was = new Float32Array(n * n).fill(NaN), pass = (how) => spread(flow, was, list, n, how);
         for (let k = 0; k < PEAK; k++) pass(-1);
         for (let k = 0; k < PEAK; k++) pass(1);
         // (Where it leaves a lake or a dock it is as high as that.)

@@ -554,9 +554,10 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             low.renderOrder = -48;
         }
         // Of the ground only the nearer rings go ahead (cull): they hide nearly all that lies under the picture's lower half, and the rest has as many corners.
-        const near = tr.groups.slice(0, SECTORS).map(() => {
+        const low8 = site.low ? attribute(site.low, 1, true) : null, near = tr.groups.slice(0, SECTORS).map(() => {
             const g = geometry(), m = new THREE.Mesh(g, terrainDepth);
             g.setAttribute('position', terrain[0].geometry.getAttribute('position'));
+            if (low8) g.setAttribute('aLow', low8);
             g.setIndex(terrain[0].geometry.index);
             m.name = 'scenery.terrain.near';
             m.frustumCulled = m.matrixAutoUpdate = false;

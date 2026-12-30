@@ -28,7 +28,7 @@ const SMEAR = 12, ASIDE = 26, LANDING = 14;
  */
 export function unbridged(ways, elev) {
     const C = 32, N = 192, mask = new Map(), key = (i, j) => (i + N) * 2 * N + j + N, put = (x, y, q) => { const i = floor(x / C), j = floor(y / C); if (abs(i) < N - 1 && abs(j) < N - 1) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const k = key(i + a, j + b), l = mask.get(k); if (!l) mask.set(k, [q]); else if (l.at(-1) !== q) l.push(q); } };
-    const land = new Set(), at = (x, y) => `${round(x)},${round(y)}`;
+    const land = new Set(), at = (x, y) => round(x) * 1e6 + round(y);
     for (const way of ways) if (!way.bridge) for (const i of [0, way.pts.length - 2]) land.add(at(way.pts[i], way.pts[i + 1]));
     for (const way of ways) if (way.bridge) {
         const L = way.segs.reduce((s, q) => s + q.line[4], 0), p = way.pts, from = land.has(at(p[0], p[1])) ? LANDING : 0, to = L - (land.has(at(p.at(-2), p.at(-1))) ? LANDING : 0);
@@ -76,13 +76,17 @@ export function liftRoads({ map, elev, st, sea = -Infinity }) {
 function lifted({ own, rest: grounded, wet, ground, st, up: said = null }) {
     const out = [], runs = new Map();
     if (!own.length) return { out, runs };
-    const head = headsOf(grounded, ground), knots = [], C = 8, cells = new Map(), key = (x, y) => floor(x / C) * 1e5 + floor(y / C);
+    const head = headsOf(grounded, ground, own.flatMap(({ pts: p }) => p)), knots = [], C = 8, cells = new Map(), key = (x, y) => floor(x / C) * 1e5 + floor(y / C);
+    // (Asked of every point of every street: few squares have a knot at all.)
+    const B = 512, some = new Uint8Array(B * B), spot = (x, y) => ((floor(y / C) & (B - 1)) * B) + (floor(x / C) & (B - 1));
     const knotAt = (x, y, make) => {
+        if (!make && !some[spot(x, y)]) return null;
         for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const k of cells.get(key(x + i * C, y + j * C)) ?? []) if (hypot(k.x - x, k.y - y) < JOINT) return k;
         if (!make) return null;
         const k = { x, y, z: NaN, held: false, of: [] }, c = key(x, y);
         knots.push(k);
         cells.get(c)?.push(k) ?? cells.set(c, [k]);
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) some[spot(x + i * C, y + j * C)] = 1;
         return k;
     };
     for (const { pts: p } of own) { knotAt(p[0], p[1], true); knotAt(p.at(-2), p.at(-1), true); }
@@ -171,10 +175,15 @@ function lifted({ own, rest: grounded, wet, ground, st, up: said = null }) {
 
 /** How high (m over the sea) one stands on a span over water, or where it leaves the land: null elsewhere. */
 export function spanDeck(ways, elev, water) {
-    const wet = insideOf(water), spans = ways.filter((q) => q.high.span);
+    const wet = insideOf(water), spans = ways.filter((q) => q.high.span).map((way) => {
+        // (Asked of every house and every spot one may walk on: few are near.)
+        const box = [Infinity, Infinity, -Infinity, -Infinity];
+        for (const { half, line: [ax, ay, bx, by] } of way.segs) { box[0] = min(box[0], ax - half, bx - half); box[1] = min(box[1], ay - half, by - half); box[2] = max(box[2], ax + half, bx + half); box[3] = max(box[3], ay + half, by + half); }
+        return { way, box };
+    });
     return !spans.length ? null : (x, y) => {
         let best = null;
-        for (const way of spans) for (const { from, half, line: [ax, ay, bx, by, l] } of way.segs) {
+        for (const { way, box } of spans) if (x > box[0] - 1 && y > box[1] - 1 && x < box[2] + 1 && y < box[3] + 1) for (const { from, half, line: [ax, ay, bx, by, l] } of way.segs) {
             const t = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / l;
             if (t < -0.5 || t > l + 0.5 || abs((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / l > half - 0.3) continue;
             const z = way.high.z(from + clamp(t, 0, l));

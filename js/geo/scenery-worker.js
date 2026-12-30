@@ -196,7 +196,7 @@ function send(id, s, missing, partial) {
     if (s.buildings) delete s.buildings.edges;
     const alt = skyline(current, 1.7, new Float32Array(HORIZON_SAMPLES));
     const hills = skyline({ ...current, edges: null }, 1.7, new Float32Array(360));
-    const buffers = new Set([alt.buffer, hills.buffer, s.lamps.buffer, s.soak.buffer, ...(s.walls ? [s.walls.buffer] : [])]);
+    const buffers = new Set([alt.buffer, hills.buffer, s.lamps.buffer, s.soak.buffer, ...(s.walls ? [s.walls.buffer] : []), ...(s.low ? [s.low.buffer] : [])]);
     const parts = [s.terrain, s.buildings, s.near, s.far, s.town?.solid, s.town?.fine, s.flora?.cards, s.flora?.cast, s.flora?.sprigs, s.flora?.sprigs?.cast, s.flora?.wood, s.coast, s.coast?.mesh, s.open, s.sunk];
     for (const part of parts) for (const v of Object.values(part ?? {}).flat()) if (ArrayBuffer.isView(v)) buffers.add(v.buffer);
     if (!sent) { s.detail = detailTile(); buffers.add(s.detail.buffer); sent = true; }
