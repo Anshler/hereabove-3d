@@ -43,8 +43,8 @@ const soft = (a, n, u, v, k = 1, c = 0) => {
     return i < 0 || j < 0 || i > n - 2 || j > n - 2 ? 0 : (a[o] * (1 - s) + a[o + k] * s) * (1 - t) + (a[o + p] * (1 - s) + a[o + p + k] * s) * t;
 };
 
-/** What is sunk here, or null. `near`: the near ground map (scenery.js groundMap); `soak`: texels and metres across the soak map, whose third byte says where a street has kerbs. */
-export function sunkOf({ map, near, plan, st, soil, coast, fill, blur, soak, w = NOWHERE, depth = null }) {
+/** What is sunk here, or null. `near`: the near ground map (scenery.js groundMap); `depth`: how far calm water lies under the ground, `level`: how high that is over the viewer's foot (geo/lay.js; NaN: not known); `soak`: texels and metres across the soak map, whose third byte says where a street has kerbs. */
+export function sunkOf({ map, near, plan, st, soil, coast, fill, blur, soak, w = NOWHERE, depth = null, level = null }) {
     const { n, cell, cover } = near, N = soak.n, C = soak.m / N, lay = new Float32Array(N * N), K = kerbOf(st), Q = QUAY[st.name] ?? QUAY.world;
     // ---- streets with kerbs ----
     const wide = [], own = [], flush = [];
@@ -105,7 +105,7 @@ export function sunkOf({ map, near, plan, st, soil, coast, fill, blur, soak, w =
     if (!kerbs.length && !shores.length) return null;
     const drop = (x, y) => K.h * kerbLeft(Math.hypot(x, y));
     return {
-        kerbs, shores, st, kerb: K, quay: Q, moors: !/japan|korea/.test(st.name), high: kerbs.length ? K.h : 0, far: shores.length ? QUAY_M : 0, drop, deep, road, read, near,
+        kerbs, shores, st, kerb: K, quay: Q, moors: !/japan|korea/.test(st.name), high: kerbs.length ? K.h : 0, far: shores.length ? QUAY_M : 0, drop, deep, level, road, read, near,
         /** How far (m) the carriageway lies under the ground here; 0 beside it. */
         street: (x, y) => (road(x, y) >= 0.5 ? drop(x, y) : 0),
         /** … or whatever is sunk here. */
@@ -229,7 +229,9 @@ export function buildEdges(m, sunk, ground, { map, soil, zebras = [], walls = []
 
 /** Walls, copings, steps and rings where the water lies in a town, banks elsewhere, and the bridges (geo/bridges.js). */
 function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot }) {
-    const { quay: [WALL, skin, TOP, , rails, iron], deep, read } = sunk, { plain } = MAT;
+    const { quay: [WALL, skin, TOP, , rails, iron], read, level } = sunk, { plain } = MAT;
+    // (From the ground as it is drawn, coarser than it is worked out, down to where the water is: a wall ends in it.)
+    const deep = !level ? sunk.deep : (x, y) => { const z = level(x, y); return z === z ? Math.max(0, ground(x, y) - z) : sunk.deep(x, y); };
     // Where bridges are (cells of a metre).
     const B = 2 * QUAY_M + 8, deck = new Uint8Array(B * B);
     for (const q of map.roads) if (q.bridge) fill(q.line ? [grownBand(q.line, q.half + 1)] : q.rings, B, 1, (i) => { deck[i] = 1; });

@@ -42,7 +42,7 @@ const SHORE = 20, FLAT = 0.09, QUAY_MOST = 9.5, BANK_MOST = 1.4;
 /**
  * @param {{map:object, elev:(x:number, y:number) => number, fill:Function, blur:Function, w?:object, water?:boolean, surveyed?:boolean}} o `elev`: the ground as the data has it (m), evened out; `raw`: not evened out; `water` false: that has been seen to; `runs`: streets that lead onto a high bridge (geo/highroads.js); `surveyed`: the data is good to
  *   a few metres across, and knows how high a quay is
- * @returns {{elev:(x:number, y:number) => number, depth:((x:number, y:number) => number)|null}} the ground as it is built, and bridges over water; how far (m) water lies under that (NaN: not known here)
+ * @returns {{elev:(x:number, y:number) => number, depth:((x:number, y:number) => number)|null}} the ground as it is built, and bridges over water; how far (m) water lies under that (NaN: not known here); `depth.level`: how high it lies
  */
 export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = true, surveyed = false, runs: led = null }) {
     const G = gridOf(w, N, CELL), C = G.cell, X = (i) => (i + 0.5 - G.u) * C, Y = (j) => (j + 0.5 - G.v) * C, R = N / 2;
@@ -195,13 +195,13 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
     for (let o = 0; o < N * N; o++) add[o] += ground[o] - base[o];
     const at = (x, y) => { const d = hypot(x, y), k = d >= OUT ? 0 : 1 - smooth(SURE, OUT, d); return (k > 0 ? read(add, x, y) * k : 0) + (k < 1 && levels ? levels.add(x, y) * (1 - k) : 0); };
     /** (By those of the four cells about it that know.) */
-    const depth = lev && ((x, y) => {
+    const level = lev && ((x, y) => {
         const u = x / C + G.u - 0.5, v = y / C + G.v - 0.5, i = floor(u), j = floor(v), s = u - i, t = v - j;
         if (i < 0 || j < 0 || i > N - 2 || j > N - 2) return NaN;
         let sum = 0, of = 0;
         for (let q = 0; q < 4; q++) { const l = lev[(j + (q >> 1)) * N + i + (q & 1)], k = (q & 1 ? s : 1 - s) * (q >> 1 ? t : 1 - t); if (l === l && k > 0) { sum += l * k; of += k; } }
-        return of > 0 ? max(0, elev(x, y) + at(x, y) - sum / of) : NaN;
-    });
+        return of > 0 ? sum / of : NaN;
+    }), depth = lev && Object.assign((x, y) => max(0, elev(x, y) + at(x, y) - level(x, y)), { level });
     return { elev: (x, y) => elev(x, y) + at(x, y), depth };
 }
 
