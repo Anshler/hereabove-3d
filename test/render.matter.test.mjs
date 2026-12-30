@@ -42,34 +42,34 @@ async function stack(answer, run) {
     globalThis.setTimeout = (f, ms) => later(f, ms / 500);
     try {
         const m = createMatter(rc, u, new THREE.DataTexture(new Uint8Array(128 * 128), 128, 128, THREE.RedFormat), () => said.push(m.problem));
-        await run({ m, u, on, rc, put, fetched, said, kept, settle: (ms = 60) => new Promise((r) => later(r, ms)) });
+        await run({ m, u, on, rc, put, fetched, said, kept, until: async (done) => { for (let i = 0; i < 2000 && !done(); i++) await new Promise((r) => later(r, 5)); } });      // (however long the machine takes)
         m.dispose();
     } finally { [globalThis.fetch, globalThis.createImageBitmap, globalThis.setTimeout] = was; }
 }
 const ALL = 2 * LAYERS.length + ROOMS.reduce((a, n) => a + n, 0);
 
-test('the surfaces come late, and nothing waits for them; after a lost context they come back, though the pictures are there before all else is restored', () => stack(() => true, async ({ m, u, on, rc, put, fetched, kept, settle }) => {
+test('the surfaces come late, and nothing waits for them; after a lost context they come back, though the pictures are there before all else is restored', () => stack(() => true, async ({ m, u, on, rc, put, fetched, kept, until }) => {
     assert.equal(m.setQuality('high'), Math.log2(MATTER_N.high / 128));
     assert.deepEqual([m.here, u.uMatterK.value, put.length], [false, 0, 1], 'only the noise is there at once');
-    await settle();
+    await until(() => m.here);
     assert.deepEqual([m.here, m.problem, fetched.length, new Set(put).size], [true, null, ALL, ALL + 1]);
     while (m.update(0.5));
     assert.equal(u.uMatterK.value, 1);
     rc.lost = true; on.lost(); kept.clear(); put.length = 0;
-    on.back(); await settle(); rc.lost = false;              // (js/render/context.js: lost until all have done their part)
+    on.back(); await until(() => m.here); rc.lost = false;              // (js/render/context.js: lost until all have done their part)
     assert.deepEqual([m.here, fetched.length, new Set(put).size], [true, 2 * ALL, ALL + 1]);
     assert.equal(m.setQuality('medium'), 0);
     assert.deepEqual([m.here, u.uMatter.value, u.uMatterK.value], [false, null, 0]);
 }));
 
 test('one picture that fails is asked for again, and done without; only where most are missing the surfaces stay away, and it is said', async () => {
-    await stack((name, all) => name !== 'r3.webp' || all.filter((x) => x === name).length > 1, async ({ m, put, fetched, settle }) => { m.setQuality('high'); await settle(); assert.deepEqual([m.here, fetched.length, new Set(put).size], [true, ALL + 1, ALL + 1]); });
-    await stack((name) => name !== 'r3.webp' && name !== '5n.avif', async ({ m, put, said, settle }) => { m.setQuality('high'); await settle(); assert.deepEqual([m.here, said.length, new Set(put).size], [true, 0, ALL + 1], 'every layer has something'); });
+    await stack((name, all) => name !== 'r3.webp' || all.filter((x) => x === name).length > 1, async ({ m, put, fetched, until }) => { m.setQuality('high'); await until(() => m.here); assert.deepEqual([m.here, fetched.length, new Set(put).size], [true, ALL + 1, ALL + 1]); });
+    await stack((name) => name !== 'r3.webp' && name !== '5n.avif', async ({ m, put, said, until }) => { m.setQuality('high'); await until(() => m.here); assert.deepEqual([m.here, said.length, new Set(put).size], [true, 0, ALL + 1], 'every layer has something'); });
     let up = false;
-    await stack(() => up, async ({ m, u, said, settle }) => {
-        m.setQuality('high'); await settle(80);
+    await stack(() => up, async ({ m, u, said, until }) => {
+        m.setQuality('high'); await until(() => m.problem);
         assert.deepEqual([m.here, m.problem, u.uMatterK.value, said], [false, 'surfaces', 0, ['surfaces']]);
-        up = true; await settle(250);
+        up = true; await until(() => m.here);
         assert.deepEqual([m.here, m.problem], [true, null], 'later they are there after all');
     });
 });

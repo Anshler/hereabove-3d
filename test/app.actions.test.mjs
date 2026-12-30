@@ -366,12 +366,26 @@ test('the link has everything, imagined weather too, and its words say where and
     store.set({ view: { wx: 'snow' } });
     assert.equal(await actions.share(), 'shared');
     assert.equal(parseHash(shared[0].url.split('#')[1]).wx, 'snow');
-    assert.equal(shared[0].text, 'Luxor, 17 Dec 2026, 12:05 — Hereabove 3D');
+    assert.equal(shared[0].title, 'Luxor, 17 Dec 2026, 12:05 — Hereabove 3D');
     store.set({ view: { mode: 'orbit' } });
     await actions.share();
-    assert.ok(shared[1].text.startsWith('Where the planets are from Luxor'));
+    assert.ok(shared[1].title.startsWith('Where the planets are from Luxor'));
     await make(true).actions.share();
-    assert.equal(shared[2].text, 'Luxor, right now — Hereabove 3D');
+    assert.equal(shared[2].title, 'Luxor, right now — Hereabove 3D');
+    // Beside a text an iPhone's 'Copy' takes the text and leaves the link out.
+    for (const d of shared) assert.deepEqual([Object.keys(d).sort().join(), d.url.startsWith('https://example.test/#')], ['title,url', true]);
+});
+
+test('a location that is refused opens the search with what to do about it; one that takes too long, or cannot be found, says so', async () => {
+    const said = [], ask = async (code) => {
+        const store = createStore({ observer: LUXOR });
+        const actions = createActions({ store, clock: { tMs: 0, playing: false, rate: 1, live: false }, bus: { emit: (n, p) => { if (n === 'toast') said.push([code, p.kind]); } }, doc: null, render: {}, win: null,
+            prefs: { load: (_k, d) => d, save() {}, remove() {} }, nav: { geolocation: { getCurrentPosition: (_ok, no) => no({ code }) } } });
+        await actions.locateMe();
+        return store.get().ui.palette;
+    };
+    assert.deepEqual([await ask(1), await ask(2), await ask(3)], ['denied', false, false]);
+    assert.deepEqual(said, [[2, 'warn'], [3, 'warn']]);
 });
 
 test('setNightVision: toggles display.red, announces, and stays out of shared links', async () => {

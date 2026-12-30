@@ -491,9 +491,10 @@ export function createActions(deps) {
         return Number.isFinite(d) && d > 1.05 ? d : fallback;
     }
 
-    function openPalette() {
+    /** @param {true|'denied'} [how] 'denied': with what to do where the location may not be used (ui/location.js) */
+    function openPalette(how = true) {
         const ui = store.get().ui;
-        store.set({ ui: { ...ui, palette: true } }, 'actions');
+        store.set({ ui: { ...ui, palette: how } }, 'actions');
     }
 
     function rememberPlace(obs) {
@@ -609,8 +610,8 @@ export function createActions(deps) {
                 { fly: true, undoable: true });
         } catch (err) {
             if (err && err.code === 1) {
-                toast(t('Location permission denied.'), 'warn');
-                openPalette();
+                // (A page cannot open the phone's settings, and one that was refused is not asked again: the search opens, and says which switches there are.)
+                openPalette('denied');
             } else if (err && err.code === 3) {
                 toast(t('Finding your location took too long. Try again, or search for a place.'), 'warn');
             } else {
@@ -1184,8 +1185,8 @@ export function createActions(deps) {
      */
     async function share(opts) {
         const url = shareUrl(opts);
-        const text = shareText();
-        const data = { title: APP_NAME, text, url };
+        // The words go as the title: beside a `text`, 'Copy' in an iPhone's share sheet takes that and leaves the link out (WebKit bug 203221).
+        const data = { title: shareText(), url };
         if (typeof nav?.share === 'function') {
             let can = true;
             try {

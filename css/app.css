@@ -1685,6 +1685,10 @@ body.is-coarse .help:not(.is-keys) .help__grid { display: none; }
     border-top: 1px solid var(--line);
     background: rgba(255, 255, 255, .02);
 }
+.palette__denied { flex: none; max-height: 60%; padding: 12px 16px 14px; overflow-y: auto; border-top: 1px solid var(--line); font-size: var(--fs-2); line-height: 1.5; }
+.palette__denied p { margin: 0; color: #ffcf96; }
+.palette__denied ol { margin: 8px 0 12px; padding-left: 20px; }
+.palette__denied li + li { margin-top: 6px; }
 .palette__status { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-2); }
 
 /* 16 ─ Popovers -------------------------------------------------------------------------------- */
