@@ -35,6 +35,9 @@ const GROUND = [
     [0.62, 0, 0, 'low', 0.8, 0.36, 0.8], [0.5, 0, 0, 'fruit', 0.62, 0.3, 0.8], [0.4, 0, 0, 'low', 0.8, 0.2, 0.6],
 ];
 
+/** … and per kind the trees to a cell more where it is dark, once one knows how dark a wood is here (woodsOf). Six Swiss square kilometres of laser scans say how much of the ground stands under trees there. */
+const SURE = [0.72, 0, 0.58, 0.55, 0.30, 0.52, 0.52, 0.12, 0, 0, 0];
+
 /**
  * The atlas's pictures: place and size in its 8 × 4 grid, the card's width by its height, `at` 0: stands on its
  * foot, 0.5: about its middle; `set`: in a plane of its own instead of facing the viewer; `casts` a shadow.
@@ -166,6 +169,43 @@ export function barren(colour, hx = 0, hy = 0) {
     let bare = 0;
     for (let i = 0; i < 90; i++) { const r = 300 + 65 * i; colour(hx + sin(i * GOLD) * r, hy + cos(i * GOLD) * r, c); if (c[0] > c[2] * 1.22 && c[0] >= c[1] && c[0] + c[1] + c[2] > 210) bare++; }
     return bare > 60;
+}
+
+/** How bright (0…255) green ground is where trees begin, and where there surely are some: for a place that does not say. */
+const DARK = Object.freeze([112, 60, 0]);
+/** So far round home (m) it is asked, and how much of it may be town: what the first glimpse of a place knows too. */
+const ASK_M = 560, ASK_EVERY = 16;
+/**
+ * How dark a wood is here. Everywhere trees are darker than the grass beside them, but a mountain's pasture is as dark as a wood in the plain: so the green about home is
+ * parted in two by its brightness (Otsu), and only where the two are well apart, and houses do not stand between, is that worth more than DARK.
+ * @param {(x:number, y:number) => number} look the brightness of a green spot (0…255), or NaN: not green, or street, house, water
+ * @param {(x:number, y:number) => boolean} wood has the map a wood there? @param {(x:number, y:number) => number} town how built up it is, 0…1
+ * @returns {number[]} [none are brighter than, all are darker than, how sure (0…1)]
+ */
+export function woodsOf(look, wood, town, hx = 0, hy = 0) {
+    const bins = new Uint32Array(256), known = new Uint32Array(256);
+    let n = 0, sum = 0, all = 0, built = 0, woods = 0;
+    for (let y = -ASK_M; y <= ASK_M; y += ASK_EVERY) for (let x = -ASK_M; x <= ASK_M; x += ASK_EVERY) {
+        if (x * x + y * y > ASK_M ** 2) continue;
+        const v = floor(look(hx + x, hy + y));
+        all++; built += town(hx + x, hy + y);
+        if (!(v >= 0 && v < 256)) continue;
+        bins[v]++; n++; sum += v;
+        if (wood(hx + x, hy + y)) { known[v]++; woods++; }
+    }
+    if (n < 0.08 * all || built > 0.6 * all) return DARK.slice();
+    let best = 0, cut = 0, a = 0, b = 0;
+    for (let v = 0, w = 0, u = 0; v < 256; v++) {
+        w += bins[v]; u += bins[v] * v;
+        if (!w || w === n) continue;
+        const d = u / w - (sum - u) / (n - w), k = d * d * w * (n - w);
+        if (k > best) { best = k; a = u / w; b = (sum - u) / (n - w); cut = (a + b) / 2; }
+    }
+    // (The map's own woods brighter than that: it is the wood itself that has been cut in two.)
+    let half = 0, mid = 0;
+    while (woods > 60 && half < woods / 2) half += known[mid++];
+    const sure = best && mid <= cut ? smooth(0.20, 0.32, (b - a) / cut) * smooth(0.6, 0.45, built / all) : 0, soft = 0.3 * (b - a);
+    return [round(mix(DARK[0], cut + soft, sure)), round(mix(DARK[1], cut - soft, sure)), round(sure * 100) / 100];
 }
 
 const put = (a, o, x, y, z, w) => { a[o] = x; a[o + 1] = y; a[o + 2] = z; if (w !== undefined) a[o + 3] = w; };
@@ -666,13 +706,16 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
 
     // The satellite: how green a spot is, and how likely that green is trees (they are darker than lawns).
     const c = [0, 0, 0];
-    let green = 0, dark = 0;
+    let green = 0, dark = 0, [none, sure, known] = DARK;
     const seen = (x, y) => {
         colour(x, y, c);
         const s = c[0] + c[1] + c[2] + 1;
         green = c[1] - c[2] < -0.07 * s ? 0 : smooth(0.045, 0.13, (2 * c[1] - c[0] - c[2]) / s);
-        dark = green * smooth(112, 60, s / 3);
+        dark = green * smooth(none, sure, s / 3);
     };
+    // (Judged once for a whole walk: no tree comes or goes with a step.)
+    const woods = home.woods ?? woodsOf((x, y) => { const k = on(x, y); seen(x, y); return green > 0.5 && !(k > 0 && k < 4) ? (c[0] + c[1] + c[2]) / 3 : NaN; }, (x, y) => on(x, y) === 10 + KIND.wood, soil?.town ?? (() => 0), hx, hy);
+    [none, sure, known] = woods;
 
     // ---- where trees stand ---
     let framing = 0;
@@ -731,7 +774,7 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
             seen(x, y);
             const inMap = x > rect[0] && x < rect[2] && y > rect[1] && y < rect[3], kind = at ? at - 10 : inMap || dark < 0.45 ? 0 : KIND.wood;
             if (!kind && !inMap) continue;
-            const desert = !at && climate.zone === 'arid' && soil?.town(x, y) < 0.08, [least, more, groves, list, scale] = desert ? [0.06, 0.3, 0, 'low', 0.7] : GROUND[kind], p = green + dark + at > 0 || desert ? least + more * dark + groves * smooth(0.45, 0.8, noise(i / 7, j / 7, 5)) : 0;
+            const desert = !at && climate.zone === 'arid' && soil?.town(x, y) < 0.08, [least, some, groves, list, scale] = desert ? [0.06, 0.3, 0, 'low', 0.7] : GROUND[kind], more = desert ? some : mix(some, SURE[kind], known), p = green + dark + at > 0 || desert ? least + more * dark + groves * smooth(0.45, 0.8, noise(i / 7, j / 7, 5)) : 0;
             // Round where one arrives the wood opens into a glade: the sky stays in sight. Kinds stand in groups.
             if (hash(i, j, 3) > (d < 14 ? 0 : d < 30 ? p * 0.45 : p) || !free(x, y, 4)) continue;
             // (Bamboo keeps to groves of its own.)
@@ -987,7 +1030,7 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
     return {
         cards, cast, sprigs: sprigs?.n ? sprigs.laid() : null, wood: i ? { pos: pos.slice(0, v * 3), normal: normal.slice(0, v * 4), bark: bark.slice(0, v * 4), index: index.slice(0, i) } : null,
         feet: Float32Array.from(about.flatMap((t) => [t.x, t.y, t.z, t.r, t.h])), kinds: Uint8Array.from(about, (t) => t.id),
-        stems,
+        stems, woods,
         life: { green: min(1, 2 * lawn / (Math.PI * G.lawn ** 2) + by.length / 12), water: min(1, 40 * wet / discs.length), blossom: Number(by.some((t) => t.id === ID.cherry)), leaves: Number(by.some((t) => SHEDS.has(t.id))) },
         counts: { trees: trees.length, cards: cards.n, woodTris: i / 3, sprigs: sprigs?.n ?? 0 },
     };

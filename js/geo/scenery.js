@@ -1522,7 +1522,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     const buildings = map.buildings.length ? buildingMesh(map.buildings, plan, st, reach) : null;
     const town = buildTown({ map, plan, st, reach, size, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk, used: land, marks, who: waysOf(home.lat, home.lon) });
     // (What is judged by the country round about is judged once for a whole walk.)
-    home = { ...home, size, scale, ...(marks?.said && { marks: marks.said }), z: home.z ?? (w.off(0, 0) ? elev(hx, hy) : z0), dry: home.dry ?? barren(colour, hx, hy), ...(sure && home.shore === !!coast ? {} : { shore: !!coast, judged: [e0, n0] }) };
+    home = { ...home, size, scale, woods: home.woods ?? as?.woods, ...(marks?.said && { marks: marks.said }), z: home.z ?? (w.off(0, 0) ? elev(hx, hy) : z0), dry: home.dry ?? barren(colour, hx, hy), ...(sure && home.shore === !!coast ? {} : { shore: !!coast, judged: [e0, n0] }) };
     const site = {
         lat, lon, at: { lat: atLat, lon: atLon, mpp: frame.mpp }, home, over: [w.x0 % 1e4, w.y0 % 1e4, w.s], tier, groundM: z0, stand, shore: !!coast, tallest,
         maxEyeM: Math.round(clamp(tallest * 1.15 + 30, 90, 320)),
@@ -1543,7 +1543,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     }
     // (What the sound of the place goes by, too: app/sound.js.)
     Object.assign(site.counts, { trees: site.flora?.counts.trees ?? 0, waterM: Number.isFinite(site.waterM) ? Math.round(site.waterM) : null });
-    if (site.flora) leafyAir(site.near, site.flora.feet);
+    if (site.flora) { home.woods = site.flora.woods; leafyAir(site.near, site.flora.feet); }
     site.walls = tier === 'low' ? null : wallMap(map.buildings);
     site.soak = soakMap(plan.dry, map.roads, sunk?.mask());
     site.sunk = sunk && { ...sunkSheet(terrain, sunk), high: sunk.high, far: sunk.far, most: sunk.far ? 2 : 0.2 };

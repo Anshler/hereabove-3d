@@ -238,7 +238,7 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
         if (!s || !s.buildings) { postMessage({ id, building: false }); return; }
         stand = s.stand;
         was = s.shore;
-        as = { size: s.home.size, scale: s.home.scale };
+        as = { size: s.home.size, scale: s.home.scale, woods: s.home.woods };
         remember(s.home, plan);
         s.counts.took = plan.took;
         s.counts.loadMs = Math.round(t1 - t0);
