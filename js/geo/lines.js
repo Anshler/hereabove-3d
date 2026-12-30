@@ -46,8 +46,9 @@ export function lineOf({ class: c, subclass: s }) {
 // ---- of what a way is, where nobody has said it ----
 
 const LANE = /^(minor|service)$/, MAIN = /^(tertiary|secondary|primary|trunk)$/;
-/** Where the lanes of villages and towns are bare earth unless the map says otherwise (south, north, west, east): Africa between the Sahara and the Zambezi, Madagascar, Mongolia, the Altiplano, the backlands of Laos and Cambodia, New Guinea. */
-const EARTH = [[-17, 16, -17.5, 51], [-26, -11.9, 43, 50.6], [42, 52, 88, 119], [-22.5, -12, -72, -64], [10.4, 22.5, 102.2, 107.4], [-11, 0, 130, 156]];
+/** Where the lanes of villages and towns are bare earth unless the map says otherwise (south, north, west, east): Africa between the Sahara and the Zambezi, Madagascar, Mongolia, the Altiplano, the north of Laos, Cambodia, New Guinea.
+ * (Not Vietnam and Thailand between them: their villages have lanes of concrete.) */
+const EARTH = [[-17, 16, -17.5, 51], [-26, -11.9, 43, 50.6], [43, 50.4, 89.5, 116.5], [-22.5, -12, -72, -64], [18.6, 22.2, 100.5, 103.6], [11.6, 14.2, 103, 106.6], [-11, 0, 141, 156]];
 /** Regions whose bare roads are of the country's own earth; elsewhere somebody has put gravel on them. */
 const BARE = /^(maghreb|seasia|southasia|latin|cape|world|china)$/;
 const long = (w) => w.segs.reduce((s, q) => s + q.line[4], 0);

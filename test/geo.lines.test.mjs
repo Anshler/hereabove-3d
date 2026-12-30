@@ -24,6 +24,7 @@ test('what nobody has said anything about goes by what is marked round about, by
     assert.equal(at([way('minor', 900)], 47, 8).lanes, false);
     assert.equal(at([way('minor', 900)], -0.28, 34.9).lanes, true);
     assert.equal(at([way('minor', 900)], -0.28, 34.9, 'city').lanes, false);
+    for (const [lat, lon] of [[21.03, 105.85], [16.0, 103.5], [10.77, 106.7], [35.7, 139.7]]) assert.equal(at([way('minor', 900)], lat, lon, '').lanes, false, `${lat}, ${lon}`);
     assert.equal(at([way('minor', 900, 0), way('minor', 900)], -0.28, 34.9).lanes, false, 'who has marked them paved knows better');
     const map = { ways: [way('minor', 90), way('track', 90), way('tertiary', 90), way('path', 90, 'unpaved', true), way('minor', 90, SOIL.setts)], roads: [] };
     settle(map, regionOf(31.1, -4), { lanes: true, main: false, share: 0.8 });
