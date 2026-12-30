@@ -125,7 +125,7 @@ export const isWet = (cover, o, least = 127) => cover[o + 2] > least && cover[o 
 // ---- how high it runs ----
 
 /** How high (m) a line on a bridge runs over the street, by layer; how long (m) it takes to climb a metre: trains hate it. Lower than LEAST in all its length it stays on the ground, like every small bridge here. */
-const HIGH = { concrete: [9, 9, 11.5, 17], steel: [6.6, 6.6, 7, 11] }, CLIMB = { metro: 26, mono: 18, rail: 42, funicular: 12 }, LEAST = 4.6;
+const HIGH = { concrete: [9, 9, 11.5, 17], steel: [6.6, 6.6, 7, 11], road: [6.4, 6.4, 11.5, 17] }, CLIMB = { road: 18, metro: 26, mono: 18, rail: 42, funicular: 12 }, LEAST = 4.6;
 /** How a region builds them: Chicago's and Berlin's stand on iron, Bangkok's on concrete. */
 export const mannerOf = (st, kind) => (/^(america|north|france|britain)$/.test(st.name) && kind !== 'mono' ? 'steel' : 'concrete');
 
@@ -151,7 +151,7 @@ export function raise(rails, lows, st) {
         r.long = long(r);
         r.a = knotAt(r.pts[0], r.pts[1]); r.b = knotAt(r.pts[n - 2], r.pts[n - 1]);
         r.a.of.push(r); r.b.of.push(r);
-        r.high = HIGH[mannerOf(st, r.kind)][min(3, max(0, r.layer))];
+        r.high = HIGH[r.kind === 'road' ? 'road' : mannerOf(st, r.kind)][min(3, max(0, r.layer))];
     }
     // Where the ground's own rails begin, or a tunnel's: from there it climbs.
     const ground = new Map(), put = (x, y) => { const c = key(x, y); ground.get(c)?.push([x, y]) ?? ground.set(c, [[x, y]]); };

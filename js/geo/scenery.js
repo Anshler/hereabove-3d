@@ -22,6 +22,8 @@ import { addFound, measure } from './found.js';
 import { giveShops, poiKind } from './poi.js';
 import { giveQuarters, peopleOf, scriptOf, useOf as quarterUse } from './quarters.js';
 import { NO_HEIGHT, guessHeights } from './heights.js';
+import { pylonsOf } from './bridges.js';
+import { liftRoads, spanDeck, unbridged } from './highroads.js';
 import { layOf } from './lay.js';
 import { nestsOf, standParts, tellHeights, untangle } from './parts.js';
 import { dipDeg } from './horizon.js';
@@ -46,7 +48,7 @@ export const MAX_LAT = 85;
 /** Map layers read from the vector tiles. */
 export const LAYERS = new Set(['building', 'water', 'waterway', 'landcover', 'landuse', 'park', 'transportation', 'aeroway', 'poi', 'mountain_peak', 'place']);
 /** The tags of those that anything here reads: the names of ten thousand cafés in sixty languages are not among them. */
-export const TAGS = new Set(['class', 'subclass', 'brunnel', 'oneway', 'colour', 'hide_3d', 'render_height', 'render_min_height', 'intermittent', 'service', 'surface', 'layer', 'ref']);
+export const TAGS = new Set(['class', 'subclass', 'brunnel', 'oneway', 'colour', 'hide_3d', 'render_height', 'render_min_height', 'intermittent', 'service', 'surface', 'layer', 'ref', 'ramp']);
 /** The same in the backup service's Shortbread schema (fromShortbread). */
 export const SHORTBREAD = new Set(['buildings', 'ocean', 'water_polygons', 'water_lines', 'land', 'streets', 'street_polygons', 'aerialways', 'pier_lines', 'pier_polygons', 'pois', 'public_transport', 'place_labels']);
 const SB_GREEN = new Set(['forest', 'grass', 'meadow', 'park', 'garden', 'recreation_ground', 'village_green', 'cemetery', 'golf_course', 'scrub', 'heath', 'orchard', 'allotments', 'farmland']);
@@ -1403,7 +1405,7 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
             const half = ROAD_HALF[cls];
             if (f.type !== 2 || !half) continue;
             for (const r of projectRings(frame, tile, f.rings.flatMap(clipLine))) {
-                const way = lineWay(r, { cls: cls === 'busway' ? 'service' : cls, half, foot, said, bridge: f.tags.brunnel === 'bridge', one: Number(f.tags.oneway) || 0, aisle: f.tags.service === 'parking_aisle', rank: foot || cls === 'track' ? 1 : LAMP_ROADS.has(cls) && cls !== 'minor' ? 3 : 2 }, w0);
+                const way = lineWay(r, { cls: cls === 'busway' ? 'service' : cls, half, foot, said, bridge: f.tags.brunnel === 'bridge', layer: Number(f.tags.layer) || 0, ramp: !!f.tags.ramp, one: Number(f.tags.oneway) || 0, aisle: f.tags.service === 'parking_aisle', rank: foot || cls === 'track' ? 1 : LAMP_ROADS.has(cls) && cls !== 'minor' ? 3 : 2 }, w0);
                 if (!way.segs.length) continue;
                 map.ways.push(way);
                 map.roads.push(...way.segs);
@@ -1425,7 +1427,7 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
     }
     // (What everybody knows is not the map's: geo/landmarks.js.)
     const own = marks?.layMarks?.(map, marks.list, frame, mercator) ?? [];
-    map.buildings = [...standParts(map.buildings, map.outlines, map.roads, NO_HEIGHT), ...own];
+    map.buildings = [...pylonsOf(standParts(map.buildings, map.outlines, map.roads, NO_HEIGHT), map.ways, map.water), ...own];
     map.found = addFound(map, feet, vec, {
         project: (tile, rings) => projectRings(frame, tile, rings), clip: clipToTile, fill: fillRings, middle, limit: Math.min(limit, found), noHeight: NO_HEIGHT, home: w,
         half: (t) => (t.brunnel === 'tunnel' || t.class === 'path' || t.class === 'pedestrian' || t.class === 'rail' ? 0 : ROAD_HALF[t.class] ?? 0),
@@ -1607,15 +1609,17 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     // (Over the date line home is a world away on the map. The anchor goes on counting from its side; the tiles lie about the viewer.)
     const frame = createFrame(atLat, atLon, home.lat), from = createFrame(home.lat, home.lon), cx = frame.cx + Math.round(from.cx - frame.cx), w = anchorOf({ ...frame, cx }, home.lat, (from.cx - cx) * frame.mpp, (frame.cy - from.cy) * frame.mpp), { hx, hy } = w, az = home.az ?? undefined, side = home.side ?? undefined;
     const map = readMap(frame, vec, limit, feet, full.found, w, !!surf, marks, st), reach = REACH[tier] ?? REACH.medium, rect = mapRect(frame, vec);
-    const bare = elevationOf(frame, dem), seen = colourOf(frame, lat, sat, bare, vec.some((t) => t.layers?.water?.some((f) => f.tags.class === 'ocean'))), sand = sandOf(map, seen, w), dry = sand?.colour ?? seen;
+    const found = elevationOf(frame, dem), bare = tier === 'low' ? found : unbridged([...map.ways, ...map.rails.filter((q) => !map.ways.includes(q))], found), seen = colourOf(frame, lat, sat, bare, vec.some((t) => t.layers?.water?.some((f) => f.tags.class === 'ocean'))), sand = sandOf(map, seen, w), dry = sand?.colour ?? seen;
     // Where there are waves, the shore has a shape they can run up and break on.
     // (Whether they are worth the name is asked where one arrives, and again only a good way off: a sea does not come and go from step to step.)
     const e0 = (0 - hx) * w.s, n0 = (0 - hy) * w.s, sure = home.judged && Math.hypot(e0 - home.judged[0], n0 - home.judged[1]) < JUDGE_M;
     const coast = sure && !home.shore ? null : surf?.coastOf({ map, elev: bare, colour: seen, rect, fill: fillRings, blur: boxBlur, lat, lon, first, was: was ?? home.shore, sure, w }) ?? null;
+    // Roads that run high over the land are no ways on it (geo/highroads.js).
+    const base = coast ? coast.shape : bare, high = liftRoads({ map, elev: base, st, sea: coast ? coast.level : undefined });
     // (Streets level across, and the ground as high as it is up to the water: geo/lay.js. Where there are waves the shore has its shape already.)
-    const { elev, depth } = tier === 'low' ? { elev: coast ? coast.shape : bare, depth: null } : layOf({ map, elev: coast ? coast.shape : bare, raw: bare.raw, fill: fillRings, blur: boxBlur, w, water: !coast, surveyed: bare.surveyed });
+    const { elev, depth } = tier === 'low' ? { elev: base, depth: null } : layOf({ map, elev: base, raw: bare.raw, runs: high.runs, fill: fillRings, blur: boxBlur, w, water: !coast, surveyed: bare.surveyed });
     // (Afloat one stands on the water, not on the ground under it; on a pier, on its deck.)
-    const deck = deckOf(map, elev, coast, fillRings, w, depth), z0 = deck?.at(0, 0) ?? (coast?.at(0, 0) > 0 ? coast.level : elev(0, 0));
+    const pier = deckOf(map, elev, coast, fillRings, w, depth), span = spanDeck(high.ways, elev, map.water), deck = span ? { list: pier?.list ?? [], at: (x, y) => { const a = pier?.at(x, y) ?? null, b = span(x, y); return a === null ? b : b === null ? a : Math.max(a, b); } } : pier, z0 = deck?.at(0, 0) ?? (coast?.at(0, 0) > 0 ? coast.level : elev(0, 0));
     const colour = coast ? (e, n, out) => { dry(e, n, out); const k = coast.spray(e, n); if (k > 0) out[1] += (Math.min(out[1], 0.49 * (out[0] + out[2])) - out[1]) * k; } : dry;
 
     const theirs = marks ? map.buildings.filter((b) => !b.look) : map.buildings, nests = nestsOf(theirs);
@@ -1671,7 +1675,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     if (sunk) sunk.build = (sheet, ground, more) => buildEdges(sheet, sunk, ground, { map, soil, fill: fillRings, w, ...more });
     for (const t of [...map.masts ?? [], ...map.bodies ?? []]) t.level = (levels.get(t.foot) ?? marks.levelOf(t, bare)) - z0;
     const buildings = map.buildings.length ? buildingMesh(map.buildings, plan, st, reach) : null;
-    const town = buildTown({ map, plan, st, reach, size, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk, used: land, marks, who: waysOf(home.lat, home.lon), works: { deck, coast, z0, lat: home.lat, lon: home.lon, elev: (x, y) => elev(x, y) - z0 - (x * x + y * y) * DROP } });
+    const town = buildTown({ map, plan, st, reach, size, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk, used: land, marks, who: waysOf(home.lat, home.lon), works: { deck, high: high.ways, drop: DROP, sea: coast ? coast.level - z0 : undefined, coast, z0, lat: home.lat, lon: home.lon, elev: (x, y) => elev(x, y) - z0 - (x * x + y * y) * DROP } });
     // (What is judged by the country round about is judged once for a whole walk.)
     home = { ...home, size, scale, silence, woods: home.woods ?? as?.woods, ...(marks?.said && { marks: marks.said }), z: home.z ?? (w.off(0, 0) ? elev(hx, hy) : z0), dry: home.dry ?? barren(colour, hx, hy), ...(sure && home.shore === !!coast ? {} : { shore: !!coast, judged: [e0, n0] }) };
     const site = {

@@ -760,7 +760,8 @@ ${VIEW_CHUNK}
     float kerbed = 0.0, deep = vSink.x > 0.5 ? vSink.y : 0.0;
     if (uSunk.x + uSunk.y > 0.0) {
         float off = length(vP.xy);
-        vec2 on = off < max(uSunk.y, 64.0) ? textureLod(uCoverN, vP.xy / uMapM.x + 0.5, 0.0).rb : vec2(0.0);
+        // (The sheet goes on a little under the ground where that begins again: seen flat there would be a slit.)
+        vec2 on = off < max(uSunk.y + (vSink.x > 1.5 ? 10.0 : 0.0), 64.0) ? textureLod(uCoverN, vP.xy / uMapM.x + 0.5, 0.0).rb : vec2(0.0);
         if (uSunk.x > 0.0 && off < 64.0 && on.x > 0.2) kerbed = textureLod(uSoak, vP.xy / 128.0 + 0.5, 0.0).b;
         float way = min(on.x, kerbed);
         if (vSink.x < 0.5 ? way > 0.47 || (off < uSunk.y && on.y > max(0.47, on.x)) : vSink.x < 1.5 ? way < 0.38 : vSink.x < 2.5 ? on.y < max(0.35, on.x) : on.y >= max(0.35, on.x)) discard;      // (less water than way: no water, see below)

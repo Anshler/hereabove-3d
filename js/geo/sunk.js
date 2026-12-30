@@ -245,7 +245,7 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
     for (const line of sunk.shores) {
         // (Its own stretch of one kind: single stones of another would look like teeth.)
         const run = [];
-        along(line, w, (r) => (r < 120 ? 2 : 4), (a, b, ux, uy) => { run.push([a, b, ux, uy, kind({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, nx: -uy, ny: ux })]); });
+        along(line, w, () => 2, (a, b, ux, uy) => { run.push([a, b, ux, uy, kind({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, nx: -uy, ny: ux })]); });
         const K = run.map((q) => q[4]), n = K.length;
         for (let i = 0; i < n; i++) if (K[i] < 2) { let s = 0, k = 0; for (let j = Math.max(0, i - 5); j <= Math.min(n - 1, i + 5); j++) if (K[j] < 2) { s += K[j]; k++; } run[i][4] = s * 2 > k ? 1 : 0; }
         /** A railing or a parapet: on bridges and where one would fall deep always, along other quays by stretches of some 40 m. */
@@ -281,14 +281,13 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
                 }
                 walls.push(X, Y, X2, Y2, 0.12, low + 0.95, 1);
             }
-            const over = under && spans.under(a.x, a.y, a.nx, a.ny) && spans.under(b.x, b.y, b.nx, b.ny);
+            const over = under && spans.under(b.x, b.y, b.nx, b.ny) && spans.under(a.x, a.y, a.nx, a.ny);
             // (Of a square laid over the water the map says no more: that stands on a wall.)
             if (over) {
                 // Its side, down to its underside or a pier's foot.
-                const n = Math.max(1, Math.round(2 * half / spanSteps(r)));
                 let last = null;
-                for (let i = 0; i <= n; i++) {
-                    const s = i / n, q = { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s, nx: a.nx + (b.nx - a.nx) * s, ny: a.ny + (b.ny - a.ny) * s, z: a.z + (b.z - a.z) * s, u: u0 + (u1 - u0) * s }, h = spans.under(q.x, q.y, q.nx, q.ny) ?? spans.under(a.x, a.y, a.nx, a.ny);
+                for (const s of spans.cuts(over.b, a, b, spanSteps(r))) {
+                    const q = { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s, nx: a.nx + (b.nx - a.nx) * s, ny: a.ny + (b.ny - a.ny) * s, z: a.z + (b.z - a.z) * s, u: u0 + (u1 - u0) * s }, h = spans.under(q.x, q.y, q.nx, q.ny) ?? spans.under(a.x, a.y, a.nx, a.ny);
                     q.low = Math.min(h.z - q.z, -thick); q.wet = h.water - q.z; q.solid = h.solid; q.look = spans.look(h.b); q.arch = h.arch;
                     if (last) {
                         const { c, skin: made, edge } = q.look, V = (p, o, z) => P(p, o, z), foot = (last.solid || q.solid) ? c.map((v, k) => v * [0.40, 0.45, 0.36][k]) : shade(c, 0.70);
@@ -325,7 +324,7 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
  */
 export function sunkSheet(terrain, sunk) {
     const { pos, normal, tone, A, K } = terrain, { n: n0, cell, cover } = sunk.near, C = 4, M = 2 * Math.ceil((QUAY_M + 40) / C), parts = [];
-    for (const [kind, far, depth] of [[1, sunk.high && KERB_M + 3, sunk.drop], [2, sunk.far && QUAY_M + 3, sunk.deep], [3, sunk.below?.length && QUAY_M + 3, sunk.deep]]) {
+    for (const [kind, far, depth] of [[1, sunk.high && KERB_M + 3, sunk.drop], [2, sunk.far && QUAY_M + 12, sunk.deep], [3, sunk.below?.length && QUAY_M + 3, sunk.deep]]) {
         if (!far) continue;
         // Which squares of 4 m have any of it.
         const on = new Uint8Array(M * M), slot = (v) => clamp(Math.floor(v / C + M / 2), 0, M - 1);

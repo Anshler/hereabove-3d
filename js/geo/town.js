@@ -278,23 +278,24 @@ export function dress(b, st, reach) {
     const homely = !!st.homely && !main && H0 <= 14.5 && b.area <= 900;
     b.face = shed || barn ? FACE.blank : (house || homely) && st.quarter !== 'works' ? FACE.house : main && H0 <= 14.5 ? FACE.classic : H0 > 48 ? (st.quarter === 'slab' ? pick(st.faces, r(1)) : pick([4, 4, 3, 6], r(1))) : H0 < 8 && b.area > 900 && st.quarter !== 'works' ? pick([3, 6], r(1)) : alike(st.faces, key, r(1));
     if (b.great) b.face = FACE.classic;
+    else if (b.pylon) b.face = FACE.blank;
     else if (b.face === FACE.classic && H0 > 32) b.face = FACE.grid;
     // What it is built of, and in which of the colours that come in: the neighbours' choice, mostly.
     const walls = (small ? st.hw : barn ? st.barn : st.mw) ?? [[pick(small ? st.houseSkin : st.midSkin, r(2)), small ? st.houses : st.mids]], [skin, tones] = shed && r(2) < 0.5 ? st.barn?.at(-1) ?? walls[0] : pick(walls, r(16) > 0.93 ? r(2) : ((key * 1.7 + 0.35 * r(2)) % 1) ** 1.5);
     b.skin = b.face === FACE.tower ? SKIN.panel : skin;
-    if (b.great && b.skin !== SKIN.brick) b.skin = SKIN.stone;
+    if ((b.great || b.pylon) && b.skin !== SKIN.brick) b.skin = SKIN.stone;
     if (b.skin === SKIN.peeled && (H0 > 17 || b.area > 1800)) b.skin = SKIN.stucco;      // (nobody lets so much of it go)
     if ((H0 > 15 || (b.area > Math.max(st.houseA, 600) && !barn)) && WILD & (1 << b.skin)) b.skin = pick([SKIN.stucco, SKIN.brick, SKIN.concrete], r(18));      // (of wood, earth and rubble nobody builds so high or so large)
     let c = b.face === FACE.tower ? pick(TOWERS, r(3)) : alike(tones, (key * 2.9) % 1, r(3));
     b.wear = clamp((st.wear ?? 1) + (r(13) < 0.2 ? -1 : r(13) > 0.82 ? 1 : 0), 0, 3);
-    b.sale = !!st.life && !barn && !b.great && b.min === 0 && r(15) < st.life.sale;
+    b.sale = !!st.life && !barn && !b.great && !b.pylon && b.min === 0 && r(15) < st.life.sale;
     // Leaning toward a mapped colour; what somebody has drawn in parts has very much his.
     const said = colourOf(b.colour);
     if (said) c = said.map((v, i) => c[i] + (v - c[i]) * (b.part ? 0.85 : 0.55));
     b.rgb = shade(c, 0.90 + 0.16 * r(4));
     // Shops where the map has them; made up only in districts whose shops nobody has mapped (geo/poi.js), and never in what somebody has drawn part by part: a palace has no shop windows.
     const trade = b.quiet || (b.trade && !/^(old|row|block)$/.test(st.quarter)) ? 0.03 : b.trade ? Math.min(b.trade * st.signs / 0.4, 0.3) : house ? st.signs * 0.15 : b.st ? st.signs * (b.row ? 1.2 : 0.9) : 0.35 + 0.6 * st.signs;
-    b.shop = !shed && !b.great && b.min === 0 && !(b.part && (!b.wares || H0 < 8)) && (b.wares ? H0 > 3.3 : H0 > 5.5 && r(5) < trade);
+    b.shop = !shed && !b.great && !b.pylon && b.min === 0 && !(b.part && (!b.wares || H0 < 8)) && (b.wares ? H0 > 3.3 : H0 > 5.5 && r(5) < trade);
     b.roof = 'flat';
     b.eaves = b.deck = b.top;
     let q = b.box = b.dist < (b.area < 700 ? reach.roofs : reach.clutter) ? boxOf(ring, b.area) : null;
@@ -339,7 +340,7 @@ function near(p, x, y, x2, y2, L) {
  */
 export function wallOf(b, x, y, x2, y2, L, plan, st, reach, out) {
     st = b.st ?? st;
-    const life = b.great ? null : st.life;
+    const life = b.great || b.pylon ? null : st.life;
     const nx = (y2 - y) / L, ny = (x - x2) / L, mx = (x + x2) / 2, my = (y + y2) / 2;
     let kind = b.face, bits = (b.shop ? BIT.tall : 0) | (b.roof === 'flat' ? 0 : BIT.pitched), front = 0, party = 0;
     if (b.dist < FAR && kind !== FACE.blank) {
@@ -741,7 +742,7 @@ function clutter(m, f, b, st, reach, land, pots) {
             m.as(tin, MAT.seam, 30).poly(P(-1.1, -1.1, 2.4), P(1.1, -1.1, 2.4), P(1.1, 1.1, 2.9), P(-1.1, 1.1, 2.9));
         }
     }
-    if (st.life && !b.great) roofLife(m, f, b, st, spot, pots);
+    if (st.life && !b.great && !b.pylon) roofLife(m, f, b, st, spot, pots);
     if (H > 58 && b.min === 0) for (let i = 0, R = b.rings[0], n = R.length, step = Math.max(2, 2 * Math.floor(n / 8)); i < n; i += step) glow(f, R[i], R[i + 1], b.top + 0.8, 1.3, [255, 34, 20]);
     if (b.dist > reach.clutter * (big ? 1 : b.row ? 0.5 : 0.62)) return;
     for (let i = 0, n = Math.min(big ? 6 + b.area / 260 : 5, 30, Math.floor(b.area / 55 * (0.5 + r()))); i < n; i++) {
@@ -821,7 +822,7 @@ function relief(m, f, b, st, plan, reach, ground, pots, land, props, busy, taken
         if (d > reach.relief * 1.4) continue;
         wallOf(b, x, y, x2, y2, L, plan, st, reach, F);
         const kind = F[2] & 7, bays = F[0] & 127, bay = L / bays;
-        if (st.life && !b.great && d < reach.relief) wallLife(m, f, b, st, { at, L, d, i, kind, F, S, nx, ny, ux, uy, r, ground, plan, land, pots, props, fine: d < reach.foot ? postOf : null });
+        if (st.life && !b.great && !b.pylon && d < reach.relief) wallLife(m, f, b, st, { at, L, d, i, kind, F, S, nx, ny, ux, uy, r, ground, plan, land, pots, props, fine: d < reach.foot ? postOf : null });
         if (d < reach.trim) trimWall(m, b, st, { at, L, d, kind, F, S, ux, uy });
         let shod = false;
         if (d < reach.foot + L / 2) { const run = m.run; shod = footOf(m, b, st, { at, L, d, i, kind, F, S, ux, uy, nx, ny, ground, plan, land, busy, pots, potted: L > 2.5 && !(F[2] & BIT.shop) && r(20) < st.pots, far: reach.foot, shut: (X, Y) => taken(b, X, Y) }); m.run = run; }      // (each of its things is in a group by itself)

@@ -21,12 +21,14 @@ const BANK = 0.7, BESIDE = [4, 9];
 const DECK = [8, 20];
 /** … and on land at its end by this much (m), as far as the cells and the drawn ground may miss its edge. */
 const END = 3.5;
-/** A bridge that is much higher (m) than the shore is no part of the ground: under it would be a dam. */
+/** By so much (m) at most the data may be too low where a bridge begins. (What runs far higher than its shore is no part of the ground: geo/highroads.js.) */
 const DAM = 6;
 /** So far (m) before a bridge a street has the height it goes over it with: the data has the bank mixed with the water there. */
 const RUN = 24;
 /** … and as near (m) as that to the water it keeps it up to there. */
 const QUAYS = 8;
+/** How steep such a bank is. */
+const SLOPE = 0.55;
 /** How many cells of 8 m a side lakes are looked at over. */
 const FAR = 512;
 /** So many cells to every side of it, a hill in a river is none. */
@@ -38,11 +40,11 @@ const PEAK = 12;
 const SHORE = 20, FLAT = 0.09, QUAY_MOST = 9.5, BANK_MOST = 1.4;
 
 /**
- * @param {{map:object, elev:(x:number, y:number) => number, fill:Function, blur:Function, w?:object, water?:boolean, surveyed?:boolean}} o `elev`: the ground as the data has it (m), evened out; `raw`: not evened out; `water` false: that has been seen to; `surveyed`: the data is good to
+ * @param {{map:object, elev:(x:number, y:number) => number, fill:Function, blur:Function, w?:object, water?:boolean, surveyed?:boolean}} o `elev`: the ground as the data has it (m), evened out; `raw`: not evened out; `water` false: that has been seen to; `runs`: streets that lead onto a high bridge (geo/highroads.js); `surveyed`: the data is good to
  *   a few metres across, and knows how high a quay is
  * @returns {{elev:(x:number, y:number) => number, depth:((x:number, y:number) => number)|null}} the ground as it is built, and bridges over water; how far (m) water lies under that (NaN: not known here)
  */
-export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = true, surveyed = false }) {
+export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = true, surveyed = false, runs: led = null }) {
     const G = gridOf(w, N, CELL), C = G.cell, X = (i) => (i + 0.5 - G.u) * C, Y = (j) => (j + 0.5 - G.v) * C, R = N / 2;
     const near = (x, y, r = OUT + 30) => abs(x) < r && abs(y) < r;
     /** (A lake may have its corners far off all round.) */
@@ -149,11 +151,11 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
         if (n < 2 || !xs.some((x, i) => near(x, ys[i]))) continue;
         for (let i = 0; i < n; i++) hs.push(high(xs[i], ys[i]));
         // (Up to a bridge it does not sag with the bank.)
-        for (const { at, h, flat } of runs.get(way) ?? []) for (let i = 0; i < n; i++) { const a = abs(min(i * STEP, long) - at); if (a < RUN + 10) hs[i] = max(hs[i], h - 0.10 * max(0, a - flat)); }
+        for (const { at, h, flat } of [...runs.get(way) ?? [], ...led?.get(way) ?? []]) for (let i = 0; i < n; i++) { const a = abs(min(i * STEP, long) - at); if (a < RUN + 10) hs[i] = max(hs[i], h - 0.10 * max(0, a - flat)); }
         if (way.bridge) {
             // From end to end; where it dips under that (a road or a railway runs below, or the survey has taken the bridge away) the deck is held up, up to what a dam would look like.
             const deck = decks.get(way);
-            for (let i = 0; i < n; i++) { const o = floor(ys[i] / C + G.v) * N + floor(xs[i] / C + G.u), up = deck(xs[i], ys[i]) - hs[i]; hs[i] += wet[o] ? (up > DAM ? max(0, 2 * DAM - up) : up) : clamp(up, -1.5, 1.5); }
+            for (let i = 0; i < n; i++) { const o = floor(ys[i] / C + G.v) * N + floor(xs[i] / C + G.u), up = deck(xs[i], ys[i]) - hs[i]; hs[i] += wet[o] ? up : clamp(up, -1.5, 1.5); }
         }
         for (let pass = 0; pass < 2; pass++) { const was = hs.slice(); for (let i = 1; i < n - 1; i++) { const k = min(EVEN, i, n - 1 - i); let s = 0; for (let q = i - k; q <= i + k; q++) s += was[q]; hs[i] = s / (2 * k + 1); } }
         const half = way.half + (way.rank > 1 ? 0.8 + 2.2 * smooth(0.25, 0.6, town(xs[n >> 1], ys[n >> 1])) : 0.3), far = half + (way.bridge && from ? DECK[1] : from ? QUAYS + 3 : BESIDE[1]);
@@ -171,7 +173,7 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
                 // A town's street close to a river has a quay's wall beside it, no slope.
                 if (inland?.[o] && h > base[o]) { const by = (1 - smooth(QUAYS, QUAYS + 4, 2 * inland[o])) * (1 - smooth(half + QUAYS, half + QUAYS + 3, d)) * smooth(0.12, 0.3, beside(X(q), Y(j))); if (by > side) side = by; }
                 // (By the shore as beside any street, or the quay would climb.)
-                const k = wet[o] && way.bridge ? side + max(0, 1 - smooth(half + DECK[0], half + DECK[1], d) - side) * smooth(1, 4, from[o]) : side;
+                const k = wet[o] && way.bridge ? side + max(0, 1 - smooth(half + DECK[0], half + DECK[1], d) - side) * smooth(1, 4, from[o]) * quayLeft(hypot(X(q), Y(j))) : side;
                 if (k <= 0) continue;
                 // (Where two streets meet the nearer one says more.)
                 const say = k * k * k / (0.3 + d * d / (half * half));
@@ -182,7 +184,12 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
     const ground = base.slice();
     for (let j = 0, o = 0; j < N; j++) for (let i = 0; i < N; i++, o++) if (of[o] > 0) {
         const up = (sum[o] / of[o] - base[o]) * much[o];
-        ground[o] += wet[o] ? max(up, lev[o] + 0.3 - base[o]) * quayLeft(hypot(X(i), Y(j))) : up;
+        // (A bridge keeps its height past where the quays run out: there it is a causeway, but no slide into the river.)
+        ground[o] += wet[o] ? max(up, lev[o] + 0.3 - base[o]) : up;
+    }
+    if (from) {
+        // Where the quays run out (geo/sunk.js) the drawn ground is too coarse for a wall: there the land comes down to the water as a bank.
+        for (let o = 0; o < N * N; o++) if (inland[o]) { const out = 1 - quayLeft(hypot(X(o % N), Y(floor(o / N)))); if (out > 0 && !decked[o]) ground[o] -= max(0, ground[o] - lev[o] - 0.3 - SLOPE * C * inland[o]) * out; }
     }
     if (from) shored(ground, { N, from, decked, lev, left: (o) => quayLeft(hypot(X(o % N), Y(floor(o / N)))) });
     for (let o = 0; o < N * N; o++) add[o] += ground[o] - base[o];
@@ -218,20 +225,19 @@ function shored(ground, { N, from, decked, lev, left }) {
 }
 
 /**
- * How high bridges are: straight from bank to bank. The map cuts one into pieces, and gives each carriageway its own; those that lie side by side or end to end are one, and as high as the nearer the ends of it that stand on land.
- * @returns {{decks:Map<object, (x:number, y:number) => number>, runs:Map<object, {at:number, h:number, flat:number}[]>}} `runs`: the streets that lead onto one: how far along them (m) it begins, how high, and for how far they are level
+ * How high a bridge begins at one of its ends: as high as the streets that lead there get within RUN of it, for the data has the bank mixed with the water there.
+ * @returns {(x:number, y:number) => {h:number, runs:[object, {at:number, h:number, flat:number}][]}} `runs`: those streets, how far along them (m) the bridge begins, how high, and for how far they are level
  */
-function decksOf(ways, high, wet) {
-    const decks = new Map(), runs = new Map(), rest = ways.filter((q) => !q.bridge);
-    /** How high a bridge begins at one of its ends: as high as the streets that lead there get within RUN of it. */
-    const start = (x, y) => {
-        const own = high(x, y), on = [];
+export function headsOf(ways, high) {
+    // (Each street by the points of its line, in squares of four metres.)
+    const cells = new Map(), key = (x, y) => floor(x / 4) * 1e5 + floor(y / 4);
+    for (const way of ways) if (!way.bridge) for (let i = 0, from = 0, p = way.pts; i < p.length; i += 2) { if (i) from += hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); const q = { way, x: p[i], y: p[i + 1], at: from }, k = key(q.x, q.y); cells.get(k)?.push(q) ?? cells.set(k, [q]); }
+    return (x, y) => {
+        const own = high(x, y), on = [], runs = [], met = new Map();
         let h = own;
-        for (const way of rest) {
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const q of cells.get(key(x + 4 * i, y + 4 * j)) ?? []) if (hypot(q.x - x, q.y - y) < 1 && !(met.get(q.way) <= q.at)) met.set(q.way, q.at);
+        for (const [way, at] of met) {
             const p = way.pts;
-            let from = 0, at = -1;
-            for (let i = 0; i < p.length && at < 0; i += 2) { if (i) from += hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); if (hypot(p[i] - x, p[i + 1] - y) < 1) at = from; }
-            if (at < 0) continue;
             // (Both ways along it.)
             const tops = [];
             let s = 0;
@@ -239,9 +245,17 @@ function decksOf(ways, high, wet) {
             on.push({ way, at, tops });
             for (const [, v] of tops) h = max(h, min(v, own + DAM));
         }
-        for (const { way, at, tops } of on) { const there = tops.filter(([, v]) => v > h - 0.3).map(([a]) => a); if (h > own + 0.05) runs.set(way, [...runs.get(way) ?? [], { at, h, flat: there.length ? min(...there) : 0 }]); }
-        return h;
+        if (h > own + 0.05) for (const { way, at, tops } of on) { const there = tops.filter(([, v]) => v > h - 0.3).map(([a]) => a); runs.push([way, { at, h, flat: there.length ? min(...there) : 0 }]); }
+        return { h, runs };
     };
+}
+
+/**
+ * How high bridges are: straight from bank to bank. The map cuts one into pieces, and gives each carriageway its own; those that lie side by side or end to end are one, and as high as the nearer the ends of it that stand on land.
+ * @returns {{decks:Map<object, (x:number, y:number) => number>, runs:Map<object, {at:number, h:number, flat:number}[]>}} `runs`: the streets that lead onto one (headsOf)
+ */
+function decksOf(ways, high, wet) {
+    const decks = new Map(), runs = new Map(), head = headsOf(ways, high), start = (x, y) => { const { h, runs: list } = head(x, y); for (const [way, run] of list) runs.set(way, [...runs.get(way) ?? [], run]); return h; };
     for (const own of bridgesOf(ways.filter((q) => q.bridge))) {
         const all = own.flatMap(({ pts: p }) => [[p[0], p[1]], [p.at(-2), p.at(-1)]]), dry = all.filter(([x, y]) => !wet(x, y)), at = (dry.length > 1 ? dry : all).map(([x, y]) => [x, y, dry.length > 1 ? start(x, y) : high(x, y)]);
         // (Each end counts by how near it is: between two that is a straight line.)

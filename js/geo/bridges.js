@@ -29,8 +29,49 @@ export function bridgesOf(ways) {
     return ways.filter((_, i) => root(i) === i).map((_, g, roots) => ways.filter((_, i) => ways[root(i)] === roots[g]));
 }
 
+/** Smaller (m², m) nothing in a river carries a bridge; and so much higher than wide at most an opening for the road is, at least so high. */
+const PYLON = [20, 12];
+/**
+ * What the map calls a building, and is the tower of a bridge: it stands in the water, and the bridge goes through it or past it. Nobody lives there. Where the road goes through, it is legs and what joins them above.
+ * @returns {object[]} the buildings, some of them in parts now (`pylon`)
+ */
+export function pylonsOf(buildings, ways, water) {
+    const over = ways.filter((q) => q.bridge && !(q.up && q.cls === 'tram'));
+    if (!over.length || !water.length) return buildings;
+    const wet = insideOf(water.filter((r) => r.cls !== 'swimming_pool')), out = [];
+    for (const b of buildings) {
+        const r = b.rings[0], n = r.length / 2;
+        let x = 0, y = 0, a = 0;
+        for (let i = 0; i < n; i++) { const j = (i + 1) % n; x += r[2 * i] / n; y += r[2 * i + 1] / n; a += (r[2 * i] * r[2 * j + 1] - r[2 * j] * r[2 * i + 1]) / 2; }
+        if (b.look || b.min > 3 || b.h < PYLON[1] || abs(a) < PYLON[0] || abs(a) > 2500) { out.push(b); continue; }
+        // The streets that go by it, and how far to its sides.
+        const by = [];
+        for (const way of over) for (const { line: [ax, ay, bx, by1, l], half } of way.segs) { const u = (bx - ax) / (l || 1), v = (by1 - ay) / (l || 1), t = (x - ax) * u + (y - ay) * v, d = (y - ay) * u - (x - ax) * v; if (t > -2 && t < l + 2 && abs(d) < half + 30) by.push({ u, v, d: -d, half }); }
+        if (!by.length || !wet(x, y)) { out.push(b); continue; }
+        const { u, v } = by.reduce((p, q) => (abs(q.d) < abs(p.d) ? q : p));
+        let s0 = Infinity, s1 = -Infinity, o0 = Infinity, o1 = -Infinity;
+        for (let i = 0; i < n; i++) { const X = r[2 * i] - x, Y = r[2 * i + 1] - y, s = X * u + Y * v, o = Y * u - X * v; s0 = min(s0, s); s1 = max(s1, s); o0 = min(o0, o); o1 = max(o1, o); }
+        // (Reckoned to one side: a street the other way round lies on the other.)
+        const lanes = by.map((q) => { const same = q.u * u + q.v * v >= 0 ? 1 : -1; return [q.d * same - q.half, q.d * same + q.half]; }).filter(([p, q]) => q > o0 + 0.5 && p < o1 - 0.5).sort((p, q) => p[0] - q[0]);
+        const block = (p, q, h, low) => ({ ...b, rings: [[[s0, p], [s1, p], [s1, q], [s0, q]].flatMap(([s, o]) => [x + s * u - o * v, y + s * v + o * u])], h, min: low, part: true, known: true, pylon: true });
+        if (!lanes.length || o1 - o0 < 6) { out.push(Object.assign(b, { pylon: true })); continue; }
+        // Legs beside and between the lanes, as wide as is left for them and no thinner than a leg.
+        const leg = max(1.6, 0.14 * (o1 - o0)), gaps = [];
+        for (const [p, q] of lanes) { const last = gaps[gaps.length - 1]; if (last && p < last[1] + leg) last[1] = max(last[1], q); else gaps.push([p, q]); }
+        for (const g of gaps) { g[0] = max(g[0], o0 + leg); g[1] = min(g[1], o1 - leg); }
+        const holes = gaps.filter(([p, q]) => q - p > 2.5);
+        if (!holes.length) { out.push(Object.assign(b, { pylon: true })); continue; }
+        // (Wide ones have a leg in the middle.)
+        const open = holes.flatMap(([p, q]) => (q - p > 15 ? [[p, (p + q - leg) / 2], [(p + q + leg) / 2, q]] : [[p, q]]));
+        let from = o0;
+        for (const [p, q] of open) { out.push(block(from, p, b.h, b.min)); from = q; }
+        out.push(block(from, o1, b.h, b.min), block(o0, o1, b.h, max(0.62 * b.h, PYLON[1] - 4)));
+    }
+    return out;
+}
+
 /** Whether a spot lies in one of some areas (each a list of rings). */
-function insideOf(areas) {
+export function insideOf(areas) {
     const boxes = areas.map((r) => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const q of r) for (let i = 0; i < q.length; i += 2) { b[0] = min(b[0], q[i]); b[1] = min(b[1], q[i + 1]); b[2] = max(b[2], q[i]); b[3] = max(b[3], q[i + 1]); } return b; });
     return (x, y) => areas.some((r, k) => {
         const b = boxes[k];
@@ -76,8 +117,11 @@ export function spansOf({ map, st, deep, ground, read, far, wall, skin, top, fil
         const dry = ends.filter(([x, y]) => !wet(x, y)).map(([x, y]) => along(x, y));
         if (!(to - from > 2) || !(D > 0.1) || (to - from < 60 && !(min(...dry) < from + 3 && max(...dry) > to - 3) && !ways.some((q) => q.rings))) continue;
         const long = to - from, lot = hash(round(w.X(X) / 4), round(w.Y(Y) / 4), 81), heavy = ways.some((q) => /motorway|trunk|rail/.test(q.cls));
-        const arch = D > 1.9 && long < 170 && !heavy && lot < (ARCHES[st.name] ?? 0.1), count = max(1, round(long / (arch ? clamp(5 * D, 7, 20) : clamp(8 * D, 12, 30)))), span = long / count, pier = count < 2 && !arch ? 0 : arch ? clamp(0.09 * span, 0.7, 2) : 0.9;
-        all.push({ ways, along, across, u, from, to, o0, o1, span, count, pier, arch, thick: arch ? 0.6 : clamp(span / 22, 0.35, 1.3) });
+        const arch = D > 1.9 && long < 170 && !heavy && lot < (ARCHES[st.name] ?? 0.1), count = max(1, round(long / (arch ? clamp(5 * D, 7, 20) : clamp(8 * D, 12, 30)))), span = long / count, pier = count < 2 && !arch ? 0 : arch ? clamp(0.13 * span, 0.9, 2.8) : 1.1;
+        // Where a pier begins and ends: right before and behind it, for its sides are upright.
+        const edges = [];
+        for (let k = 0; k <= count && pier; k++) for (const side of [-1, 1]) for (const e of [-0.015, 0.015]) edges.push(from + k * span + side * pier / 2 + e);
+        all.push({ ways, along, across, u, edges: edges.sort((p, q) => p - q), from, to, o0, o1, span, count, pier, arch, thick: arch ? 0.6 : clamp(span / 22, 0.35, 1.3) });
     }
     const at = (b, x, y) => {
         const s = (b.along(x, y) - b.from) / b.span, k = clamp(floor(s), 0, b.count - 1), t = (s - k - 0.5) * b.span, a = b.span / 2 - b.pier / 2, z = ground(x, y), d = deep(x, y), water = z - d;
@@ -93,6 +137,12 @@ export function spansOf({ map, st, deep, ground, read, far, wall, skin, top, fil
     const face = (b) => (b.arch ? { c: wall, skin, edge: top } : { c: CONCRETE, skin: SKIN.concrete, edge: CONCRETE });
     return {
         below, look: face,
+        /** Where on the way from A to B (each {x, y}) a side of the bridge has to be told apart: 0 … 1, every `step` (m) and at the sides of its piers. */
+        cuts(b, A, B, step) {
+            const n = max(1, round(hypot(B.x - A.x, B.y - A.y) / step)), at = Array.from({ length: n + 1 }, (_, i) => i / n), s0 = b.along(A.x, A.y), s1 = b.along(B.x, B.y);
+            if (abs(s1 - s0) > 0.05) for (const e of b.edges) { const f = (e - s0) / (s1 - s0); if (f > 0 && f < 1) at.push(f); }
+            return at.sort((p, q) => p - q);
+        },
         under(x, y, nx = 0, ny = 0) {
             // (Where land is right behind the edge there is no bridge but a quay.)
             const X = x - nx * 1.2, Y = y - ny * 1.2;
@@ -136,7 +186,7 @@ export function spansOf({ map, st, deep, ground, read, far, wall, skin, top, fil
                     if (last) for (const p of last.row) if (!mate(row, p) && !sea(...P(s, (p.a + p.z) / 2))) wallAcross(last, p.a, p.z, true);
                     last = now;
                     if (s >= b.to + PAST) break;
-                    s = min(b.to + PAST, s + step);
+                    s = min(b.to + PAST, s + step, b.edges.find((e) => e > s + 1e-6) ?? Infinity);
                 }
             });
         },

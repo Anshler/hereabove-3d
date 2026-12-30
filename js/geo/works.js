@@ -10,6 +10,7 @@
 import { cellKey, gridOf } from './anchor.js';
 import { FINE, MAT, SKIN, areaOf, band, glow, wire } from './town.js';
 import { ringArea2 } from './mvt.js';
+import { highways } from './highroads.js';
 import { inside, isRaw, mannerOf, sampled } from './lines.js';
 
 const { min, max, hypot, abs, floor, ceil, round, sin, cos, PI } = Math;
@@ -311,7 +312,7 @@ function beside(ways) {
 const DECK = 2.25, SHARE = 5.6;
 /** Rails up in the air on a deck, by the manner of the country: plate girders on iron portals, or a box of concrete on single pillars. @returns {{props:number[][], over:object[]}} what stands on the ground; what hangs over it */
 function viaducts(o) {
-    const { map, plan, st, reach, m, f, ground, w, works: { elev } } = o, ways = map.rails.filter((r) => r.up).sort((a, b) => b.high - a.high), props = [], over = [];
+    const { map, plan, st, reach, m, f, ground, w, works, works: { elev } } = o, ways = map.rails.filter((r) => r.up).sort((a, b) => b.high - a.high), props = [], over = [];
     if (!ways.length) return { props, over };
     // (Only those as high as it share its deck: over one line there may run another.)
     const levels = new Map(), far = reach.roofs * 1.6, close = reach.street * 0.75, america = st.name === 'america', IRON = america ? [122, 112, 100] : st.name === 'north' ? [92, 108, 100] : [98, 102, 104], wood = tone(TIE, 0.8);
@@ -324,7 +325,9 @@ function viaducts(o) {
             let h = 0;
             for (const t of [-70, -35, 0, 35, 70]) h += elev(p.x + p.u * t, p.y + p.v * t) / 5;
             p.up = r.up(p.s);
-            p.z = max(h + p.up, elev(p.x, p.y) + p.up - 1.4);
+            // (Where it is worked out along the whole line, over valleys and all, that: geo/highroads.js.)
+            p.z = r.deck ? r.deck(p.s) - works.z0 - works.drop * (p.x * p.x + p.y * p.y) : max(h + p.up, elev(p.x, p.y) + p.up - 1.4);
+            if (r.deck) p.up = max(p.up, p.z - elev(p.x, p.y));
             const all = next(p, r, 14).sort((a, b) => a - b);
             let i = all.indexOf(0), j = i;
             while (i > 0 && all[i] - all[i - 1] < SHARE) i--;
@@ -517,6 +520,7 @@ export function buildWorks(o) {
         out.props.push(...v.props); out.over.push(...v.over);
         if (reach.street) out.props.push(...wires({ ...home, cable }));
     }
+    if (works.high?.length) { const v = highways(home); out.props.push(...v.props); out.over.push(...v.over); }
     if (works.deck) out.walls.push(...piers({ ...home, deck: works.deck }));
     if (map.ropes?.length) ropes(home);
     if (map.strips?.length && reach.street) airfield(home);
