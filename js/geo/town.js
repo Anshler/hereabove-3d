@@ -20,6 +20,7 @@ import { park } from './parking.js';
 import { footOf, kerbsideOf, thingOf } from './kerbside.js';
 import { poseOn, setDown } from './solids.js';
 import { vehicle } from './vehicles.js';
+import { buildWorks } from './works.js';
 
 const TAU = 2 * Math.PI, SECTORS = 8;
 /** What hangs lower than this (m) nobody walks under. */
@@ -133,7 +134,8 @@ const RANK = { path: 1, pedestrian: 1, track: 1, service: 2, minor: 2, tertiary:
  * @param {object} [land] the frame's anchor: the plan's cells lie on the map
  */
 export function groundPlan(map, fill, land = NOWHERE) {
-    const { cell, u, v } = gridOf(land, GN, GC), tall = new Uint8Array(GN * GN), way = new Uint8Array(GN * GN), wet = new Uint8Array(GN * GN);
+    const { cell, u, v } = gridOf(land, GN, GC), tall = new Uint8Array(GN * GN), way = new Uint8Array(GN * GN), wet = new Uint8Array(GN * GN), track = map.rails?.some((r) => !r.up) ? new Uint8Array(GN * GN) : null;
+    if (track) for (const r of map.rails) if (!r.up) for (const q of r.segs) if (Math.hypot(q.line[0], q.line[1]) < FAR + q.line[4]) fill(band(...q.line, 1.7), GN, cell, (i) => { track[i] = 1; }, u, v);
     for (const r of map.water ?? []) fill(r, GN, cell, (i) => { wet[i] = 1; }, u, v);
     for (const b of map.buildings) { const h = clamp(b.h, 1, 255); fill(b.rings, GN, cell, (i) => { if (h > tall[i]) tall[i] = h; }, u, v); }
     const at = (a, x, y) => { const i = Math.floor(x / cell + u), j = Math.floor(y / cell + v); return i < 0 || j < 0 || i >= GN || j >= GN ? 0 : a[j * GN + i]; };
@@ -141,6 +143,8 @@ export function groundPlan(map, fill, land = NOWHERE) {
         /** Outlines of what keeps the rain off the ground (geo/scenery.js soakMap). */
         dry: [],
         height: (x, y) => at(tall, x, y), way: (x, y) => at(way, x, y), wet: (x, y) => at(wet, x, y),
+        /** Do rails lie there? Nothing may stand on them. */
+        rail: (x, y) => track !== null && at(track, x, y) > 0,
         /** Draws the streets in, once their widths are known (fitStreets). */
         lay() { for (const q of map.roads) { const k = RANK[q.cls] ?? 0; if (k && !q.bridge && !(q.line && Math.hypot(q.line[0], q.line[1]) > FAR + q.line[4])) fill(q.rings, GN, cell, (i) => { if (k > way[i]) way[i] = k; }, u, v); } },
     };
@@ -910,7 +914,7 @@ export function chooseSides(map, plan, land = NOWHERE) {
         w.side = bad[first] > bad[-first] ? -first : first;
     }
 }
-export const isWired = (st, w) => !!st.poles && !w.bridge && (RANK[w.cls] === 2 || (w.cls === 'tertiary' && st.poles === 'jp'));
+export const isWired = (st, w) => !!st.poles && !w.bridge && !w.field && (RANK[w.cls] === 2 || (w.cls === 'tertiary' && st.poles === 'jp'));
 
 /** Metres of street from lamp to lamp, whose poles carry the wires where there are any; and from pole to pole where there are no lamps. */
 export const LAMP_M = 34;
@@ -949,7 +953,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
     };
     /** Room for something r metres wide: off the walls and (unless `edge`: on a lane's very edge) the carriageway, away from other things and from him who arrives. */
     const free = (x, y, r, gap = 0.6, edge = 0) => {
-        if (land.off(x, y) < 2.6 + r || cell(cross, x, y) || (cell(who, x, y) && cell(who, x, y) !== edge) || plan.height(x, y) || plan.wet(x, y)) return false;
+        if (land.off(x, y) < 2.6 + r || cell(cross, x, y) || (cell(who, x, y) && cell(who, x, y) !== edge) || plan.height(x, y) || plan.wet(x, y) || plan.rail(x, y)) return false;
         for (let k = 0; k < 8 && !edge; k++) { const X = x + Math.cos(k * TAU / 8) * r, Y = y + Math.sin(k * TAU / 8) * r; if (cell(who, X, Y) || plan.height(X, Y)) return false; }
         return !crowded(x, y, r + gap);
     };
@@ -984,7 +988,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
 
     near.forEach((w, k) => {
         // The way at every metre: place, direction, half width; as far as it is near.
-        const P = [], lane = w.rank > 1 && w.cls !== 'service', main = w.rank === 3, h0 = w.lot, H = h0 * 2 ** 31 | 0, lot = (i, q = 0) => lots(i, H, q);
+        const P = [], lane = w.rank > 1 && w.cls !== 'service' && !w.raw, main = w.rank === 3 && !w.raw, h0 = w.lot, H = h0 * 2 ** 31 | 0, lot = (i, q = 0) => lots(i, H, q);
         let S = 0, i0 = Infinity, i1 = -1;
         for (const { line: [ax, ay, bx, by, l], half } of w.segs) {
             const close = Math.hypot(ax + bx, ay + by) / 2 - l / 2 < RP + 8;
@@ -1452,11 +1456,14 @@ const BARE = { town: () => 1, lawn: () => false };
  * (x, y, z, height, a number 0…1): where geo/flora.js lets leaves grow; `parked`: the places vehicles take, as `props` (trees do not mind them); `hung`: overhangs, as far as one can step.
  * @returns {{solid:object, fine:object, props:Float64Array, walls:number[], hedges:number[], pots:number[], hung:number[]}|null}
  */
-export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri, soil = BARE, clear = () => true, az, side, w: land = NOWHERE, sunk = null, used = null, marks = null, who = '' }) {
+export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri, soil = BARE, clear = () => true, az, side, w: land = NOWHERE, sunk = null, used = null, marks = null, who = '', works = null }) {
     const m = new Sheet(), f = new Sheet(), bare = surfaceOf(terrain), ground = sunk?.high ? (x, y) => bare(x, y) - sunk.street(x, y) : bare, green = { hedges: [], pots: [], walls: [], blink: 0 };
     f.run = f.runs[1];
     plan.size = size;
     const props = reach.street ? streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, az, side, land, used) : [];
+    // Rails, viaducts, piers, ropeways: where they stand nothing else does.
+    const more = works ? buildWorks({ map, plan, st, reach, ground, m, f, props, clear, w: land, tri, works }) : null;
+    if (more) { props.push(...more.props); green.walls.push(...more.walls); }
     // What is parked goes by the street's own things; those of the walls go by it.
     const parked = reach.cars ? park({ map, plan, st, reach, ground, m, f, props, zebras: green.zebras, walls: green.walls, soil, clear, w: land, who, most: reach.foot ? 1 : 0.35 }) : [];
     const busy = reach.foot ? takenBy(props, parked) : null;
@@ -1487,7 +1494,7 @@ export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri,
     for (const t of map.bodies ?? []) marks.bodyOf(m, t, bare);
     for (const t of map.masts ?? []) marks.mastOf(m, f, t, reach.street > 0);      // (low has no program for what is thin)
     // (Double numbers: a tree keeps off by the very cell they are in.)
-    return m.n || f.n || props.length ? { solid: m.done(), fine: f.done(), props: new Float64Array(props.flat()), parked, hung: overhangs(map, plan, st, reach, ground, 108), ...green } : null;
+    return m.n || f.n || props.length ? { solid: m.done(), fine: f.done(), props: new Float64Array(props.flat()), parked, over: more?.over ?? [], hung: overhangs(map, plan, st, reach, ground, 108), ...green } : null;
 }
 
 // ---- who is at home -------------------------------------------------------------------------------

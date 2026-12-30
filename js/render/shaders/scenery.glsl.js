@@ -731,6 +731,18 @@ uniform vec3 uSunk;        // whether streets have kerbs; how far off (m) calm w
 uniform vec2 uOpenSea;     // 1: the ground draws a shore that waves come to (geo/surf.js); the far map's level of 1200 m to a texel
 ${FRAG_HEAD}
 ${WET_CHUNK}${SEA_CHUNK}${FIELD_CHUNK}${MATTER_CHUNK}
+// Of what the way at p is (geo/lines.js SOIL): of the four cells about it the one that says it loudest.
+float sortAt(vec2 p) {
+    float best = 0.0;
+    bool near = nearK(p) > 0.5;
+    ivec2 i = ivec2(floor((p / (near ? uMapM.x : uMapM.z) + 0.5) * vec2(near ? textureSize(uCoverN, 0) : textureSize(uCoverF, 0)) - 0.5));
+    for (int k = 0; k < 4; k++) {
+        ivec2 q = i + ivec2(k & 1, k >> 1);
+        vec2 c = near ? texelFetch(uCoverN, q, 0).rb : texelFetch(uCoverF, q, 0).rb;
+        if (c.y < c.x && c.x > 0.1) best = max(best, c.y / c.x);
+    }
+    return clamp(floor((best - 0.82) / 0.03 + 0.5), 1.0, 5.0);
+}
 void main() {
     vec4 tone = clamp(vTone, 0.0, 1.0);                      // (see plaster)
 ${VIEW_CHUNK}
@@ -741,7 +753,7 @@ ${VIEW_CHUNK}
         vec2 on = off < max(uSunk.y, 64.0) ? textureLod(uCoverN, vP.xy / uMapM.x + 0.5, 0.0).rb : vec2(0.0);
         if (uSunk.x > 0.0 && off < 64.0 && on.x > 0.2) kerbed = textureLod(uSoak, vP.xy / 128.0 + 0.5, 0.0).b;
         float way = min(on.x, kerbed);
-        if (vSink.x < 0.5 ? way > 0.47 || (off < uSunk.y && on.y > 0.47) : vSink.x < 1.5 ? way < 0.38 : vSink.x < 2.5 ? on.y < 0.35 : on.y >= 0.35) discard;
+        if (vSink.x < 0.5 ? way > 0.47 || (off < uSunk.y && on.y > max(0.47, on.x)) : vSink.x < 1.5 ? way < 0.38 : vSink.x < 2.5 ? on.y < max(0.35, on.x) : on.y >= max(0.35, on.x)) discard;      // (less water than way: no water, see below)
         kerbed = smoothstep(0.3, 0.5, kerbed) * (1.0 - smoothstep(50.0, 58.0, off));
     }
     vec3 n = normalize(vN);
@@ -761,11 +773,22 @@ ${VIEW_CHUNK}
     float fine = 1.0 - smoothstep(0.012, 0.05, px), close = 1.0 - smoothstep(0.15, 0.9, px);
     vec4 crop = vec4(0.0);
     if (cover.r + cover.g > 1.1) crop = field(cover, px, e, n);      // (paved and green at once: a tilled field, geo/land.js)
+    // A way that is not of tar is paved and under water at once, which nothing is: the share of the one in the other says of what (geo/lines.js SOIL).
+    float laid = 0.0, sort = 0.0, bare = 0.0, other = 0.0;
+    if (cover.b > 0.08 && cover.b < cover.r) {
+        other = smoothstep(0.40, 0.72, cover.b / cover.r);
+        laid = smoothstep(1.02, 1.12, (cover.r + cover.b) / max(onMap, 0.001)) * other;
+        sort = sortAt(vP.xy);
+        bare = laid * (1.0 - step(2.5, sort));
+        // (Trodden and driven on, not laid: its edge wanders.)
+        cover.r -= 0.25 * cover.b * (1.0 - smoothstep(0.6, 0.9, cover.r)) - bare * close * (1.0 - cover.r) * 0.9 * (GRAIN_AT((vP.xy * uMapO.z + uMapO.xy) * 0.016, log2(max(px * 2.0, 1.0))).r + 0.6 * GRAIN_AT((vP.xy * uMapO.z + uMapO.xy) * 0.064, log2(max(px * 8.0, 1.0))).r - 0.86);
+        cover.b = 0.0;
+    }
     // The painted edges are ramps about 2 m wide: sharpened to a kerb as fine as the pixels allow.
-    float w = clamp(px * 0.45, 0.05, 0.5);
+    float w = clamp(px * 0.45, 0.05, 0.5) + 0.22 * bare * close;
     float road = smoothstep(0.5 - w, 0.5 + w, cover.r), lawn = smoothstep(0.5 - w, 0.5 + w, cover.g);
     float water = mix(smoothstep(0.62, 0.92, tone.a), smoothstep(0.5 - w, 0.5 + w, cover.b / max(onMap, 0.001)), onMap) * smoothstep(0.72, 0.88, n.z);      // (a cliff's foot is no water)
-    float kerb = smoothstep(0.36, 0.46, cover.r) * (1.0 - road) * close * (1.0 - kerbed);
+    float kerb = smoothstep(0.36, 0.46, cover.r) * (1.0 - road) * close * (1.0 - kerbed) * (1.0 - other);
     float sea = water <= 0.0 ? 0.0 : 1.0 - smoothstep(0.8, 2.5, vP.z + r * r / 1.2742e7 - uFrost.w), frozen = water * mix(uFrost.y, uFrost.z, sea);
     water -= frozen;
     if (crop.w < 0.0) { water = max(water, min(-crop.w - 1.0, 1.0)); crop.w = 1.0; }
@@ -837,7 +860,7 @@ ${VIEW_CHUNK}
         }
         base = mix(base, crop.rgb * (0.80 + 0.5 * d1.r * fine) * (0.82 + 0.36 * d2.g), crop.w);
     }
-    if (road > 0.0) {
+    if (road > 0.0 && other < 1.0) {
         // Asphalt: grit, old repairs a shade darker, open cracks, a polished track where the wheels run.
         vec3 tar = mix(vec3(0.150, 0.150, 0.157), vec3(0.200, 0.194, 0.185), clamp(d3.g * 1.5 - 0.28, 0.0, 1.0));
         mended = smoothstep(0.45, 0.55, old) * close;
@@ -864,13 +887,59 @@ ${VIEW_CHUNK}
             gTilt = mix(gTilt, a, road); gRough = mix(gRough, ra, road);
         }
 #endif
-        base = mix(base, tar * (1.0 + (0.75 - 0.35 * uNoon) * grit * (1.0 - 0.8 * mk) + 0.7 * stain) * (1.0 - 0.07 * mended) * (1.0 - (0.50 - 0.25 * mk) * crack), road);
+        base = mix(base, tar * (1.0 + (0.75 - 0.35 * uNoon) * grit * (1.0 - 0.8 * mk) + 0.7 * stain) * (1.0 - 0.07 * mended) * (1.0 - (0.50 - 0.25 * mk) * crack), road * (1.0 - other));
+    }
+    float mud = road * bare, ruts = 0.0;
+    if (road * laid > 0.0) {
+        vec3 way = vec3(0.0);
+        float on = road * laid;
+        if (sort < 2.5) {
+            // Earth and gravel of the place's own colour, without what grows on it: two tracks the wheels have packed, loose stones and a little grass between and beside them.
+            vec3 own = hush(tone.rgb, 0.8) + 0.02;
+            own.g = min(own.g, 0.86 * own.r + 0.02 * own.b); own.b = min(own.b, 0.80 * own.g);
+            own *= clamp(dot(own, vec3(0.333)), 0.10, 0.22) / max(dot(own, vec3(0.333)), 0.01);
+            way = (sort < 1.5 ? mix(vec3(0.225, 0.165, 0.108), own, 0.6) : mix(vec3(0.215, 0.200, 0.176), own, 0.25)) * (0.80 + 0.28 * d2.g + 0.22 * d3.g);
+            if (abs(vP.x) < 63.0 && abs(vP.y) < 63.0) ruts = textureLod(uSoak, vP.xy / 128.0 + 0.5, 0.0).g;
+#ifdef MATTER
+            if (mk > 0.0) {
+                float stony = clamp((sort < 1.5 ? 0.02 : 0.70) + 0.8 * (d3.g * 0.6 + d2.g * 0.4 - 0.5) + 0.22 * (1.0 - ruts), 0.0, 1.0);
+                vec3 t = LAY(matterWild, M_soil, map);
+                vec2 a = mTilt; float ra = mRough;
+                if (stony > 0.02) { t = mix(t, LAY(matter, M_gravel, map), stony); a = mix(a, mTilt, stony); ra = mix(ra, mRough, stony); }
+                way *= mix(vec3(1.0), t, mk * (1.0 - 0.35 * ruts));
+                gTilt = mix(gTilt, a * (1.0 - 0.6 * ruts), on); gRough = mix(gRough, ra, on);
+            }
+#endif
+            way *= (1.0 + 0.5 * grit * (1.0 - 0.8 * mk)) * mix(0.88, 1.14, ruts);
+            float tuft = (1.0 - ruts) * smoothstep(0.50, 0.72, d1.g * 0.35 + d2.g * 0.65 + 0.35 * (1.0 - smoothstep(0.5, 0.95, cover.r))) * smoothstep(-0.03, 0.03, green - 0.004) * onMap;
+            way = mix(way, mix(vec3(0.095, 0.118, 0.045), vec3(0.200, 0.165, 0.085), uStraw) * (0.7 + 0.6 * d1.r), 0.55 * tuft);
+        } else if (sort < 3.5) {
+            // Ballast: broken stone, brown with the rust of brakes along the middle.
+            way = mix(vec3(0.205, 0.195, 0.182), vec3(0.150, 0.118, 0.094), 0.35 + 0.65 * smoothstep(0.7, 1.0, cover.r)) * (0.75 + 0.5 * d2.g);
+#ifdef MATTER
+            if (mk > 0.0) { way *= mix(vec3(1.0), LAY(matter, M_gravel, map), mk); gTilt = mix(gTilt, 1.4 * mTilt, on); gRough = mix(gRough, 0.95, on); }
+#endif
+            way *= 1.0 + grit * (1.0 - 0.7 * mk);
+        } else {
+            // Concrete in bays with tarred joints; setts, stone by stone.
+            bool stones = sort > 4.5;
+            vec2 bay = map / 6.25, at = abs(fract(bay) - 0.5) * 6.25;
+            float seam = stones ? 0.0 : (1.0 - smoothstep(0.02, 0.035 + px, 3.125 - max(at.x, at.y))) * min(1.0, 0.07 / px);
+            way = (stones ? mix(vec3(0.190, 0.186, 0.182), vec3(0.235, 0.215, 0.190), d3.g) : mix(vec3(0.226, 0.219, 0.204), vec3(0.268, 0.260, 0.243), d3.g) * (0.94 + 0.12 * hash1(vec3(mod(floor(bay), 80.0), 5.0)))) * (1.0 + 0.6 * stain);
+#ifdef MATTER
+            if (mk > 0.0) { way *= mix(vec3(1.0), stones ? LAY(matter, M_setts, map) : LAY(matter, M_concreteOld, map), mk); gTilt = mix(gTilt, mTilt, on); gRough = mix(gRough, mRough, on); }
+#endif
+            way *= (1.0 + 0.4 * grit * (1.0 - mk)) * (1.0 - 0.6 * seam);
+        }
+        base = mix(base, way, on);
+        // (From here on bare ground is no street: no sheen of tar, no paving's cream.)
+        if (sort < 3.5) { road *= 1.0 - laid; town *= 1.0 - on; }
     }
     // The kerb stone: a pale top, its face lit or in shade by where the light stands.
     vec2 toRoad = vec2(dFdx(cover.r), dFdy(cover.r)), down = vec2(0.0);
     vec2 gx = vec2(dFdx(vP.x), dFdy(vP.x)), gy = vec2(dFdx(vP.y), dFdy(vP.y));
     if (cover.r * (1.0 - cover.r) * close > 0.0) {
-        float det = gx.x * gy.y - gx.y * gy.x, edge = 1.0 - lawn;
+        float det = gx.x * gy.y - gx.y * gy.x, edge = (1.0 - lawn) * (1.0 - other);
         if (abs(det) > 1e-9) down = vec2(toRoad.x * gy.y - toRoad.y * gy.x, toRoad.y * gx.x - toRoad.x * gx.y) / det;
         base *= 1.0 + kerb * edge * 0.34;
         base *= 1.0 + smoothstep(0.46, 0.50, cover.r) * (1.0 - smoothstep(0.50, 0.56, cover.r)) * close * edge * (1.0 - kerbed) * (0.45 * dot(down / max(length(down), 1e-4), uKeyDir.xy) - 0.30);
@@ -882,14 +951,14 @@ ${VIEW_CHUNK}
     base *= 1.0 - 0.26 * street * smoothstep(0.05, 0.50, -e.z);
     // Rain: a film on all it reaches. It dries in patches, high and open spots first, joints, cracks and gutters last. Water stands only
     // from uPool on: along the kerb, in wheel tracks, sunken slabs, old repairs.
-    float film = 0.0, stand = 0.0, brim = 0.0, paved = (1.0 - road) * onMap * town, hard = max(road, (1.0 - lawn) * mix(0.35, 1.0, town * onMap));
+    float film = 0.0, stand = 0.0, brim = 0.0, paved = (1.0 - road) * onMap * town, hard = max(max(road, 0.9 * mud), (1.0 - lawn) * mix(0.35, 1.0, town * onMap));
     if (uWet > 0.0) {
         // Kept dry: under awnings and balconies, under crowns for a while, in the lee of a wall.
         vec2 lee = vP.xy - uBlow.xy * 0.45, soak = max(abs(lee.x), abs(lee.y)) < 63.5 ? textureLod(uSoak, lee / 128.0 + 0.5, 0.0).rg : vec2(0.0);
         float crown = nearK(vP.xy) > 0.5 ? textureLod(uGroundN, vP.xy / uMapM.x + 0.5, 0.0).g * uLeafy * (1.0 - smoothstep(0.35, 0.7, uRain.x)) * (1.0 - smoothstep(0.1, 0.4, uPool)) : 0.0;
         float under = max(0.85 * soak.r, 0.72 * crown), foot = (1.0 - 0.7 * smoothstep(0.35, 0.9, uRain.x)) * smoothstep(0.8, 6.5, reliefAt(vP.xy - uBlow.xy * 0.6, 1.0).x - vP.z);      // (at a wall it is only lighter)
         float low = d3.g * 0.6 + d2.g * 0.4 + close * (0.15 * smoothstep(0.50, 0.53, cover.r) * (1.0 - smoothstep(0.58, 0.95, cover.r)) + 0.05 * road * soak.g)
-            + paved * (0.045 * joint + 0.05 * (hash1(vec3(slab, 8.0)) - 0.5) * fine) + road * (0.022 * mended + 0.03 * crack);
+            + paved * (0.045 * joint + 0.05 * (hash1(vec3(slab, 8.0)) - 0.5) * fine) + road * (0.022 * mended + 0.03 * crack) + mud * (0.10 * ruts - 0.02);
         float dries = 0.62 * (1.0 - clamp(0.5 + 2.7 * (low - 0.48), 0.0, 1.0)), at = low - 0.03 * grit, soft = max(0.05 * px, 0.0025);
         film = smoothstep(dries, dries + 0.16, uWet) * (1.0 - water) * (1.0 - frozen) * (1.0 - smoothstep(0.30, 0.62, under + 0.35 * (d2.g - 0.48) + 0.10 * grit)) * (1.0 - 0.55 * foot);
         float lip = 0.69 - 0.19 * smoothstep(0.0, 1.0, uPool) + 0.5 * (1.0 - smoothstep(0.05, 0.2, uPool));
@@ -901,7 +970,7 @@ ${VIEW_CHUNK}
             base = mix(base, vec3(0.31, 0.34, 0.37) * (0.70 + 0.55 * d2.g + 0.5 * grit) * (1.0 + 0.5 * cracks(walk, 3.1, px, 0.0)), 0.9 * stand * uHoar.z);
             stand *= 1.0 - uHoar.z; brim *= 1.0 - uHoar.z;
         }
-        base = soaked(base, film, mix(mix(mix(0.42, 0.78, smoothstep(0.0, 0.05, green) * (1.0 - onMap * town)), 0.80, lawn), 0.45, road) * (1.0 - 0.30 * brim));
+        base = soaked(base, film, mix(mix(mix(0.42, 0.78, smoothstep(0.0, 0.05, green) * (1.0 - onMap * town)), 0.80, lawn), 0.45, road) * (1.0 - 0.30 * brim) + 0.12 * mud);
     }
     // An overcast day is damp: the stone and the tar dark, in patches, and with the sky's sheen on them.
     float moist = 0.0;

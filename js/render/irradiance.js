@@ -45,7 +45,9 @@ vec2 slope(vec2 p, float s) {
     return vec2(reliefAt(p + vec2(s, 0.0), s).x - reliefAt(p - vec2(s, 0.0), s).x, reliefAt(p + vec2(0.0, s), s).x - reliefAt(p - vec2(0.0, s), s).x);
 }
 vec3 surface(vec3 p, bool wall, vec3 n) {
-    vec4 c = coverAt(p.xy), house = texture(uWalls, (p.xy - (wall ? n.xy * 1.6 : vec2(0.0))) / uMapM.x + 0.5);
+    vec4 c = coverAt(p.xy);
+    if (c.b < c.r) { c.r -= 0.8 * c.b; c.b = 0.0; }        // (a way that is not of tar, no water: geo/lines.js)
+    vec4 house = texture(uWalls, (p.xy - (wall ? n.xy * 1.6 : vec2(0.0))) / uMapM.x + 0.5);
     vec3 own = house.a > 0.25 ? plaster(house.rgb) * 0.70 + 0.02 : vec3(0.36, 0.33, 0.29), a = wall ? own : house.a > 0.25 ? own * 0.6 : mix(mix(mix(vec3(0.25, 0.235, 0.21), vec3(0.15), c.r), vec3(0.10, 0.13, 0.065), c.g), vec3(0.03, 0.045, 0.05), c.b);
     if (!wall) a = mix(a, vec3(0.72, 0.76, 0.82), uSnow * 0.85 * (1.0 - c.b));
     vec3 sun = uKeyCol * max(dot(n, uKeyDir), 0.0) * sunAt(p + n * 0.25, n), light = sun + indirect(p + n * 0.2, n);

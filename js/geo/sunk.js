@@ -51,7 +51,8 @@ export function sunkOf({ map, near, plan, st, soil, coast, fill, blur, soak, w =
     for (const way of map.ways) {
         const segs = way.segs.filter(({ line: [ax, ay, bx, by, l] }) => Math.hypot(ax + bx, ay + by) / 2 - l / 2 < KERB_M + 8);
         if (!segs.length) continue;
-        const has = way.rank > 1 && !/service|track|rail|motorway/.test(way.cls) && (way.rank === 3 || K.lanes) && (way.kerb = paved(way, plan, soil, w));
+        if (way.cls === 'tram') continue;                      // (its rails lie in the street, which goes on beside them)
+        const has = way.rank > 1 && !way.raw && !/service|track|rail|motorway/.test(way.cls) && (way.rank === 3 || K.lanes) && (way.kerb = paved(way, plan, soil, w));
         for (const q of segs) {
             if (!has) { if (!q.foot) flush.push(grownBand(q.line, q.half + 0.7)); continue; }
             wide.push(grownBand(q.line, q.half + 2.2));
@@ -66,17 +67,22 @@ export function sunkOf({ map, near, plan, st, soil, coast, fill, blur, soak, w =
         for (const q of map.roads) if (!q.line && !q.foot) fill(q.rings, N, C, (i) => { lay[i] = q.bridge ? 1 : 0; });      // (a bridge's deck has its kerb at the railing)
         paint(flush, 0);
         paint(own, 1);
+        // (Where a tram runs beside a carriageway with kerbs that goes on under its rails.)
+        const kerbs = (x, y) => { const i = Math.floor(x / C + N / 2), j = Math.floor(y / C + N / 2); return i >= 0 && j >= 0 && i < N && j < N && lay[j * N + i] === 1; }, rails = map.roads.filter(({ cls, street, line }) => cls === 'tram' && street && [0.25, 0.5, 0.75].some((t) => [0, 2.7, -2.7].some((o) => kerbs(line[0] + (line[2] - line[0]) * t - (line[3] - line[1]) / line[4] * o, line[1] + (line[3] - line[1]) * t + (line[2] - line[0]) / line[4] * o))));
+        paint(rails.map((q) => grownBand(q.line, q.half + 0.35)), 1);
         blur(lay, N, 2);
         const far = (KERB_M / C) ** 2, h = N / 2 - 0.5;
         for (let j = 0, o = 0; j < N; j++) for (let i = 0; i < N; i++, o++) if ((i - h) ** 2 + (j - h) ** 2 > far || (lay[o] && tilled((i - h) * C, (j - h) * C))) lay[o] = 0;
     }
-    const kerbed = (x, y) => soft(lay, N, x / C + N / 2 - 0.5, y / C + N / 2 - 0.5), read = (c, x, y) => soft(cover, n, x / cell + n / 2 - 0.5, y / cell + n / 2 - 0.5, 4, c) / 255;
+    const kerbed = (x, y) => soft(lay, N, x / C + N / 2 - 0.5, y / C + N / 2 - 0.5), at4 = (c, x, y) => soft(cover, n, x / cell + n / 2 - 0.5, y / cell + n / 2 - 0.5, 4, c) / 255;
+    // (Paved and under water at once is a way that is not of tar: geo/lines.js.)
+    const read = (c, x, y) => { const v = at4(c, x, y); return c === 2 && v > 0 && v < at4(0, x, y) ? 0 : v; };
     const road = (x, y) => (wide.length && x * x + y * y < 3900 ? Math.min(read(0, x, y), kerbed(x, y)) : 0);
     const kerbs = wide.length ? contours(cover, n, cell, KERB_M + 2, 0, (x, y) => kerbed(x, y) * 255) : [];
     // ---- calm water ----
     let shores = [], deep = null;
     if (!coast && map.water.length) {
-        shores = contours(cover, n, cell, QUAY_M + 1, 2);
+        shores = contours(cover, n, cell, QUAY_M + 1, 2, map.roads.some((q) => q.soil) ? (x, y) => { const o = 4 * (Math.floor(y / cell + n / 2) * n + Math.floor(x / cell + n / 2)); return cover[o + 2] < cover[o] ? 0 : 255; } : null);
         // How deep, by the kinds of water round about: even from one to the next.
         const M = 64, G = gridOf(w, M, 8), sum = new Float32Array(M * M), of = new Float32Array(M * M);
         if (shores.length) for (const r of map.water) {
@@ -325,7 +331,7 @@ export function sunkSheet(terrain, sunk) {
         // Which squares of 4 m have any of it.
         const on = new Uint8Array(M * M), slot = (v) => clamp(Math.floor(v / C + M / 2), 0, M - 1);
         if (kind === 3) for (let i = 0; i < sunk.below.length; i += 2) on[slot(sunk.below[i + 1]) * M + slot(sunk.below[i])] = 1;
-        else for (let j = 0, R = Math.ceil(far / cell), i0 = n0 / 2 - R; j < 2 * R; j++) for (let i = 0, y = (j + 0.5 - R) * cell, row = slot(y) * M, p = 4 * ((j + i0) * n0 + i0) + 2 * (kind - 1); i < 2 * R; i++, p += 4) if (cover[p] > 45) {
+        else for (let j = 0, R = Math.ceil(far / cell), i0 = n0 / 2 - R; j < 2 * R; j++) for (let i = 0, y = (j + 0.5 - R) * cell, row = slot(y) * M, p = 4 * ((j + i0) * n0 + i0) + 2 * (kind - 1); i < 2 * R; i++, p += 4) if (cover[p] > 45 && (kind === 1 || cover[p] >= cover[p - 2])) {
             const x = (i + 0.5 - R) * cell, o = row + slot(x);
             // (Read smoothly it reaches a cell farther.)
             if (!on[o] && (kind === 2 || sunk.road(x, y) > 0.15)) on[o] = 1;

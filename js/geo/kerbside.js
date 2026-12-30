@@ -240,7 +240,7 @@ export function footOf(m, b, st, { at, L, d, i, kind, F, S, ux, uy, nx, ny, grou
 export function kerbsideOf({ map, plan, ground, m, soil, clear, busy, parked, w = NOWHERE, far, kerbs }) {
     const BEYOND = 110;
     for (const way of map.ways) {
-        if (way.rank < 2 || way.bridge || /service|motorway|trunk|rail|track/.test(way.cls)) continue;
+        if (way.rank < 2 || way.bridge || way.raw || /service|motorway|trunk|rail|track/.test(way.cls)) continue;
         const H = way.lot * 2 ** 31 | 0;
         for (const { from, half, line: [ax, ay, bx, by, l] } of way.segs) {
             if (hypot(ax + bx, ay + by) / 2 - l / 2 > BEYOND) continue;
