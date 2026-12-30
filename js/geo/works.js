@@ -316,6 +316,8 @@ const DECK = 2.25, SHARE = 5.6;
 /** Rails up in the air on a deck, by the manner of the country: plate girders on iron portals, or a box of concrete on single pillars. @returns {{props:number[][], over:object[]}} what stands on the ground; what hangs over it */
 /** So far (m) off a viaduct is built more simply, and more simply still: posts without their plates and feet, longer pieces; every other post. */
 const FARTHER = [260, 700];
+/** From tie to tie (m): a whole number to the 300 m after which a line's measure begins again. */
+const TIES = 300 / 566;
 function viaducts(o) {
     const { map, plan, st, reach, m, f, ground, w, works, works: { elev } } = o, ways = map.rails.filter((r) => r.up).sort((a, b) => b.high - a.high), props = [], over = [];
     if (!ways.length) return { props, over };
@@ -323,6 +325,11 @@ function viaducts(o) {
     const levels = new Map(), far = reach.roofs * 1.6, close = reach.street * 0.75, america = st.name === 'america', IRON = america ? [122, 112, 100] : st.name === 'north' ? [92, 108, 100] : [98, 102, 104], wood = tone(TIE, 0.8);
     for (const r of ways) { const k = round(r.high); levels.get(k)?.push(r) ?? levels.set(k, [r]); }
     for (const [k, list] of levels) levels.set(k, beside(list));
+    /** What the rails lie on, across: beams close by, farther off their picture (TOWN_FRAG, plain 7). */
+    const near = reach.foot ? 46 : 0, bed = (a, b, d, face, c) => {
+        if (d >= near) { if (d < FARTHER[1]) { m.as(c, MAT.plain, 7); face(() => -1.22, -0.17, () => 1.22, -0.17); } return; }
+        for (let q = ceil(a.s / TIES - 0.5); (q + 0.5) * TIES < b.s; q++) { const t = ((q + 0.5) * TIES - a.s) / (b.s - a.s), X = a.x + (b.x - a.x) * t, Y = a.y + (b.y - a.y) * t, z = a.z + (b.z - a.z) * t; m.as(tone(c, 0.8 + 0.3 * w.at(X, Y, 212))).box(X, Y, z - 0.37, z - 0.17, -a.v, a.u, 1.22, 0.115); }
+    };
     for (const r of ways) {
         const next = levels.get(round(r.high)), steel = mannerOf(st, r.kind) === 'steel', L = r.segs.at(-1).from + r.segs.at(-1).line[4], P = sampled(r.segs, 8, far + 10);
         for (const p of P) if (p) {
@@ -359,10 +366,14 @@ function viaducts(o) {
                 // Where it climbs from the ground: between walls.
                 m.as(steel ? [150, 144, 134] : CONCRETE, MAT.skin, steel ? SKIN.stone : SKIN.concrete);
                 for (const [e, end] of sides) if (end) { face(e(), -a.up - 1.5, e(), 0.25); face(e(), 0.25, e(-0.3), 0.25); }
-                m.as([128, 120, 110], MAT.plain, 4); face(Rt(), -0.2, Lf(), -0.2);
+                m.as([128, 120, 110], MAT.plain, 4); face(Rt(), -0.24, Lf(), -0.24);
+                bed(a, b, d, face, steel ? TIE : TIE_C);
                 props.push([x, y, 2.4]);
             } else if (steel) {
-                m.as(wood, MAT.skin, SKIN.boards); face(Rt(), -0.24, Lf(), -0.24);
+                // Ties lie across, with air between: in America on the bare girders, elsewhere in ballast. Planks are only what one walks on, along its edge.
+                if (america) { m.as(tone(IRON, 0.24)); face(Rt(), -0.36, Lf(), -0.36); } else { m.as([128, 120, 110], MAT.plain, 4); face(Rt(), -0.24, Lf(), -0.24); }
+                bed(a, b, d, face, america ? [90, 82, 74] : TIE);
+                for (const [e, end] of sides) if (end && d < FARTHER[0]) { m.as(wood, MAT.skin, SKIN.boards); if (e === Lf) face(() => 1.36, -0.14, e(0.1), -0.14); else face(e(0.1), -0.14, () => -1.36, -0.14); }
                 if (d < FARTHER[1]) { m.as(tone(IRON, 0.5)); face(Rt(), -0.42, Lf(), -0.42); }
                 for (const [e, end] of sides) if (end) {
                     // A plate girder with its flanges, and stiffeners down it.
@@ -385,8 +396,9 @@ function viaducts(o) {
                 }
                 m.as(tone(CONCRETE, 0.8), MAT.skin, SKIN.concrete); face((p) => p.right + (p.endR ? 1.55 : 0), under, (p) => p.left - (p.endL ? 1.55 : 0), under);
             }
-            // The rails themselves are seen from above only.
-            if (d < close) for (const s of [-1, 1]) { m.as([120, 104, 92]); face(() => s * 0.7175 - 0.035, -0.02, () => s * 0.7175 + 0.035, -0.02); }
+            // (Farther off the rails are seen from above only.)
+            if (d < near) for (const s of [-1, 1]) { const o = s * 0.7175; m.as([112, 92, 78]); face(() => o + 0.04, -0.18, () => o + 0.034, -0.02); face(() => o - 0.034, -0.02, () => o - 0.04, -0.18); m.as([184, 182, 176], MAT.plain, 2); face(() => o - 0.034, -0.018, () => o + 0.034, -0.018); }
+            else if (d < close) for (const s of [-1, 1]) { m.as([120, 104, 92]); face(() => s * 0.7175 - 0.035, -0.02, () => s * 0.7175 + 0.035, -0.02); }
             if (d < 125 && low > 2.2) over.push({ ring: [[a.x - a.v * a.left, a.y + a.u * a.left, b.x - b.v * b.left, b.y + b.u * b.left, b.x - b.v * b.right, b.y + b.u * b.right, a.x - a.v * a.right, a.y + a.u * a.right]], under: min(a.z, b.z) + under - 0.2, top: max(a.z, b.z) + 0.9 });
         }
         // What it stands on. (Of tracks side by side the first carries all.)

@@ -174,6 +174,8 @@ ${VIEW_CHUNK}
         base *= patches;
         if (vMat.y == 1) base *= 1.0 - 0.28 * max(line(vUv.x, 0.6, 0.012, px), line(vUv.y, 0.6, 0.012, px)) * (1.0 - smoothstep(0.05, 0.2, px));
         if (vMat.y == 2) mir = 0.10;
+        // A railway's ties, seen from farther off, dark between them (geo/works.js TIES).
+        if (vMat.y == 7) { float t = abs(fract(vUv.x * 1.886667) - 0.5) * 0.53004; base = mix(vec3(0.030, 0.029, 0.027), base, mix(1.0 - smoothstep(0.115 - 0.5 * px, 0.115 + 0.5 * px, t), 0.45, smoothstep(0.25, 0.6, px))); }
         // Cut stones in a row, a metre each: a thin joint, specks, the dirt of feet (geo/sunk.js).
         if (vMat.y == 3) base *= (1.0 - 0.55 * line(vUv.x, 1.0, 0.004, px) * min(1.0, 0.014 / px)) * (0.80 + 0.26 * rough(vUv * vec2(3.1, 9.0)) + 0.14 * rough(vUv * 61.0));
         // A bank: tufts, clods and stones.
