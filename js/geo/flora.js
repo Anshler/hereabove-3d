@@ -684,12 +684,14 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
     const { hx, hy } = w, spot = (x, y, k, m = 2) => w.at(x, y, k, m), blot = (x, y, m, k) => noise(w.X(x) / m, w.Y(y) / m, k);
     const ground = (x, y) => elev(x, y) - z0 - (x * x + y * y) * DROP - (sunk ? sunk.street(x, y) : 0);      // (what grows in a gutter lies a kerb lower: geo/sunk.js)
 
-    // What lies where: 0 open or unknown, 1 street, 2 building, 3 water, 4 footway or square, 5 sand or bare rock, 10 + kind green.
+    // What lies where: 0 open or unknown, 1 street, 2 building, 3 water, 4 footway or square, 5 sand, bare rock or a court, 6 a pitch (mown, no tree on it), 10 + kind green.
     const plans = [[NEAR_N, 1], [FAR_N, FAR_CELL]].map(([n, c]) => ({ a: new Uint8Array(n * n), ...gridOf(w, n, c) })), greens = map.green.slice().sort((a, b) => a.kind - b.kind);
     for (const { a, n, cell, u, v: from } of plans) {
         const lay = (rings, v) => fill(rings, n, cell, (i) => { a[i] = v; }, u, from);
         for (const g of greens) lay(g, 10 + g.kind);
         for (const s of [...map.sand ?? [], ...map.rock ?? []]) lay(s, 5);
+        for (const g of map.pitches ?? []) if (g.sort === 'pitch') lay(g, 6); else fill(g, n, cell, (i) => { if (a[i] > 10) a[i] = 10 + KIND.lawn; }, u, from);
+        for (const r of map.laid ?? []) lay([r], 5);          // (geo/grounds.js)
         for (const w of map.water) lay(w, 3);
         for (const v of [4, 1]) for (const q of map.roads) if (WALK.has(q.cls) === (v === 4) && q.half * 2 > cell * 0.7) lay(q.rings, v);
         for (const b of map.buildings) if (!(b.min > 3)) lay(b.rings, 2);
@@ -721,7 +723,10 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
     let framing = 0;
     const trees = [], taken = new Map(), key = cellKey(w, 4), lamps = new Set();
     for (let i = 0; i < map.lamps.length; i += 4) lamps.add(key(map.lamps[i], map.lamps[i + 1]));
-    for (let i = 0; props && i < props.length; i += 3) lamps.add(key(props[i], props[i + 1]));      // poles, signals, walls (geo/town.js)
+    for (let i = 0; props && i < props.length; i += 3) {      // poles, signals, walls (geo/town.js); of what is wide all of it: a swing needs room
+        lamps.add(key(props[i], props[i + 1]));
+        for (let a = 0, r = props[i + 2] + 1; r > 2 && a < 8; a++) lamps.add(key(props[i] + r * cos(a * TAU / 8), props[i + 1] + r * sin(a * TAU / 8)));
+    }
     const free = (x, y, gap) => {
         const c = key(x, y);
         for (let i = -65536; i <= 65536; i += 65536) for (let j = -1; j < 2; j++) { const t = taken.get(c + i + j); if (t && hypot(t.x - x, t.y - y) < gap) return false; }
@@ -978,12 +983,12 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
         // (The middles of the plan's cells: on a line between two a rounding would say which.)
         const I = floor(w.x0) + i, J = floor(w.y0) + j, x = w.x(I + 0.5), y = w.y(J + 0.5), d = hypot(x, y), at = on(x, y), kind = max(0, at - 10);
         if (on(x * 120 / R, y * 120 / R) === 3) wet++;
-        if (d > G.lawn || (at > 0 && at < 10)) continue;
+        if (d > G.lawn || (at > 0 && at < 10 && at !== 6)) continue;
         seen(x, y);
         if (!kind && (soil ? !soil.lawn(x, y) : green < 0.5)) continue;
         lawn++;
         if (kind === KIND.field && tilled(x, y)) continue;
-        const [, , , , , tallM, thick] = GROUND[kind], wild = (high ? 1.15 : 1) * (0.8 + 0.7 * noise(I / 11, J / 11, 43)), bloom = kind === KIND.beds ? 0.7 : (kind === KIND.wood ? 0.04 : 0.12) * smooth(0.58, 0.8, noise(I / 4, J / 4, 45));
+        const [, , , , , tallM, thick] = GROUND[kind], wild = (at === 6 ? 0.4 : 1) * (high ? 1.15 : 1) * (0.8 + 0.7 * noise(I / 11, J / 11, 43)), bloom = kind === KIND.beds ? 0.7 : (kind === KIND.wood ? 0.04 : 0.12) * smooth(0.58, 0.8, noise(I / 4, J / 4, 45));
         const count = G.lush ? 26 * G.lush * thick * (kind ? 1 : soil ? 0.35 + 0.65 * smooth(0.45, 0.8, soil.green(x, y)) : smooth(0.4, 0.75, green)) * min(1, (6 / max(d, 6)) ** 1.55) * (0.75 + 0.5 * noise(I / 6, J / 6, 42)) + hash(I, J, 44) : 0;
         for (let q = 1; q < count && deck.cap - deck.n > G.grass * 0.12; q++) {
             const h = (k) => hash(I, J, k + q), rnd = h(110), size = tallM * wild * (0.7 + 0.7 * rnd), ear = rnd > 0.93 && size > 0.2, cell = h(140) < bloom ? C.flowers : ear ? C.seeds : kind === KIND.wood && rnd < 0.35 ? C.weed : C.grass;

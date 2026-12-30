@@ -41,7 +41,7 @@ const NEAR_GROUP_M = 160;
 /** Web Mercator's limit: no tiles beyond it. */
 export const MAX_LAT = 85;
 /** Map layers read from the vector tiles. */
-export const LAYERS = new Set(['building', 'water', 'waterway', 'landcover', 'landuse', 'park', 'transportation', 'poi', 'place']);
+export const LAYERS = new Set(['building', 'water', 'waterway', 'landcover', 'landuse', 'park', 'transportation', 'poi', 'mountain_peak', 'place']);
 /** The tags of those that anything here reads: the names of ten thousand cafés in sixty languages are not among them. */
 export const TAGS = new Set(['class', 'subclass', 'brunnel', 'oneway', 'colour', 'hide_3d', 'render_height', 'render_min_height', 'intermittent', 'service']);
 /** The same in the backup service's Shortbread schema (fromShortbread). */
@@ -60,6 +60,8 @@ export const DETAIL = Object.freeze({
     high: Object.freeze({ vec: 3, dem: 3, found: 1400, radius: 2200, az: 896, grow: 1.016, raster: 1024 }),
     max: Object.freeze({ vec: 3, dem: 3, found: 1600, radius: 2400, az: 1152, grow: 1.012, raster: 2048 }),
 });
+/** So many openings in the pavement the ground's shader knows. */
+export const WELLS = 6;
 /** So far (m) one walks before it is judged anew whether waves come to a shore (geo/surf.js). */
 const JUDGE_M = 250;
 /** What stands in for a tier's numbers while only the neighbourhood is built (buildSite `first`). */
@@ -183,11 +185,12 @@ export function fromShortbread(t) {
         building: t.buildings.map((f) => ({ ...f, tags: { render_height: Number(f.tags.height) || NO_HEIGHT, render_min_height: Number(f.tags.min_height) || 0, hide_3d: f.tags.hide_3d } })),
         water: [...(t.ocean ?? []).map((f) => ({ ...f, tags: { class: 'ocean' } })), ...t.water_polygons.map((f) => ({ ...f, tags: { ...f.tags, class: f.tags.kind === 'water' ? 'lake' : f.tags.kind } }))],
         waterway: (t.water_lines ?? []).map((f) => ({ ...f, tags: { class: f.tags.kind, brunnel: f.tags.tunnel ? 'tunnel' : undefined } })),
-        poi: [...(t.pois ?? []).map((f) => ({ ...f, tags: { class: f.tags.shop ? 'shop' : undefined, subclass: f.tags.amenity || f.tags.tourism || f.tags.shop } })),
+        poi: [...(t.pois ?? []).map((f) => ({ ...f, tags: { class: f.tags.shop ? 'shop' : undefined, subclass: f.tags.information || f.tags.amenity || f.tags.tourism || f.tags.shop || f.tags.historic || (f.tags.leisure === 'pitch' ? f.tags.sport : ''), ...(f.tags.leisure === 'pitch' && { class: 'pitch' }) } })),
             ...(t.public_transport ?? []).filter((f) => f.tags.kind === 'bus_stop').map((f) => ({ ...f, tags: { class: 'bus', subclass: 'bus_stop' } }))],
         landcover: t.land.flatMap((f) => { const k = f.tags.kind, c = SB_GREEN.has(k) ? 'grass' : /^(beach|sand)$/.test(k) ? 'sand' : /rock|shingle|scree/.test(k) ? 'rock' : ''; return c ? [{ ...f, tags: { class: c, subclass: k } }] : []; }),
-        landuse: [],
+        landuse: t.land.filter((f) => f.tags.kind === 'playground').map((f) => ({ ...f, tags: { class: 'playground' } })),
         park: [],
+        mountain_peak: [],
         place: (t.place_labels ?? []).map((f) => ({ ...f, tags: { class: /capital$/.test(f.tags.kind) ? 'city' : f.tags.kind } })),
         transportation: [...t.streets, ...t.street_polygons].filter((f) => SB_ROAD[f.tags.kind]).map((f) => ({ ...f, tags: { class: SB_ROAD[f.tags.kind], ...tunnel(f) } })),
     };
@@ -1248,10 +1251,10 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
         }
         // (Those a tile has of its neighbours too: a city's name may stand well outside of the few tiles there are.)
         for (const f of L.place ?? []) if (f.type === 1 && PLACE_M[f.tags.class]) for (const [x, y] of projectRings(frame, tile, f.rings)) map.places.push({ x, y, cls: f.tags.class });
-        for (const f of L.poi ?? []) {
+        for (const f of [...(L.poi ?? []), ...(L.mountain_peak ?? [])]) {
             const kind = f.type === 1 ? poiKind(f.tags) : '', cars = f.type === 1 && !kind && /^(motorcycle_)?parking$/.exec(f.tags.subclass);
             if (!(kind || cars) || !near(f)) continue;
-            for (const r of f.rings) if (r[0] >= 0 && r[0] < 1 && r[1] >= 0 && r[1] < 1) { const [[x, y]] = projectRings(frame, tile, [r]); if (kind) map.pois.push({ x, y, kind }); else map.parks.push({ x, y, two: !!cars[1] }); }
+            for (const r of f.rings) if (r[0] >= 0 && r[0] < 1 && r[1] >= 0 && r[1] < 1) { const [[x, y]] = projectRings(frame, tile, [r]); if (kind) map.pois.push({ x, y, kind, sort: f.tags.subclass }); else map.parks.push({ x, y, two: !!cars[1] }); }
         }
         // Green areas, each with its kind. (The park layer holds reserves the size of a county, towns and all: left out.)
         for (const f of [...(L.landcover ?? []), ...(L.landuse ?? [])]) {
@@ -1548,7 +1551,9 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     site.soak = soakMap(plan.dry, map.roads, sunk?.mask());
     site.sunk = sunk && { ...sunkSheet(terrain, sunk), high: sunk.high, far: sunk.far, most: sunk.far ? 2 : 0.2 };
     site.open = openGround({ map, coast, z0, town, stems: site.flora?.stems, lamps: map.lamps, arm: armOf(st), ground: surfaceOf(terrain), fill: fillRings, w, sunk });
-    for (const part of [town, site.flora]) if (part) { delete part.walls; delete part.stems; delete part.hung; delete part.parked; }
+    // (The ground is left out over the nearest stairs that go down from it: TERRAIN_FRAG.)
+    site.wells = Float32Array.from((town?.wells ?? []).sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1])).slice(0, WELLS).flat());
+    for (const part of [town, site.flora]) if (part) { delete part.walls; delete part.wells; delete part.stems; delete part.hung; delete part.parked; }
     return site;
 }
 

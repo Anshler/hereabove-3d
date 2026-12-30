@@ -1,8 +1,8 @@
 /**
  * The small lonely things of a region, as solid shapes of the town's mesh (geo/town.js Sheet): what stands in its fields (walls, rails, tunnels of foil, vine
- * posts), at its water (boats, jetties, stones), in its cemeteries and on its pitches, and now and then beside a street a shrine, a hydrant, a cart shut for the night.
+ * posts), at its water (boats, jetties, stones), in its cemeteries, on its summits, and now and then beside a street a shrine, a hydrant, a cart shut for the night.
  *
- * Where a field, a bank, a pitch lies is the map's; the thing is decoration, dealt by map metres, few enough to be noticed. Every place taken is noted (`props`)
+ * Where a field, a bank, a peak lies is the map's; the thing is decoration, dealt by map metres, few enough to be noticed. Every place taken is noted (`props`)
  * whether it is near enough to be drawn or not, so nothing makes way for the viewer.
  *
  * Pure (worker, Node).
@@ -11,8 +11,10 @@
 import { NOWHERE, gridOf, hash } from './anchor.js';
 import { KIND } from './kinds.js';
 import { CONTOUR, CROP, WAYS, rowsOf } from './land.js';
-import { MAT, SKIN, areaOf, boxOf } from './town.js';
+import { MAT, SKIN } from './town.js';
 import { thingOf } from './kerbside.js';
+import { fixtureOf, lodAt } from './fixtures.js';
+import { groundsOf } from './grounds.js';
 
 const { min, max, floor, ceil, hypot, abs, sin, cos, sqrt, PI } = Math, TAU = 2 * PI;
 const pick = (list, k) => list[min(list.length - 1, floor(k * list.length))];
@@ -34,7 +36,7 @@ const OTHER = ['skiff', [[108, 86, 64], [70, 88, 80], [176, 174, 164]]];
  * @param {{map:object, plan:object, st:object, reach:object, ground:(x:number, y:number) => number, m:object, props:number[][], green:object, soil:object, clear:Function, used:object|null, w:object}} o `used`: geo/land.js landOf;
  *   the rest is buildTown's own (geo/town.js). New places go to `props`, walls to `green.walls`
  */
-export function furnish({ map, fill, plan, st, reach, ground, m, props, parked = [], green, soil, clear, used, w = NOWHERE }) {
+export function furnish({ map, fill, plan, st, reach, ground, m, bench, props, parked = [], green, soil, clear, used, w = NOWHERE }) {
     const R = reach.street, FAR = max(R, 175);
     // The places taken, by cells of four metres.
     const cells = new Map(), key = (x, y) => floor(x / 4) * 8192 + floor(y / 4), note = (p) => { const k = key(p[0], p[1]); cells.get(k)?.push(p) ?? cells.set(k, [p]); };
@@ -62,7 +64,8 @@ export function furnish({ map, fill, plan, st, reach, ground, m, props, parked =
     fields();
     shores();
     graves();
-    pitches();
+    groundsOf({ map, st, m, w, soil, ground, free, take, walls: green.walls, bench, far: FAR, show: R * 1.1, foot: reach.foot });
+    summits();
     streets();
     wild();
 
@@ -248,50 +251,21 @@ export function furnish({ map, fill, plan, st, reach, ground, m, props, parked =
         }
     }
 
-    // ---- pitches ------------------------------------------------------------------------------------
-    /** Goals, hoops or a net, by a pitch's size; a swing and a slide where children play. */
-    function pitches() {
-        for (const g of map.pitches ?? []) {
-            const r = g[0], area = r?.length >= 6 ? areaOf(r) : 0, q = area > 60 && area < 13000 && boxOf(r, area);
-            if (!q || hypot(q.x, q.y) > FAR || (g.sort !== 'playground' && q.fill < 0.86)) continue;
-            const { x, y, ux, uy, hx, hy } = q, show = hypot(x, y) < R * 1.1, at = (a, b) => [x + ux * a - uy * b, y + uy * a + ux * b], room = (a, b, k) => { const [X, Y] = at(a, b); return free(X, Y, k); };
-            const post = (a, b, z1, rad) => { const [X, Y] = at(a, b); m.rod(X, Y, ground(X, Y) - 0.1, ground(X, Y) + z1, rad); return [X, Y, ground(X, Y) + z1]; };
-            const bar = (A, B, k) => m.poly([A[0], A[1], A[2] - k], [B[0], B[1], B[2] - k], [B[0], B[1], B[2] + k], [A[0], A[1], A[2] + k]).poly([A[0] - uy * k, A[1] + ux * k, A[2]], [B[0] - uy * k, B[1] + ux * k, B[2]], [B[0] + uy * k, B[1] - ux * k, B[2]], [A[0] + uy * k, A[1] - ux * k, A[2]]);
-            if (g.sort === 'playground') {
-                if (min(hx, hy) < 3.5 || !room(0, 0, 1.9)) continue;
-                take(x, y, 1.9);
-                if (show) {
-                    m.as([112, 84, 60], MAT.skin, SKIN.boards);
-                    for (const a of [-1.7, 1.7]) for (const b of [-0.75, 0.75]) { const [X, Y] = at(a, b), [X1, Y1] = at(a, 0), z = ground(X, Y); m.poly([X - ux * 0.05, Y - uy * 0.05, z - 0.1], [X + ux * 0.05, Y + uy * 0.05, z - 0.1], [X1 + ux * 0.05, Y1 + uy * 0.05, z + 2.2], [X1 - ux * 0.05, Y1 - uy * 0.05, z + 2.2]); }
-                    const A = [...at(-1.8, 0), ground(...at(-1.8, 0)) + 2.2], B = [...at(1.8, 0), ground(...at(1.8, 0)) + 2.2];
-                    bar(A, B, 0.05);
-                    for (const a of [-0.75, 0.75]) { const z = ground(...at(a, 0)); m.as(IRON); for (const o of [-0.2, 0.2]) m.rod(...at(a + o, 0), z + 0.5, z + 2.18, 0.012); m.as([44, 46, 50]).box(...at(a, 0), z + 0.46, z + 0.5, ux, uy, 0.23, 0.09, true); }
-                }
-                if (min(hx, hy) > 6 && room(0, 4.6, 1.3)) {
-                    const [X, Y] = at(0, 4.6), z = take(X, Y, 1.3);
-                    if (show) { const S = (a, b, h) => [...at(a, 4.6 + b), z + h]; m.as([92, 112, 118]).poly(S(-0.4, -0.25, 1.5), S(1.5, -0.25, 0.25), S(1.5, 0.25, 0.25), S(-0.4, 0.25, 1.5)).as([124, 60, 48]); for (const b of [-0.25, 0.25]) m.poly(S(-0.4, b, 1.5), S(1.5, b, 0.25), S(1.5, b, 0.4), S(-0.4, b, 1.68)); m.as(IRON).rod(...at(-0.5, 4.36), z, z + 2.0, 0.03).rod(...at(-0.5, 4.84), z, z + 2.0, 0.03).rod(...at(-1.0, 4.36), z, z + 1.5, 0.03).rod(...at(-1.0, 4.84), z, z + 1.5, 0.03).as([112, 84, 60], MAT.ribs).box(...at(-0.72, 4.6), z + 1.44, z + 1.5, ux, uy, 0.32, 0.27, true); }
-                }
-                continue;
-            }
-            const goal = hx > 38 && hx < 62 && hy > 22 && hy < 42 && st.name !== 'america', hoop = hx > 10.5 && hx < 17 && hy > 5.5 && hy < 10 && hx / hy < 2.05;
-            if (!goal && !hoop) continue;
-            for (const e of [-1, 1]) {
-                const a = e * (goal ? min(hx - 1.5, 52) : hx - 1.1), b = goal ? 3.66 : 0;
-                if (goal ? !room(a, b, 0.2) || !room(a, -b, 0.2) : !room(a, 0, 0.3)) continue;
-                for (const o of goal ? [-b, b] : [0]) { const [X, Y] = at(a, o); take(X, Y, 0.2); }
-                if (!show) continue;
-                m.at(...at(a, 0), 4);
-                if (goal) { m.as(WHITE); const A = post(a, -b, 2.44, 0.06), B = post(a, b, 2.44, 0.06); m.poly([A[0], A[1], A[2] - 0.06], [B[0], B[1], B[2] - 0.06], [B[0], B[1], B[2] + 0.06], [A[0], A[1], A[2] + 0.06]); } else {
-                    const [X, Y] = at(a, 0), z = ground(X, Y), [bx, by] = at(a - e * 0.95, 0), [rx, ry] = at(a - e * 1.25, 0);
-                    m.as(IRON).rod(X, Y, z - 0.1, z + 3.3, 0.06).box(...at(a - e * 0.45, 0), z + 3.2, z + 3.28, ux, uy, 0.5, 0.04, true).as([186, 186, 180]).box(bx, by, z + 2.9, z + 3.95, ux, uy, 0.02, 0.9, true).as([150, 74, 50]).box(rx, ry, z + 3.03, z + 3.06, ux, uy, 0.24, 0.22, true);
-                }
-            }
+    // ---- summits ------------------------------------------------------------------------------------
+    /** What people set up on a mountain's top: a cross where that is the custom, a surveyor's pillar, or stones laid on stones. (In a town a hill has none.) */
+    function summits() {
+        for (const p of map.pois) {
+            if (p.kind !== 'peak' || hypot(p.x, p.y) > FAR || soil.town(p.x, p.y) > 0.2 || !free(p.x, p.y, 0.9)) continue;
+            const { x, y } = p, k = w.at(x, y, 185, 1), z = take(x, y, 0.9), what = { alps: 'cross', mediterranean: k < 0.6 ? 'cross' : 'cairn', france: k < 0.5 ? 'cross' : 'cairn', latin: k < 0.7 ? 'cross' : 'cairn', britain: k < 0.7 ? 'pillar' : 'cairn', japan: 'pillar', korea: 'pillar', oceania: k < 0.4 ? 'pillar' : 'cairn' }[st.name] ?? 'cairn', a = floor(8 * w.at(x, y, 186, 1)) * PI / 4;
+            if (hypot(x, y) < R * 1.1) m.at(x, y, 2).set(fixtureOf(what, lodAt(hypot(x, y), reach.foot), st.name === 'britain' ? 1 : 0), [x, y, z], [cos(a), sin(a), 0], [-sin(a), cos(a), 0], [0, 0, 1], [150, 150, 150]);
         }
     }
 
     // ---- beside the streets -------------------------------------------------------------------------
     function streets() {
         const kinds = (BESIDE[st.name] ?? BESIDE.world).split(' '), STEP = 13;
+        // Those the map has (only the backup map says so), then such as are usual.
+        for (const { x, y, kind } of map.pois) if (/^(cross|shrine)$/.test(kind) && hypot(x, y) < FAR && free(x, y, 0.45, 0.4)) { const z = take(x, y, 0.5); if (hypot(x, y) < R * 0.9) put(kind === 'cross' || st.name === 'japan' ? kind : 'pillar', x, y, z, 1, 0, 0, 1, w.at(x, y, 167, 1)); }
         for (const q of map.roads) {
             if (!q.line || q.bridge || !/^(minor|tertiary|secondary|primary|service|path|track)$/.test(q.cls)) continue;
             const [ax, ay, bx, by, l] = q.line, u = (bx - ax) / l, v = (by - ay) / l;
