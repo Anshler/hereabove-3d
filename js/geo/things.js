@@ -255,8 +255,11 @@ export function furnish({ map, fill, plan, st, reach, ground, m, bench, props, p
     /** What people set up on a mountain's top: a cross where that is the custom, a surveyor's pillar, or stones laid on stones. (In a town a hill has none.) */
     function summits() {
         for (const p of map.pois) {
-            if (p.kind !== 'peak' || hypot(p.x, p.y) > FAR || soil.town(p.x, p.y) > 0.2 || !free(p.x, p.y, 0.9)) continue;
-            const { x, y } = p, k = w.at(x, y, 185, 1), z = take(x, y, 0.9), what = { alps: 'cross', mediterranean: k < 0.6 ? 'cross' : 'cairn', france: k < 0.5 ? 'cross' : 'cairn', latin: k < 0.7 ? 'cross' : 'cairn', britain: k < 0.7 ? 'pillar' : 'cairn', japan: 'pillar', korea: 'pillar', oceania: k < 0.4 ? 'pillar' : 'cairn' }[st.name] ?? 'cairn', a = floor(8 * w.at(x, y, 186, 1)) * PI / 4;
+            if (p.kind !== 'peak' || hypot(p.x, p.y) > FAR || soil.town(p.x, p.y) > 0.2) continue;
+            // (The path goes over the very top: beside it, then.)
+            const spot = Array.from({ length: 17 }, (_, i) => { const r = i ? (i < 9 ? 1.9 : 3.4) : 0; return [p.x + r * cos(i * TAU / 8), p.y + r * sin(i * TAU / 8)]; }).find(([x, y]) => free(x, y, 0.9, 0.4));
+            if (!spot) continue;
+            const [x, y] = spot, k = w.at(x, y, 185, 1), z = take(x, y, 0.9), what = { alps: 'cross', mediterranean: k < 0.6 ? 'cross' : 'cairn', france: k < 0.5 ? 'cross' : 'cairn', latin: k < 0.7 ? 'cross' : 'cairn', britain: k < 0.7 ? 'pillar' : 'cairn', japan: 'pillar', korea: 'pillar', oceania: k < 0.4 ? 'pillar' : 'cairn' }[st.name] ?? 'cairn', a = floor(8 * w.at(x, y, 186, 1)) * PI / 4;
             if (hypot(x, y) < R * 1.1) m.at(x, y, 2).set(fixtureOf(what, lodAt(hypot(x, y), reach.foot), st.name === 'britain' ? 1 : 0), [x, y, z], [cos(a), sin(a), 0], [-sin(a), cos(a), 0], [0, 0, 1], [150, 150, 150]);
         }
     }

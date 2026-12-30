@@ -200,6 +200,7 @@ const MAKE = {
         const T = 0.09, y = W + T, B = (o, h, of) => S.block(o, h, of, { r });
         for (const s of [1, -1]) B([0, s * y, -0.22], [L + 2 * T, T, 0.32], CONCRETE);
         B([-L - T, 0, -0.22], [T, W, 0.32], CONCRETE);
+        B([L + 0.07, 0, -0.10], [0.08, W, 0.125], CONCRETE);
         const back = -L - T, n = [9, 6, 4][lod], rail = (z, t, of) => S.tube([[L, y, z], [back, y, z], [back, -y, z], [L, -y, z]], t, n, of);
         if (v === 2) {
             const of = stuff([188, 190, 186], 4), GLAZE = paint(204, 208, 206);
@@ -304,7 +305,7 @@ const MAKE = {
     // ---- on a summit ----------------------------------------------------------------------------------
     /** Beams bolted together, held by wires. */
     cross(S, lod) {
-        const r = lod ? 0 : 0.015, H = 4.1;
+        const r = lod ? 0 : 0.015, H = 4.1, WOOD = paint(112, 98, 84);
         S.block([0, 0, H / 2 - 0.2], [0.11, 0.09, H / 2 + 0.2], WOOD, { r }).block([0, 0, H * 0.72], [1.05, 0.08, 0.10], WOOD, { r });
         if (lod < 2) { S.block([0, 0.10, H * 0.72], [0.16, 0.012, 0.16], IRON, { r: 0.004 }).block([0, 0, H + 0.02], [0.14, 0.12, 0.02], stuff([130, 122, 104], CHROME), { r: 0.004 }).block([0, 0.13, 1.35], [0.19, 0.06, 0.13], stuff([120, 124, 124], CHROME), { r: 0.008 }); for (const [x, y] of [[1.5, 1.2], [-1.5, 1.2], [1.5, -1.2], [-1.5, -1.2]]) S.tube([[x, y, -0.05], [0.0, 0, H * 0.66]], 0.006, 3, STEEL, false); }
         for (let i = 0; i < 7; i++) { const a = i * TAU / 7 + 0.3, q = 0.24 + 0.16 * hash(i, 3, 9); S.turned([cos(a) * 0.45, sin(a) * 0.42, -0.1], [0, 0, 1], [[0, q], [q * 0.7, q * 0.95], [q * 1.3, q * 0.5], [q * 1.4, 0]], lod ? 6 : 9, STONE); }
@@ -353,14 +354,14 @@ export function setFixture(kind, { x, y }, { q, row, k, show, foot, st, m, soil,
     const put = (what, [X, Y, z], variant = 0, paint = [120, 122, 120], fx = -nx, fy = -ny, par = 0) => { m.at(X, Y, 2.4).set(fixtureOf(what, lod, variant), [X, Y, z], [fy, -fx, 0], [fx, fy, 0], [0, 0, 1], paint, par); }, lot = (i) => hash(floor(k * 1e6), i, 77);
     if (kind === 'metro') {
         // Beside the kerb, open one way or the other; where there is no room for stairs (or they come up inside a house) only what shines over them.
-        const [L, W] = WELL, [v0, c] = METRO[name] ?? [3, [52, 100, 170]], way = lot(1) < 0.5 ? 1 : -1, at = row([-1.6, 0, 1.6], 1.15), ends = at && [-L, 0, L].map((a) => ground(at[0] + u * a, at[1] + v * a)), flat = at && max(...ends) - min(...ends) < 0.36, one = at ?? row([0], 0.2);
+        const [L, W] = WELL, [v0, c] = METRO[name] ?? [3, [52, 100, 170]], way = lot(1) < 0.5 ? 1 : -1, fine = !foot && d < 32 ? 1 : lod, at = row([-1.6, 0, 1.6], 1.15), ends = at && [-L, 0, L].map((a) => ground(at[0] + u * a, at[1] + v * a)), flat = at && max(...ends) - min(...ends) < 0.36, one = at ?? row([0], 0.2);
         if (!one) return;
         if (flat) wells.push([at[0], at[1], u * way, v * way]);
         if (!show) return;
         const z = flat ? max(...ends) - 0.02 : one[2], tx = u * way, ty = v * way, open = flat ? L + 0.18 : 0, B = (a, o) => [one[0] + tx * a - ty * o, one[1] + ty * a + tx * o];
-        if (flat) m.at(at[0], at[1], 3.4).set(fixtureOf('stairs', lod, v0), [at[0], at[1], z], [tx, ty, 0], [-ty, tx, 0], [0, 0, 1], c);
-        for (const s of flat && v0 === 1 ? [1, -1] : [1]) { const [X, Y] = B(open, flat ? s * (W + (v0 === 2 ? 0.45 : 0.09)) : 0); m.set(fixtureOf('beacon', lod, v0), [X, Y, z], [tx, ty, 0], [-ty, tx, 0], [0, 0, 1], c, 2); light(X, Y, z + (v0 === 1 ? 1.75 : 3.15), v0 === 1 ? 1.5 : 2.2, c); }
-        if (flat && lod < 2) light(...B(-L - 0.3, 0), z - 0.9, 1.6, [240, 226, 196]);
+        if (flat) m.at(at[0], at[1], 3.4).set(fixtureOf('stairs', fine, v0), [at[0], at[1], z], [tx, ty, 0], [-ty, tx, 0], [0, 0, 1], c);
+        for (const s of flat && v0 === 1 ? [1, -1] : [1]) { const [X, Y] = B(open, flat ? s * (W + (v0 === 2 ? 0.45 : 0.09)) : 0); m.set(fixtureOf('beacon', fine, v0), [X, Y, z], [tx, ty, 0], [-ty, tx, 0], [0, 0, 1], c, 2); light(X, Y, z + (v0 === 1 ? 1.75 : 3.15), v0 === 1 ? 1.1 : 1.7, c.map((t) => t * 0.5)); }
+        if (flat && fine < 2) light(...B(-L - 0.3, 0), z - 0.9, 1.6, [240, 226, 196]);
     } else if (kind === 'guide') {
         const at = row([0], 0.2), what = town > 0.5 && name !== 'alps' ? 'city' : GUIDE[name] ? name : GUIDE_AS[name] ?? 'world';
         if (at && show) put('guide', at, GUIDES.indexOf(what) * 8 + floor(k * 7.99));

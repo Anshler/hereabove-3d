@@ -137,7 +137,7 @@ ${VIEW_CHUNK}
         base *= mix(1.0 - 0.30 * (1.0 - smoothstep(0.24, 0.26 + px, d0)), 1.0 - 0.75 * (1.0 - smoothstep(0.24, 0.25 + px, d0)) * step(0.35, fract(d0 * 26.0)), k);
     } else if (mat == 8) {                             // lamp glass; or a clock's face, lit from behind
         // (par 2: glass of its own colour.)
-        glowing = (par > 1.5 ? base * 3.6 : par > 0.5 ? vec3(0.62, 0.56, 0.42) : vec3(3.2, 2.5, 1.54)) * uNightK;
+        glowing = (par > 1.5 ? base * 1.5 : par > 0.5 ? vec3(0.62, 0.56, 0.42) : vec3(3.2, 2.5, 1.54)) * uNightK;
         if (par < 1.5) base = vec3(0.62, 0.60, 0.55) * (par > 0.5 ? 0.62 : 1.0);
     } else if (mat == 9) { mir = 0.62; base *= 0.35 + 0.2 * patches; }
     else if (mat == 10) { float on = signalOn(vMat.y); glowing = base * (1.6 + 0.8 * uNightK) * on; base *= 0.22 + 0.78 * on; }

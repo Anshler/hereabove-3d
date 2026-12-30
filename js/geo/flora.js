@@ -725,7 +725,7 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
     for (let i = 0; i < map.lamps.length; i += 4) lamps.add(key(map.lamps[i], map.lamps[i + 1]));
     for (let i = 0; props && i < props.length; i += 3) {      // poles, signals, walls (geo/town.js); of what is wide all of it: a swing needs room
         lamps.add(key(props[i], props[i + 1]));
-        for (let a = 0, r = props[i + 2] + 1; r > 2 && a < 8; a++) lamps.add(key(props[i] + r * cos(a * TAU / 8), props[i + 1] + r * sin(a * TAU / 8)));
+        for (let a = 0, r = props[i + 2] + 1; r > 1.55 && a < 8; a++) lamps.add(key(props[i] + r * cos(a * TAU / 8), props[i + 1] + r * sin(a * TAU / 8)));
     }
     const free = (x, y, gap) => {
         const c = key(x, y);
