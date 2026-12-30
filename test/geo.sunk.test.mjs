@@ -84,6 +84,11 @@ test('no gap: wherever the ground is left out, the sheet lies under it, as deep 
         }
     }
     assert.ok(seen[1] > 30 && seen[2] > 60, JSON.stringify(seen));
+    // (Closely where the kerbs run out: the ground's triangles are larger there than its rings. Seen through a hole the sky is a bright patch on the street.)
+    let rim = 0;
+    for (let x = -62; x < 62; x += 0.7) for (let y = -62; y < 62; y += 0.7) { const r = Math.hypot(x, y); if (r < 50 || r > 61.5 || Math.min(cover(0, x, y), soak(x, y)) < 0.5) continue; rim++; assert.ok(under(1, x, y) !== null, `a hole in the street at ${x.toFixed(1)}, ${y.toFixed(1)}`); }
+    assert.ok(rim > 100, `${rim}`);
+    assert.ok(index.every((i) => i < pos.length / 3), 'corners that are none');
     // The stones start at the ground and end under the sheet.
     const t = s.town.solid;
     let tops = 0, feet = 0;

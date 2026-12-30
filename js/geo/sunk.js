@@ -11,6 +11,7 @@
  */
 import { hash, NOWHERE, gridOf } from './anchor.js';
 import { spanSteps, spansOf } from './bridges.js';
+import { SQUARE } from './ground-lod.js';
 import { MAT, SKIN } from './town.js';
 
 const TAU = 2 * Math.PI, clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -416,7 +417,8 @@ export function sunkSheet(terrain, sunk) {
         while (last < K - 1 && pos[3 * last * A + 1] < far + 2) last++;
         // (Paint lies on the carriageway to a hair, so that is what the ground beside it is drawn of, for an eye in the street: geo/ground-lod.js; nothing does on the water, and it is level: there a cell is some metres wide, and past `INNER` m, where fewer spokes are left out, the two reach over each other.)
         const ringAt = (k) => pos[3 * k * A + 1], bands = kind === 1 ? [] : (() => { let k = 0; while (k < last && ringAt(k) < INNER) k++; const step = (r) => clamp(0.07 * r, 1, 7); return [{ k0: 0, k1: k, wide: 16, step }, { k0: max(0, k - 2), k1: last, wide: 4, step }]; })();
-        const at = new Int32Array((last + 1) * A).fill(-1), vert = (p) => { if (at[p] < 0) at[p] = verts.push(p) - 1; return at[p]; };
+        // (The ground's own triangles reach up to a square of it past the last ring.)
+        const at = new Int32Array(Math.min(K, last + 1 + SQUARE) * A).fill(-1), vert = (p) => { if (at[p] < 0) at[p] = verts.push(p) - 1; return at[p]; };
         if (kind === 1) for (const [first, count] of street) for (let k = first; k < first + count; k += 3) {
             const [a, b, c] = [terrain.index[k], terrain.index[k + 1], terrain.index[k + 2]], ring = Math.floor(min(a, b, c) / A);
             if (ring >= last) continue;
