@@ -30,7 +30,7 @@ test('water: the ground is as high at the quay as behind it, and how deep the ri
     close(land.elev(25, 3) - land.depth(25, 3), 95, 0.2);
     // What a satellite saw says how high the water is, not how high a quay.
     const seen = lay({ map: { buildings: houses, water: [river] }, elev });
-    close(seen.elev(25, 3) - seen.depth(25, 3), 95, 0.2); assert.ok(seen.depth(25, 3) < 1.5 && seen.depth(-60, 3) !== seen.depth(-60, 3));
+    close(seen.elev(25, 3) - seen.depth(25, 3), 95, 0.2); assert.ok(seen.depth(25, 3) < 1.5 && seen.depth(-130, 3) !== seen.depth(-130, 3));
     // A canal on a slope is no pit.
     const slope = lay({ map: { water: [[slab(-300, 10, 300, 16)]] }, elev: (x) => 100 + x / 50, surveyed: true });
     for (const x of [-150, 0, 150]) assert.ok(slope.depth(x, 13) < 0.7, `${slope.depth(x, 13)}`);

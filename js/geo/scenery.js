@@ -1133,7 +1133,7 @@ function buildingMesh(buildings, plan, st, reach) {
 function terrainRings({ grow, fine = 0 }, shore) {
     const out = [0, 1];
     // (`fine`: as finely as streets and quays are laid in it, geo/lay.js.)
-    for (let r = 1; r < 105000;) out.push(r = fine && r < 300 ? r + Math.max(0.3, r * ((shore ? Math.min(fine, r < 40 ? 1.08 : 1.05) : fine) - 1)) : r * (r < 40 ? (shore ? 1.08 : 1.25) : r < 300 ? (shore ? 1.05 : 1.1) : r < 32000 ? grow : 1 + (grow - 1) * 2.2));
+    for (let r = 1; r < 105000;) out.push(r = fine && r < 300 ? r + Math.max(0.3, r * ((shore ? Math.min(fine, r < 40 ? 1.08 : 1.05) : fine) - 1) * (r < 60 ? 1 : 0.66)) : r * (r < 40 ? (shore ? 1.08 : 1.25) : r < 300 ? (shore ? 1.05 : 1.1) : r < 32000 ? grow : 1 + (grow - 1) * 2.2));
     return out;
 }
 

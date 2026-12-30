@@ -293,7 +293,7 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
                     q.low = Math.min(h.z - q.z, -thick); q.wet = h.water - q.z; q.solid = h.solid; q.look = spans.look(h.b); q.arch = h.arch;
                     if (last) {
                         const { c, skin: made, edge } = q.look, V = (p, o, z) => P(p, o, z), foot = (last.solid || q.solid) ? c.map((v, k) => v * [0.40, 0.45, 0.36][k]) : shade(c, 0.70);
-                        m.as(shade(c, 0.86), MAT.skin, made).stone(V(last, 0, last.low), V(q, 0, q.low), V(q, 0, -thick), V(last, 0, -thick), last.u, q.u, last.low, -thick, foot);
+                        m.as(shade(c, 0.86), MAT.skin, made).stone(V(last, 0.02, last.low), V(q, 0.02, q.low), V(q, 0.02, -thick), V(last, 0.02, -thick), last.u, q.u, last.low, -thick, foot);
                         // The ring of an arch's own stones.
                         if (q.arch && !q.solid && !last.solid && r < 110) { const up = (p) => Math.min(p.low + 0.42, -thick + 0.02); m.as(shade(edge, 0.80), plain, 3).stone(V(last, 0.05, last.low), V(q, 0.05, q.low), V(q, 0.05, up(q)), V(last, 0.05, up(last)), last.u, q.u, 0, 0.42); }
                     }
@@ -320,12 +320,12 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
 }
 
 /**
- * The sheet that shows what is sunk: the terrain's own mesh where there is some of it, as much lower; `sink`: 1 a carriageway, 2 water, 3 water under a bridge, and how deep.
+ * The sheet that shows what is sunk: the terrain's own mesh where there is some of it, as much lower; `sink`: 1 a carriageway, 2 water (2.3 by a bridge), 3 water under it, and how deep.
  * `most`: nothing of it lies lower (m) than that under the ground.
  * @param {{pos:Float32Array, normal:Int8Array, tone:Uint8Array, A:number, K:number}} terrain
  */
 export function sunkSheet(terrain, sunk) {
-    const { pos, normal, tone, A, K } = terrain, { n: n0, cell, cover } = sunk.near, C = 4, M = 2 * Math.ceil((QUAY_M + 40) / C), parts = [];
+    const { pos, normal, tone, A, K } = terrain, { n: n0, cell, cover } = sunk.near, C = 4, M = 2 * Math.ceil((QUAY_M + 40) / C), parts = [], decked = new Uint8Array(M * M), { min, max } = Math;
     for (const [kind, far, depth] of [[1, sunk.high && KERB_M + 3, sunk.drop], [2, sunk.far && QUAY_M + 12, sunk.deep], [3, sunk.below?.length && QUAY_M + 3, sunk.deep]]) {
         if (!far) continue;
         // Which squares of 4 m have any of it.
@@ -338,9 +338,10 @@ export function sunkSheet(terrain, sunk) {
         }
         // (Paint lies on the carriageway to a hair; nothing does on the water, so four of the mesh's cells are one.)
         const verts = [], index = [], wide = kind > 1 ? 4 : 1;
+        if (kind === 2 && sunk.below?.length) for (let i = 0; i < sunk.below.length; i += 2) { const a = slot(sunk.below[i]), b = slot(sunk.below[i + 1]); for (let v = max(0, b - 2); v <= min(M - 1, b + 2); v++) for (let u = max(0, a - 2); u <= min(M - 1, a + 2); u++) decked[v * M + u] = 1; }
         let last = 1;
         while (last < K - 1 && pos[3 * last * A + 1] < far + 2) last++;
-        const at = new Int32Array((last + 1) * A).fill(-1), vert = (p) => { if (at[p] < 0) at[p] = verts.push(p) - 1; return at[p]; }, { min, max } = Math;
+        const at = new Int32Array((last + 1) * A).fill(-1), vert = (p) => { if (at[p] < 0) at[p] = verts.push(p) - 1; return at[p]; };
         for (let k = 0, p = 0; k < last; k++) for (let a = 0; a < A; a += wide, p += wide) {
             const q = k * A + (a + wide) % A, r = p + A, t = q + A, x1 = pos[3 * p], x2 = pos[3 * q], x3 = pos[3 * r], x4 = pos[3 * t], y1 = pos[3 * p + 1], y2 = pos[3 * q + 1], y3 = pos[3 * r + 1], y4 = pos[3 * t + 1];
             const i0 = slot(min(x1, x2, x3, x4) - 0.6), i1 = slot(max(x1, x2, x3, x4) + 0.6), j1 = slot(max(y1, y2, y3, y4) + 0.6);
@@ -348,25 +349,28 @@ export function sunkSheet(terrain, sunk) {
             for (let j = slot(min(y1, y2, y3, y4) - 0.6); j <= j1 && !any; j++) for (let i = i0; i <= i1; i++) any |= on[j * M + i];
             if (any) { const e = vert(p), g = vert(t); index.push(e, vert(q), g, e, g, vert(r)); }
         }
-        parts.push({ kind, depth, verts, index });
+        parts.push({ kind, depth, verts, index, decked: kind === 2 ? (x, y) => decked[slot(y) * M + slot(x)] : null });
     }
     const n = parts.reduce((s, p) => s + p.verts.length, 0);
     if (!n) return null;
     const out = { pos: new Float32Array(3 * n), normal: new Int8Array(4 * n), tone: new Uint8Array(4 * n), sink: new Float32Array(2 * n), index: new Uint32Array(parts.reduce((s, p) => s + p.index.length, 0)), most: 0.2 };
     let v = 0, o = 0;
-    for (const { kind, depth, verts, index } of parts) {
+    for (const { kind, depth, verts, index, decked: by } of parts) {
         for (const i of index) out.index[o++] = v + i;
         for (const p of verts) {
-            const d = Math.max(0, depth(pos[3 * p], pos[3 * p + 1]));
+            // (Calm water by its own height where that is known: the drawn ground over it is not everywhere what was worked out.)
+            const z = kind > 1 && sunk.level ? sunk.level(pos[3 * p], pos[3 * p + 1]) : NaN, d = z === z ? pos[3 * p + 2] - z : Math.max(0, depth(pos[3 * p], pos[3 * p + 1]));
             out.pos.set([pos[3 * p], pos[3 * p + 1], pos[3 * p + 2] - d], 3 * v);
             out.normal.set(normal.subarray(4 * p, 4 * p + 4), 4 * v);
             if (kind > 1) {
                 // Water lies level where the ground over it does not: its slope is the ground's less what it lies lower.
-                const x = pos[3 * p], y = pos[3 * p + 1], s = Math.max(4, Math.hypot(x, y) * 0.007), up = Math.max(normal[4 * p + 2], 1), a = normal[4 * p] / up + (depth(x + s, y) - depth(x - s, y)) / (2 * s), b = normal[4 * p + 1] / up + (depth(x, y + s) - depth(x, y - s)) / (2 * s), l = 127 / Math.hypot(a, b, 1);
-                out.normal[4 * v] = a * l; out.normal[4 * v + 1] = b * l; out.normal[4 * v + 2] = l;
+                const x = pos[3 * p], y = pos[3 * p + 1];
+                if (z === z) { const s = 6, l0 = (v) => (v === v ? v : z), a = (l0(sunk.level(x - s, y)) - l0(sunk.level(x + s, y))) / (2 * s), b = (l0(sunk.level(x, y - s)) - l0(sunk.level(x, y + s))) / (2 * s), l = 127 / Math.hypot(a, b, 1); out.normal[4 * v] = a * l; out.normal[4 * v + 1] = b * l; out.normal[4 * v + 2] = l; }
+                else { const s = Math.max(4, Math.hypot(x, y) * 0.007), up = Math.max(normal[4 * p + 2], 1), a = normal[4 * p] / up + (depth(x + s, y) - depth(x - s, y)) / (2 * s), b = normal[4 * p + 1] / up + (depth(x, y + s) - depth(x, y - s)) / (2 * s), l = 127 / Math.hypot(a, b, 1);
+                out.normal[4 * v] = a * l; out.normal[4 * v + 1] = b * l; out.normal[4 * v + 2] = l; }
             }
             out.tone.set(tone.subarray(4 * p, 4 * p + 4), 4 * v);
-            out.sink.set([kind, d], 2 * v++);
+            out.sink.set([kind + (by?.(pos[3 * p], pos[3 * p + 1]) ? 0.3 : 0), d], 2 * v++);
             if (d + 0.1 > out.most) out.most = d + 0.1;
         }
     }

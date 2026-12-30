@@ -776,7 +776,7 @@ ${VIEW_CHUNK}
     vec2 inset = min(vP.xy - uRect.xy, uRect.zw - vP.xy);
     float onMap = (1.0 - smoothstep(0.44, 0.49, max(abs(vP.x), abs(vP.y)) / uMapM.z)) * smoothstep(0.0, 60.0, min(inset.x, inset.y));
     vec4 cover = onMap > 0.0 ? (nearK(vP.xy) >= 1.0 ? texture(uCoverN, vP.xy / uMapM.x + 0.5) : coverAt(vP.xy)) * onMap : vec4(0.0);      // (near by the far map says nothing: its look, slanting, is a dear one)
-    if (vSink.x > 2.5) cover = vec4(0.0, 0.0, onMap, 0.0);      // (the river goes on under a bridge)
+    if (vSink.x > 1.5) cover = mix(cover, vec4(0.0, 0.0, onMap, 0.0), smoothstep(2.0, 2.2, vSink.x));      // (the river goes on under a bridge, and has no shore at its edge)
     vec2 relief = onMap > 0.0 ? reliefAt(vP.xy, 0.0) : vec2(0.0);
     // (The light map has the rivers as low as they lie, brooks not; and over what flows under a bridge the bridge.)
     if (vSink.x > 1.5) deep = vSink.x > 2.5 ? 0.0 : max(relief.x - vP.z, 0.0);

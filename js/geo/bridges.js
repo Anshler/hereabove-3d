@@ -156,17 +156,23 @@ export function spansOf({ map, st, deep, ground, read, far, wall, skin, top, fil
                 // Row by row along it: from where to where the deck reaches over water, whatever its outline; `bank`: what ends it is land.
                 let last = null;
                 for (let s = b.from - PAST; ;) {
-                    const r = hypot(s, O), step = spanSteps(r), fine = r < 70 ? 0.25 : 0.5, row = [];
+                    const r = hypot(s, O), step = spanSteps(r), fine = r < 70 ? 0.25 : 0.5;
+                    let row = [];
+                    const covers = (o) => { const [x, y] = P(s, o); return o < o1 && hypot(x, y) < far && sea(x, y) && read(2, x, y) < 0.5 && inside[g](x, y); }, dry = (o) => { const [x, y] = P(s, o); return hypot(x, y) < far && !sea(x, y); };
+                    // (To two centimetres, or between it and the side there would be a slit.)
+                    const edge = (out, on) => { for (let k = 0; k < 5; k++) { const c = (out + on) / 2; if (covers(c)) on = c; else out = c; } return out; };
                     if (r < far) for (let o = o0, open = null; ; o += fine) {
-                        const [x, y] = P(s, o), off = hypot(x, y) >= far, w1 = !off && sea(x, y), on = o < o1 && w1 && read(2, x, y) < 0.5 && inside[g](x, y);
-                        if (on && !open) { open = { a: o - 0.12, bankA: o > o0 && !sea(...P(s, o - fine)) }; row.push(open); }
-                        if (!on && open) { open.z = o - fine + 0.12; open.bankZ = !w1 && !off; open = null; }
+                        const on = covers(o);
+                        if (on && !open) { open = { a: o > o0 ? edge(o - fine, o) - 0.03 : o, bankA: o > o0 && dry(o - fine) }; row.push(open); }
+                        if (!on && open) { open.z = edge(o, o - fine) + 0.03; open.bankZ = dry(o); open = null; }
                         if (o >= o1) break;
                     }
+                    // (Along a slanting bank the map has splinters: none is a deck, and none parts one.)
+                    row = row.reduce((l, q) => { const p = l.at(-1); if (p && q.a - p.z < 1.2) { p.z = q.z; p.bankZ = q.bankZ; } else l.push(q); return l; }, []).filter((q) => q.z - q.a > 0.9);
                     const point = (R, o) => { const [x, y] = P(R.s, o), h = at(b, x, y); return { x, y, h, up: ground(x, y) - 0.3, lie: [x, y, h.z], foot: [x, y, h.water - 0.4], top: [x, y, ground(x, y) - 0.3] }; };
                     const now = { s, row }, put = (tone, foot, A, B, C, E, along0, along1, wide) => m.at(A[0], A[1], WIDE).as(tone, MAT.skin, skin).stone(A, B, C, E, 0, wide, along0, along1, foot);
                     const wallAcross = (R, a, z, back) => { const n = max(1, ceil((z - a) / 8)); for (let k = 0; k < n; k++) { const p = point(R, a + (z - a) * k / n), q = point(R, a + (z - a) * (k + 1) / n); if (back) put(dark, deepest, q.foot, p.foot, p.top, q.top, 0, 3, (z - a) / n); else put(dark, deepest, p.foot, q.foot, q.top, p.top, 0, 3, (z - a) / n); } };
-                    const mate = (list, q) => list.find((p) => min(p.z, q.z) - max(p.a, q.a) > 0.3);
+                    const mate = (list, q) => { let best = null, most = 0.3; for (const p of list) { const w = min(p.z, q.z) - max(p.a, q.a); if (w > most) { most = w; best = p; } } return best; };
                     for (const q of row) {
                         for (let k = 0, n = max(1, ceil((q.z - q.a) / 2)); k <= n; k++) below.push(...P(s, q.a + (q.z - q.a) * k / n));
                         const p = last && mate(last.row, q);

@@ -52,3 +52,24 @@ test('the platform of a line in a tunnel is no causeway over the river; one by o
     assert.equal(paved(true), false, 'the river goes on over it');
     assert.equal(paved(false), true);
 });
+
+test('its underside has no slits, though the bank slants and the map is ragged there: no light falls through', () => {
+    // Turned against the grid the river is read from, whose half metres make teeth of its banks; and a square laid beside the street.
+    for (const [K, turn] of [[-0.38, 0.57], [-0.2, 0.3], [0.6, 0.8]]) {
+        const c = Math.cos(turn), d = Math.sin(turn), out = (x, y) => [x * c - y * d, x * d + y * c], to = (p) => p.flatMap((_, i) => (i % 2 ? [] : out(p[i], p[i + 1]))), back = (x, y) => [x * c + y * d, y * c - x * d];
+        const river = Object.assign([to([-5 - 60 * K, -60, 45 - 60 * K, -60, 45 + 60 * K, 60, -5 + 60 * K, 60])], { cls: 'river' }), road = way(to([-70, 0, 110, 0]), 7), square = { rings: [to([-10, 5, 45, 5, 45, 14, -10, 14])], half: 6, line: null, bridge: true };
+        const on = (x, y) => Math.abs(y) < 7 || (x > -10 && x < 45 && y > 5 && y < 14);
+        const inside = (r, x, y) => { let is = false; for (let a = 0, b = r.length - 2; a < r.length; b = a, a += 2) if ((r[a + 1] > y) !== (r[b + 1] > y) && x < r[a] + (y - r[a + 1]) / (r[b + 1] - r[a + 1]) * (r[b] - r[a])) is = !is; return is; }, fill = ([r], n, cell, visit, u, v) => { for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (inside(r, (i + 0.5 - u) * cell, (j + 0.5 - v) * cell)) visit(j * n + i); };
+        const s = spansOf({ map: { ways: [road], roads: [...road.segs, square], water: [river] }, st: { name: 'france' }, deep: () => 6, ground: () => 0, read: (k, x, y) => (on(...back(x, y)) ? 0 : 1), far: 224, wall: [180, 170, 150], skin: 1, top: [200, 190, 170], fill }), under = [];
+        s.build({ at() { return this; }, as() { return this; }, stone(A, B, C, D) { const q = [A, B, C, D].flatMap((p) => back(p[0], p[1])); if (Math.abs((q[2] - q[0]) * (q[7] - q[1]) - (q[6] - q[0]) * (q[3] - q[1])) > 0.01) under.push(q); return this; } });
+        let looked = 0;
+        for (let x = -30; x < 75; x += 0.31) for (let y = -6.4; y < 13.4; y += 0.53) {
+            // (Farther than a metre from the bank and from the deck's edge.)
+            const m = 1.3 * Math.hypot(1, K);
+            if (x < -5 + y * K + m || x > 45 + y * K - m || ![[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].every(([a, b]) => on(x + a, y + b)) || s.under(...out(x, y))?.solid !== false) continue;
+            looked++;
+            assert.ok(under.some((q) => inside(q, x, y)), `bank ${K}: a slit at ${x.toFixed(1)}, ${y.toFixed(1)}`);
+        }
+        assert.ok(looked > 700, `${looked}`);
+    }
+});
