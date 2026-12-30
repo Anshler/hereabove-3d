@@ -53,8 +53,8 @@ thunderstorm.
 
 | | |
 |---|---|
-| [![Towering summer clouds over a harbour town](docs/images/hakodate.jpg "41.7640, 140.7170")](https://anshler.github.io/hereabove-3d/#loc=41.7640,140.7170&n=Hakodate&cc=JP&tz=Asia/Tokyo&t=2026-08-05T05:00:00Z&view=sky&cam=s:340,10,74&up=45&wx=broken) | [![The same avenue on a rainy evening, lamps and signs mirrored in the wet street](docs/images/tokyo-rain.jpg "35.6938, 139.7034")](https://anshler.github.io/hereabove-3d/#loc=35.6938,139.7034&n=Tokyo&cc=JP&tz=Asia/Tokyo&t=2026-06-14T10:35:00Z&view=sky&cam=s:109.6,6,72&wx=rain) |
-| Hakodate, summer afternoon | Tokyo, a rainy evening in June |
+| [![A plane tree and an old lamp on an empty quay by the Grand Canal, the house fronts mirrored in the water under summer clouds](docs/images/venice.jpg "45.4378, 12.3361")](https://anshler.github.io/hereabove-3d/#loc=45.437819,12.336094&spot=45.437912,12.335491,c0.88&n=Venice&cc=IT&tz=Europe/Rome&t=2026-06-20T11:16:42Z&p=0&view=sky&cam=s:253.81,-7.53,89.7&wx=broken) | [![The same avenue on a rainy evening, lamps and signs mirrored in the wet street](docs/images/tokyo-rain.jpg "35.6938, 139.7034")](https://anshler.github.io/hereabove-3d/#loc=35.6938,139.7034&n=Tokyo&cc=JP&tz=Asia/Tokyo&t=2026-06-14T10:35:00Z&view=sky&cam=s:109.6,6,72&wx=rain) |
+| Venice, a quarter past one in June | Tokyo, a rainy evening in June |
 | [![A parked car, a lone bicycle and an empty crossing under a heavy grey sky, a street climbing the hill beyond](docs/images/north-beach.jpg "37.8000, -122.4100")](https://anshler.github.io/hereabove-3d/#loc=37.8000,-122.4100&n=San+Francisco&cc=US&tz=America/Los_Angeles&t=2026-11-09T18:30:00Z&view=sky&cam=s:261.2,6,75&wx=overcast) | [![Low sunlight down a frozen, empty avenue, a halo round the Sun](docs/images/norilsk.jpg "69.3496, 88.2010")](https://anshler.github.io/hereabove-3d/#loc=69.3496,88.2010&n=Norilsk&cc=RU&tz=Asia/Krasnoyarsk&t=2026-02-24T05:00:00Z&view=sky&cam=s:176,3,70&up=25) |
 | North Beach, San Francisco, overcast | Norilsk, −29 °C, as it was on 24 February 2026 |
 
