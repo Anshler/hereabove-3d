@@ -8,7 +8,6 @@
  */
 import { NOWHERE, gridOf } from './anchor.js';
 import { bridgesOf } from './bridges.js';
-import { QUAY_M, quayLeft } from './sunk.js';
 
 const { min, max, abs, hypot, floor, ceil } = Math, clamp = (x, a, b) => min(b, max(a, x)), smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 /** Cells and their size (m); how far (m) from the middle it is as it should be, and from where on the ground is as the data has it. */
@@ -18,7 +17,7 @@ const STEP = 4, EVEN = 3;
 /** The ground beside a street comes back to its own at no more than this slope, within this many metres (no fewer, for farther off the drawn ground is coarse, and would catch a sharp edge now here, now there; and the same from wherever one looks). */
 const BANK = 0.7, BESIDE = [4, 9];
 /** Over water the ground stays as high as the bridge as far (m) as this beside it, and is gone at that: nothing of it shows there, but the deck's edge has to be level. */
-const DECK = [8, 20];
+const DECK = [7, 18];
 /** … and on land at its end by this much (m), as far as the cells and the drawn ground may miss its edge. */
 const END = 3.5;
 /** By so much (m) at most the data may be too low where a bridge begins. (What runs far higher than its shore is no part of the ground: geo/highroads.js.) */
@@ -27,8 +26,8 @@ const DAM = 6;
 const RUN = 24;
 /** … and as near (m) as that to the water it keeps it up to there. */
 const QUAYS = 8;
-/** How steep such a bank is. */
-const SLOPE = 0.55;
+/** How steeply the ground comes down over the water, where that is wide, and at most. */
+const FALL = [0.25, 1.1];
 /** How many cells of 8 m a side lakes are looked at over. */
 const FAR = 512;
 /** So many cells to every side of it, a hill in a river is none. */
@@ -133,7 +132,7 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
                 const x = X(o % N), y = Y(floor(o / N)), most = surveyed ? Infinity : lev[o] + quay(x, y) + 0.35 * k * C;
                 land.push(o); inland[o] = k + 1;
                 // (No higher than the bank; and farther off, where that is not reached, it is a slope.)
-                add[o] = (max(0, to[o] - base[o]) * (1 - smooth(0.6, 1, k / (K + 1))) - max(0, base[o] - most)) * quayLeft(hypot(x, y));
+                add[o] = max(0, to[o] - base[o]) * (1 - smooth(0.6, 1, k / (K + 1))) - max(0, base[o] - most);
                 for (const q of [o - 1, o + 1, o - N, o + N]) if (q >= 0 && q < N * N && !wet[q] && !seen[q]) { seen[q] = 1; to[q] = to[o]; lev[q] = lev[o]; next.push(q); }
             }
             ring = next;
@@ -141,9 +140,12 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
         // (How high the water lies is told farther inland still: the drawn ground's corners far off may be there, and the water between them has to be level.)
         for (let k = 0; k < 24 && ring.length; k++) { const next = []; for (const o of ring) for (const q of [o - 1, o + 1, o - N, o + N]) if (q >= 0 && q < N * N && !wet[q] && lev[q] !== lev[q]) { lev[q] = lev[o]; next.push(q); } ring = next; }
         // (Even, for the samples are not.)
-        if (!surveyed) for (let pass = 0; pass < 4; pass++) { was.set(add); for (const o of land) { let v = 2 * was[o], n = 2; for (const q of [o - 1, o + 1, o - N, o + N]) if (q >= 0 && q < N * N && !wet[q]) { v += was[q]; n++; } add[o] = v / n; } }
-        // (As geo/sunk.js lets the water run out into the distance: there the ground itself lies as low.)
-        for (const o of cells) if (wet[o]) { lev[o] = low[o]; add[o] = low[o] + (bank[o] - low[o]) * quayLeft(hypot(X(o % N), Y(floor(o / N)))) - base[o]; }
+        const still = new Float32Array(N * N);
+        if (surveyed) for (let o = 0; o < N * N; o++) still[o] = base[o];      // (a survey's own unevenness, too)
+        for (const o of land) still[o] += add[o];
+        for (let pass = 0; pass < (surveyed ? 6 : 4); pass++) { was.set(still); for (const o of land) { let v = 2 * was[o], n = 2; for (const q of [o - 1, o + 1, o - N, o + N]) if (q >= 0 && q < N * N && !wet[q]) { v += was[q]; n++; } still[o] = v / n; } }
+        for (const o of land) add[o] = surveyed ? still[o] - base[o] : still[o];
+        for (const o of cells) if (wet[o]) { lev[o] = low[o]; add[o] = bank[o] - base[o]; }
         for (let o = 0; o < N * N; o++) base[o] += add[o];
     }
 
@@ -183,7 +185,7 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
                 // A town's street close to a river has a quay's wall beside it, no slope.
                 if (inland?.[o] && h > base[o]) { const by = (1 - smooth(QUAYS, QUAYS + 4, 2 * inland[o])) * (1 - smooth(half + QUAYS, half + QUAYS + 3, d)) * smooth(0.12, 0.3, beside(X(q), Y(j))); if (by > side) side = by; }
                 // (By the shore as beside any street, or the quay would climb.)
-                const k = wet[o] && way.bridge ? side + max(0, 1 - smooth(half + DECK[0], half + DECK[1], d) - side) * smooth(1, 4, from[o]) * (1 - smooth(QUAY_M - 6, QUAY_M + 14, hypot(X(q), Y(j)))) : side;
+                const k = wet[o] && way.bridge ? side + max(0, 1 - smooth(half + DECK[0], half + DECK[1], d) - side) * smooth(1, 4, from[o]) : side;
                 if (k <= 0) continue;
                 // (Where two streets meet the nearer one says more.)
                 const say = k * k * k / (0.3 + d * d / (half * half));
@@ -198,10 +200,10 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
         ground[o] += wet[o] ? max(up, lev[o] + 0.3 - base[o]) : up;
     }
     if (from) {
-        // Where the quays run out (geo/sunk.js) the drawn ground is too coarse for a wall: there the land comes down to the water as a bank.
-        for (let o = 0; o < N * N; o++) if (inland[o]) { const out = 1 - quayLeft(hypot(X(o % N), Y(floor(o / N)))); if (out > 0 && !decked[o]) ground[o] -= max(0, ground[o] - lev[o] - 0.3 - SLOPE * C * inland[o]) * out; }
+        // (What a bridge holds up beside it runs out to the water's own height.)
+        for (let o = 0; o < N * N; o++) if (wet[o] && !decked[o]) ground[o] = lev[o] + (ground[o] - lev[o]) * (of[o] > 0 ? much[o] : 0);
+        shored(ground, { N, C, from, decked, lev });
     }
-    if (from) shored(ground, { N, from, decked, lev, left: (o) => quayLeft(hypot(X(o % N), Y(floor(o / N)))) });
     for (let o = 0; o < N * N; o++) add[o] += ground[o] - base[o];
     const at = (x, y) => { const d = hypot(x, y), k = d >= OUT ? 0 : 1 - smooth(SURE, OUT, d); return (k > 0 ? read(add, x, y) * k : 0) + (k < 1 && levels ? levels.add(x, y) * (1 - k) : 0); };
     /** (By those of the four cells about it that know.) */
@@ -216,21 +218,29 @@ export function layOf({ map, elev, raw = elev, fill, blur, w = NOWHERE, water = 
 }
 
 /**
- * The edge of a quay runs between two cells, one on land and one over the water, where nothing of the ground shows. For it to be even, whatever slopes come down to it, the shore is evened out along itself
- * and the ground goes on over the water as high as that. Not under a bridge and right beside it: there a wall is.
+ * The edge of a quay runs between two cells, one on land and one over the water. For it to be even, whatever slopes come down to it, the shore is evened out along itself and the ground goes on over the water as high as that
+ * for two cells. Not under a bridge and right beside it: there a wall is. Then it comes down to the water's height, as gently as the river is wide: near by nothing of that shows (geo/sunk.js draws the water as low as it lies,
+ * and walls down to it), but far off this is the water one sees, and the drawn ground is too coarse there for anything steep: it would have teeth.
  */
-function shored(ground, { N, from, decked, lev, left }) {
-    const rings = Array.from({ length: 7 }, () => []), about = [-N - 1, -N, -N + 1, -1, 1, N - 1, N, N + 1], was = new Float32Array(N * N);
-    for (let o = N + 1; o < N * (N - 1) - 1; o++) if (from[o] >= 0 && from[o] < rings.length && !decked[o]) rings[from[o]].push(o);
-    for (let pass = 0; pass < 8; pass++) { for (const o of rings[0]) was[o] = ground[o]; for (const o of rings[0]) { let s = 2 * was[o], n = 2; for (const k of about) if (from[o + k] === 0 && !decked[o + k]) { s += was[o + k]; n++; } ground[o] = s / n; } }
-    for (const o of rings[0]) was[o] = ground[o];
-    for (let r = 1; r < rings.length; r++) for (const o of rings[r]) {
+function shored(ground, { N, C, from, decked, lev }) {
+    let most = 0;
+    for (let o = 0; o < N * N; o++) if (from[o] > most) most = from[o];
+    const rings = Array.from({ length: most + 1 }, () => []), about = [-N - 1, -N, -N + 1, -1, 1, N - 1, N, N + 1], was = new Float32Array(N * N), wide = new Uint16Array(N * N);
+    for (let o = N + 1; o < N * (N - 1) - 1; o++) if (from[o] >= 0) rings[from[o]].push(o);
+    // How far it is from here to the middle of the river.
+    for (let r = most; r >= 0; r--) for (const o of rings[r]) { let w = r; for (const k of about) if (from[o + k] > r && wide[o + k] > w) w = wide[o + k]; wide[o] = w; }
+    const edge = rings[0].filter((o) => !decked[o]);
+    for (let pass = 0; pass < 8; pass++) { for (const o of edge) was[o] = ground[o]; for (const o of edge) { let s = 2 * was[o], n = 2; for (const k of about) if (from[o + k] === 0 && !decked[o + k]) { s += was[o + k]; n++; } ground[o] = s / n; } }
+    was.fill(NaN);
+    for (const o of edge) was[o] = ground[o];
+    for (let r = 1; r <= most; r++) for (const o of rings[r]) {
         let s = 0, n = 0;
-        for (const k of about) if (from[o + k] >= 0 && from[o + k] < r && !decked[o + k]) { s += was[o + k]; n++; }
-        if (!n) { was[o] = ground[o]; continue; }
+        for (const k of about) if (from[o + k] >= 0 && from[o + k] < r && was[o + k] === was[o + k]) { s += was[o + k]; n++; }
+        if (!n) continue;
         was[o] = s / n;
-        const own = smooth(3, 7, r);
-        ground[o] = (lev[o] + max(0.3, was[o] - lev[o]) * left(o)) * (1 - own) + ground[o] * own;
+        if (decked[o]) continue;
+        const high = max(0.3, was[o] - lev[o]), down = clamp(high / max(1, (wide[o] - 3) * C * 0.9), FALL[0], FALL[1]);
+        ground[o] = max(ground[o], lev[o] + max(0, high - down * max(0, r - 2) * C));
     }
 }
 

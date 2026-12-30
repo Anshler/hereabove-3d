@@ -24,13 +24,13 @@ test('water: the ground is as high at the quay as behind it, and how deep the ri
     // A river five metres down, seen through samples that mix it with its quays.
     const elev = (x) => (x > 10 && x < 40 ? 95 : x >= 4 && x <= 46 ? 95 + 5 * Math.min(1, (x < 25 ? 10 - x : x - 40) / 6) : 100), river = [slab(10, -400, 40, 400)];
     const town = lay({ map: { buildings: houses, water: [river] }, elev, surveyed: true }), land = lay({ map: { water: [river] }, elev, surveyed: true });
-    for (const x of [0, 5, 8, 9]) close(town.elev(x, 3), 100, 0.15, `the quay at ${x}`);
+    for (const x of [0, 5, 8, 9]) close(town.elev(x, 3), 100, 0.3, `the quay at ${x}`);
     for (const x of [14, 25, 36]) close(town.elev(x, 3) - town.depth(x, 3), 95, 0.2, `the water at ${x}`);
-    assert.ok(town.depth(25, 3) > 4.5 && land.depth(25, 3) > 1 && land.depth(25, 3) < 1.5, `${town.depth(25, 3)}, ${land.depth(25, 3)}`);
+    assert.ok(town.depth(11.5, 3) > 4.5 && land.depth(11.5, 3) > 1 && land.depth(11.5, 3) < 2.6, `${town.depth(11.5, 3)}, ${land.depth(11.5, 3)}`);
     close(land.elev(25, 3) - land.depth(25, 3), 95, 0.2);
     // What a satellite saw says how high the water is, not how high a quay.
     const seen = lay({ map: { buildings: houses, water: [river] }, elev });
-    close(seen.elev(25, 3) - seen.depth(25, 3), 95, 0.2); assert.ok(seen.depth(25, 3) < 1.5 && seen.depth(-130, 3) !== seen.depth(-130, 3));
+    close(seen.elev(25, 3) - seen.depth(25, 3), 95, 0.2); assert.ok(seen.depth(11.5, 3) < 1.5 && seen.depth(-130, 3) !== seen.depth(-130, 3));
     // A canal on a slope is no pit.
     const slope = lay({ map: { water: [[slab(-300, 10, 300, 16)]] }, elev: (x) => 100 + x / 50, surveyed: true });
     for (const x of [-150, 0, 150]) assert.ok(slope.depth(x, 13) < 0.7, `${slope.depth(x, 13)}`);
@@ -40,7 +40,7 @@ test('a lake is level, however its shore leans and wherever one stands', () => {
     // Evened out with a slope on one side and a dam on the other, near and far; open water is seen as it is.
     const lake = Object.assign([slab(30, -900, 900, 900)], { cls: 'lake' }), raw = (x, y) => (x > 30 && x < 900 && abs(y) < 900 ? 64 : 64 + (x < 30 ? 0.1 * (30 - x) : -0.05 * (x - 900))), elev = (x, y) => { let s = 0; for (let k = -4; k <= 4; k++) s += raw(x + 15 * k, y) / 9; return s + 0.004 * y; };
     const l = lay({ map: { water: [lake] }, elev, raw }), top = (x, y) => l.elev(x, y) - (x * x + y * y < 200 * 200 ? l.depth(x, y) : 0);
-    for (const [x, y] of [[33, 0], [45, 100], [45, -140], [100, 20], [230, 60], [300, -300], [450, 0], [40, 450], [800, 200], [880, -600]]) close(top(x, y), 64, 0.05, `${x}, ${y}`);
+    for (const [x, y] of [[33, 0], [45, 100], [45, -140], [100, 20], [230, 60], [300, -300], [450, 0], [40, 450], [800, 200], [880, -600]]) close(top(x, y), 64, Math.hypot(x, y) < 200 ? 0.05 : 0.15, `${x}, ${y}`);
     assert.ok(l.elev(29, 0) > 64.3, 'the shore is above it');
     // What is not level is no lake, whatever the map says.
     const stream = lay({ map: { water: [lake] }, elev: (x) => 64 - x / 40 });

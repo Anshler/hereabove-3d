@@ -97,7 +97,7 @@ export function sunkOf({ map, near, plan, st, soil, coast, fill, blur, soak, w =
         deep = (x, y) => {
             // (The ground says itself how much lower the water lies: geo/lay.js. What is too narrow for that, a brook, is as deep as usual.)
             const d = depth ? depth(x, y) : NaN;
-            if (d === d) return d;
+            if (d === d) return d * quayLeft(Math.hypot(x, y));
             const u = clamp(x / G.cell + G.u - 0.5, 0, M - 1.001), v = clamp(y / G.cell + G.v - 0.5, 0, M - 1.001), k = soft(of, M, u, v);
             return (k > 1e-4 ? soft(sum, M, u, v) / k : 0.6) * quayLeft(Math.hypot(x, y));
         };
@@ -105,7 +105,7 @@ export function sunkOf({ map, near, plan, st, soil, coast, fill, blur, soak, w =
     if (!kerbs.length && !shores.length) return null;
     const drop = (x, y) => K.h * kerbLeft(Math.hypot(x, y));
     return {
-        kerbs, shores, st, kerb: K, quay: Q, moors: !/japan|korea/.test(st.name), high: kerbs.length ? K.h : 0, far: shores.length ? QUAY_M : 0, drop, deep, level, road, read, near,
+        kerbs, shores, st, kerb: K, quay: Q, moors: !/japan|korea/.test(st.name), high: kerbs.length ? K.h : 0, far: shores.length ? QUAY_M : 0, drop, deep, depth, level, road, read, near,
         /** How far (m) the carriageway lies under the ground here; 0 beside it. */
         street: (x, y) => (road(x, y) >= 0.5 ? drop(x, y) : 0),
         /** … or whatever is sunk here. */
@@ -231,12 +231,12 @@ export function buildEdges(m, sunk, ground, { map, soil, zebras = [], walls = []
 function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot }) {
     const { quay: [WALL, skin, TOP, , rails, iron], read, level } = sunk, { plain } = MAT;
     // (From the ground as it is drawn, coarser than it is worked out, down to where the water is: a wall ends in it.)
-    const deep = !level ? sunk.deep : (x, y) => { const z = level(x, y); return z === z ? Math.max(0, ground(x, y) - z) : sunk.deep(x, y); };
+    const deep = !level ? sunk.deep : (x, y) => { const z = level(x, y); return z === z ? Math.max(0, ground(x, y) - z) * quayLeft(Math.hypot(x, y)) : sunk.deep(x, y); };
     // Where bridges are (cells of a metre).
     const B = 2 * QUAY_M + 8, deck = new Uint8Array(B * B);
     for (const q of map.roads) if (q.bridge) fill(q.line ? [grownBand(q.line, q.half + 1)] : q.rings, B, 1, (i) => { deck[i] = 1; });
     const bridge = (x, y) => { const i = Math.floor(x + B / 2), j = Math.floor(y + B / 2); return i >= 0 && j >= 0 && i < B && j < B && deck[j * B + i] === 1; };
-    const spans = spansOf({ map, st: sunk.st, deep, ground, read, far: QUAY_M, wall: WALL, skin, top: TOP, fill, w });
+    const spans = spansOf({ map, st: sunk.st, deep, whole: sunk.depth ?? deep, ground, read, far: QUAY_M, wall: WALL, skin, top: TOP, fill, w });
     spans.build(m);
     sunk.below = spans.below;
     const GRASS = [106, 122, 78], EARTH = [92, 86, 62], MUD = [56, 51, 42];
@@ -359,7 +359,7 @@ export function sunkSheet(terrain, sunk) {
         for (const i of index) out.index[o++] = v + i;
         for (const p of verts) {
             // (Calm water by its own height where that is known: the drawn ground over it is not everywhere what was worked out.)
-            const z = kind > 1 && sunk.level ? sunk.level(pos[3 * p], pos[3 * p + 1]) : NaN, d = z === z ? pos[3 * p + 2] - z : Math.max(0, depth(pos[3 * p], pos[3 * p + 1]));
+            const z = kind > 1 && sunk.level ? sunk.level(pos[3 * p], pos[3 * p + 1]) : NaN, d = z === z ? (pos[3 * p + 2] - z) * quayLeft(Math.hypot(pos[3 * p], pos[3 * p + 1])) : Math.max(0, depth(pos[3 * p], pos[3 * p + 1]));
             out.pos.set([pos[3 * p], pos[3 * p + 1], pos[3 * p + 2] - d], 3 * v);
             out.normal.set(normal.subarray(4 * p, 4 * p + 4), 4 * v);
             if (kind > 1) {

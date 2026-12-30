@@ -91,12 +91,12 @@ function broad(rings) {
 }
 
 /**
- * @param {{map:object, st:object, deep:Function, ground:Function, read:Function, far:number, wall:number[], skin:number, top:number[], fill?:Function, w?:object}} o `deep`, `read`: geo/sunk.js; `ground`: the drawn terrain; `far`: calm water lies lower as far (m) as that;
+ * @param {{map:object, st:object, deep:Function, ground:Function, read:Function, far:number, wall:number[], skin:number, top:number[], fill?:Function, w?:object}} o `deep`, `read`: geo/sunk.js; `whole`: how deep the water lies, however far off (a bridge is the same from everywhere); `ground`: the drawn terrain; `far`: calm water lies lower as far (m) as that;
  *   `wall`, `skin`, `top`: the stone of the quays there
  * @returns {{under:Function, build:(m:object) => void, below:number[], look:(b:object) => object}} `under` (x, y, and which way the open water is): the underside of the bridge whose edge that is, {z, solid: a pier or an abutment, water, arch}; null: none, but a quay.
  *   `below`: x, y, … of the water under decks
  */
-export function spansOf({ map, st, deep, ground, read, far, wall, skin, top, fill = null, w = NOWHERE }) {
+export function spansOf({ map, st, deep, whole = deep, ground, read, far, wall, skin, top, fill = null, w = NOWHERE }) {
     const wet = insideOf(map.water.filter((r) => r.cls !== 'swimming_pool')), all = [], below = [], near = ({ line: [ax, ay, bx, by, l] }) => hypot(ax + bx, ay + by) / 2 - l / 2 < far;
     const decks = [...map.ways.filter((q) => q.bridge && q.segs.some(near)), ...(map.roads ?? []).filter((q) => !q.line && q.bridge).map((q) => broad(q.rings)).filter((q) => q && q.segs.some(near))];
     for (const ways of bridgesOf(decks)) {
@@ -107,7 +107,7 @@ export function spansOf({ map, st, deep, ground, read, far, wall, skin, top, fil
         if (!u) continue;
         const along = (x, y) => x * u[0] + y * u[1], across = (x, y) => y * u[0] - x * u[1];
         let from = Infinity, to = -Infinity, o0 = Infinity, o1 = -Infinity, D = 0, X = 0, Y = 0;
-        const ask = (ax, ay, bx, by) => { const l = hypot(bx - ax, by - ay); for (let t = 0; t <= l; t += min(1, max(l, 0.01))) { const x = ax + (bx - ax) * t / (l || 1), y = ay + (by - ay) * t / (l || 1); if (!wet(x, y)) continue; const s = along(x, y); if (s < from) { from = s; X = x; Y = y; } to = max(to, s); if (hypot(x, y) < far) { const d = deep(x, y); if (d > D) D = d; } } };
+        const ask = (ax, ay, bx, by) => { const l = hypot(bx - ax, by - ay); for (let t = 0; t <= l; t += min(1, max(l, 0.01))) { const x = ax + (bx - ax) * t / (l || 1), y = ay + (by - ay) * t / (l || 1); if (!wet(x, y)) continue; const s = along(x, y); if (s < from) { from = s; X = x; Y = y; } to = max(to, s); const d = whole(x, y); if (d > D) D = d; } };
         const wide = (x, y, m) => { o0 = min(o0, across(x, y) - m); o1 = max(o1, across(x, y) + m); };
         for (const way of ways) {
             if (way.rings) { const r = way.rings[0]; for (let i = 0; i < r.length; i += 2) { const j = (i + 2) % r.length; ask(r[i], r[i + 1], r[j], r[j + 1]); wide(r[i], r[i + 1], 1.5); } continue; }

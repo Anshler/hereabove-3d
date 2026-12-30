@@ -30,7 +30,7 @@ import { dipDeg } from './horizon.js';
 import { NOWHERE, anchorOf, cellKey, column, gridOf, hash as lots } from './anchor.js';
 import { openGround } from './open-ground.js';
 import { waysOf } from './parking.js';
-import { sunkOf, sunkSheet, buildEdges } from './sunk.js';
+import { sunkOf, sunkSheet, buildEdges, quayLeft } from './sunk.js';
 import { streetMesh } from './ground-lod.js';
 import { HALF, Laid, SOIL, encode, inStreets, inside, isWet, lineOf, madeOf, pavedBetween, raise, settle, silenceOf, wandering } from './lines.js';
 import { deckOf, stripsOf } from './works.js';
@@ -1670,7 +1670,9 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     }
     // (What the fields grow.)
     const land = landOf({ fields: map.green.filter((g) => g.kind === KIND.field), use: useOf(home.lat, home.lon, st.name, climateOf(home.lat, home.lon, home.z ?? z0, home.dry ?? barren(colour, hx, hy)).zone), elev, fill: fillRings, w });
-    const terrain = terrainMesh(elev, colour, z0, detail, soil, coast), near = groundMap(map, elev, z0, n, 512 / n, soil, w, land, tier === 'low' ? null : depth);
+    // (As far as the water is drawn lower than the ground.)
+    const lies = tier === 'low' || !depth ? null : (x, y) => depth(x, y) * quayLeft(Math.hypot(x, y));
+    const terrain = terrainMesh(elev, colour, z0, detail, soil, coast), near = groundMap(map, elev, z0, n, 512 / n, soil, w, land, lies);
     // Carriageways between their kerbs and calm water lie lower than the ground (geo/sunk.js).
     const sunk = tier === 'low' ? null : sunkOf({ map, near, plan, st, soil, coast, fill: fillRings, blur: boxBlur, soak: { n: SOAK_N, m: SOAK_M }, w, depth, level: depth && ((x, y) => depth.level(x, y) - z0 - (x * x + y * y) * DROP) });
     if (sunk) sunk.build = (sheet, ground, more) => buildEdges(sheet, sunk, ground, { map, soil, fill: fillRings, w, ...more });
@@ -1686,7 +1688,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
         town,
         lamps: Float32Array.from(map.lamps),
         near,
-        far: groundMap(map, elev, z0, first ? 256 : n, 4800 / (first ? 256 : n), soil, w, land, tier === 'low' ? null : depth),
+        far: groundMap(map, elev, z0, first ? 256 : n, 4800 / (first ? 256 : n), soil, w, land, lies),
         rect, pave: st.pave, script: scriptOf(home.lat, home.lon, peopleOf(home.lat, home.lon, st.name)),
         flora: lat < -60 ? null : buildFlora({ map, elev, z0, home, tier, colour, fill: fillRings, rect, within: first ? detail.radius : Infinity, soil, town, clear, az, side, w, sunk, land }),
         counts: { buildings: map.buildings.length, found: map.buildings.filter((b) => b.found).length, measured, lamps: map.lamps.length / 4 },
