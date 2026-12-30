@@ -860,7 +860,7 @@ function relief(m, f, b, st, plan, reach, ground, pots, land, props, busy, taken
         wallOf(b, x, y, x2, y2, L, plan, st, reach, F);
         const kind = F[2] & 7, bays = F[0] & 127, bay = L / bays;
         if (st.life && !b.great && !b.pylon && d < reach.relief) wallLife(m, f, b, st, { at, L, d, i, kind, F, S, nx, ny, ux, uy, r, ground, plan, land, pots, props, fine: d < reach.foot ? postOf : null });
-        if (d < reach.trim) trimWall(m, b, st, { at, L, d, kind, F, S, ux, uy });
+        if (d < reach.trim) trimWall(m, b, st, { at, L, d, kind, F, S, ux, uy, ground, plan });
         let shod = false;
         if (d < reach.foot + L / 2) { const run = m.run; shod = footOf(m, b, st, { at, L, d, i, kind, F, S, ux, uy, nx, ny, ground, plan, land, busy, pots, potted: L > 2.5 && !(F[2] & BIT.shop) && r(20) < st.pots, far: reach.foot, shut: (X, Y) => taken(b, X, Y) }); m.run = run; }      // (each of its things is in a group by itself)
         if (F[2] & BIT.balcony && !b.rings[1]) {

@@ -1499,13 +1499,21 @@ ${VIEW_CHUNK}
         float bays = caged ? vFace.x - 128.0 : vFace.x, floors = dead ? vFace.y - 128.0 : vFace.y;
         float cap = pitched ? 0.25 : clamp(0.05 * H, 0.35, 0.9) + 0.25, top = H - up, g = tall ? 1.3 : 1.0, fh = (H - cap) / (floors - 1.0 + g);
         room = vec3(bays > 0.5 ? L / bays : 3.0, fh, (g - 1.0) * fh);
+        // Under its floor a house on a slope stands on a base (geo/town.js setSills): of stone or of plain render, unless it is of brick or stone itself; what splashes and climbs there goes by the pavement, not by the floor.
+        float y = vWall.y, rise = up;
+        if (y < 0.0) {
+            rise = max(vP.z - groundAt(vP.xy + n.xy * 0.6), 0.0);
+            if (skin != 2 && skin != 6 && skin != 10) skin = hash1(vec3(seed, 3.0, 17.0)) < 0.5 ? 6 : 0;
+            wall = mix(wall * 0.80, vec3(0.225, 0.215, 0.197), 0.42);
+        }
         vec2 tilt;
-        float laid = skinOf(skin, vec2(vWall.x, up), px, seed, tilt, wall);
+        float laid = skinOf(skin, vec2(vWall.x, y), px, seed, tilt, wall);
         wall *= laid;
+        if (y < 0.0) wall *= y > -0.10 ? 1.18 : 1.0 - 0.36 * exp((y + 0.10) / 0.07) * (1.0 - smoothstep(0.03, 0.2, px));      // (a ledge at the floor, and its shade)
         nb = normalize(n + T * tilt.x + vec3(0.0, 0.0, tilt.y));
 #if WALLS > 0
         if (kind != 4 && px < 0.08) {                  // a corner is worn round and chipped
-            float rub = 1.0 - smoothstep(0.0, 0.010 + 0.055 * pow(max(lump(vec2(seed, up), px, 6.0), 0.0), 3.0) + px, min(vWall.x, L - vWall.x));
+            float rub = 1.0 - smoothstep(0.0, 0.010 + 0.055 * pow(max(lump(vec2(seed, y), px, 6.0), 0.0), 3.0) + px, min(vWall.x, L - vWall.x));
             relief -= 0.012 * rub * (1.0 - smoothstep(0.01, 0.03, px));
             wall *= 1.0 + 0.20 * rub * (1.0 - px / 0.08);
         }
@@ -1520,19 +1528,19 @@ ${VIEW_CHUNK}
             vec3 field = h1 < 0.3 ? vec3(0.10, 0.17, 0.27) : h1 < 0.55 ? vec3(0.42, 0.28, 0.10) : h1 < 0.8 ? vec3(0.34, 0.10, 0.07) : vec3(0.10, 0.20, 0.15);
             wall = mix(wall, mix(field, vec3(0.60, 0.56, 0.46), ink) * (0.7 + 0.6 * wall / max(max(wall.r, wall.g), 1e-3)), in1 * (0.25 + 0.45 * smoothstep(0.32, 0.62, grain(vec2(vWall.x, up), px, 0.9))));
         }
-        wall *= 1.0 - 0.18 * exp(-up / 0.5) * rough(vec2(vWall.x * 2.0, seed));     // splashes at the foot
+        wall *= 1.0 - 0.18 * exp(-rise / 0.5) * rough(vec2(vWall.x * 2.0, seed));     // splashes at the foot
         // What years of weather do: damp climbs from the foot, and rain drags the roof's dirt down the wall in runs that part and thin out.
 #if SHADOW_STEPS > 16
-        float runs = px > 0.5 ? 0.0 : smoothstep(0.50, 0.80, rough(vec2(vWall.x * 5.5 + seed, up * 0.35)) * 0.6 + rough(vec2(vWall.x * 1.1, seed + 7.0)) * 0.4), stale = exp(-up / 0.9);
-        if (stale > 0.02) stale *= smoothstep(0.30, 0.62, rough(vec2(vWall.x * 1.7 + seed, up * 0.8)));
+        float runs = px > 0.5 ? 0.0 : smoothstep(0.50, 0.80, rough(vec2(vWall.x * 5.5 + seed, y * 0.35)) * 0.6 + rough(vec2(vWall.x * 1.1, seed + 7.0)) * 0.4), stale = exp(-rise / 0.9);
+        if (stale > 0.02) stale *= smoothstep(0.30, 0.62, rough(vec2(vWall.x * 1.7 + seed, y * 0.8)));
 #else
-        float runs = 0.7 * smoothstep(1.00, 1.14, laid), stale = exp(-up / 0.9) * smoothstep(0.92, 1.06, laid);
+        float runs = 0.7 * smoothstep(1.00, 1.14, laid), stale = exp(-rise / 0.9) * smoothstep(0.92, 1.06, laid);
 #endif
         float under = max(top - (pitched ? 0.0 : cap), 0.0);
         wall *= mix(vec3(1.0), vec3(0.66, 0.68, 0.64), clamp((runs * (0.16 + 0.50 * exp(-under / 2.2)) * (1.0 - smoothstep(0.1, 0.5, px)) + 0.75 * stale) * (0.35 + 0.65 * wear), 0.0, 1.0));
         // (Damp blackens the top of what nobody paints.)
 #if SHADOW_STEPS > 16
-        if (wear > 2.5 && px < 0.4) wall *= mix(vec3(1.0), vec3(0.50, 0.53, 0.46), smoothstep(0.40, 0.75, grain(vec2(vWall.x + seed, up * 0.7), px, 0.8)) * (0.25 + 0.75 * exp(-under / 1.6)));
+        if (wear > 2.5 && px < 0.4) wall *= mix(vec3(1.0), vec3(0.50, 0.53, 0.46), smoothstep(0.40, 0.75, grain(vec2(vWall.x + seed, y * 0.7), px, 0.8)) * (0.25 + 0.75 * exp(-under / 1.6)));
 #else
         if (wear > 2.5) wall *= mix(vec3(1.0), vec3(0.50, 0.53, 0.46), smoothstep(0.98, 1.16, laid) * (0.25 + 0.75 * exp(-under / 1.6)));
 #endif
@@ -1544,14 +1552,14 @@ ${VIEW_CHUNK}
         }
         if (uWet > 0.0) {
             // Rain: dark from the foot as high as it splashes, in runs under the coping, in patches where the wind drives it; dry under eaves.
-            float to = max(-dot(n.xy, uBlow.xy), 0.0), broad = GRAIN_AT(vec2(vWall.x * 0.9 + seed, up * 0.45) / 128.0, log2(max(px, 1.0))).r, slim = GRAIN_AT(vec2(vWall.x * 7.0 + seed, up * 0.16) / 128.0, log2(max(px * 7.0, 1.0))).r;
-            float high = (0.22 + 0.85 * broad) * (0.8 + 0.5 * uRain.x + 0.4 * to), foot = 1.0 - smoothstep(0.65 * high, 1.15 * high, up + 0.18 * (slim - 0.5));
+            float to = max(-dot(n.xy, uBlow.xy), 0.0), broad = GRAIN_AT(vec2(vWall.x * 0.9 + seed, y * 0.45) / 128.0, log2(max(px, 1.0))).r, slim = GRAIN_AT(vec2(vWall.x * 7.0 + seed, y * 0.16) / 128.0, log2(max(px * 7.0, 1.0))).r;
+            float high = (0.22 + 0.85 * broad) * (0.8 + 0.5 * uRain.x + 0.4 * to), foot = 1.0 - smoothstep(0.65 * high, 1.15 * high, rise + 0.18 * (slim - 0.5));
             float hit = to * (0.62 + 0.55 * uRain.x), face = smoothstep(0.95 - hit, 1.20 - hit, 0.55 * broad + 0.45 * slim + 0.12) * smoothstep(0.75, 0.95, uWet);
             float run = smoothstep(0.52, 0.72, slim) * exp(-under / (1.2 + 3.5 * to)) * (1.0 - smoothstep(0.2, 0.7, px));
             drench = uWet * max(foot, max(max(face, 0.85 * run), smoothstep(0.75, 0.95, uWet) * (0.18 + 0.62 * broad)) * (pitched ? smoothstep(0.3, 1.5, top) : smoothstep(0.0, 0.25, under)));
         }
-        if (uFrost.x > 0.0) wall = rimed(wall, n, min(up, top * 1.6), vec2(vWall.x, up) + seed);
-        if (bays > 0.5 && top > cap - 0.05) {
+        if (uFrost.x > 0.0) wall = rimed(wall, n, min(rise, top * 1.6), vec2(vWall.x, y) + seed);
+        if (bays > 0.5 && top > cap - 0.05 && y > -0.001) {
             float fl = up < g * fh ? 0.0 : floor(up / fh - g) + 1.0, base = fl < 0.5 ? 0.0 : (fl - 1.0 + g) * fh, hh = fl < 0.5 ? g * fh : fh;
             float bw = L / bays, bay = clamp(floor(vWall.x / bw), 0.0, bays - 1.0);
             vec2 c = vec2(vWall.x - (bay + 0.5) * bw, up - base), q = grid / vec2(bw, hh);

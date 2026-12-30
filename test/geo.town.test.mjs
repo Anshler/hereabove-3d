@@ -283,6 +283,23 @@ test('trimWall: what stands out from a wall lies on it, out of it by a hand and 
     }
 });
 
+test('trimWall on a slope: the base goes on unbroken down to the pavement, pillars stand on it, cellar windows and steps are over it', () => {
+    const L = 14, at = (a, o) => [a, -o], ground = (x) => -0.2 * x, run = (kind, bits = 0, over = {}) => { const boxes = [], m = { as(c, mat) { this.mat = mat; return this; }, box(...a) { boxes.push([...a.slice(0, 4), a[6], a[7], this.mat]); return this; } }, b = { seed: 0.4, rgb: [200, 180, 150], skin: 0, floors: 4, low: 0, eaves: 12.9, roof: 'hip', rings: [[]], ...over }, g = bits & BIT.shop ? 1.3 : 1, fh = 12.6 / (3 + g); trimWall(m, b, regionOf(48.85, 2.35), { at, L, kind, F: [5, 4, kind | bits, 8], S: { g, fh, floor: (k) => (k ? (k - 1 + g) * fh : 0) }, ux: 1, uy: 0, ground }); return boxes; };
+    for (const kind of [FACE.house, FACE.classic, FACE.flats]) {
+        const boxes = run(kind), under = boxes.filter(([, , , z1]) => z1 <= -0.09), base = under.filter(([, , z0, , hx]) => hx > L / 2 - 0.01 && z0 < ground(L) - 0.1);
+        assert.equal(base.length, 1, 'one base from end to end');
+        for (const [x, , z0, , hx, , mat] of boxes) if (mat === MAT.mirror) assert.ok(z0 > ground(x + hx) + 0.1, `a cellar window at ${x} lies in the ground`);
+    }
+    assert.ok(Array.from({ length: 12 }, (_, i) => run(FACE.classic, 0, { seed: (i + 0.5) / 12 })).some((q) => q.some((b) => b[6] === MAT.mirror)), 'some have cellar windows');
+    // (Each of a shop's pillars has its foot where the pavement is.)
+    const shafts = run(FACE.classic, BIT.shop).filter(([, , , z1, hx, hy]) => hx < 0.09 && Math.abs(hy - 0.035) < 1e-9 && z1 > 2);
+    assert.ok(shafts.length >= 6 && shafts.every(([x, , z0]) => z0 < ground(x) + 0.05 && z0 > ground(x) - 0.5), JSON.stringify(shafts));
+    const steps = run(FACE.house, BIT.painted).filter(([x, y, , z1, hx]) => Math.abs(hx - 0.72) < 1e-9 && z1 < 0);
+    assert.ok(steps.length >= 6 && steps.every(([x, , , z1]) => Math.abs(x - 7) < 1e-9 && z1 > ground(7) - 0.1), `${steps.length} steps`);
+    const src = fs.readFileSync(new URL('../js/render/shaders/scenery.glsl.js', import.meta.url), 'utf8');
+    assert.match(src, /float laid = skinOf\(skin, vec2\(vWall\.x, y\)/, 'what a wall is laid of goes on under the floor: held at nought it is drawn out into streaks');
+});
+
 test('signs: every region writes in a script the shader knows, both kinds of sign use it, and it says nothing', () => {
     const src = (f) => fs.readFileSync(new URL(`../js/render/${f}`, import.meta.url), 'utf8');
     for (const [lat, lon, script] of [[35.7, 139.7, 1], [37.55, 127, 1], [31.2, 121.5, 1], [22.3, 114.2, 1], [25, 121.5, 1], [28.6, 77.2, 3], [22.6, 88.4, 3], [27.7, 85.3, 3], [31.6, -8, 2], [30, 31.2, 2], [36.8, 10.2, 2], [35.7, 51.4, 2], [48.85, 2.35, 0], [40.7, -74, 0], [21, 105.8, 0], [41, 29, 0]]) assert.equal(scriptOf(lat, lon, peopleOf(lat, lon, regionOf(lat, lon).name)), script, `${lat}, ${lon}`);
