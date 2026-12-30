@@ -32,7 +32,7 @@ import { openGround } from './open-ground.js';
 import { waysOf } from './parking.js';
 import { sunkOf, sunkSheet, buildEdges, lowOver, QUAY_M, WATER_M } from './sunk.js';
 import { streetMesh } from './ground-lod.js';
-import { HALF, Laid, SOIL, curved, joined, encode, inStreets, inside, isWet, lineOf, madeOf, pavedBetween, raise, settle, silenceOf, wandering } from './lines.js';
+import { HALF, Laid, SOIL, curved, joined, encode, inStreets, inside, isWet, lineOf, madeOf, met, pavedBetween, raise, settle, silenceOf, wandering } from './lines.js';
 import { deckOf, stripsOf } from './works.js';
 
 const DEG = Math.PI / 180;
@@ -1454,7 +1454,7 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
                 if (line.to === 'rail') for (const pts of projectRings(frame, tile, lines)) {
                     const bridge = f.tags.brunnel === 'bridge';
                     if (under || !bridge) { for (let i = 0; i < pts.length; i += 2) lows.push(pts[i], pts[i + 1]); if (under) continue; }
-                    const way = lineWay(pts, { cls: line.kind === 'tram' ? 'tram' : 'rail', half: line.kind === 'tram' ? HALF.tram : HALF.rail, kind: line.kind, bridge, layer: Number(f.tags.layer) || 0, yard: /yard|siding|spur|crossover/.test(f.tags.service ?? ''), foot: false, one: 0, aisle: false, rank: 0 }, w0);
+                    const way = lineWay(pts, { cls: line.kind === 'tram' ? 'tram' : 'rail', half: line.kind === 'tram' ? HALF.tram : HALF.rail, kind: line.kind, bridge, layer: Number(f.tags.layer) || 0, yard: /yard|siding|spur|crossover/.test(f.tags.service ?? ''), foot: false, one: 0, aisle: false, rank: 0, cut: endsCut(tile, frame, pts) }, w0);
                     if (way.segs.length) map.rails.push(way);
                 }
                 else if (!under) for (const pts of projectRings(frame, tile, lines)) { const way = lineWay(pts, { cls: line.to, kind: line.kind, half: 0, made: f.tags.surface, cut: endsCut(tile, frame, pts) }, w0); if (way.segs.length) (line.to === 'pier' ? map.piers : map.ropes).push(way); }
@@ -1478,7 +1478,7 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
     // Rails that run up in the air are no way on the ground; all others are. What leads over a pier lies on its deck.
     const relaid = (pts, { segs: _s, pts: _p, lot, ...o }) => Object.assign(lineWay(pts, o, w0), { lot });
     map.ropes = joined(map.ropes, relaid);
-    map.rails = curved(map.rails, relaid).filter((r) => r.segs.length);
+    map.rails = curved(met(map.rails, relaid), relaid).filter((r) => r.segs.length);
     raise(map.rails, lows, st);
     for (const r of map.rails) if (!r.up && nearby(r, limit)) { map.ways.push(r); map.roads.push(...r.segs); }
     map.strips = stripsOf(map.strips, map.roads);

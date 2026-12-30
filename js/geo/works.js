@@ -199,7 +199,7 @@ function rails(o) {
     const { map, plan, st, reach, m, f, ground, lat, lon, kind } = o, tram = kind === 'tram', far = reach.street || 60, near = min(far, reach.foot ? 60 : 26), g = gaugeOf(st, lat, lon, tram) / 2, wood = /america|southasia|cape|latin/.test(st.name);
     for (const r of map.rails) {
         if (r.up || (r.kind === 'tram') !== tram) continue;
-        const P = sampled(r.segs, 3, far + 8), flush = (p) => tram || plan.way(p.x, p.y) > 1;
+        const P = sampled(r.segs, 3, far + 8, r.meets), flush = (p) => tram || plan.way(p.x, p.y) > 1;
         for (let i = 1; i < P.length; i++) {
             const a = P[i - 1], b = P[i];
             if (!a || !b || b.s - a.s < 0.05 || b.s - a.s > 3.2) continue;
@@ -289,13 +289,16 @@ function wires(o) {
     return taken;
 }
 
-/** Which of these lines run beside one at a spot: (p, own, far) → metres to the left of it, its own (0) among them where `own` is one of them. */
+/**
+ * Which of these lines run beside one at a spot: (p, own, far) → metres to the left of it, its own (0) among them where `own` is one of them. `on` ({e: how far from its own ends, L: how long, twin}): told there, how far to the left
+ * another lies that runs in the same place (a branch has not left it yet) and is the one that goes through: farther from its ends or, as far, the longer one.
+ */
 function beside(ways) {
     const C = 16, cells = new Map(), key = (i, j) => i * 65536 + j;
     for (const r of ways) for (const q of r.segs) { const [ax, ay, bx, by] = q.line, n = ceil(q.line[4] / 8), done = new Set(); for (let k = 0; k <= n; k++) { const i = floor((ax + (bx - ax) * k / n) / C), j = floor((ay + (by - ay) * k / n) / C), c = key(i, j); if (!done.has(c)) { done.add(c); cells.get(c)?.push(q) ?? cells.set(c, [q]); } } }
-    return (p, own, far) => {
+    return (p, own, far, on = null) => {
         const out = own ? [0] : [], I = floor(p.x / C), J = floor(p.y / C);
-        for (let i = I - 1; i <= I + 1; i++) for (let j = J - 1; j <= J + 1; j++) for (const { way, line: [ax, ay, bx, by, l] } of cells.get(key(i, j)) ?? []) {
+        for (let i = I - 1; i <= I + 1; i++) for (let j = J - 1; j <= J + 1; j++) for (const { way, from, line: [ax, ay, bx, by, l] } of cells.get(key(i, j)) ?? []) {
             if (way === own) continue;
             const u = (bx - ax) / l, v = (by - ay) / l, c = p.u * u + p.v * v;
             if (abs(c) < 0.9) continue;
@@ -303,6 +306,7 @@ function beside(ways) {
             const t = ((p.x - ax) * p.u + (p.y - ay) * p.v) / c;
             if (t < -0.5 || t > l + 0.5) continue;
             const d = (ax + u * t - p.x) * -p.v + (ay + v * t - p.y) * p.u;
+            if (on && abs(d) < 0.6) { const last = way.segs.at(-1), L = last.from + last.line[4], e = min(from + t, L - from - t); if (e > 0.05 && (e > on.e + 1 || (e > on.e - 1 && (L > on.L + 0.5 || (L > on.L - 0.5 && way.lot > own.lot))))) on.twin = d; }
             if (abs(d) < far && out.every((q) => abs(q - d) > 0.6)) out.push(d);
         }
         return out;
@@ -325,17 +329,19 @@ function viaducts(o) {
     const levels = new Map(), far = reach.roofs * 1.6, close = reach.street * 0.75, america = st.name === 'america', IRON = america ? [122, 112, 100] : st.name === 'north' ? [92, 108, 100] : [98, 102, 104], wood = tone(TIE, 0.8);
     for (const r of ways) { const k = round(r.high); levels.get(k)?.push(r) ?? levels.set(k, [r]); }
     for (const [k, list] of levels) levels.set(k, beside(list));
+    /** Which way a line is counted: the same for all that run side by side, whichever way the map drew them. */
+    const sideways = ({ u, v }) => (u * 0.94 + v * 0.34 < 0 ? -1 : 1);
     /** What the rails lie on, across: beams close by, farther off their picture (TOWN_FRAG, plain 7). */
-    // (Where tracks part their ties lie over each other: every track's a few millimetres lower than the last one's.)
+    // (Where tracks part their ties lie over each other, and their decks do always: every track's a few millimetres lower than the last one's.)
     let nth = 0;
-    const near = reach.foot ? 46 : 0, bed = (a, b, d, face, c) => {
-        const top = -0.17 - 0.004 * (nth % 4);
+    const drop = () => 0.004 * (nth % 4), near = reach.foot ? 46 : 0, bed = (a, b, d, face, c) => {
+        const top = -0.17 - drop();
         if (d >= near) { if (d < FARTHER[1]) { m.as(c, MAT.plain, 7); face(() => -1.22, top, () => 1.22, top); } return; }
         for (let q = ceil(a.s / TIES - 0.5); (q + 0.5) * TIES < b.s; q++) { const t = ((q + 0.5) * TIES - a.s) / (b.s - a.s), X = a.x + (b.x - a.x) * t, Y = a.y + (b.y - a.y) * t, z = a.z + (b.z - a.z) * t; m.as(tone(c, 0.8 + 0.3 * w.at(X, Y, 212))).box(X, Y, z - 0.37, z + top, -a.v, a.u, 1.22, 0.115); }
     };
     for (const r of ways) {
         nth++;
-        const next = levels.get(round(r.high)), steel = mannerOf(st, r.kind) === 'steel', L = r.segs.at(-1).from + r.segs.at(-1).line[4], P = sampled(r.segs, 8, far + 10);
+        const next = levels.get(round(r.high)), steel = mannerOf(st, r.kind) === 'steel', L = r.segs.at(-1).from + r.segs.at(-1).line[4], P = sampled(r.segs, 8, far + 10, r.meets);
         for (const p of P) if (p) {
             // (The deck does not follow every wave of the ground, or of the street that dips under it.)
             let h = 0;
@@ -344,7 +350,11 @@ function viaducts(o) {
             // (Where it is worked out along the whole line, over valleys and all, that: geo/highroads.js.)
             p.z = r.deck ? r.deck(p.s) - works.z0 - works.drop * (p.x * p.x + p.y * p.y) : max(h + p.up, elev(p.x, p.y) + p.up - 1.4);
             if (r.deck) p.up = max(p.up, p.z - elev(p.x, p.y));
-            const all = next(p, r, 14).sort((a, b) => a - b);
+            // (Where a branch still runs in its line it has an edge only to the other side, and the line's beams and posts.)
+            const on = { e: min(p.s, L - p.s), L, twin: null }, all = next(p, r, 14, on);
+            p.twin = on.twin !== null && on.e > 0.3;
+            if (p.twin) all.push(on.twin);
+            all.sort((a, b) => a - b);
             let i = all.indexOf(0), j = i;
             while (i > 0 && all[i] - all[i - 1] < SHARE) i--;
             while (j < all.length - 1 && all[j + 1] - all[j] < SHARE) j++;
@@ -353,13 +363,18 @@ function viaducts(o) {
             const k = all.indexOf(0);
             p.right = k > i ? all[k - 1] / 2 : -DECK; p.left = k < j ? all[k + 1] / 2 : DECK;
             p.endR = k === i; p.endL = k === j;
+            // (Each is measured at its own points: a little over each other, or there would be slits where tracks part and cross.)
+            if (!p.endL) p.left += 0.4;
+            if (!p.endR) p.right -= 0.4;
         }
+        // (What holds beside a line's end holds at it.)
+        for (const [p, q] of [[P[0], P[1]], [P.at(-1), P.at(-2)]]) if (p && q && !p.twin) p.twin = q.twin;
         for (let i = 1, j = 2; i < P.length; i = j, j = i + 1) {
             const a = P[i - 1];
             let b = P[i];
             if (!a || !b || b.s - a.s < 0.05 || b.s - a.s > 8.4) continue;
             // (Far off a longer piece at a time, as far as it is straight and as wide.)
-            for (const more = hypot(a.x, a.y) < FARTHER[0] ? 1 : hypot(a.x, a.y) < FARTHER[1] ? 3 : 6; j < P.length && j - i < more; j++) { const q = P[j]; if (!q || q.s - b.s > 8.4 || a.u * q.u + a.v * q.v < 0.9997 || abs(q.left - a.left) + abs(q.right - a.right) > 0.05 || q.endL !== a.endL || q.endR !== a.endR || abs(b.z - a.z - (q.z - a.z) * (b.s - a.s) / (q.s - a.s)) > 0.25) break; b = q; }
+            for (const more = hypot(a.x, a.y) < FARTHER[0] ? 1 : hypot(a.x, a.y) < FARTHER[1] ? 3 : 6; j < P.length && j - i < more; j++) { const q = P[j]; if (!q || q.s - b.s > 8.4 || a.u * q.u + a.v * q.v < 0.9997 || abs(q.left - a.left) + abs(q.right - a.right) > 0.05 || q.endL !== a.endL || q.endR !== a.endR || q.twin !== a.twin || abs(b.z - a.z - (q.z - a.z) * (b.s - a.s) / (q.s - a.s)) > 0.25) break; b = q; }
             const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, d = hypot(x, y), fine = d < close, low = min(a.up, b.up);
             m.at(x, y, 6);
             /** Between two edges, each (sample, its half of the deck) → metres to the left. */
@@ -370,15 +385,15 @@ function viaducts(o) {
                 // Where it climbs from the ground: between walls.
                 m.as(steel ? [150, 144, 134] : CONCRETE, MAT.skin, steel ? SKIN.stone : SKIN.concrete);
                 for (const [e, end] of sides) if (end) { face(e(), -a.up - 1.5, e(), 0.25); face(e(), 0.25, e(-0.3), 0.25); }
-                m.as([128, 120, 110], MAT.plain, 4); face(Rt(), -0.24, Lf(), -0.24);
+                m.as([128, 120, 110], MAT.plain, 4); face(Rt(), -0.24 - drop(), Lf(), -0.24 - drop());
                 bed(a, b, d, face, steel ? TIE : TIE_C);
                 props.push([x, y, 2.4]);
             } else if (steel) {
                 // Ties lie across, with air between: in America on the bare girders, elsewhere in ballast. Planks are only what one walks on, along its edge.
-                if (america) { m.as(tone(IRON, 0.24)); face(Rt(), -0.36, Lf(), -0.36); } else { m.as([128, 120, 110], MAT.plain, 4); face(Rt(), -0.24, Lf(), -0.24); }
+                if (america) { m.as(tone(IRON, 0.24)); face(Rt(), -0.36 - drop(), Lf(), -0.36 - drop()); } else { m.as([128, 120, 110], MAT.plain, 4); face(Rt(), -0.24 - drop(), Lf(), -0.24 - drop()); }
                 bed(a, b, d, face, america ? [90, 82, 74] : TIE);
                 for (const [e, end] of sides) if (end && d < FARTHER[0]) { m.as(wood, MAT.skin, SKIN.boards); if (e === Lf) face(() => 1.36, -0.14, e(0.1), -0.14); else face(e(0.1), -0.14, () => -1.36, -0.14); }
-                if (d < FARTHER[1]) { m.as(tone(IRON, 0.5)); face(Rt(), -0.42, Lf(), -0.42); }
+                if (d < FARTHER[1]) { m.as(tone(IRON, 0.5)); face(Rt(), -0.42 - drop(), Lf(), -0.42 - drop()); }
                 for (const [e, end] of sides) if (end) {
                     // A plate girder with its flanges, and stiffeners down it.
                     m.as(IRON); face(e(), under - 0.15, e(), 0.42);
@@ -386,11 +401,11 @@ function viaducts(o) {
                     if (fine) for (let q = ceil(a.s / 1.6); q * 1.6 < b.s; q++) { const t = (q * 1.6 - a.s) / (b.s - a.s), out = e(0.07)(a), X = a.x + (b.x - a.x) * t - a.v * out, Y = a.y + (b.y - a.y) * t + a.u * out, z = a.z + (b.z - a.z) * t; m.as(tone(IRON, 0.94)).box(X, Y, z + under - 0.1, z + 0.38, a.u, a.v, 0.03, 0.06); }
                     if (d < close * 1.6) { const e1 = e(0.02), Q = (p, h) => [p.x - p.v * e1(p), p.y + p.u * e1(p), p.z + h]; for (const h of [0.95, 1.4]) wire(f, tone(IRON, 0.8), Q(a, h), Q(b, h), 0.045); for (const p of [a]) m.as(IRON).rod(p.x - p.v * e1(p), p.y + p.u * e1(p), p.z + 0.4, p.z + 1.42, 0.03); }
                 }
-                // Beams from girder to girder.
-                if (d < close * 1.4) for (let q = ceil(a.s / 4); q * 4 < b.s; q++) { const t = (q * 4 - a.s) / (b.s - a.s), mid = (a.left + a.right) / 2, X = a.x + (b.x - a.x) * t - a.v * mid, Y = a.y + (b.y - a.y) * t + a.u * mid, z = a.z + (b.z - a.z) * t; m.as(tone(IRON, 0.7)).box(X, Y, z + under, z - 0.42, -a.v, a.u, (a.left - a.right) / 2 - 0.03, 0.11, true); }
+                // Beams from girder to girder, under all the tracks that share the deck: the first of them has them, or each track's half would end in the air beside the next one's.
+                if (d < close * 1.4 && !a.twin && !(sideways(a) > 0 ? a.lo < -0.01 : a.hi > 0.01)) for (let q = ceil(a.s / 4); q * 4 < b.s; q++) { const t = (q * 4 - a.s) / (b.s - a.s), mid = (a.lo + a.hi) / 2, X = a.x + (b.x - a.x) * t - a.v * mid, Y = a.y + (b.y - a.y) * t + a.u * mid, z = a.z + (b.z - a.z) * t; m.as(tone(IRON, 0.7)).box(X, Y, z + under, z - 0.42, -a.v, a.u, (a.hi - a.lo) / 2 + DECK - 0.03, 0.11, true); }
             } else {
                 m.as(CONCRETE, MAT.skin, SKIN.concrete);
-                m.as(tone(CONCRETE, 0.86), MAT.skin, SKIN.concrete); face(Rt(), -0.26, Lf(), -0.26);
+                m.as(tone(CONCRETE, 0.86), MAT.skin, SKIN.concrete); face(Rt(), -0.26 - drop(), Lf(), -0.26 - drop());
                 m.as(CONCRETE, MAT.skin, SKIN.concrete);
                 for (const [e, end] of sides) if (end) {
                     face(e(), -0.62, e(), 0.95);
@@ -398,7 +413,7 @@ function viaducts(o) {
                     if (d < close * 3) face(e(-0.2), 0.95, e(-0.2), -0.26);
                     m.as(tone(CONCRETE, 0.9), MAT.skin, SKIN.concrete); face(e(), -0.62, e(-1.15), -0.85); face(e(-1.15), -0.85, e(-1.55), under); m.as(CONCRETE, MAT.skin, SKIN.concrete);
                 }
-                m.as(tone(CONCRETE, 0.8), MAT.skin, SKIN.concrete); face((p) => p.right + (p.endR ? 1.55 : 0), under, (p) => p.left - (p.endL ? 1.55 : 0), under);
+                m.as(tone(CONCRETE, 0.8), MAT.skin, SKIN.concrete); face((p) => p.right + (p.endR ? 1.55 : 0), under - drop(), (p) => p.left - (p.endL ? 1.55 : 0), under - drop());
             }
             // (Farther off the rails are seen from above only.)
             if (d < near) for (const s of [-1, 1]) { const o = s * 0.7175; m.as([112, 92, 78]); face(() => o + 0.04, -0.18, () => o + 0.034, -0.02); face(() => o - 0.034, -0.02, () => o - 0.04, -0.18); m.as([184, 182, 176], MAT.plain, 2); face(() => o - 0.034, -0.018, () => o + 0.034, -0.018); }
@@ -410,8 +425,8 @@ function viaducts(o) {
         for (let s = pace * (0.25 + 0.5 * r.lot), nth = 0; s < L; s += pace, nth++) {
             const i = P.findIndex((q) => q && q.s >= s), p = P[i], q = P[i - 1];
             if (!p || !q || hypot(p.x, p.y) > far || (nth % 2 && hypot(p.x, p.y) > FARTHER[1])) continue;
-            const t = (s - q.s) / (p.s - q.s), up = q.up + (p.up - q.up) * t, z = q.z + (p.z - q.z) * t, cx = q.x + (p.x - q.x) * t, cy = q.y + (p.y - q.y) * t, { u, v, lo, hi } = p, sideways = u * 0.94 + v * 0.34 < 0 ? -1 : 1;
-            if (up < 2.2 || (sideways > 0 ? lo < -0.01 : hi > 0.01)) continue;
+            const t = (s - q.s) / (p.s - q.s), up = q.up + (p.up - q.up) * t, z = q.z + (p.z - q.z) * t, cx = q.x + (p.x - q.x) * t, cy = q.y + (p.y - q.y) * t, { u, v, lo, hi } = p;
+            if (up < 2.2 || p.twin || (sideways(p) > 0 ? lo < -0.01 : hi > 0.01)) continue;
             const at = (e) => [cx - v * e, cy + u * e], bad = (e) => { const [x, y] = at(e); return plan.way(x, y) > 1 || plan.height(x, y) > 0; }, house = (e) => plan.height(...at(e)) > 0;
             /** The nearest spot past an edge that is no carriageway and no house: how far to the left. */
             const stand = (e, dir) => { for (let k = 0; k < 9.5; k += 0.5) if (!bad(e + dir * k)) return e + dir * k; return house(e) ? null : e; };

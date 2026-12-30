@@ -176,7 +176,7 @@ export function curved(rails, make) {
         for (let i = 2; i < p.length - 2; i += 2) {
             const ax = p[i] - p[i - 2], ay = p[i + 1] - p[i - 1], bx = p[i + 2] - p[i], by = p[i + 3] - p[i + 1], la = hypot(ax, ay), lb = hypot(bx, by), turn = la && lb ? Math.acos(max(-1, min(1, (ax * bx + ay * by) / (la * lb)))) : 0;
             if (turn < 0.025 || turn > 2.2) { out.push(p[i], p[i + 1]); continue; }
-            const T = min(R * Math.tan(turn / 2), 2 * INSIDE / Math.sin(turn / 2), 0.48 * la, 0.48 * lb), m = max(2, Math.ceil(turn / 0.12)), x0 = p[i] - ax / la * T, y0 = p[i + 1] - ay / la * T, x1 = p[i] + bx / lb * T, y1 = p[i + 1] + by / lb * T;
+            const T = min(R * Math.tan(turn / 2), 2 * INSIDE / Math.sin(turn / 2), 0.48 * la, 0.48 * lb), m = max(2, Math.ceil(turn / (r.kind === 'tram' ? 0.05 : 0.12))), x0 = p[i] - ax / la * T, y0 = p[i + 1] - ay / la * T, x1 = p[i] + bx / lb * T, y1 = p[i + 1] + by / lb * T;
             for (let q = 0; q <= m; q++) { const t = q / m, s = 1 - t; out.push(s * s * x0 + 2 * s * t * p[i] + t * t * x1, s * s * y0 + 2 * s * t * p[i + 1] + t * t * y1); }
         }
         out.push(p[p.length - 2], p[p.length - 1]);
@@ -243,8 +243,27 @@ export function raise(rails, lows, st) {
     for (const r of high) { delete r.a; delete r.b; }
 }
 
-/** A line's points every `step` metres or less, counted from where it begins, so that they are the same from every place: {x, y, u, v: its direction, s: how far along}. `near`: only as far off. */
-export function sampled(segs, step, near = Infinity) {
+/**
+ * Rails cut by the edge of a tile meet again: both tiles round their points on their own, so that the halves ended some centimetres beside each other. Each stays a line of its own (what stands under it is counted from its beginning, and
+ * must not move when a tile more is there), but the two ends are one point and have one direction (`meets`: by end, [u, v] or null). @param {object[]} lines @param {(pts:number[], way:object) => object} make
+ */
+export function met(lines, make) {
+    const ends = lines.flatMap((r, i) => [0, 1].filter((e) => r.cut?.[e] && r.pts.length > 3).map((e) => { const p = r.pts, n = p.length, [x, y, X, Y] = e ? [p[n - 2], p[n - 1], p[n - 4], p[n - 3]] : [p[0], p[1], p[2], p[3]], l = hypot(x - X, y - Y) || 1; return { i, e, x, y, u: (x - X) / l, v: (y - Y) / l, l }; }));      // (its direction: out of the line)
+    const C = 4, cells = new Map(), key = (x, y) => floor(x / C) * 65536 + floor(y / C), changed = new Map();
+    for (const q of ends) { const k = key(q.x, q.y); cells.get(k)?.push(q) ?? cells.set(k, [q]); }
+    for (const q of ends) {
+        if (q.done) continue;
+        let best = null, least = 1;
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const o of cells.get(key(q.x + i * C, q.y + j * C)) ?? []) { const d = hypot(o.x - q.x, o.y - q.y); if (o.i !== q.i && !o.done && lines[o.i].kind === lines[q.i].kind && o.u * q.u + o.v * q.v < -0.9 && d < least) { least = d; best = o; } }
+        if (!best) continue;
+        const x = (q.x + best.x) / 2, y = (q.y + best.y) / 2, u = q.u - best.u, v = q.v - best.v, l = hypot(u, v);
+        for (const [o, s] of [[q, 1], [best, -1]]) { o.done = true; const c = changed.get(o.i) ?? { pts: lines[o.i].pts.slice(), meets: [null, null] }, k = o.e ? c.pts.length - 2 : 0, way = (o.e ? s : -s) / l; c.pts[k] = x; c.pts[k + 1] = y; c.meets[o.e] = [u * way, v * way]; changed.set(o.i, c); }
+    }
+    return lines.map((r, i) => { const c = changed.get(i); return c ? make(c.pts, { ...r, meets: c.meets }) : r; });
+}
+
+/** A line's points every `step` metres or less, counted from where it begins, so that they are the same from every place: {x, y, u, v: its direction, s: how far along}. `near`: only as far off; `meets`: see `met`. */
+export function sampled(segs, step, near = Infinity, meets = null) {
     const out = [];
     let last = null;
     for (const { from, line: [ax, ay, bx, by, l] } of segs) {
@@ -252,6 +271,7 @@ export function sampled(segs, step, near = Infinity) {
         if (last && abs(from - last.s) < 0.2) { const k = hypot(last.u + u, last.v + v); if (k > 0.3) { last.u = (last.u + u) / k; last.v = (last.v + v) / k; } } else out.push(last = { x: ax, y: ay, u, v, s: from });
         for (let i = 1; i <= n; i++) out.push(last = { x: ax + (bx - ax) * i / n, y: ay + (by - ay) * i / n, u, v, s: from + l * i / n });
     }
+    for (const [d, p] of [[meets?.[0], out[0]], [meets?.[1], last]]) if (d && p) { p.u = d[0]; p.v = d[1]; }
     return near === Infinity ? out : out.map((p) => (hypot(p.x, p.y) < near ? p : null));
 }
 

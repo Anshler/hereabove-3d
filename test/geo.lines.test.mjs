@@ -2,10 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeTile } from '../js/geo/mvt.js';
-import { Laid, SOIL, codeOf, curved, encode, joined, isRaw, isWet, lineOf, madeOf, mannerOf, pavedBetween, raise, sampled, settle, silenceOf, wandering } from '../js/geo/lines.js';
+import { Laid, SOIL, codeOf, curved, encode, joined, isRaw, isWet, lineOf, madeOf, mannerOf, met, pavedBetween, raise, sampled, settle, silenceOf, wandering } from '../js/geo/lines.js';
 import { LAYERS, TAGS, buildSite, fromShortbread, skyline } from '../js/geo/scenery.js';
 import { createHit, isOpen, groundAt, offsetToLatLon, standNear } from '../js/geo/stepping.js';
-import { regionOf, REACH } from '../js/geo/town.js';
+import { regionOf, REACH, Sheet } from '../js/geo/town.js';
 import { compared, noted } from './helpers/steady.mjs';
 import { madePlace, quarter, slab } from './helpers/made-place.mjs';
 
@@ -75,6 +75,26 @@ test('a line cut by the edge of a tile is one again, whichever way its halves ru
     const half = (pts, cut) => track(pts, { kind: 'gondola', cut }), make = (pts, r) => track(pts, r);
     for (const [a, b] of [[half([0, 0, 50, 0], [false, true]), half([50, 0.2, 90, 0], [true, false])], [half([50, 0, 0, 0], [true, false]), half([90, 0, 50, 0.2], [false, true])]]) { const l = joined([a, b], make); assert.equal(l.length, 1); assert.deepEqual([l[0].pts.length, l[0].cut], [6, [false, false]]); assert.equal(l[0].pts[2], 50); }
     assert.equal(joined([half([0, 0, 50, 0], [false, false]), half([50, 0, 90, 0], [false, false])], make).length, 2, 'two stations at one spot are two lines');
+});
+
+test('the halves of a rail that a tile cut end in one point and one direction, each still a line of its own; others are left as they are', () => {
+    const make = (pts, o) => ({ ...o, pts, segs: [] }), rail = (pts, cut, kind = 'metro') => ({ pts, cut, kind, lot: pts[0] / 100, segs: [] });
+    // One runs on the other's way, one against it; a track beside them, one of another kind at the same spot, one whose end is its own.
+    const lines = [rail([-40, 0, -8, 0, 0, 0.04], [false, true]), rail([0, -0.04, 9, 0.3, 40, 1], [true, false]), rail([30, -4, 7, -4.1, 0.03, -4], [false, true]), rail([-50, -4, -9, -4, 0, -3.96], [false, true]), rail([0.1, 0, 5, 0], [true, false], 'tram'), rail([0, 4, 20, 4], [false, false])], out = met(lines, make);
+    assert.equal(out.length, lines.length);
+    assert.ok(out[4] === lines[4] && out[5] === lines[5] && out.every((r, i) => r.lot === lines[i].lot));
+    const end = (r, e) => (e ? r.pts.slice(-2) : r.pts.slice(0, 2));
+    for (const [a, e, b, g, same] of [[0, 1, 1, 0, 1], [2, 1, 3, 1, -1]]) {
+        assert.deepEqual(end(out[a], e), end(out[b], g));
+        assert.ok(Math.hypot(end(out[a], e)[0] - end(lines[a], e)[0], end(out[a], e)[1] - end(lines[a], e)[1]) < 0.05);
+        const [u, v] = out[a].meets[e], [p, q] = out[b].meets[g];
+        assert.ok(Math.abs(u - same * p) < 1e-12 && Math.abs(v - same * q) < 1e-12 && Math.abs(Math.hypot(u, v) - 1) < 1e-12, `${[u, v, p, q]}`);
+    }
+    // (And it is the way the line runs: on from its last point but one.)
+    assert.ok(out[0].meets[1][0] > 0.99 && out[2].meets[1][0] < -0.99 && out[1].meets[0][0] > 0.99);
+    const P = sampled([{ from: 0, line: [-8, 0, 0, 0, 8] }], 3, Infinity, out[0].meets);
+    assert.deepEqual([P.at(-1).u, P.at(-1).v], out[0].meets[1]);
+    assert.ok(P[0].u === 1 && P[0].v === 0);
 });
 
 test('rails run up in the air where the map has them on a long bridge, climb from where they meet the ground, and stay on it over a small one', () => {
@@ -148,4 +168,32 @@ test('a runway is as wide as it is long, has its marks and no trees; a short str
     assert.ok(big.town.fine.index.length > (strip.town?.fine.index.length ?? 0) + 200, 'marks and lights');
     assert.ok(big.flora.feet.length === 0 && strip.flora.feet.length > 0, `${big.flora.feet.length / 5} trees within 200 m`);
     assert.equal(big.waterM, Infinity, 'and nowhere is there water');
+});
+
+test('the beams under a viaduct go from one girder to the other, whichever way the map drew its tracks', () => {
+    for (const back of [false, true]) {
+        const at = { lat: 41.8776, lon: -87.6262 }, rail = [238, 242].map((y, i) => ({ cls: 'transit', sub: 'subway', bridge: true, tags: { layer: 2 }, pts: back && i ? [900, y - 209, -900, y - 215] : [-900, y - 215, 900, y - 209] }));
+        const { solid: t } = buildSite({ ...at, tier: 'high', exact: true, ...madePlace(at.lat, at.lon, { ...Q, houses: Q.houses.filter(({ ring }) => !(ring[1] > -12 && ring[1] < 52)), streets: [...Q.streets, ...rail] })('high', at) }).town, wide = [];
+        // (Level faces in the beams' own tone: how far across they reach.)
+        for (let i = 0; i + 3 < t.pos.length / 3; i++) if (t.tone[4 * i] === 85 && t.tone[4 * i + 1] === 78 && t.tone[4 * i + 2] === 70 && t.nor[4 * i + 2] > 120) { const p = (k) => t.pos.subarray(3 * (i + k), 3 * (i + k) + 3); wide.push(Math.max(Math.hypot(p(1)[0] - p(0)[0], p(1)[1] - p(0)[1]), Math.hypot(p(2)[0] - p(1)[0], p(2)[1] - p(1)[1]))); i += 3; }
+        // (A tie, 2.44 m, may have the same tone.)
+        for (let i = wide.length; i--;) if (Math.abs(wide[i] - 2.44) < 0.01) wide.splice(i, 1);
+        assert.ok(wide.length > 20 && wide.every((v) => Math.abs(v - 8.44) < 0.1), `${wide.length}: ${Math.min(...wide)} to ${Math.max(...wide)}`);
+    }
+});
+
+test('where a branch leaves an elevated line there is one deck, without a slit and without a girder that ends in the air', () => {
+    const at = { lat: 41.8776, lon: -87.6262 }, line = (pts) => ({ cls: 'transit', sub: 'subway', bridge: true, tags: { layer: 2 }, pts }), faces = [], old = Sheet.prototype.stone;
+    // (The branch begins in the middle of the line, on it, and goes off to the left.)
+    Sheet.prototype.stone = function (A, B, C, D, ...r) { if (/viaducts/.test(new Error().stack)) faces.push([[A, B, C, D].map((p) => [...p]), this.c.map(Math.round).join()]); return old.call(this, A, B, C, D, ...r); };
+    try { buildSite({ ...at, tier: 'high', exact: true, ...madePlace(at.lat, at.lon, { houses: [], streets: [line([-900, 10, 900, 10]), line([-20, 10, 6, 12.2, 40, 20, 80, 34, 400, 160])] })('high', at) }); } finally { Sheet.prototype.stone = old; }
+    const level = faces.filter(([p]) => Math.abs(p[0][2] - p[3][2]) < 0.05 && Math.hypot(p[0][0] - p[3][0], p[0][1] - p[3][1]) > 0.3).map(([p]) => p), on = (q, x, y) => { let is = false; for (let a = 0, b = 3; a < 4; b = a++) if ((q[a][1] > y) !== (q[b][1] > y) && x < (q[b][0] - q[a][0]) * (y - q[a][1]) / (q[b][1] - q[a][1]) + q[a][0]) is = !is; return is; };
+    // From the line's right edge to the branch's left one there is a deck all the way, as long as they are close (from 14 m on each has its own).
+    let looked = 0;
+    for (let x = -30; x < 13.5; x += 0.55) { const row = []; for (let y = 5; y < 26; y += 0.13) row.push(level.some((q) => on(q, x + 0.013, y + 0.007))); const a = row.indexOf(true), b = row.lastIndexOf(true); assert.ok(a >= 0 && b - a > 30, `a deck at ${x}`); assert.ok(row.slice(a, b + 1).every(Boolean), `a slit at ${x.toFixed(1)}`); looked++; }
+    assert.ok(looked > 70);
+    // Outer girders: upright plates 1.57 m high. Between the two tracks there is none while they share the deck.
+    const plates = faces.filter(([p, c]) => c === '122,112,100' && Math.abs(p[3][2] - p[0][2] - 1.57) < 0.01).map(([p]) => p);
+    assert.ok(plates.length > 20);
+    for (const p of plates) for (const q of [p[0], p[1]]) if (q[0] > -18 && q[0] < 13) { const row = level.filter((d) => on(d, q[0] + 0.01, q[1] + 1)).length, below = level.filter((d) => on(d, q[0] + 0.01, q[1] - 1)).length; assert.ok(!(row && below), `a girder inside the deck at ${q.map((v) => v.toFixed(1))}`); }
 });
