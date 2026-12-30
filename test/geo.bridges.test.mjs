@@ -26,6 +26,7 @@ test('one sees the river under it: open between its piers, no lower than the wat
         assert.ok(open > 5 * solid, `${st}: ${open} open, ${solid} not`);
     }
     assert.equal(over([way([-40, 0, 40, 0])]).under(0, 60), null, 'none there');
+    assert.equal(over([way([-40, 0, -10, 0])]).under(-20, 0), null, 'a stub that ends in the water is none');
 });
 
 test('its underside and its ends are built, and the water goes on below', () => {

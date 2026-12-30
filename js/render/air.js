@@ -152,6 +152,7 @@ void main() {
             for (int i = 0; i < SSR_STEPS; i++) {
                 step = t * (wide + 0.10 * n0) + 0.12;
                 t += step;
+                if (i == 0) step = t;                        // (from the water itself on: the foot of a wall stands right in it)
                 vec3 q = P + low * t;
                 if (-q.z < 0.3) break;
                 at = uvOf(q);

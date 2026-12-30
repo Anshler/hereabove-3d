@@ -1615,7 +1615,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     // (Streets level across, and the ground as high as it is up to the water: geo/lay.js. Where there are waves the shore has its shape already.)
     const { elev, depth } = tier === 'low' ? { elev: coast ? coast.shape : bare, depth: null } : layOf({ map, elev: coast ? coast.shape : bare, raw: bare.raw, fill: fillRings, blur: boxBlur, w, water: !coast, surveyed: bare.surveyed });
     // (Afloat one stands on the water, not on the ground under it; on a pier, on its deck.)
-    const deck = deckOf(map, elev, coast, fillRings, w), z0 = deck?.at(0, 0) ?? (coast?.at(0, 0) > 0 ? coast.level : elev(0, 0));
+    const deck = deckOf(map, elev, coast, fillRings, w, depth), z0 = deck?.at(0, 0) ?? (coast?.at(0, 0) > 0 ? coast.level : elev(0, 0));
     const colour = coast ? (e, n, out) => { dry(e, n, out); const k = coast.spray(e, n); if (k > 0) out[1] += (Math.min(out[1], 0.49 * (out[0] + out[2])) - out[1]) * k; } : dry;
 
     const theirs = marks ? map.buildings.filter((b) => !b.look) : map.buildings, nests = nestsOf(theirs);

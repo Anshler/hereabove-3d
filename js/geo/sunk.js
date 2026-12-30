@@ -75,14 +75,14 @@ export function sunkOf({ map, near, plan, st, soil, coast, fill, blur, soak, w =
         for (let j = 0, o = 0; j < N; j++) for (let i = 0; i < N; i++, o++) if ((i - h) ** 2 + (j - h) ** 2 > far || (lay[o] && tilled((i - h) * C, (j - h) * C))) lay[o] = 0;
     }
     const kerbed = (x, y) => soft(lay, N, x / C + N / 2 - 0.5, y / C + N / 2 - 0.5), at4 = (c, x, y) => soft(cover, n, x / cell + n / 2 - 0.5, y / cell + n / 2 - 0.5, 4, c) / 255;
-    // (Paved and under water at once is a way that is not of tar: geo/lines.js.)
-    const read = (c, x, y) => { const v = at4(c, x, y); return c === 2 && v > 0 && v < at4(0, x, y) ? 0 : v; };
+    // (Paved and under water at once is a way that is not of tar: geo/lines.js. No more water than the paving leaves room for, and the shore between the two runs as true as elsewhere.)
+    const read = (c, x, y) => { const v = at4(c, x, y); return c === 2 && v > 0 ? Math.min(v, 1 - at4(0, x, y)) : v; };
     const road = (x, y) => (wide.length && x * x + y * y < 3900 ? Math.min(read(0, x, y), kerbed(x, y)) : 0);
     const kerbs = wide.length ? contours(cover, n, cell, KERB_M + 2, 0, (x, y) => kerbed(x, y) * 255) : [];
     // ---- calm water ----
     let shores = [], deep = null;
     if (!coast && map.water.length) {
-        shores = contours(cover, n, cell, QUAY_M + 1, 2, map.roads.some((q) => q.soil) ? (x, y) => { const o = 4 * (Math.floor(y / cell + n / 2) * n + Math.floor(x / cell + n / 2)); return cover[o + 2] < cover[o] ? 0 : 255; } : null);
+        shores = contours(cover, n, cell, QUAY_M + 1, 2, map.roads.some((q) => q.soil) ? (x, y) => { const o = 4 * (Math.floor(y / cell + n / 2) * n + Math.floor(x / cell + n / 2)); return 255 - cover[o]; } : null);
         // How deep, by the kinds of water round about: even from one to the next.
         const M = 64, G = gridOf(w, M, 8), sum = new Float32Array(M * M), of = new Float32Array(M * M);
         if (shores.length) for (const r of map.water) {
@@ -234,14 +234,14 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
     const B = 2 * QUAY_M + 8, deck = new Uint8Array(B * B);
     for (const q of map.roads) if (q.bridge) fill(q.line ? [grownBand(q.line, q.half + 1)] : q.rings, B, 1, (i) => { deck[i] = 1; });
     const bridge = (x, y) => { const i = Math.floor(x + B / 2), j = Math.floor(y + B / 2); return i >= 0 && j >= 0 && i < B && j < B && deck[j * B + i] === 1; };
-    const spans = spansOf({ map, st: sunk.st, deep, ground, read, far: QUAY_M, wall: WALL, skin, top: TOP, w });
+    const spans = spansOf({ map, st: sunk.st, deep, ground, read, far: QUAY_M, wall: WALL, skin, top: TOP, fill, w });
     spans.build(m);
     sunk.below = spans.below;
     const GRASS = [106, 122, 78], EARTH = [92, 86, 62], MUD = [56, 51, 42];
     /** (A harbour's own ground has few houses: those behind it count.) */
     const built = (x, y) => soil.town(x, y) > 0.3 || [[45, 0], [-45, 0], [0, 45], [0, -45]].some(([u, v]) => soil.town(x + u, y + v) > 0.42);
-    /** What the shore is made of at p: 0 a bank … 1 a wall; 2 a bridge. */
-    const kind = (p) => { const x = p.x - p.nx * 1.4, y = p.y - p.ny * 1.4; return bridge(x, y) ? 2 : read(1, x, y) > 0.5 && read(1, x - p.nx * 2, y - p.ny * 2) > 0.5 ? 0 : built(x, y) || read(0, x, y) > 0.5 ? 1 : 0; };
+    /** What the shore is made of at p: 0 a bank … 1 a wall (so high nothing else stands, lawn behind it or not); 2 a bridge. */
+    const kind = (p) => { const x = p.x - p.nx * 1.4, y = p.y - p.ny * 1.4; return bridge(x, y) ? 2 : deep(p.x, p.y) > 1.9 ? 1 : read(1, x, y) > 0.5 && read(1, x - p.nx * 2, y - p.ny * 2) > 0.5 ? 0 : built(x, y) || read(0, x, y) > 0.5 ? 1 : 0; };
     for (const line of sunk.shores) {
         // (Its own stretch of one kind: single stones of another would look like teeth.)
         const run = [];
@@ -281,15 +281,14 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
                 }
                 walls.push(X, Y, X2, Y2, 0.12, low + 0.95, 1);
             }
-            const over = under && spans.under(a.x, a.y);
+            const over = under && spans.under(a.x, a.y, a.nx, a.ny) && spans.under(b.x, b.y, b.nx, b.ny);
             // (Of a square laid over the water the map says no more: that stands on a wall.)
             if (over) {
                 // Its side, down to its underside or a pier's foot.
                 const n = Math.max(1, Math.round(2 * half / spanSteps(r)));
                 let last = null;
                 for (let i = 0; i <= n; i++) {
-                    const s = i / n, q = { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s, nx: a.nx + (b.nx - a.nx) * s, ny: a.ny + (b.ny - a.ny) * s, z: a.z + (b.z - a.z) * s, u: u0 + (u1 - u0) * s }, h = spans.under(q.x, q.y);
-                    if (!h) break;
+                    const s = i / n, q = { x: a.x + (b.x - a.x) * s, y: a.y + (b.y - a.y) * s, nx: a.nx + (b.nx - a.nx) * s, ny: a.ny + (b.ny - a.ny) * s, z: a.z + (b.z - a.z) * s, u: u0 + (u1 - u0) * s }, h = spans.under(q.x, q.y, q.nx, q.ny) ?? spans.under(a.x, a.y, a.nx, a.ny);
                     q.low = Math.min(h.z - q.z, -thick); q.wet = h.water - q.z; q.solid = h.solid; q.look = spans.look(h.b); q.arch = h.arch;
                     if (last) {
                         const { c, skin: made, edge } = q.look, V = (p, o, z) => P(p, o, z), foot = (last.solid || q.solid) ? c.map((v, k) => v * [0.40, 0.45, 0.36][k]) : shade(c, 0.70);
@@ -302,7 +301,7 @@ function quays(m, sunk, ground, { map, soil, walls, rail, fill, w, P, shade, lot
                 return;
             }
             // The wall: dry above, green and dark where the water reaches.
-            const wet = Math.min(0.38, 0.5 * D) - D, pale = shade(WALL, 0.74);
+            const wet = Math.min(0.2 + 0.13 * D, 0.5 * D) - D, pale = shade(WALL, 0.74);
             m.as(WALL, MAT.skin, skin); band(0.02, wet, 0.02, -thick, wet, -thick, pale);
             m.as(pale, MAT.skin, skin); band(0.03, -D - 0.4, 0.02, wet, -D - 0.4, wet, WALL.map((v, q) => v * [0.43, 0.49, 0.38][q]));
             if (r > 90 || D < 0.6 || half < 0.45 || read(2, a.x + a.nx * 9, a.y + a.ny * 9) < 0.5) return;      // (nobody moors in a brook)

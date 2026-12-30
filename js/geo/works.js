@@ -35,7 +35,7 @@ const roped = (lat, lon) => lat > 37.7845 && lat < 37.8069 && lon > -122.4255 &&
  * The decks of the piers and moles: `at` (x, y), how high (m over the sea) one stands there, null off them; `list`: {rings, level, water: how high the water under it lies, wood, long}. A deck is level,
  * as high as the land it sets out from, but not under what waves and tides ask for.
  */
-export function deckOf(map, elev, coast, fill, w) {
+export function deckOf(map, elev, coast, fill, w, depth = null) {
     if (!map.piers?.length) return null;
     const list = [], C = 32, cells = new Map(), key = (x, y) => floor(x / C) * 65536 + floor(y / C);
     for (const p of map.piers) {
@@ -44,7 +44,9 @@ export function deckOf(map, elev, coast, fill, w) {
         for (let i = 0; i < n; i++) {
             const x = points[2 * i], y = points[2 * i + 1], h = elev(x, y), wet = coast ? coast.at(x, y) > 0 : false;
             x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y);
-            water = min(water, h);
+            // (Over calm water the ground goes on as high as the shore, and the water lies lower: geo/lay.js.)
+            const d = depth?.(x, y);
+            water = min(water, d > 0 ? h - d : h);
             if (!wet) land = max(land, h);
         }
         if (coast) water = coast.level;

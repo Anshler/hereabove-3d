@@ -237,6 +237,13 @@ float reach(vec3 p, vec3 L, float hard, float from) {
 #endif
     return smoothstep(0.0, 1.0, vis);
 }
+// Whether something stands within a few metres of a spot, toward where a ray that climbs by up a metre goes.
+bool footed(vec3 p, vec2 to, float up) {
+    vec2 dir = to / max(length(to), 1e-3);
+    float j = 0.75 + 0.5 * fract(ign(gl_FragCoord.xy) + uSeed);
+    for (int i = 0; i < 3; i++) { float t = (i == 0 ? 0.35 : i == 1 ? 1.1 : 2.4) * j; if (reliefAt(p.xy + dir * t, 0.0).x > p.z + up * t + 0.1) return true; }
+    return false;
+}
 // The sky seen from height z above the street of a canyon this deep. Only a light touch of it shades
 // surfaces (streetAo); the soft shade where surfaces meet is the air pass's (render/air.js), on both alike.
 float openSky(float depth, float z) { return 1.0 / (1.0 + 0.075 * max(depth - z, 0.0)); }
@@ -791,6 +798,7 @@ ${VIEW_CHUNK}
     float w = clamp(px * 0.45, 0.05, 0.5) + 0.22 * bare * close;
     float road = smoothstep(0.5 - w, 0.5 + w, cover.r), lawn = smoothstep(0.5 - w, 0.5 + w, cover.g);
     float water = mix(smoothstep(0.62, 0.92, tone.a), smoothstep(0.5 - w, 0.5 + w, cover.b / max(onMap, 0.001)), onMap) * smoothstep(0.72, 0.88, n.z);      // (a cliff's foot is no water)
+    if (vSink.x > 1.5) water = max(water, onMap);            // (to its very edge: under a bridge no stones hide that)
     float kerb = smoothstep(0.36, 0.46, cover.r) * (1.0 - road) * close * (1.0 - kerbed) * (1.0 - other);
     float sea = water <= 0.0 ? 0.0 : 1.0 - smoothstep(0.8, 2.5, vP.z + r * r / 1.2742e7 - uFrost.w), frozen = water * mix(uFrost.y, uFrost.z, sea);
     water -= frozen;
@@ -1100,6 +1108,8 @@ ${VIEW_CHUNK}
         // (A rough sea by day looks up, over what stands behind it: not worth the way there either. Else it is asked along the still water's ray: ripple by ripple the far shore would lie on it in flecks.)
         float open = 1.0 - shown, far1 = uNightK > 0.0 ? 1.0 : max(smoothstep(0.02, 0.1, clean), soaking);
         if (uFogL.a >= 1.0 && water < 0.01) open = 0.3;
+        // (A wall that stands in the water begins right at it: nearer than that way takes its first look.)
+        else if (water > 0.5 && shown < 0.999 && nearK(vP.xy) >= 1.0 && footed(vec3(vP.xy, (vSink.x > 2.5 ? vP.z : max(vP.z, relief.x)) + 0.12), R.xy, 0.02 - e.z)) open = 0.0;
         else if (shown < 0.999 && far1 > 0.0) open *= mix(1.0, reach(vP + vec3(0.0, 0.0, 0.3 + deep), vec3(R.xy, mix(R.z, 0.02 - e.z, water)), mix(34.0, 1.0 / (0.03 + 1.5 * rough), water), 1.0 + 2.6 * water), far1);
 #else
         float open = uWet > 0.0 ? mix(1.0, openSky(relief.y, 0.0) * openSky(relief.y, 0.0), 1.0 - water) : 1.0;
