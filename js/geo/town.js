@@ -23,6 +23,7 @@ import { STANDING, setFixture } from './fixtures.js';
 import { ELSEWHERE } from './poi.js';
 import { vehicle } from './vehicles.js';
 import { buildWorks } from './works.js';
+import { inside } from './lines.js';
 
 const TAU = 2 * Math.PI, SECTORS = 8;
 /** What hangs lower than this (m) nobody walks under. */
@@ -1167,11 +1168,13 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
     for (const draw of later) draw();
     green.zebras = zebras;
 
+    // (Where people play nothing stands but what belongs there: geo/grounds.js.)
+    const played = (x, y) => (map.pitches ?? []).some((g) => [[0, 0], [3, 0], [-3, 0], [0, 3], [0, -3]].some(([a, b]) => inside(g, x + a, y + b)));
     // A wide square is never quite empty: troughs of flowers with a bench beside them, well apart, at most one to a cell of the map.
     const far = RP - 12, [I0, I1, J0, J1] = [land.X(-far), land.X(far), land.Y(-far), land.Y(far)].map((v) => Math.floor(v / SQUARE));
     for (let J = J0; J <= J1; J++) for (let I = I0; I <= I1; I++) {
         const x = land.x((I + 0.5 + 0.3 * (lots(I, J, 21) - 0.5)) * SQUARE), y = land.y((J + 0.5 + 0.3 * (lots(I, J, 22) - 0.5)) * SQUARE);
-        if (lots(I, J, 20) > 0.4 || Math.hypot(x, y) > far || land.off(x, y) < 6.4 || soil.town(x, y) < 0.6 || soil.lawn(x, y) || plan.way(x, y) || [0, 1, 2, 3, 4, 5].some((k) => { const p = x + 6 * Math.cos(k * TAU / 6), q = y + 6 * Math.sin(k * TAU / 6); return plan.height(p, q) || plan.way(p, q) > 1 || plan.wet(p, q) || plan.rail(p, q); }) || !free(x, y, 1.6, 9)) continue;
+        if (lots(I, J, 20) > 0.4 || Math.hypot(x, y) > far || played(x, y) || land.off(x, y) < 6.4 || soil.town(x, y) < 0.6 || soil.lawn(x, y) || plan.way(x, y) || [0, 1, 2, 3, 4, 5].some((k) => { const p = x + 6 * Math.cos(k * TAU / 6), q = y + 6 * Math.sin(k * TAU / 6); return plan.height(p, q) || plan.way(p, q) > 1 || plan.wet(p, q) || plan.rail(p, q); }) || !free(x, y, 1.6, 9)) continue;
         const by = beside(x, y, 24), turn = lots(I, J, 23) < 0.5, u = by ? (turn ? -by.v : by.u) : Number(turn), v = by ? (turn ? by.u : by.v) : Number(!turn), z = take(x, y, 1.6), show = seen(x, y, 0.6);
         if (show) planter(x, y, z, u, v, 1.1, 0.42);
         if (lots(I, J, 24) < 0.67) thing(0.99, x - v * 1.1, y + u * 1.1, u, v, v, -u, show);

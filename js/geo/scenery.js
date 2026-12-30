@@ -32,7 +32,7 @@ import { openGround } from './open-ground.js';
 import { waysOf } from './parking.js';
 import { sunkOf, sunkSheet, buildEdges, lowOver, QUAY_M, WATER_M } from './sunk.js';
 import { streetMesh } from './ground-lod.js';
-import { HALF, Laid, SOIL, encode, inStreets, inside, isWet, lineOf, madeOf, pavedBetween, raise, settle, silenceOf, wandering } from './lines.js';
+import { HALF, Laid, SOIL, curved, joined, encode, inStreets, inside, isWet, lineOf, madeOf, pavedBetween, raise, settle, silenceOf, wandering } from './lines.js';
 import { deckOf, stripsOf } from './works.js';
 
 const DEG = Math.PI / 180;
@@ -1476,6 +1476,9 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
     }
     map.pitches = onceEach(map.pitches);
     // Rails that run up in the air are no way on the ground; all others are. What leads over a pier lies on its deck.
+    const relaid = (pts, { segs: _s, pts: _p, lot, ...o }) => Object.assign(lineWay(pts, o, w0), { lot });
+    map.ropes = joined(map.ropes, relaid);
+    map.rails = curved(map.rails, relaid).filter((r) => r.segs.length);
     raise(map.rails, lows, st);
     for (const r of map.rails) if (!r.up && nearby(r, limit)) { map.ways.push(r); map.roads.push(...r.segs); }
     map.strips = stripsOf(map.strips, map.roads);

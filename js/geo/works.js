@@ -314,6 +314,8 @@ function beside(ways) {
 /** A track's own half width on a deck (m), so far apart two of them share one. */
 const DECK = 2.25, SHARE = 5.6;
 /** Rails up in the air on a deck, by the manner of the country: plate girders on iron portals, or a box of concrete on single pillars. @returns {{props:number[][], over:object[]}} what stands on the ground; what hangs over it */
+/** So far (m) off a viaduct is built more simply, and more simply still: posts without their plates and feet, longer pieces; every other post. */
+const FARTHER = [260, 700];
 function viaducts(o) {
     const { map, plan, st, reach, m, f, ground, w, works, works: { elev } } = o, ways = map.rails.filter((r) => r.up).sort((a, b) => b.high - a.high), props = [], over = [];
     if (!ways.length) return { props, over };
@@ -341,9 +343,12 @@ function viaducts(o) {
             p.right = k > i ? all[k - 1] / 2 : -DECK; p.left = k < j ? all[k + 1] / 2 : DECK;
             p.endR = k === i; p.endL = k === j;
         }
-        for (let i = 1; i < P.length; i++) {
-            const a = P[i - 1], b = P[i];
+        for (let i = 1, j = 2; i < P.length; i = j, j = i + 1) {
+            const a = P[i - 1];
+            let b = P[i];
             if (!a || !b || b.s - a.s < 0.05 || b.s - a.s > 8.4) continue;
+            // (Far off a longer piece at a time, as far as it is straight and as wide.)
+            for (const more = hypot(a.x, a.y) < FARTHER[0] ? 1 : hypot(a.x, a.y) < FARTHER[1] ? 3 : 6; j < P.length && j - i < more; j++) { const q = P[j]; if (!q || q.s - b.s > 8.4 || a.u * q.u + a.v * q.v < 0.9997 || abs(q.left - a.left) + abs(q.right - a.right) > 0.05 || q.endL !== a.endL || q.endR !== a.endR || abs(b.z - a.z - (q.z - a.z) * (b.s - a.s) / (q.s - a.s)) > 0.25) break; b = q; }
             const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2, d = hypot(x, y), fine = d < close, low = min(a.up, b.up);
             m.at(x, y, 6);
             /** Between two edges, each (sample, its half of the deck) → metres to the left. */
@@ -358,11 +363,11 @@ function viaducts(o) {
                 props.push([x, y, 2.4]);
             } else if (steel) {
                 m.as(wood, MAT.skin, SKIN.boards); face(Rt(), -0.24, Lf(), -0.24);
-                m.as(tone(IRON, 0.5)); face(Rt(), -0.42, Lf(), -0.42);
+                if (d < FARTHER[1]) { m.as(tone(IRON, 0.5)); face(Rt(), -0.42, Lf(), -0.42); }
                 for (const [e, end] of sides) if (end) {
                     // A plate girder with its flanges, and stiffeners down it.
                     m.as(IRON); face(e(), under - 0.15, e(), 0.42);
-                    if (d < close * 3) { face(e(0.14), 0.42, e(-0.16), 0.42); face(e(0.14), 0.36, e(0.14), 0.42); face(e(0.14), under - 0.15, e(-0.16), under - 0.15); face(e(0.14), under - 0.15, e(0.14), under - 0.09); face(e(-0.02), 0.42, e(-0.02), -0.24); }
+                    if (d < min(close * 3, FARTHER[0])) { face(e(0.14), 0.42, e(-0.16), 0.42); face(e(0.14), 0.36, e(0.14), 0.42); face(e(0.14), under - 0.15, e(-0.16), under - 0.15); face(e(0.14), under - 0.15, e(0.14), under - 0.09); face(e(-0.02), 0.42, e(-0.02), -0.24); }
                     if (fine) for (let q = ceil(a.s / 1.6); q * 1.6 < b.s; q++) { const t = (q * 1.6 - a.s) / (b.s - a.s), out = e(0.07)(a), X = a.x + (b.x - a.x) * t - a.v * out, Y = a.y + (b.y - a.y) * t + a.u * out, z = a.z + (b.z - a.z) * t; m.as(tone(IRON, 0.94)).box(X, Y, z + under - 0.1, z + 0.38, a.u, a.v, 0.03, 0.06); }
                     if (d < close * 1.6) { const e1 = e(0.02), Q = (p, h) => [p.x - p.v * e1(p), p.y + p.u * e1(p), p.z + h]; for (const h of [0.95, 1.4]) wire(f, tone(IRON, 0.8), Q(a, h), Q(b, h), 0.045); for (const p of [a]) m.as(IRON).rod(p.x - p.v * e1(p), p.y + p.u * e1(p), p.z + 0.4, p.z + 1.42, 0.03); }
                 }
@@ -386,9 +391,9 @@ function viaducts(o) {
         }
         // What it stands on. (Of tracks side by side the first carries all.)
         const pace = steel ? 15 : 30;
-        for (let s = pace * (0.25 + 0.5 * r.lot); s < L; s += pace) {
+        for (let s = pace * (0.25 + 0.5 * r.lot), nth = 0; s < L; s += pace, nth++) {
             const i = P.findIndex((q) => q && q.s >= s), p = P[i], q = P[i - 1];
-            if (!p || !q || hypot(p.x, p.y) > far) continue;
+            if (!p || !q || hypot(p.x, p.y) > far || (nth % 2 && hypot(p.x, p.y) > FARTHER[1])) continue;
             const t = (s - q.s) / (p.s - q.s), up = q.up + (p.up - q.up) * t, z = q.z + (p.z - q.z) * t, cx = q.x + (p.x - q.x) * t, cy = q.y + (p.y - q.y) * t, { u, v, lo, hi } = p, sideways = u * 0.94 + v * 0.34 < 0 ? -1 : 1;
             if (up < 2.2 || (sideways > 0 ? lo < -0.01 : hi > 0.01)) continue;
             const at = (e) => [cx - v * e, cy + u * e], bad = (e) => { const [x, y] = at(e); return plan.way(x, y) > 1 || plan.height(x, y) > 0; }, house = (e) => plan.height(...at(e)) > 0;
@@ -403,6 +408,7 @@ function viaducts(o) {
                 beam(min(k ?? lo - 1.9, lo - 1.9) - 0.2, max(l ?? hi + 1.9, hi + 1.9) + 0.2, -2.05, -1.15, 0.2, IRON, 0);
                 for (const e of [l, k]) if (e !== null) {
                     const [x, y] = at(e), b0 = foot(e);
+                    if (d > FARTHER[0]) { m.as(IRON).box(x, y, b0, z - 1.15, u, v, 0.2, 0.18); props.push([x, y, 0.6]); continue; }
                     // A post of plates: a web between two flanges, on a foot of stone.
                     m.as(IRON).box(x, y, b0, z - 1.15, u, v, 0.2, 0.05).box(x - v * 0.18, y + u * 0.18, b0, z - 1.15, u, v, 0.2, 0.03).box(x + v * 0.18, y - u * 0.18, b0, z - 1.15, u, v, 0.2, 0.03);
                     m.as([150, 146, 138], MAT.skin, SKIN.stone).box(x, y, b0, b0 + 0.95, u, v, 0.42, 0.42);
@@ -444,29 +450,54 @@ function roundBack(m, x, y, z0, z1, r) {
 
 // ---- ropeways --------------------------------------------------------------------------------------
 
-/** By kind: how high the rope runs over the ground (m) at least, how high its towers are, how far apart at most, how far each rope is from the middle, what hangs on it and how often (m). */
-const ROPE_OF = { cable: [16, 24, Infinity, 3.2, 'cabin', 0], gondola: [8, 13, 190, 2.7, 'gondola', 95], chair: [6.5, 10.5, 150, 2.4, 'chair', 24], drag: [3.6, 6.5, 120, 1.0, '', 0], goods: [7, 9, Infinity, 0.9, '', 0] };
-function ropes({ map, reach, m, f, works: { elev } }) {
+/** By kind: how high the rope runs over the ground (m) at least, how high its towers are, how far apart (Infinity: as far as it reaches), how far each rope is from the middle, what hangs on it and how often (m). */
+const ROPE_OF = { cable: [16, 24, Infinity, 3.2, 'cabin', 0], gondola: [8, 13, 140, 2.7, 'gondola', 60], chair: [6.5, 10.5, 110, 2.4, 'chair', 24], drag: [3.6, 6.5, 90, 1.0, '', 0], goods: [7, 9, Infinity, 0.9, '', 0] };
+const ROOFS = 40;
+function ropes({ map, plan, reach, m, f, works: { elev } }) {
+    /** Over a house what hangs on the rope clears its roof (but a high-rise: past that one it goes, whatever half a metre of the map says). */
+    const roof = (x, y) => { const h = plan.height(x, y); return h > 0 ? elev(x, y) + min(h, ROOFS) + 7 : -Infinity; };
     for (const r of map.ropes) {
         const [clear, tall, most, off, load, pace] = ROPE_OF[r.kind], L = r.segs.at(-1).from + r.segs.at(-1).line[4];
         if (L < 40) continue;
         const at = (s) => { const q = r.segs.find((g) => s <= g.from + g.line[4]) ?? r.segs.at(-1), t = clamp((s - q.from) / q.line[4], 0, 1), [ax, ay, bx, by, l] = q.line; return { x: ax + (bx - ax) * t, y: ay + (by - ay) * t, u: (bx - ax) / l, v: (by - ay) / l, s }; };
-        // Towers where the map's line has a corner or a point, and wherever the rope would else come too near the ground.
-        const T = [[0, r.cut[0] ? clear * 1.6 : 5, !r.cut[0]], ...r.segs.slice(1).map((q) => [q.from, tall, true]), [L, r.cut[1] ? clear * 1.6 : 5, !r.cut[1]]].map(([s, h, tower]) => { const p = at(s); return { ...p, z: elev(p.x, p.y) + h, h, tower }; });
+        /** A tower stands beside a house, not in it, nor in the street. */
+        const free = (s, from, to) => [0, 8, -8, 16, -16, 24, -24, 32, -32, 40, -40].map((d) => s + d).find((q) => { const p = at(q); return q > from + 12 && q < to - 12 && !(plan.height(p.x, p.y) > 0) && !(plan.way(p.x, p.y) > 1); }) ?? s;
+        // Towers where the map's line has a corner or a point …
+        const T = [[0, r.cut[0] ? clear * 1.6 : 5, !r.cut[0]], ...r.segs.slice(1).map((q) => [plan.height(q.line[0], q.line[1]) > 0 ? free(q.from, 0, L) : q.from, tall, true]), [L, r.cut[1] ? clear * 1.6 : 5, !r.cut[1]]].map(([s, h, tower]) => { const p = at(s); return { ...p, z: max(elev(p.x, p.y) + h, tower && h > 5 ? roof(p.x, p.y) : -Infinity), h, tower }; });
         const sagOf = (a, b) => (b.s - a.s) ** 2 * (r.kind === 'cable' ? 0.00012 : 0.0003), rope = (a, b, s) => { const t = (s - a.s) / (b.s - a.s); return a.z + (b.z - a.z) * t - 4 * sagOf(a, b) * t * (1 - t); };
-        for (let i = 0, more = 0; i < T.length - 1 && more < 60;) {
-            const a = T[i], b = T[i + 1], l = b.s - a.s;
+        /** So high (m) the rope has to be s metres along, between two of its towers. */
+        const need = (a, b, s) => { const p = at(s); return max(elev(p.x, p.y) + clear * clamp(min(s - a.s, b.s - s) / 60, 0.4, 1), roof(p.x, p.y)); }, from = (a) => a.s + (a.h > 5 ? 6 : 22), to = (b) => b.s - (b.h > 5 ? 6 : 22);
+        if (most === Infinity) for (let i = 0, more = 0; i < T.length - 1 && more < 60;) {
+            // A cable car's rope goes as far as it can.
+            const a = T[i], b = T[i + 1];
             let worst = 0, where = 0;
-            for (let s = a.s + 30; s < b.s - 30; s += 15) { const p = at(s), gap = elev(p.x, p.y) + clear * clamp(min(s - a.s, b.s - s) / 60, 0.4, 1) - rope(a, b, s); if (gap > worst) { worst = gap; where = s; } }
-            if (l > most * 1.35 && worst <= 0) where = a.s + l / ceil(l / most);
+            for (let s = from(a); s < to(b); s += 9) { const gap = need(a, b, s) - rope(a, b, s); if (gap > worst) { worst = gap; where = s; } }
             if (!where) { i++; continue; }
-            const p = at(where);
-            T.splice(i + 1, 0, { ...p, h: tall, z: elev(p.x, p.y) + tall, tower: true });
+            const over = at(where), p = at(free(where, a.s, b.s));
+            T.splice(i + 1, 0, { ...p, h: tall, z: max(elev(p.x, p.y) + tall, roof(over.x, over.y) + 2), tower: true });
             more++;
+        } else {
+            // The others have a tower every so often, each as high as what lies about it asks: over a town they are high, and the rope runs even from one to the next.
+            for (let i = T.length - 1; i > 0; i--) { const a = T[i - 1], b = T[i], n = round((b.s - a.s) / most); for (let k = n - 1; k > 0; k--) { const p = at(free(a.s + (b.s - a.s) * k / n, a.s, b.s)); T.splice(i, 0, { ...p, h: tall, z: elev(p.x, p.y) + tall, tower: true }); } }
+            for (let pass = 0, off = true; pass < 24 && off; pass++) {
+                off = false;
+                for (let i = 1; i < T.length; i++) {
+                    const a = T[i - 1], b = T[i], fixed = [a, b].map((q) => q.h <= 5);
+                    for (let s = from(a); s < to(b); s += 9) {
+                        const gap = need(a, b, s) - rope(a, b, s), t = (s - a.s) / (b.s - a.s);
+                        if (gap < 0.05 || (fixed[0] && fixed[1])) continue;
+                        const u = fixed[0] ? 0 : fixed[1] ? 1 : 1 - t, v = fixed[1] ? 0 : fixed[0] ? 1 : t, k = gap / max(0.2, u * (1 - t) + v * t);
+                        a.z += k * u; b.z += k * v; off = true;
+                    }
+                }
+                // (Between two higher ones a low one would be lifted off its tower.)
+                for (let i = 1; i < T.length - 1; i++) { const a = T[i - 1], b = T[i + 1], line = a.z + (b.z - a.z) * (T[i].s - a.s) / (b.s - a.s) - 2; if (T[i].z < line - 0.05) { T[i].z = line; off = true; } }
+            }
         }
         for (let i = 1; i < T.length; i++) {
-            const a = T[i - 1], b = T[i], mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, n = clamp(round((b.s - a.s) / 16), 4, 40);
-            if (min(hypot(a.x, a.y), hypot(b.x, b.y), hypot(mid.x, mid.y)) > reach.roofs * 3.2) continue;
+            const a = T[i - 1], b = T[i], mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, off_ = min(hypot(a.x, a.y), hypot(b.x, b.y), hypot(mid.x, mid.y)), n = off_ < 500 ? clamp(round((b.s - a.s) / 16), 4, 40) : clamp(round((b.s - a.s) / 60), 2, 10);
+            // (A rope is no pixel wide two kilometres off.)
+            if (off_ > reach.roofs * 1.6) continue;
             for (const o of [-off, off]) for (let k = 0; k < n; k++) {
                 const P = (t) => { const s = a.s + (b.s - a.s) * t, p = at(s); return [p.x - p.v * o, p.y + p.u * o, rope(a, b, s)]; };
                 if (reach.street) wire(f, ROPE, P(k / n), P((k + 1) / n), r.kind === 'cable' ? 0.055 : 0.04);
@@ -476,7 +507,7 @@ function ropes({ map, reach, m, f, works: { elev } }) {
             if (load === 'cabin') { const s = L * (0.30 + 0.25 * r.lot); if (s >= a.s && s < b.s) put(s, off); }
             else if (pace) for (let k = ceil(a.s / pace); k * pace < b.s; k++) for (const o of [-off, off]) if (hypot(at(k * pace).x, at(k * pace).y) < reach.street * (load === 'chair' ? 3 : 5)) put((k + (o > 0 ? 0 : 0.5)) * pace > b.s ? k * pace : (k + (o > 0 ? 0 : 0.5)) * pace, o);
         }
-        for (const p of T) if (p.tower && hypot(p.x, p.y) < reach.roofs * 3.2) tower(m, p, elev(p.x, p.y), off, r.kind);
+        for (const p of T) if (p.tower && hypot(p.x, p.y) < reach.roofs * 1.6) tower(m, p, elev(p.x, p.y), off, r.kind);
     }
 }
 function tower(m, { x, y, u, v, z, h }, foot, off, kind) {
@@ -487,7 +518,7 @@ function tower(m, { x, y, u, v, z, h }, foot, off, kind) {
         const P = (i, j, t) => { const k = 2.2 - 1.5 * t; return [x + u * k * i - v * k * j, y + v * k * i + u * k * j, foot - 1 + (z - foot + 1) * t]; }, C = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
         for (const [i, j] of C) m.pipe(P(i, j, 0), P(i, j, 1), 0.17);
         for (let q = 0; q < 6; q++) for (let k = 0; k < 4; k++) { const [i, j] = C[k], [e, g] = C[(k + 1) % 4]; m.pipe(P(i, j, q / 6), P(e, g, (q + 1) / 6), 0.07); m.pipe(P(i, j, (q + 1) / 6), P(e, g, (q + 1) / 6), 0.07); }
-    } else m.rod(x, y, foot - 1, z + 0.4, end ? 0.3 : 0.38, end ? 0.3 : 0.24);
+    } else { const k = max(1, (z - foot) / 16); m.rod(x, y, foot - 1, z + 0.4, end ? 0.3 : 0.38 * k, end ? 0.3 : 0.24 * k); }
     m.as(tone(c, 0.9)).box(x, y, z - 0.1, z + 0.35, -v, u, off + 0.5, 0.16, true);
     for (const o of [-off, off]) m.as(DARK).box(x - v * o, y + u * o, z - 0.02, z + 0.12, u, v, kind === 'drag' ? 0.4 : 1.1, 0.09, true);
 }

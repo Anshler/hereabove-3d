@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeTile } from '../js/geo/mvt.js';
-import { Laid, SOIL, codeOf, encode, isRaw, isWet, lineOf, madeOf, mannerOf, pavedBetween, raise, sampled, settle, silenceOf, wandering } from '../js/geo/lines.js';
+import { Laid, SOIL, codeOf, curved, encode, joined, isRaw, isWet, lineOf, madeOf, mannerOf, pavedBetween, raise, sampled, settle, silenceOf, wandering } from '../js/geo/lines.js';
 import { LAYERS, TAGS, buildSite, fromShortbread, skyline } from '../js/geo/scenery.js';
 import { createHit, isOpen, groundAt, offsetToLatLon, standNear } from '../js/geo/stepping.js';
 import { regionOf, REACH } from '../js/geo/town.js';
@@ -50,6 +50,31 @@ test('the edge of a bare way wanders, from one segment to the next without a ste
     assert.ok(Math.min(...side(b)) > 2.5 && Math.max(...side(b)) < 3.5 && Math.max(...side(b)) - Math.min(...side(b)) > 0.4);
     const at = (r, x) => { for (let i = 0; i + 3 < r.length / 2; i += 2) if (r[i] <= x && r[i + 2] >= x) return r[i + 1] + (r[i + 3] - r[i + 1]) * (x - r[i]) / (r[i + 2] - r[i]); return NaN; };
     assert.ok(Math.abs(at(a, 19.99) - at(b, 20.01)) < 0.25, `${at(a, 19.99)} ${at(b, 20.01)}`);
+});
+
+const track = (pts, o = {}) => { const segs = []; let from = 0; for (let i = 0; i + 3 < pts.length; i += 2) { const l = Math.hypot(pts[i + 2] - pts[i], pts[i + 3] - pts[i + 1]); segs.push({ from, line: [...pts.slice(i, i + 4), l] }); from += l; } return { kind: 'tram', cut: [false, false], ...o, pts, segs }; };
+const turns = (p) => Array.from({ length: p.length / 2 - 2 }, (_, i) => { const [a, b, c, d, e, f] = p.slice(2 * i, 2 * i + 6), t = Math.atan2(f - d, e - c) - Math.atan2(d - b, c - a); return Math.abs(Math.atan2(Math.sin(t), Math.cos(t))); });
+
+test('a rail has no corners: it turns in arcs, stays by the map\'s own points, and begins and ends where the map has it', () => {
+    const bend = [0, 0, 60, 0, 90, 30, 90, 120];
+    const [tram] = curved([track(bend)], (pts, r) => track(pts, r)), [train] = curved([track(bend, { kind: 'rail' })], (pts, r) => track(pts, r)), straight = track([0, 0, 50, 0]);
+    for (const r of [tram, train]) { assert.ok(Math.max(...turns(r.pts)) < 0.2, `${Math.max(...turns(r.pts))}`); assert.deepEqual([...r.pts.slice(0, 2), ...r.pts.slice(-2)], [0, 0, 90, 120]); }
+    const off = (r) => Math.min(...Array.from({ length: r.pts.length / 2 }, (_, i) => Math.hypot(r.pts[2 * i] - 60, r.pts[2 * i + 1])));
+    for (const r of [tram, train]) assert.ok(off(r) > 0.8 && off(r) < 2, `${off(r)} m inside of the corner`);
+    assert.equal(curved([straight], () => assert.fail('nothing to do'))[0], straight);
+});
+
+test('a branch comes out of the track it leaves, along it at first; two pieces of one line go on as they are', () => {
+    const main = track([0, 0, 200, 0], { kind: 'rail' }), side = track([80, 0.7, 140, 9, 200, 20], { kind: 'rail' }), on = track([200, 0, 300, 0], { kind: 'rail' }), [m, b, o] = curved([main, side, on], (pts, r) => track(pts, r));
+    assert.ok(m === main && o === on);
+    assert.ok(Math.abs(b.pts[1]) < 1e-9 && Math.abs(b.pts[3]) < 0.02 && b.pts[2] > b.pts[0], b.pts.slice(0, 4).join());
+    assert.ok(Math.max(...turns(b.pts)) < 0.13 && Math.abs(b.pts.at(-1) - 20) < 1e-9);
+});
+
+test('a line cut by the edge of a tile is one again, whichever way its halves run, and keeps the point where it was cut', () => {
+    const half = (pts, cut) => track(pts, { kind: 'gondola', cut }), make = (pts, r) => track(pts, r);
+    for (const [a, b] of [[half([0, 0, 50, 0], [false, true]), half([50, 0.2, 90, 0], [true, false])], [half([50, 0, 0, 0], [true, false]), half([90, 0, 50, 0.2], [false, true])]]) { const l = joined([a, b], make); assert.equal(l.length, 1); assert.deepEqual([l[0].pts.length, l[0].cut], [6, [false, false]]); assert.equal(l[0].pts[2], 50); }
+    assert.equal(joined([half([0, 0, 50, 0], [false, false]), half([50, 0, 90, 0], [false, false])], make).length, 2, 'two stations at one spot are two lines');
 });
 
 test('rails run up in the air where the map has them on a long bridge, climb from where they meet the ground, and stay on it over a small one', () => {

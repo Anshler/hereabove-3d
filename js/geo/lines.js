@@ -129,6 +129,61 @@ const HIGH = { concrete: [9, 9, 11.5, 17], steel: [6.6, 6.6, 7, 11], road: [6.4,
 /** How a region builds them: Chicago's and Berlin's stand on iron, Bangkok's on concrete. */
 export const mannerOf = (st, kind) => (/^(america|north|france|britain)$/.test(st.name) && kind !== 'mono' ? 'steel' : 'concrete');
 
+/** Lines cut only by the edge of a tile (`cut`: whether each end is) are one again; where they were cut stays a point of theirs. @param {object[]} lines @param {(pts:number[], way:object) => object} make */
+export function joined(lines, make) {
+    const list = lines.slice(), end = (r, e) => (e ? [r.pts.at(-2), r.pts.at(-1)] : [r.pts[0], r.pts[1]]), turned = (p) => Array.from({ length: p.length }, (_, i) => p[p.length - 2 - (i & ~1) + (i & 1)]);
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        const a = list[i], b = list[j];
+        if (a.kind !== b.kind) continue;
+        const e = [0, 1].flatMap((p) => [0, 1].map((q) => [p, q])).find(([p, q]) => a.cut?.[p] && b.cut?.[q] && hypot(end(a, p)[0] - end(b, q)[0], end(a, p)[1] - end(b, q)[1]) < 1);
+        if (!e) continue;
+        const one = e[0] ? a.pts : turned(a.pts), two = e[1] ? turned(b.pts) : b.pts, r = make([...one, ...two.slice(2)], a);
+        r.cut = [a.cut[1 - e[0]], b.cut[1 - e[1]]];
+        list[i] = r; list.splice(j, 1); j = i;
+    }
+    return list;
+}
+/** So tight (m) a track turns, by kind; a branch leaves the line it comes from as far off its own beginning as this (m); and no farther (m) inside of the map's corner than this, for that lies on the track. */
+const TURNS = { tram: 20, narrow: 50 }, TURN = 120, LEAVES = 9, INSIDE = 1.5;
+/**
+ * The map has a curve as a few straight pieces, and a rail with corners in it is none: each corner is an arc. And where a track ends beside or on another (a switch; the tiles have it to half a metre) it comes out of that, along it at first.
+ * Goes by the lines alone, so it is the same from every place. @param {object[]} rails the map's ways of rails @param {(pts:number[], way:object) => object} make @returns {object[]}
+ */
+export function curved(rails, make) {
+    const C = 24, cells = new Map(), key = (i, j) => i * 65536 + j, ends = new Map(), near = (x, y) => key(floor(x / 2), floor(y / 2));
+    for (const r of rails) {
+        for (const i of [0, r.pts.length - 2]) { const k = near(r.pts[i], r.pts[i + 1]); ends.get(k)?.push([r, r.pts[i], r.pts[i + 1]]) ?? ends.set(k, [[r, r.pts[i], r.pts[i + 1]]]); }
+        for (const { line: [ax, ay, bx, by] } of r.segs) for (let i = floor((min(ax, bx) - 2) / C); i <= floor((max(ax, bx) + 2) / C); i++) for (let j = floor((min(ay, by) - 2) / C); j <= floor((max(ay, by) + 2) / C); j++) { const k = key(i, j), v = [r, ax, ay, bx, by]; cells.get(k)?.push(v) ?? cells.set(k, [v]); }
+    }
+    /** What a track's first points are when it is a branch: on the other line, then along it. */
+    const branch = (r, x, y, x2, y2) => {
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const [o, a, b] of ends.get(key(floor(x / 2) + i, floor(y / 2) + j)) ?? []) if (o !== r && hypot(a - x, b - y) < 0.5) return null;      // (it goes on there)
+        let best = null, least = 1.2;
+        for (const [o, ax, ay, bx, by] of cells.get(key(floor(x / C), floor(y / C))) ?? []) {
+            if (o === r || (o.kind === 'tram') !== (r.kind === 'tram')) continue;
+            const l = hypot(bx - ax, by - ay) || 1, u = (bx - ax) / l, v = (by - ay) / l, t = min(l, max(0, (x - ax) * u + (y - ay) * v)), d = hypot(ax + u * t - x, ay + v * t - y);
+            if (d < least) { least = d; best = [ax + u * t, ay + v * t, u, v]; }
+        }
+        if (!best) return null;
+        const [X, Y, u, v] = best, l = hypot(x2 - X, y2 - Y) || 1, along = ((x2 - X) * u + (y2 - Y) * v) / l, k = min(LEAVES, 0.3 * l) * (along < 0 ? -1 : 1);
+        return abs(along) > 0.6 ? [X, Y, X + u * k, Y + v * k] : [X, Y];
+    };
+    return rails.map((r) => {
+        let p = r.pts;
+        const n = p.length, a = n > 3 && branch(r, p[0], p[1], p[2], p[3]), z = n > 3 && branch(r, p[n - 2], p[n - 1], p[n - 4], p[n - 3]);
+        if (a || z) p = [...(a || p.slice(0, 2)), ...p.slice(2, n - 2), ...(z ? (z.length > 2 ? [z[2], z[3], z[0], z[1]] : z) : p.slice(n - 2))];
+        const out = [p[0], p[1]], R = TURNS[r.kind] ?? TURN;
+        for (let i = 2; i < p.length - 2; i += 2) {
+            const ax = p[i] - p[i - 2], ay = p[i + 1] - p[i - 1], bx = p[i + 2] - p[i], by = p[i + 3] - p[i + 1], la = hypot(ax, ay), lb = hypot(bx, by), turn = la && lb ? Math.acos(max(-1, min(1, (ax * bx + ay * by) / (la * lb)))) : 0;
+            if (turn < 0.025 || turn > 2.2) { out.push(p[i], p[i + 1]); continue; }
+            const T = min(R * Math.tan(turn / 2), 2 * INSIDE / Math.sin(turn / 2), 0.48 * la, 0.48 * lb), m = max(2, Math.ceil(turn / 0.12)), x0 = p[i] - ax / la * T, y0 = p[i + 1] - ay / la * T, x1 = p[i] + bx / lb * T, y1 = p[i + 1] + by / lb * T;
+            for (let q = 0; q <= m; q++) { const t = q / m, s = 1 - t; out.push(s * s * x0 + 2 * s * t * p[i] + t * t * x1, s * s * y0 + 2 * s * t * p[i + 1] + t * t * y1); }
+        }
+        out.push(p[p.length - 2], p[p.length - 1]);
+        return out.length === r.pts.length && !a && !z ? r : make(out, r);
+    });
+}
+
 /**
  * Which rails run up in the air, and how high: `map.rails` ({pts, kind, bridge, layer, segs, cut}: a line's points; whether each end is only the tile's edge) with `lows`, where rails
  * go on at the ground or under it. Those that do get `up` (s): the height (m) over the ground s metres along; the others are left as they are.

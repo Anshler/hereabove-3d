@@ -195,6 +195,8 @@ export function spanDeck(ways, elev, water) {
 
 const CONCRETE = [170, 167, 159], TAR = [84, 84, 87], PAINT = [208, 206, 198];
 
+/** So far (m) off they are built more simply, and more simply still: as geo/works.js' viaducts. */
+const FARTHER = [320, 750];
 /** Builds them. @param {object} o geo/works.js; `works.high`: the ways, `works.elev`, `ground`: the land over the viewer's feet @returns {{props:number[][], over:object[]}} what stands on the ground; what hangs over it */
 export function highways({ map, plan, reach, m, ground, works: { high = [], elev, z0, drop, sea = -Infinity } }) {
     const props = [], over = [];
@@ -241,13 +243,14 @@ export function highways({ map, plan, reach, m, ground, works: { high = [], elev
                 m.as(CONCRETE, ...made);
                 if (open) out(0, -0.5);
                 else {
-                    out(H, -0.5);
-                    if (d < 500) { if (side > 0) { face(e - 0.22, H, e, H); face(e - 0.22, 0, e - 0.22, H); } else { face(e, H, e + 0.22, H); face(e + 0.22, H, e + 0.22, 0); } }
+                    out(H, d > FARTHER[1] ? max(under, -1.6) : -0.5);
+                    if (d < FARTHER[0]) { if (side > 0) { face(e - 0.22, H, e, H); face(e - 0.22, 0, e - 0.22, H); } else { face(e, H, e + 0.22, H); face(e + 0.22, H, e + 0.22, 0); } }
                 }
                 const inner = up < 2.2 ? e : e * 0.62;
-                m.as(tone(CONCRETE, 0.9), ...made); if (up >= 2.2) out(-0.5, -0.72, e, inner); out(up < 2.2 ? -0.5 : -0.72, under, inner, inner);
+                if (d > FARTHER[1]) continue;
+                m.as(tone(CONCRETE, 0.9), ...made); if (up >= 2.2 && d < FARTHER[0]) out(-0.5, -0.72, e, inner); out(up < 2.2 || d >= FARTHER[0] ? -0.5 : -0.72, under, d < FARTHER[0] ? inner : e, inner);
             }
-            if (up >= 2.2) { m.as(tone(CONCRETE, 0.72), ...made); face(half * 0.62, under, -half * 0.62, under); }
+            if (up >= 2.2 && d < FARTHER[1]) { m.as(tone(CONCRETE, 0.72), ...made); face(half * 0.62, under, -half * 0.62, under); }
             // Lanes: lines at the edges, dashes between.
             if (!foot && d < close * 2.2) {
                 m.as(PAINT, MAT.plain, 1);
@@ -261,15 +264,15 @@ export function highways({ map, plan, reach, m, ground, works: { high = [], elev
         const L = P.at(-1).s, pace = span ? clamp(1.5 * deep, 26, 62) : 30, n = max(1, round(L / pace));
         for (let k = 0; k < n; k++) {
             const s = (k + 0.5) * L / n, i = P.findIndex((q) => q.s >= s), p = P[i], q = P[i - 1];
-            if (!p || !q || hypot(p.x, p.y) > far) continue;
+            if (!p || !q || hypot(p.x, p.y) > far || (k % 2 && hypot(p.x, p.y) > FARTHER[1])) continue;
             const t = (s - q.s) / (p.s - q.s || 1), cx = q.x + (p.x - q.x) * t, cy = q.y + (p.y - q.y) * t, z = q.z + (p.z - q.z) * t, { u, v } = p, at = (o) => [cx - v * o, cy + u * o], up = z - max(elev(cx, cy), sea);
             if (up < 2.6 || (foot && borne(cx, cy, z)) || hung(cx, cy, z)) continue;
             const free = (o) => { const [x, y] = at(o); return hypot(x, y) > 400 || (!(plan.way(x, y) > 1) && !(plan.height(x, y) > 0)); }, post = (o, r) => {
                 const [x, y] = at(o), low = min(ground(x, y), elev(x, y)) - 1.2;
                 m.at(x, y, 8).as(tone(CONCRETE, 0.94), ...(hypot(x, y) < 110 ? [MAT.skin, SKIN.concrete] : [MAT.plain, 5]));
-                if (span && up > 14) m.box(x, y, low, z - thick - 0.9, u, v, r * 0.9, r * 1.5, true); else m.drum(x, y, low, z - thick - 0.9, r);
+                if ((span && up > 14) || hypot(x, y) > FARTHER[0]) m.box(x, y, low, z - thick - 0.9, u, v, r * 0.9, r * 1.5, true); else m.drum(x, y, low, z - thick - 0.9, r);
                 if (hypot(x, y) < 130) props.push([x, y, r + 0.3]);
-            }, R = foot ? 0.45 : clamp(0.05 * up + 0.5, 0.75, 2.6), beam = (o0, o1) => { const [x, y] = at((o0 + o1) / 2); m.at(x, y, 12).as(tone(CONCRETE, 0.9), MAT.skin, SKIN.concrete).box(x, y, z - thick - 1.0, z - thick + 0.05, -v, u, abs(o1 - o0) / 2, max(0.55, R * 0.8), true); };
+            }, R = foot ? 0.45 : clamp(0.05 * up + 0.5, 0.75, 2.6), beam = (o0, o1) => { const [x, y] = at((o0 + o1) / 2); if (hypot(x, y) < FARTHER[1]) m.at(x, y, 12).as(tone(CONCRETE, 0.9), MAT.skin, SKIN.concrete).box(x, y, z - thick - 1.0, z - thick + 0.05, -v, u, abs(o1 - o0) / 2, max(0.55, R * 0.8), true); };
             if (free(0) || (span && up > 14)) { post(0, R); beam(-half * 0.62, half * 0.62); continue; }
             const side = (dir) => { for (let o = 0; o < 8; o += 0.5) if (free(dir * (half * 0.5 + o))) return dir * (half * 0.5 + o); return null; }, l = side(1), r = side(-1);
             if (l === null && r === null) continue;

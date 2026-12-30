@@ -78,6 +78,14 @@ test('a step on, everything the map has at a point is where it was; so are court
     }
 });
 
+test('on a court in a square stands no trough of flowers', () => {
+    // (The square as it is, where it has some; and the same with a court all over it.)
+    const about = (s) => Array.from({ length: s.town.props.length / 3 }, (_, i) => s.town.props.slice(3 * i, 3 * i + 3)).filter(([x, y, r]) => Math.abs(x) < 56 && y > -106 && y < -40 && Math.abs(r - 1.6) < 0.05).length;
+    let had = 0;
+    for (const lon of [2.35, 2.36, 2.37, 2.38]) { had += about(site(48.86, lon, 'max', {})); assert.equal(about(site(48.86, lon, 'max', { pitch: [['pitch', -60, -110, 60, -36]] })), 0); }
+    assert.ok(had > 0, 'there are troughs where nobody plays');
+});
+
 test('a tennis court has its net and its lines, and neither grass nor trees; a playground has something to play on; steep ground has no court', () => {
     const map = (pitch, poi) => ({ houses: false, green: [[-200, -200, 200, -12]], pitch, poi }), s = site(48.86, 2.35, 'max', map([['pitch', -18, -60, 18, -42]], [[0, -51, 'pitch', 'tennis']])), none = site(48.86, 2.35, 'max', map([], []));
     const posts = Array.from({ length: s.town.props.length / 3 }, (_, i) => s.town.props.slice(3 * i, 3 * i + 3)).filter(([x, y]) => Math.abs(x) < 1 && y > -60 && y < -42);

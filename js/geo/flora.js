@@ -693,6 +693,8 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
         for (const g of greens) lay(g, 10 + g.kind);
         // (An airfield: nothing may stand there.)
         for (const s of map.mown ?? []) fill(s, n, cell, (i) => { if (a[i] !== 10 + KIND.wood) a[i] = 6; }, u, from);
+        // (Under a ropeway the wood is kept open.)
+        for (const r of map.ropes ?? []) for (const { line: [ax, ay, bx, by, l] } of r.segs) { const e = -(by - ay) / l * 5.5, g = (bx - ax) / l * 5.5; fill([[ax + e, ay + g, bx + e, by + g, bx - e, by - g, ax - e, ay - g]], n, cell, (i) => { if (a[i] === 0 || a[i] > 9) a[i] = 6; }, u, from); }
         for (const s of [...map.sand ?? [], ...map.rock ?? []]) lay(s, 5);
         for (const g of map.pitches ?? []) if (g.sort === 'pitch') lay(g, 6); else fill(g, n, cell, (i) => { if (a[i] > 10) a[i] = 10 + KIND.lawn; }, u, from);
         for (const r of map.laid ?? []) lay([r], 5);          // (geo/grounds.js)
