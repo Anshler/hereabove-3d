@@ -75,6 +75,7 @@ export function park({ map, plan, st, reach, ground, m, f, props, zebras = [], w
             if (q.way === own) continue;
             const [ax, ay, bx, by, l] = q.line, U = (bx - ax) / l, V = (by - ay) / l, t = clamp((x - ax) * U + (y - ay) * V, 0, l), d = hypot(x - ax - U * t, y - ay - V * t), along = abs(U * u + V * v), side = abs((y - ay) * U - (x - ax) * V);
             // (The same street, going on under another number: one stands at its kerb as well.)
+            if (q.cls === 'tram') { if (d < 1.45 + a * (1 - along) + b * along) return false; continue; }      // (nobody leaves a car on the rails)
             if (own && along > 0.95 && !q.foot && q.cls !== 'service' && d < 14 && side > q.half - 1.9) continue;
             // (A pavement drawn as a way of its own runs beside; a path that comes across is where people cross.)
             if (q.foot && along > 0.9) { if (side < b + 0.2 && t > 0 && t < l) return false; continue; }

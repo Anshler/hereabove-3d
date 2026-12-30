@@ -439,7 +439,7 @@ test('the backup schema (Shortbread) reads as the same map', () => {
         streets: [f('residential'), f('subway'), f('primary', { tunnel: true })], street_polygons: [f('pedestrian')], place_labels: [f('village'), f('state_capital')] });
     assert.deepEqual(m.building.map(({ tags: q }) => [q.render_height, q.render_min_height, !!q.hide_3d]), [[5, 0, false], [186, 12, false], [200, 0, true]], 'where nobody has mapped one it is estimated like any other');
     assert.equal(m.landcover.length, 1);
-    assert.deepEqual(m.transportation.map((r) => [r.tags.class, r.tags.brunnel]), [['minor', undefined], ['primary', 'tunnel'], ['pedestrian', undefined]]);
+    assert.deepEqual(m.transportation.map((r) => [r.tags.class, r.tags.brunnel]), [['minor', undefined], ['primary', 'tunnel'], ['pedestrian', undefined], ['transit', undefined]]);
     assert.deepEqual(m.place.map((p) => p.tags.class), ['village', 'city']);
     for (const k of LAYERS) assert.ok(Array.isArray(m[k]), k);
 });

@@ -21,12 +21,13 @@ const YARD = 2500;
 
 /**
  * @param {{map:object, coast:object|null, z0:number, town:object|null, stems?:number[], lamps:ArrayLike<number>, arm:number, ground:(x:number, y:number) => number, fill:Function}} o
- *   `map`: readMap's, its houses dressed; `coast`: geo/surf.js; `town`: buildTown's (`props`, `parked`, `walls`, `hung`); `stems`: buildFlora's; `ground`: the drawn surface; `fill`: geo/scenery.js fillRings; `w`: the frame's anchor
+ *   `map`: readMap's, its houses dressed; `coast`: geo/surf.js; `town`: buildTown's (`props`, `parked`, `walls`, `hung`); `stems`: buildFlora's; `ground`: the drawn surface; `fill`: geo/scenery.js fillRings; `w`: the frame's anchor;
+ *   `deck` (x, y): how high a pier's deck lies there, or null; `over`: what hangs over the ground (geo/works.js): outline, underside, top
  * @returns {{n:number, cell:number, u:number, v:number, z:Float32Array, top:Float32Array, ok:Uint8Array, hang:Float32Array}} n² cells about the viewer, who is at column `u`, row `v` (row 0 in the south). `z`: the ground (water: its
  *   surface); `top`: how high what stands there blocks the sight, z where nothing does (crowns do not: one sees the ground under them); `ok`: 1 where one can stand. Where something hangs over
  *   open ground (a gateway, a house on stilts) `top` is z − 1 − k, and `hang[2k]`, `hang[2k + 1]` are its underside and its top
  */
-export function openGround({ map, coast, z0, town, stems = [], lamps, arm, ground, fill: fillAt, w = NOWHERE, sunk = null }) {
+export function openGround({ map, coast, z0, town, stems = [], lamps, arm, ground, fill: fillAt, w = NOWHERE, sunk = null, deck = null, over = [] }) {
     const n = OPEN_N, N = n * n, { cell, u: U, v: V } = gridOf(w, n, OPEN_M), half = n / 2, fill = (r, visit) => fillAt(r, n, cell, visit, U, V), z = new Float32Array(N), top = new Float32Array(N), ok = new Uint8Array(N).fill(1), hang = [];
     // The ground, its slope and the sea's edge, on a coarser grid and even between.
     const m = n / Q + 1, H = new Float32Array(m * m), wet = coast ? new Float32Array(m * m) : null;
@@ -55,6 +56,10 @@ export function openGround({ map, coast, z0, town, stems = [], lamps, arm, groun
     for (const q of map.roads) fill(q.rings, (i) => { way[i] = 1; });
     for (const w of map.water) fill(w, (i) => { if (!way[i]) ok[i] = 0; });
     if (coast) for (let j = 0; j < m - 1; j++) for (let i = 0; i < m - 1; i++) if (Math.max(wet[j * m + i], wet[j * m + i + 1], wet[(j + 1) * m + i], wet[(j + 1) * m + i + 1]) > 0) spread(wet, i, j, (k, w) => { if (w > 0) ok[k] = 0; });
+    // One stands on a pier, whatever is under it.
+    if (deck) for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) { const h = deck((i + 0.5 - U) * cell, (j + 0.5 - V) * cell); if (h !== null && h > z[k] - 0.3) { z[k] = top[k] = h; ok[k] = 1; way[k] = 1; } }
+    // Under a viaduct one walks.
+    for (const q of over) { const k = hang.length / 2; hang.push(q.under, q.top); fill(q.ring, (i) => { if (top[i] === z[i] && q.under > z[i] + LOW) top[i] = z[i] - 1 - k; }); }
     // Houses, and what hangs in the air.
     for (const b of map.buildings) {
         if (b.near > 1.5 * half * cell) continue;

@@ -644,11 +644,13 @@ export function buildFlora({ map, elev, z0, home, tier, w, colour, fill, rect, s
     const { hx, hy } = w, spot = (x, y, k, m = 2) => w.at(x, y, k, m), blot = (x, y, m, k) => noise(w.X(x) / m, w.Y(y) / m, k);
     const ground = (x, y) => elev(x, y) - z0 - (x * x + y * y) * DROP - (sunk ? sunk.street(x, y) : 0);      // (what grows in a gutter lies a kerb lower: geo/sunk.js)
 
-    // What lies where: 0 open or unknown, 1 street, 2 building, 3 water, 4 footway or square, 5 sand or bare rock, 10 + kind green.
+    // What lies where: 0 open or unknown, 1 street, 2 building, 3 water, 4 footway or square, 5 sand or bare rock, 6 an airfield's grass, 10 + kind green.
     const plans = [[NEAR_N, 1], [FAR_N, FAR_CELL]].map(([n, c]) => ({ a: new Uint8Array(n * n), ...gridOf(w, n, c) })), greens = map.green.slice().sort((a, b) => a.kind - b.kind);
     for (const { a, n, cell, u, v: from } of plans) {
         const lay = (rings, v) => fill(rings, n, cell, (i) => { a[i] = v; }, u, from);
         for (const g of greens) lay(g, 10 + g.kind);
+        // (An airfield: nothing may stand there.)
+        for (const s of map.mown ?? []) fill(s, n, cell, (i) => { if (a[i] !== 10 + KIND.wood) a[i] = 6; }, u, from);
         for (const s of [...map.sand ?? [], ...map.rock ?? []]) lay(s, 5);
         for (const w of map.water) lay(w, 3);
         for (const v of [4, 1]) for (const q of map.roads) if (WALK.has(q.cls) === (v === 4) && q.half * 2 > cell * 0.7) lay(q.rings, v);

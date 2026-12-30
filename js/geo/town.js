@@ -20,6 +20,7 @@ import { park } from './parking.js';
 import { footOf, kerbsideOf, thingOf } from './kerbside.js';
 import { poseOn, setDown } from './solids.js';
 import { vehicle } from './vehicles.js';
+import { buildWorks } from './works.js';
 
 const TAU = 2 * Math.PI, SECTORS = 8;
 /** What hangs lower than this (m) nobody walks under. */
@@ -984,7 +985,7 @@ function streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, a
 
     near.forEach((w, k) => {
         // The way at every metre: place, direction, half width; as far as it is near.
-        const P = [], lane = w.rank > 1 && w.cls !== 'service', main = w.rank === 3, h0 = w.lot, H = h0 * 2 ** 31 | 0, lot = (i, q = 0) => lots(i, H, q);
+        const P = [], lane = w.rank > 1 && w.cls !== 'service' && !w.raw, main = w.rank === 3 && !w.raw, h0 = w.lot, H = h0 * 2 ** 31 | 0, lot = (i, q = 0) => lots(i, H, q);
         let S = 0, i0 = Infinity, i1 = -1;
         for (const { line: [ax, ay, bx, by, l], half } of w.segs) {
             const close = Math.hypot(ax + bx, ay + by) / 2 - l / 2 < RP + 8;
@@ -1452,11 +1453,14 @@ const BARE = { town: () => 1, lawn: () => false };
  * (x, y, z, height, a number 0…1): where geo/flora.js lets leaves grow; `parked`: the places vehicles take, as `props` (trees do not mind them); `hung`: overhangs, as far as one can step.
  * @returns {{solid:object, fine:object, props:Float64Array, walls:number[], hedges:number[], pots:number[], hung:number[]}|null}
  */
-export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri, soil = BARE, clear = () => true, az, side, w: land = NOWHERE, sunk = null, used = null, marks = null, who = '' }) {
+export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri, soil = BARE, clear = () => true, az, side, w: land = NOWHERE, sunk = null, used = null, marks = null, who = '', works = null }) {
     const m = new Sheet(), f = new Sheet(), bare = surfaceOf(terrain), ground = sunk?.high ? (x, y) => bare(x, y) - sunk.street(x, y) : bare, green = { hedges: [], pots: [], walls: [], blink: 0 };
     f.run = f.runs[1];
     plan.size = size;
     const props = reach.street ? streets(map, plan, st, reach, ground, fill, m, f, soil, green, clear, az, side, land, used) : [];
+    // Rails, viaducts, piers, ropeways: where they stand nothing else does.
+    const more = works ? buildWorks({ map, plan, st, reach, ground, m, f, props, clear, w: land, tri, works }) : null;
+    if (more) { props.push(...more.props); green.walls.push(...more.walls); }
     // What is parked goes by the street's own things; those of the walls go by it.
     const parked = reach.cars ? park({ map, plan, st, reach, ground, m, f, props, zebras: green.zebras, walls: green.walls, soil, clear, w: land, who, most: reach.foot ? 1 : 0.35 }) : [];
     const busy = reach.foot ? takenBy(props, parked) : null;
@@ -1487,7 +1491,7 @@ export function buildTown({ map, plan, st, reach, size = '', terrain, fill, tri,
     for (const t of map.bodies ?? []) marks.bodyOf(m, t, bare);
     for (const t of map.masts ?? []) marks.mastOf(m, f, t, reach.street > 0);      // (low has no program for what is thin)
     // (Double numbers: a tree keeps off by the very cell they are in.)
-    return m.n || f.n || props.length ? { solid: m.done(), fine: f.done(), props: new Float64Array(props.flat()), parked, hung: overhangs(map, plan, st, reach, ground, 108), ...green } : null;
+    return m.n || f.n || props.length ? { solid: m.done(), fine: f.done(), props: new Float64Array(props.flat()), parked, over: more?.over ?? [], hung: overhangs(map, plan, st, reach, ground, 108), ...green } : null;
 }
 
 // ---- who is at home -------------------------------------------------------------------------------

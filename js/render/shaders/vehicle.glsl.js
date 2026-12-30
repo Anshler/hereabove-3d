@@ -40,7 +40,7 @@ vec3 around(vec3 p, vec3 R, vec3 sky) {
         vec4 on = textureLod(uCoverN, q.xy / uMapM.x + 0.5, log2(max(t * 0.12 / uMapM.y, 1.0)));
         float sun = max(abs(s.x), abs(s.y)) > 0.95 ? 1.0 : textureGrad(uCastMap, vec3(s.xy * 0.25 + 0.25, 0.5 - s.z), vec2(0.0), vec2(0.0));
         // (Right beside it the ground lies in its own shade.)
-        vec3 road = mix(mix(vec3(0.26, 0.245, 0.22), vec3(0.125, 0.130, 0.140), on.r), vec3(0.09, 0.13, 0.045), on.g) * (1.0 - 0.45 * uWet) * (sky * (0.45 + 0.45 * smoothstep(0.0, 1.4, t)) + uKeyCol * max(uKeyDir.z, 0.0) * sun + LAMP * on.a * uNightK * 1.2);
+        vec3 road = mix(mix(vec3(0.26, 0.245, 0.22), vec3(0.125, 0.130, 0.140), on.r - 0.8 * min(on.r, on.b)), vec3(0.09, 0.13, 0.045), on.g) * (1.0 - 0.45 * uWet) * (sky * (0.45 + 0.45 * smoothstep(0.0, 1.4, t)) + uKeyCol * max(uKeyDir.z, 0.0) * sun + LAMP * on.a * uNightK * 1.2);
         road = mix(road, vec3(0.62, 0.66, 0.72) * (sky + uKeyCol * max(uKeyDir.z, 0.0) * sun), uSnow);
         c = mix(road, c, smoothstep(-0.05, 0.03, R.z));
     }

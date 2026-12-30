@@ -29,6 +29,8 @@ import { openGround } from './open-ground.js';
 import { waysOf } from './parking.js';
 import { sunkOf, sunkSheet, buildEdges } from './sunk.js';
 import { streetMesh } from './ground-lod.js';
+import { HALF, SOIL, encode, inside, isWet, lineOf, madeOf, pavedBetween, raise, settle, silenceOf, wandering } from './lines.js';
+import { deckOf, stripsOf } from './works.js';
 
 const DEG = Math.PI / 180;
 const TAU = 2 * Math.PI;
@@ -41,13 +43,15 @@ const NEAR_GROUP_M = 160;
 /** Web Mercator's limit: no tiles beyond it. */
 export const MAX_LAT = 85;
 /** Map layers read from the vector tiles. */
-export const LAYERS = new Set(['building', 'water', 'waterway', 'landcover', 'landuse', 'park', 'transportation', 'poi', 'place']);
+export const LAYERS = new Set(['building', 'water', 'waterway', 'landcover', 'landuse', 'park', 'transportation', 'aeroway', 'poi', 'place']);
 /** The tags of those that anything here reads: the names of ten thousand cafés in sixty languages are not among them. */
-export const TAGS = new Set(['class', 'subclass', 'brunnel', 'oneway', 'colour', 'hide_3d', 'render_height', 'render_min_height', 'intermittent', 'service']);
+export const TAGS = new Set(['class', 'subclass', 'brunnel', 'oneway', 'colour', 'hide_3d', 'render_height', 'render_min_height', 'intermittent', 'service', 'surface', 'layer', 'ref']);
 /** The same in the backup service's Shortbread schema (fromShortbread). */
-export const SHORTBREAD = new Set(['buildings', 'ocean', 'water_polygons', 'water_lines', 'land', 'streets', 'street_polygons', 'pois', 'public_transport', 'place_labels']);
+export const SHORTBREAD = new Set(['buildings', 'ocean', 'water_polygons', 'water_lines', 'land', 'streets', 'street_polygons', 'aerialways', 'pier_lines', 'pier_polygons', 'pois', 'public_transport', 'place_labels']);
 const SB_GREEN = new Set(['forest', 'grass', 'meadow', 'park', 'garden', 'recreation_ground', 'village_green', 'cemetery', 'golf_course', 'scrub', 'heath', 'orchard', 'allotments', 'farmland']);
-const SB_ROAD = { motorway: 'motorway', trunk: 'trunk', primary: 'primary', secondary: 'secondary', tertiary: 'tertiary', residential: 'minor', unclassified: 'minor', living_street: 'minor', service: 'service', pedestrian: 'pedestrian', footway: 'path', path: 'path', cycleway: 'path', steps: 'path', track: 'track', rail: 'rail', tram: 'rail', light_rail: 'rail' };
+const SB_ROAD = { motorway: 'motorway', trunk: 'trunk', primary: 'primary', secondary: 'secondary', tertiary: 'tertiary', residential: 'minor', unclassified: 'minor', living_street: 'minor', service: 'service', pedestrian: 'pedestrian', footway: 'path', path: 'path', cycleway: 'path', steps: 'path', track: 'track', busway: 'busway', bus_guideway: 'busway' };
+/** … and what runs on rails. */
+const SB_RAIL = { rail: 'rail', narrow_gauge: 'rail', funicular: 'rail', tram: 'transit', light_rail: 'transit', subway: 'transit', monorail: 'transit' };
 
 /**
  * How much is loaded and built per quality tier. `vec`, `dem`: 2 = the 2×2 tiles nearest the place,
@@ -178,7 +182,8 @@ export function decodeTerrarium(rgba, size) {
 
 /** Shortbread layers in the shape of the OpenMapTiles ones. (Heights of buildings where somebody has mapped one, and nothing where not.) */
 export function fromShortbread(t) {
-    const tunnel = (f) => (f.tags.tunnel ? { brunnel: 'tunnel' } : null);
+    const over = ({ tags: { tunnel, bridge, surface, service } }) => ({ ...((tunnel || bridge) && { brunnel: tunnel ? 'tunnel' : 'bridge' }), ...(surface && { surface }), ...(service && { service }) }), as = (list, tags) => (list ?? []).map((f) => ({ ...f, tags: { ...tags(f.tags), ...over(f) } }));
+    const streets = [...t.streets, ...t.street_polygons], strip = /^(runway|taxiway)$/;
     return {
         building: t.buildings.map((f) => ({ ...f, tags: { render_height: Number(f.tags.height) || NO_HEIGHT, render_min_height: Number(f.tags.min_height) || 0, hide_3d: f.tags.hide_3d } })),
         water: [...(t.ocean ?? []).map((f) => ({ ...f, tags: { class: 'ocean' } })), ...t.water_polygons.map((f) => ({ ...f, tags: { ...f.tags, class: f.tags.kind === 'water' ? 'lake' : f.tags.kind } }))],
@@ -189,7 +194,9 @@ export function fromShortbread(t) {
         landuse: [],
         park: [],
         place: (t.place_labels ?? []).map((f) => ({ ...f, tags: { class: /capital$/.test(f.tags.kind) ? 'city' : f.tags.kind } })),
-        transportation: [...t.streets, ...t.street_polygons].filter((f) => SB_ROAD[f.tags.kind]).map((f) => ({ ...f, tags: { class: SB_ROAD[f.tags.kind], ...tunnel(f) } })),
+        transportation: [...as(streets.filter((f) => SB_ROAD[f.tags.kind]), ({ kind }) => ({ class: SB_ROAD[kind] })), ...as(streets.filter((f) => SB_RAIL[f.tags.kind]), ({ kind }) => ({ class: SB_RAIL[kind], subclass: kind })),
+            ...as([...t.pier_lines ?? [], ...t.pier_polygons ?? []], ({ kind }) => ({ class: 'pier', subclass: kind })), ...as(t.aerialways, ({ kind }) => ({ class: 'aerialway', subclass: kind }))],
+        aeroway: as(streets.filter((f) => strip.test(f.tags.kind)), ({ kind }) => ({ class: kind })),
     };
 }
 
@@ -504,8 +511,11 @@ function canyonDepth(top, n, cell, shift = 1) {
 /** Half widths (m) of waterways that are only a line on the map. */
 const STREAM_HALF = { river: 5, canal: 3.5, stream: 1.2, ditch: 0.8, drain: 0.8 };
 /** Half widths (m) of drawn streets by OpenMapTiles class. */
-const ROAD_HALF = { motorway: 11, trunk: 9, primary: 8, secondary: 6.5, tertiary: 5.5, minor: 4, service: 2.2, pedestrian: 3, path: 1.1, track: 1.4, rail: 1.8 };
+const ROAD_HALF = { motorway: 11, trunk: 9, primary: 8, secondary: 6.5, tertiary: 5.5, minor: 4, service: 2.2, pedestrian: 3, path: 1.1, track: 1.4, busway: HALF.busway, rail: HALF.rail };
 const LAMP_ROADS = new Set(['primary', 'secondary', 'tertiary', 'minor', 'pedestrian']);
+
+/** Ways with no pavement beside them, and no tracks of wheels. */
+const BARE = /^(rail|tram|runway|taxiway|apron|helipad)$/;
 
 /** Texels of a ground map's bare-ground grid. */
 export const GROUND_N = 128;
@@ -613,7 +623,7 @@ function groundMap(map, elev, z0, n, cell, soil, w = NOWHERE, land = null) {
     // Where the map is silent the satellite decides: grass, but for the pavements of a town's streets.
     // (In patches of two metres that lie on the map.)
     const S0 = Math.max(1, Math.round(2 / cell)), walk = new Uint8Array(N), P = gridOf(w, 2 * Math.ceil(n / S0 / 2) + 2, S0 * cell), col = (i, o) => clamp(Math.round((i - o) * P.cell / cell + n / 2), 0, n);
-    for (const q of map.roads) if (q.line && !q.foot && soil.town(q.line[0], q.line[1]) > 0.25) fillRings(band(...q.line, q.half + WALK_M), n, cell, (i) => { walk[i] = 1; });
+    for (const q of map.roads) if (q.line && !q.foot && !q.raw && !BARE.test(q.cls) && soil.town(q.line[0], q.line[1]) > 0.25) fillRings(band(...q.line, q.half + WALK_M), n, cell, (i) => { walk[i] = 1; });
     for (let j = 0; j < P.n; j++) for (let i = 0, y0 = col(j, P.v), y1 = col(j + 1, P.v); i < P.n && y1 > y0; i++) {
         const x0 = col(i, P.u), x1 = col(i + 1, P.u);
         if (x1 <= x0 || !soil.lawn((i + 0.5 - P.u) * P.cell, (j + 0.5 - P.v) * P.cell)) continue;
@@ -623,7 +633,14 @@ function groundMap(map, elev, z0, n, cell, soil, w = NOWHERE, land = null) {
     for (const r of map.sand) put(r, -1);
     for (const r of map.water) put(r, 2);
     // Ground for walking is paved like the squares; the carriageways lie on top of it.
-    for (const foot of [true, false]) for (const q of map.roads) if (!!q.foot === foot && q.half * 2 > cell * 0.5) put(q.rings, foot ? -1 : 0);
+    // (A tram's rails lie in whatever ground there is. What is of anything but tar is marked: geo/lines.js.)
+    const mark = map.roads.some((q) => q.soil && q.cls !== 'tram') ? new Uint8Array(N) : null, wide = 3 * cell, order = (q) => (q.cls === 'rail' ? 0 : q.raw ? 1 : 2);
+    for (const foot of [true, false]) for (const q of map.roads) if (!!q.foot === foot && q.cls !== 'tram' && q.half * 2 > cell * 0.5) put(q.raw && q.line && cell < 2 ? wandering(q, q.half) : q.rings, foot && !q.soil ? -1 : 0);
+    if (mark) for (const k of [0, 1, 2]) for (const q of map.roads) if (order(q) === k && q.cls !== 'tram' && !(q.foot && !q.soil) && q.half * 2 > cell * 0.5) {
+        const lay = (r) => fillRings(r, n, cell, (i) => { mark[i] = q.soil ?? 0; });
+        if (!q.soil || !q.line) lay(q.rings); else lay(band(...q.line, q.half + wide + (q.raw ? 0.45 : 0)));
+        if (q.soil && !q.line) for (const r of q.rings) for (let i = 0, m = r.length; i < m; i += 2) { const j = (i + 2) % m, l = Math.hypot(r[j] - r[i], r[j + 1] - r[i + 1]); if (l > 0.05) lay(band(r[i], r[i + 1], r[j], r[j + 1], l, wide)); }
+    }
     // The elevation data is no finer than about 25 m: sampled every few metres, linear between.
     const S = Math.max(1, 2 ** Math.floor(Math.log2(10 / cell))), m = n / S + 1, coarse = new Float32Array(m * m);
     for (let y = 0; y < m; y++) for (let x = 0; x < m; x++) coarse[y * m + x] = elev((x * S - n / 2) * cell, (y * S - n / 2) * cell) - z0;
@@ -669,6 +686,7 @@ function groundMap(map, elev, z0, n, cell, soil, w = NOWHERE, land = null) {
     // Soften the painted edges: a short ramp the shader sharpens again into clean kerbs at any distance.
     soften(cover, n);
     land?.till(cover, n, cell, cell < 2);
+    if (mark) encode(cover, mark);
     const depth = canyonDepth(top, n, cell, cell > 3 ? 2 : 1);
     // The surface's mip chain, between the mean and the highest of each 2×2: a shadow ray that takes
     // long steps far out reads a coarse level and still meets every building.
@@ -725,12 +743,13 @@ export function soakMap(dry, roads, kerbs = null) {
     const keep = (c, blur) => { for (let i = 0; i < blur; i++) boxBlur(lay, N, 1); for (let i = 0; i < N * N; i++) { out[4 * i + c] = 255 * Math.min(1, lay[i]); lay[i] = 0; } };
     for (const r of dry) fillRings([r], N, cell, (i) => { lay[i] = 1; });
     keep(0, 1);
-    for (const { line, foot, half, way } of roads) if (line && !foot && half > 1.4 && Math.hypot(line[0], line[1]) < SOAK_M + line[4]) {
+    for (const { line, foot, half, way, raw, cls } of roads) if (line && !foot && (half > 1.4 || raw) && !BARE.test(cls) && Math.hypot(line[0], line[1]) < SOAK_M + line[4]) {
         const [ax, ay, bx, by, l] = line, nx = (ay - by) / l, ny = (bx - ax) / l;
-        const lanes = half < 2.6 ? 1 : Math.max(way?.one ? 1 : 2, Math.round(half / 1.75));
+        // (On bare ground everybody drives in the one pair of tracks there is.)
+        const lanes = half < 2.6 || (raw && half < 4.5) ? 1 : Math.max(way?.one ? 1 : 2, Math.round(half / 1.75)), g = raw ? 0.3 : 0.2;
         for (let k = 0; k < 2 * lanes; k++) {
             const o = ((k >> 1) + 0.5) * 2 * half / lanes - half + (k & 1 ? 0.78 : -0.78);
-            fillRings([[ax + nx * (o - 0.2), ay + ny * (o - 0.2), bx + nx * (o - 0.2), by + ny * (o - 0.2), bx + nx * (o + 0.2), by + ny * (o + 0.2), ax + nx * (o + 0.2), ay + ny * (o + 0.2)]], N, cell, (i) => { lay[i] = 1; });
+            fillRings([[ax + nx * (o - g), ay + ny * (o - g), bx + nx * (o - g), by + ny * (o - g), bx + nx * (o + g), by + ny * (o + g), ax + nx * (o + g), ay + ny * (o + g)]], N, cell, (i) => { lay[i] = 1; });
         }
     }
     keep(1, 1);
@@ -757,12 +776,13 @@ const STROLL = 110, SIGHT = 300;
  * such a street: the nearest open spot, off the walls, on dry land.
  * @returns {number[]} metres east, north; on a street its vanishing point's azimuth (degrees) and the side one stands on (1 left)
  */
-export function openSpot({ buildings, water, roads, ways = [], green = [] }, lat = 0, st = null) {
+export function openSpot({ buildings, water, roads, ways = [], green = [], piers = [] }, lat = 0, st = null) {
     const n = 2 * SIGHT + 40, N = n * n, H = n / 2, here = H * n + H, at = (x, y) => Math.floor(y + H) * n + Math.floor(x + H);
     const d = new Float32Array(N).fill(99), top = new Float32Array(N), foot = new Uint8Array(N), way = new Uint8Array(N);     // (`foot`: 1 paved, 2 wet; `way`: how the street runs, 200 where two cross)
     for (const b of buildings) if (b.min < 3) fillRings(b.rings, n, 1, (i) => { d[i] = 0; top[i] = Math.max(top[i], b.h === NO_HEIGHT ? 9 : b.h); });
     let lake = 0;                                        // (a fountain is no lake)
     for (const r of water) { fillRings(r, n, 1, (i) => { foot[i] = 2; }); fillRings(r, 24, 4, () => { if (++lake > 30) st = null; }); }
+    for (const p of piers) for (const r of p.rings ? [p.rings] : p.segs.map((q) => band(...q.line, 1.2))) fillRings(r, n, 1, (i) => { foot[i] = 1; });
     for (const g of green) if (g.kind === KIND.park || g.kind === KIND.wood) fillRings(g, 2, 2, () => { st = null; });
     for (const q of roads) {
         fillRings(q.rings, n, 1, (i) => { foot[i] = 1; });
@@ -815,9 +835,10 @@ export function openSpot({ buildings, water, roads, ways = [], green = [] }, lat
  * nearest way, or, where none is near, the nearest ground outside. (No yard: from there one could not walk on.)
  * @returns {number[]} metres east, north
  */
-export function outside({ buildings, water, roads }) {
+export function outside({ buildings, water, roads, piers = [] }) {
     const n = 240, H = n / 2, what = new Uint8Array(n * n), mark = (rings, k) => fillRings(rings, n, 1, (i) => { what[i] = k; }), free = (i) => what[i] < 2;
     for (const r of water) mark(r, 2);
+    for (const p of piers) for (const r of p.rings ? [p.rings] : p.segs.map((q) => band(...q.line, 1.2))) mark(r, 1);
     for (const q of roads) mark(q.rings, 1);
     for (const b of buildings) if (b.min < 3) mark(b.rings, 3);
     let best = Infinity, spot = [0, 0];
@@ -1204,9 +1225,27 @@ export function placeAbout({ places, roads, buildings = [] }, x, y, within = Inf
     return streets > TOWN_STREETS_M ? 'town' : whole;
 }
 
+/** A line of the map as a way: its segments, each with how far along it begins and the band of ground it takes. */
+function lineWay(pts, o, w) {
+    const way = { ...o, pts, lot: w.at(pts[0], pts[1]), segs: [] }, { cls, half, foot, bridge } = o;
+    for (let i = 0, from = 0; i + 3 < pts.length; i += 2) {
+        const [ax, ay, bx, by] = [pts[i], pts[i + 1], pts[i + 2], pts[i + 3]], l = Math.hypot(bx - ax, by - ay);
+        from += l;
+        if (l > 0.05) way.segs.push({ from: from - l, half, cls, foot, bridge, way, line: [ax, ay, bx, by, l], rings: band(ax, ay, bx, by, l, half) });
+    }
+    return way;
+}
+const nearby = (way, limit) => limit === Infinity || way.segs.some(({ line: [ax, ay, bx, by, l] }) => Math.hypot(ax + bx, ay + by) / 2 - l / 2 < limit);
+/** Does a line end only where its tile does, at its beginning, at its end? */
+function endsCut(tile, frame, pts) {
+    const k = 2 ** tile.z, on = (v) => Math.abs(v) < 1e-6 || Math.abs(v - 1) < 1e-6, at = (i) => on((frame.cx + pts[i] / frame.mpp) * k - tile.x) || on((frame.cy - pts[i + 1] / frame.mpp) * k - tile.y);
+    return [at(0), at(pts.length - 2)];
+}
+
 /** Reads the wanted features of every vector tile into the local frame, and the buildings those lack from `feet`, `found` metres round. `w`: its anchor, once the viewer's spot is chosen; `sea`: the shorelines are wanted, and all of the water, near or not. */
-function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = null, sea = false, marks = null) {
-    const map = { places: [], buildings: [], outlines: [], water: [], shore: [], sand: [], rock: [], green: [], pitches: [], roads: [], ways: [], pois: [], parks: [], uses: [] };
+function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = null, sea = false, marks = null, st = regionOf(0, 0)) {
+    const w0 = w ?? NOWHERE;
+    const map = { places: [], buildings: [], outlines: [], water: [], shore: [], sand: [], rock: [], green: [], pitches: [], roads: [], ways: [], pois: [], parks: [], uses: [], rails: [], piers: [], ropes: [], strips: [], mown: [] }, lows = [];
     for (const tile of vec) {
         const L = tile.layers;
         if (!L) continue;
@@ -1261,25 +1300,55 @@ function readMap(frame, vec, limit = Infinity, feet = [], found = Infinity, w = 
             else if (f.type === 3 && /^(sand|rock)$/.test(f.tags.class) && near(f)) (f.tags.class === 'sand' ? map.sand : map.rock).push(projectRings(frame, tile, f.rings));
         }
         for (const f of L.landuse ?? []) { const use = f.type === 3 ? quarterUse(f.tags) : 0; if (use && near(f)) map.uses.push(Object.assign(projectRings(frame, tile, f.rings), { use })); }
+        // Runways and what leads to them: the ground they are of is as wide as the map has it, or as such usually are.
+        for (const f of L.aeroway ?? []) {
+            const cls = f.tags.class, strip = /^(runway|taxiway)$/.test(cls), said = madeOf(f.tags.surface);
+            if (f.type === 3 && (strip || cls === 'apron' || cls === 'helipad')) { const rings = f.rings.map(clipToTile).filter((r) => r.length >= 6); if (rings.length && near(f)) map.roads.push({ rings: projectRings(frame, tile, rings), half: 6, line: null, cls, foot: false, soil: SOIL.concrete, said: said === undefined ? (cls === 'runway' ? 0 : SOIL.concrete) : said }); }
+            else if (f.type === 3 && cls === 'aerodrome' && near(f)) map.mown.push(projectRings(frame, tile, f.rings));
+            // (A runway is one thing from end to end, however far off its ends are.)
+            else if (f.type === 2 && strip) for (const pts of projectRings(frame, tile, f.rings.flatMap(clipLine))) { const w = lineWay(pts, { cls, half: HALF[cls], said, cut: endsCut(tile, frame, pts), ref: f.tags.ref ?? '', foot: false }, w0); if (w.segs.length) map.strips.push(w); }
+        }
         for (const f of L.transportation ?? []) {
-            if (f.tags.brunnel === 'tunnel' || !near(f)) continue;
+            const line = lineOf(f.tags), under = f.tags.brunnel === 'tunnel';
+            if (line && line.to !== 'bus') {
+                if (f.type === 3) { if (line.to === 'pier' && !under && near(f)) for (const p of polygonsOf(f.rings)) { const rings = projectRings(frame, tile, p.map(clipToTile).filter((r) => r.length >= 6)); if (rings.length) { const [x, y] = middle(rings[0]); map.piers.push({ rings, kind: line.kind, made: f.tags.surface, x, y }); } } continue; }
+                if (f.type !== 2) continue;
+                const lines = f.rings.flatMap(clipLine);
+                // (Rails are read as far as there are tiles: whether they climb to a viaduct is decided at their ends.)
+                if (line.to === 'rail') for (const pts of projectRings(frame, tile, lines)) {
+                    const bridge = f.tags.brunnel === 'bridge';
+                    if (under || !bridge) { for (let i = 0; i < pts.length; i += 2) lows.push(pts[i], pts[i + 1]); if (under) continue; }
+                    const way = lineWay(pts, { cls: line.kind === 'tram' ? 'tram' : 'rail', half: line.kind === 'tram' ? HALF.tram : HALF.rail, kind: line.kind, bridge, layer: Number(f.tags.layer) || 0, yard: /yard|siding|spur|crossover/.test(f.tags.service ?? ''), foot: false, one: 0, aisle: false, rank: 0 }, w0);
+                    if (way.segs.length) map.rails.push(way);
+                }
+                else if (!under) for (const pts of projectRings(frame, tile, lines)) { const way = lineWay(pts, { cls: line.to, kind: line.kind, half: 0, made: f.tags.surface, cut: endsCut(tile, frame, pts) }, w0); if (way.segs.length) (line.to === 'pier' ? map.piers : map.ropes).push(way); }
+                continue;
+            }
+            if (under || !near(f)) continue;
             const cls = f.tags.class === 'path' && f.tags.subclass === 'pedestrian' ? 'pedestrian' : f.tags.class;
-            const foot = cls === 'path' || cls === 'pedestrian';
-            if (f.type === 3) { map.roads.push({ rings: projectRings(frame, tile, f.rings), half: 6, line: null, cls, foot, bridge: f.tags.brunnel === 'bridge' }); continue; }
+            const foot = cls === 'path' || cls === 'pedestrian', said = madeOf(f.tags.surface);
+            if (f.type === 3) { map.roads.push({ rings: projectRings(frame, tile, f.rings), half: 6, line: null, cls, foot, said, bridge: f.tags.brunnel === 'bridge' }); continue; }
             const half = ROAD_HALF[cls];
             if (f.type !== 2 || !half) continue;
             for (const r of projectRings(frame, tile, f.rings.flatMap(clipLine))) {
-                const bridge = f.tags.brunnel === 'bridge', way = { cls, half, pts: r, lot: (w ?? NOWHERE).at(r[0], r[1]), segs: [], bridge, one: Number(f.tags.oneway) || 0, aisle: f.tags.service === 'parking_aisle', rank: foot || cls === 'track' ? 1 : LAMP_ROADS.has(cls) && cls !== 'minor' ? 3 : cls === 'rail' ? 0 : 2 };
-                for (let i = 0, from = 0; i + 3 < r.length; i += 2) {
-                    const [ax, ay, bx, by] = [r[i], r[i + 1], r[i + 2], r[i + 3]], l = Math.hypot(bx - ax, by - ay);
-                    from += l;
-                    if (l > 0.05) way.segs.push({ from: from - l, half, cls, foot, bridge, way, line: [ax, ay, bx, by, l], rings: band(ax, ay, bx, by, l, half) });
-                }
+                const way = lineWay(r, { cls: cls === 'busway' ? 'service' : cls, half, foot, said, bridge: f.tags.brunnel === 'bridge', one: Number(f.tags.oneway) || 0, aisle: f.tags.service === 'parking_aisle', rank: foot || cls === 'track' ? 1 : LAMP_ROADS.has(cls) && cls !== 'minor' ? 3 : 2 }, w0);
                 if (!way.segs.length) continue;
                 map.ways.push(way);
                 map.roads.push(...way.segs);
             }
         }
+    }
+    // Rails that run up in the air are no way on the ground; all others are. What leads over a pier lies on its deck.
+    raise(map.rails, lows, st);
+    for (const r of map.rails) if (!r.up && nearby(r, limit)) { map.ways.push(r); map.roads.push(...r.segs); }
+    map.strips = stripsOf(map.strips, map.roads);
+    for (const r of map.strips) map.roads.push(...r.segs);
+    if (map.piers.length) {
+        const on = ({ foot, line }) => foot && line && map.piers.some((p) => p.rings && inside(p.rings, (line[0] + line[2]) / 2, (line[1] + line[3]) / 2));
+        map.piers = map.piers.filter((p) => p.rings || !on({ foot: true, line: p.segs[p.segs.length >> 1].line }));
+        map.roads = map.roads.filter((q) => !on(q));
+        for (const way of map.ways) if (way.foot) way.segs = way.segs.filter((q) => !on(q));
+        map.ways = map.ways.filter((way) => way.segs.length);
     }
     // (What everybody knows is not the map's: geo/landmarks.js.)
     const own = marks?.layMarks?.(map, marks.list, frame, mercator) ?? [];
@@ -1458,19 +1527,20 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     // Stand in the open: find the spot in a first pass, then read everything again around it. (Who takes a step has chosen it himself.)
     const st = regionOf(home?.lat ?? lat, home?.lon ?? lon), limit = first ? detail.radius + ASIDE : Infinity;
     // (An address says it for him who opens it, though: what is there now is looked at first.)
-    if (!stand) { const map = exact && home?.judged ? null : readMap(asked, vec, 330, feet, Infinity, null, false, marks); stand = !map ? [0, 0] : exact ? outside(map) : openSpot(map, lat, st); if (map && marks?.besideOf) stand = marks.besideOf(map, stand); }
+    if (!stand) { const map = exact && home?.judged ? null : readMap(asked, vec, 330, feet, Infinity, null, false, marks, st); stand = !map ? [0, 0] : exact ? outside(map) : openSpot(map, lat, st); if (map && marks?.besideOf) stand = marks.besideOf(map, stand); }
     const [se, sn] = stand;
     const [atLat, atLon] = se || sn ? placeAt(asked, se, sn) : [lat, lon];
     home ??= { lat: atLat, lon: atLon, az: stand[2] ?? null, side: stand[3] ?? null };
     // (Over the date line home is a world away on the map. The anchor goes on counting from its side; the tiles lie about the viewer.)
     const frame = createFrame(atLat, atLon, home.lat), from = createFrame(home.lat, home.lon), cx = frame.cx + Math.round(from.cx - frame.cx), w = anchorOf({ ...frame, cx }, home.lat, (from.cx - cx) * frame.mpp, (frame.cy - from.cy) * frame.mpp), { hx, hy } = w, az = home.az ?? undefined, side = home.side ?? undefined;
-    const map = readMap(frame, vec, limit, feet, full.found, w, !!surf, marks), reach = REACH[tier] ?? REACH.medium, rect = mapRect(frame, vec);
+    const map = readMap(frame, vec, limit, feet, full.found, w, !!surf, marks, st), reach = REACH[tier] ?? REACH.medium, rect = mapRect(frame, vec);
     const bare = elevationOf(frame, dem), seen = colourOf(frame, lat, sat, bare, vec.some((t) => t.layers?.water?.some((f) => f.tags.class === 'ocean'))), sand = sandOf(map, seen, w), dry = sand?.colour ?? seen;
     // Where there are waves, the shore has a shape they can run up and break on.
     // (Whether they are worth the name is asked where one arrives, and again only a good way off: a sea does not come and go from step to step.)
     const e0 = (0 - hx) * w.s, n0 = (0 - hy) * w.s, sure = home.judged && Math.hypot(e0 - home.judged[0], n0 - home.judged[1]) < JUDGE_M;
     const coast = sure && !home.shore ? null : surf?.coastOf({ map, elev: bare, colour: seen, rect, fill: fillRings, blur: boxBlur, lat, lon, first, was: was ?? home.shore, sure, w }) ?? null;
-    const elev = coast ? coast.shape : bare, z0 = coast?.at(0, 0) > 0 ? coast.level : elev(0, 0);      // (afloat one stands on the water, not on the ground under it)
+    // (Afloat one stands on the water, not on the ground under it; on a pier, on its deck.)
+    const elev = coast ? coast.shape : bare, deck = deckOf(map, elev, coast, fillRings, w), z0 = deck?.at(0, 0) ?? (coast?.at(0, 0) > 0 ? coast.level : elev(0, 0));
     const colour = coast ? (e, n, out) => { dry(e, n, out); const k = coast.spray(e, n); if (k > 0) out[1] += (Math.min(out[1], 0.49 * (out[0] + out[2])) - out[1]) * k; } : dry;
 
     const theirs = marks ? map.buildings.filter((b) => !b.look) : map.buildings, nests = nestsOf(theirs);
@@ -1478,6 +1548,9 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     const measured = measure(map.buildings, tall, (e, n) => placeAt(frame, e, n), (b) => b.h === NO_HEIGHT && !b.known && !(b.min > 0));
     // (How large the place is and how high it is built, those say who have measured something there: once for a whole walk.)
     const size = home.size ?? as?.size ?? placeAbout(map, hx, hy, NAMES * frame.mpp / 2 ** Z_VEC), scale = guessHeights(map.buildings, w, { size, people: peopleOf(home.lat, home.lon, st.name), scale: home.scale ?? as?.scale, x: hx, y: hy });
+    // (Of what the ways are that nobody has said anything about: once for a whole walk, too.)
+    const silence = home.silence ?? as?.silence ?? silenceOf(map, home.lat, home.lon, size, w.off);
+    settle(map, st, silence);
     map.buildings = [...untangle(theirs, nests, inset), ...(marks ? map.buildings.filter((b) => b.look) : [])];
     giveQuarters(map, st, home.lat, home.lon, fillRings, boxOf, w, detail.radius + 250, size);
     const levels = new Map();
@@ -1491,9 +1564,10 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
         }
         near = Math.sqrt(near);
         if (!(near < detail.radius) && !b.look) return false;
-        for (let i = 0; i < r.length; i += 2) low = Math.min(low, elev(r[i], r[i + 1]) - z0);
+        const on = deck?.at(b.ax, b.ay);                       // (a house on a pier)
+        for (let i = 0; i < r.length; i += 2) low = Math.min(low, (on ?? elev(r[i], r[i + 1])) - z0);
         b.cx = x; b.cy = y; b.near = near; b.dist = near; b.low = low;
-        b.top = (b.foot ? (levels.get(b.foot) ?? levels.set(b.foot, marks.levelOf(b, bare)).get(b.foot)) : Math.max(elev(b.ax, b.ay), bare(b.ax, b.ay))) - z0 + b.h;      // (the shore's shape is for the ground, no roof comes down with it)
+        b.top = (b.foot ? (levels.get(b.foot) ?? levels.set(b.foot, marks.levelOf(b, bare)).get(b.foot)) : on ?? Math.max(elev(b.ax, b.ay), bare(b.ax, b.ay))) - z0 + b.h;      // (the shore's shape is for the ground, no roof comes down with it)
         if (near < (b.foot ? 900 : 500)) tallest = Math.max(tallest, b.top);
         return true;
     });
@@ -1508,6 +1582,7 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     map.lamps = new Float64Array(streetLamps(map, plan, st, elev, z0, detail.radius, clear, beach, w));
 
     const n = detail.raster, soil = soilOf(map, colour, undefined, w);
+    if (silence.share > 0.35) { const { town } = soil, k = pavedBetween(silence.share); soil.town = (x, y) => town(x, y) * k; }
     if (sand) {
         const { town, green, lawn } = soil;
         Object.assign(soil, { town: (x, y) => town(x, y) * (1 - sand.at(x, y)), green: (x, y) => green(x, y) * (1 - sand.at(x, y)), lawn: (x, y) => sand.at(x, y) < 0.5 && lawn(x, y) });
@@ -1520,9 +1595,9 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     if (sunk) sunk.build = (sheet, ground, more) => buildEdges(sheet, sunk, ground, { map, soil, fill: fillRings, w, ...more });
     for (const t of [...map.masts ?? [], ...map.bodies ?? []]) t.level = (levels.get(t.foot) ?? marks.levelOf(t, bare)) - z0;
     const buildings = map.buildings.length ? buildingMesh(map.buildings, plan, st, reach) : null;
-    const town = buildTown({ map, plan, st, reach, size, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk, used: land, marks, who: waysOf(home.lat, home.lon) });
+    const town = buildTown({ map, plan, st, reach, size, terrain, fill: fillRings, tri: triangulate, soil, clear, az, side, w, sunk, used: land, marks, who: waysOf(home.lat, home.lon), works: { deck, coast, z0, lat: home.lat, lon: home.lon, elev: (x, y) => elev(x, y) - z0 - (x * x + y * y) * DROP } });
     // (What is judged by the country round about is judged once for a whole walk.)
-    home = { ...home, size, scale, ...(marks?.said && { marks: marks.said }), z: home.z ?? (w.off(0, 0) ? elev(hx, hy) : z0), dry: home.dry ?? barren(colour, hx, hy), ...(sure && home.shore === !!coast ? {} : { shore: !!coast, judged: [e0, n0] }) };
+    home = { ...home, size, scale, silence, ...(marks?.said && { marks: marks.said }), z: home.z ?? (w.off(0, 0) ? elev(hx, hy) : z0), dry: home.dry ?? barren(colour, hx, hy), ...(sure && home.shore === !!coast ? {} : { shore: !!coast, judged: [e0, n0] }) };
     const site = {
         lat, lon, at: { lat: atLat, lon: atLon, mpp: frame.mpp }, home, over: [w.x0 % 1e4, w.y0 % 1e4, w.s], tier, groundM: z0, stand, shore: !!coast, tallest,
         maxEyeM: Math.round(clamp(tallest * 1.15 + 30, 90, 320)),
@@ -1547,8 +1622,8 @@ export function buildSite({ lat, lon, tier, vec, dem, sat, feet = [], tall = nul
     site.walls = tier === 'low' ? null : wallMap(map.buildings);
     site.soak = soakMap(plan.dry, map.roads, sunk?.mask());
     site.sunk = sunk && { ...sunkSheet(terrain, sunk), high: sunk.high, far: sunk.far, most: sunk.far ? 2 : 0.2 };
-    site.open = openGround({ map, coast, z0, town, stems: site.flora?.stems, lamps: map.lamps, arm: armOf(st), ground: surfaceOf(terrain), fill: fillRings, w, sunk });
-    for (const part of [town, site.flora]) if (part) { delete part.walls; delete part.stems; delete part.hung; delete part.parked; }
+    site.open = openGround({ map, coast, z0, town, stems: site.flora?.stems, lamps: map.lamps, arm: armOf(st), ground: surfaceOf(terrain), fill: fillRings, w, sunk, deck: deck && ((x, y) => { const z = deck.at(x, y); return z === null ? null : z - z0; }), over: town?.over });
+    for (const part of [town, site.flora]) if (part) { delete part.walls; delete part.stems; delete part.hung; delete part.parked; delete part.over; }
     return site;
 }
 
@@ -1573,7 +1648,7 @@ function waterBeyond({ cover, n, cell }, rect, elev, colour) {
 /** How far the nearest open water is (m), Infinity past the near map: whether ripples are worth a frame. */
 function nearestWater({ cover, n, cell }) {
     let best = Infinity;
-    for (let y = 0; y < n; y += 6) for (let x = 0; x < n; x += 6) if (cover[4 * (y * n + x) + 2] > 200) best = Math.min(best, Math.hypot(x - n / 2, y - n / 2) * cell);
+    for (let y = 0; y < n; y += 6) for (let x = 0; x < n; x += 6) if (isWet(cover, 4 * (y * n + x), 200)) best = Math.min(best, Math.hypot(x - n / 2, y - n / 2) * cell);
     return best;
 }
 
