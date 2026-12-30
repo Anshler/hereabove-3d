@@ -72,7 +72,7 @@ export const WELLS = 6;
 /** So far (m) one walks before it is judged anew whether waves come to a shore (geo/surf.js). */
 const JUDGE_M = 250;
 /** What stands in for a tier's numbers while only the neighbourhood is built (buildSite `first`). */
-const FIRST = Object.freeze({ radius: 430, az: 384, grow: 1.045, fine: 1.09, raster: 512 });
+const FIRST = Object.freeze({ radius: 430, az: 384, grow: 1.045, raster: 512 });
 
 /** The viewer stands at most about this far (m) from the place asked for (openSpot). */
 const ASIDE = 160;

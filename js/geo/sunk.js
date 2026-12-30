@@ -29,6 +29,8 @@ export const KERB_M = 61, QUAY_M = 224;
  * went up to its bridges like a ramp.) Past `RIM` m from the middle, along either axis, the shader goes over from the near map to the far one: scenery.glsl.js nearK.
  */
 export const WATER_M = 400;
+/** So far (m) a street lies a whole kerb lower (kerbLeft), and is drawn of the simplified ground's triangles. */
+const EVEN = 47;
 /** So far (m) the water's sheet has a quarter of the spokes it has farther out. */
 const INNER = 90;
 const RIM = [0.42 * 512, 0.49 * 512], nearBy = (x, y) => { const m = Math.max(Math.abs(x), Math.abs(y)); return m <= RIM[0] ? 1 : m >= RIM[1] ? 0 : 1 - smooth(RIM[0], RIM[1], m); };
@@ -416,12 +418,14 @@ export function sunkSheet(terrain, sunk) {
         let last = 1;
         while (last < K - 1 && pos[3 * last * A + 1] < far + 2) last++;
         // (Paint lies on the carriageway to a hair, so that is what the ground beside it is drawn of, for an eye in the street: geo/ground-lod.js; nothing does on the water, and it is level: there a cell is some metres wide, and past `INNER` m, where fewer spokes are left out, the two reach over each other.)
-        const ringAt = (k) => pos[3 * k * A + 1], bands = kind === 1 ? [] : (() => { let k = 0; while (k < last && ringAt(k) < INNER) k++; const step = (r) => clamp(0.07 * r, 1, 7); return [{ k0: 0, k1: k, wide: 16, step }, { k0: max(0, k - 2), k1: last, wide: 4, step }]; })();
+        const ringAt = (k) => pos[3 * k * A + 1], inside = kind === 1 ? (() => { let k = (K - 1) % SQUARE; while (k + SQUARE < last && ringAt(k + SQUARE) < EVEN) k += SQUARE; return k; })() : 0;
+        // (From where the kerbs run out it climbs back to the pavement, ring by ring: in larger triangles it came out some centimetres low, and there was a slit. The two reach over each other by a square.)
+        const bands = kind === 1 ? [{ k0: inside, k1: last, wide: 1, step: () => 0 }] : (() => { let k = 0; while (k < last && ringAt(k) < INNER) k++; const step = (r) => clamp(0.07 * r, 1, 7); return [{ k0: 0, k1: k, wide: 16, step }, { k0: max(0, k - 2), k1: last, wide: 4, step }]; })();
         // (The ground's own triangles reach up to a square of it past the last ring.)
-        const at = new Int32Array(Math.min(K, last + 1 + SQUARE) * A).fill(-1), vert = (p) => { if (at[p] < 0) at[p] = verts.push(p) - 1; return at[p]; };
+        const at = new Int32Array(Math.min(K, Math.max(last + 1, inside + 2 * SQUARE + 1)) * A).fill(-1), vert = (p) => { if (at[p] < 0) at[p] = verts.push(p) - 1; return at[p]; };
         if (kind === 1) for (const [first, count] of street) for (let k = first; k < first + count; k += 3) {
             const [a, b, c] = [terrain.index[k], terrain.index[k + 1], terrain.index[k + 2]], ring = Math.floor(min(a, b, c) / A);
-            if (ring >= last) continue;
+            if (ring >= inside + SQUARE) continue;
             const x1 = pos[3 * a], x2 = pos[3 * b], x3 = pos[3 * c], y1 = pos[3 * a + 1], y2 = pos[3 * b + 1], y3 = pos[3 * c + 1], i0 = slot(min(x1, x2, x3) - 0.6), i1 = slot(max(x1, x2, x3) + 0.6), j1 = slot(max(y1, y2, y3) + 0.6);
             let any = 0;
             for (let j = slot(min(y1, y2, y3) - 0.6); j <= j1 && !any; j++) for (let i = i0; i <= i1; i++) any |= on[j * M + i];
@@ -435,7 +439,14 @@ export function sunkSheet(terrain, sunk) {
             const i0 = slot(min(x1, x2, x3, x4) - 0.6), i1 = slot(max(x1, x2, x3, x4) + 0.6), j1 = slot(max(y1, y2, y3, y4) + 0.6);
             let any = 0;
             for (let j = slot(min(y1, y2, y3, y4) - 0.6); j <= j1 && !any; j++) for (let i = i0; i <= i1; i++) any |= on[j * M + i];
-            if (any) { const e = vert(p), g = vert(t); index.push(e, vert(q), g, e, g, vert(r)); }
+            if (!any) continue;
+            // (Of a brook nobody knows how high it lies: it follows the ground, ring by ring, as that is drawn.)
+            if (kind > 1 && (next > k + 1 || wide > 4) && !(sunk.level && [p, q, r, t].every((c) => { const z = sunk.level(pos[3 * c], pos[3 * c + 1]); return z === z; }))) {
+                for (let i = k; i < next; i++) for (let c = a; c < a + wide; c += 4) { const e = vert(i * A + c), g = vert((i + 1) * A + (c + 4) % A); index.push(e, vert(i * A + (c + 4) % A), g, e, g, vert((i + 1) * A + c)); }
+                continue;
+            }
+            const e = vert(p), g = vert(t);
+            index.push(e, vert(q), g, e, g, vert(r));
             }
         }
         parts.push({ kind, depth, verts, index, decked: kind === 2 ? (x, y) => decked[slot(y) * M + slot(x)] : null });

@@ -11,6 +11,31 @@ const lay = (o) => layOf({ fill: fillRings, blur: boxBlur, ...o, map: { building
 /** A town: houses every twenty metres. */
 const houses = Array.from({ length: 900 }, (_, i) => ({ rings: [slab(-300 + (i % 30) * 20, -300 + Math.floor(i / 30) * 20, -289 + (i % 30) * 20, -288 + Math.floor(i / 30) * 20)] }));
 
+test('far out on a lake there is no shore to go by, and the ground is a number all the same', () => {
+    for (const first of [false, true]) { const l = lay({ map: { water: [Object.assign([slab(-3000, -3000, 3000, 3000)], { cls: 'lake' })], ways: [way([-40, 0, 40, 0], 3, { bridge: true })] }, elev: () => 372, first }); for (const [x, y] of [[0, 0], [30, 2], [250, -90], [420, 10]]) close(l.elev(x, y), 372, 1, `${x}, ${y}`); }
+});
+
+test('water the map draws in parts counts by each of them, wherever the first one lies', () => {
+    const pond = Object.assign([slab(2500, 2500, 2600, 2600), slab(-20, 20, 20, 50)], { cls: 'river' }), l = lay({ map: { water: [pond] }, elev: (x, y) => (abs(x) < 20 && y > 20 && y < 50 ? 9 : 10.5), surveyed: true });
+    for (const [x, y] of [[0, 35], [-12, 30], [12, 42]]) close(l.elev(x, y) - l.depth(x, y), 9, 0.3, `${x}, ${y}`);
+});
+
+test('a pool is level under its lowest rim, on a slope and beside a river that lies far lower', () => {
+    const pool = (...r) => Object.assign([slab(...r)], { cls: 'swimming_pool' }), river = [slab(-400, -60, 400, -24)], elev = (x, y) => (y < -24 && y > -60 ? 90 : 100 + 0.1 * Math.max(0, y));
+    for (const water of [[pool(-10, 10, 10, 20)], [river, pool(-10, 10, 10, 20)], [river, pool(-10, -12, 10, -4)]]) {
+        const l = lay({ map: { water }, elev, surveyed: true }), [ax, ay, , , bx, by] = water.at(-1)[0], at = [];
+        for (let x = ax; x <= bx; x += 2) for (let y = ay; y <= by; y += 2) at.push(l.depth.level(x, y));
+        assert.ok(Math.max(...at) - Math.min(...at) < 1e-3, `level: ${Math.min(...at)} … ${Math.max(...at)}`);
+        const low = Math.min(...[-1.5, 1.5].flatMap((e) => [l.elev(0, ay + Math.min(e, 0)), l.elev(0, by + Math.max(e, 0))]));
+        assert.ok(low - at[0] > 0.05 && low - at[0] < 0.7, `${(low - at[0]).toFixed(2)} m under its rim`);
+    }
+});
+
+test('what the map lays over the water is not open water', () => {
+    const l = lay({ map: { water: [[slab(-300, -80, 300, 0)]], roads: [{ rings: [slab(-10, -60, 10, 10)] }] }, elev: (x, y) => (y < 0 && y > -80 ? 95 : 100), surveyed: true });
+    assert.ok(l.depth.out(0, -40) === 0 && l.depth.out(100, -40) > 30 && l.depth.out(100, 5) === 0 && l.depth.out(16, -40) < 10, [l.depth.out(0, -40), l.depth.out(100, -40), l.depth.out(16, -40)].join());
+});
+
 test('a street along a slope is level across, keeps its own height, and the slope begins at its edge', () => {
     const elev = (x, y) => 500 + 0.4 * y, l = lay({ map: { ways: [way([-300, 0, 300, 0])] }, elev });
     for (const x of [-100, 0, 77]) { for (const y of [-3, -1.5, 0, 1.5, 3]) close(l.elev(x, y), 500, 0.12, `${x}, ${y}`); for (const y of [-14, 14]) close(l.elev(x, y), elev(x, y), 0.02, 'beside it'); }
