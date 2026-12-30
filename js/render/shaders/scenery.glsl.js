@@ -728,6 +728,8 @@ uniform vec2 uRain;        // how hard it rains, 0…1, and the time (s)
 ${RINGS_CHUNK}uniform vec3 uWave;        // how far the ripples have run (xy, in tiles), the wind (z, m/s)
 varying vec2 vSink;
 uniform vec3 uSunk;        // whether streets have kerbs; how far off (m) calm water lies lower; so low at most (geo/sunk.js)
+uniform vec4 uWells[6];    // stairs that go down from the pavement: where, and which way they open (geo/fixtures.js WELL)
+uniform int uWellN;
 uniform vec2 uOpenSea;     // 1: the ground draws a shore that waves come to (geo/surf.js); the far map's level of 1200 m to a texel
 ${FRAG_HEAD}
 ${WET_CHUNK}${SEA_CHUNK}${FIELD_CHUNK}${MATTER_CHUNK}
@@ -746,6 +748,7 @@ float sortAt(vec2 p) {
 void main() {
     vec4 tone = clamp(vTone, 0.0, 1.0);                      // (see plaster)
 ${VIEW_CHUNK}
+    for (int i = 0; i < uWellN; i++) { vec2 d = vP.xy - uWells[i].xy, w = uWells[i].zw; if (abs(dot(d, w)) < 2.24 && abs(d.x * w.y - d.y * w.x) < 0.89) discard; }
     // The ground ends at a kerb and at a quay: what is lower there the sheet below shows, and nothing else (geo/sunk.js; it reaches a little under the stones).
     float kerbed = 0.0, deep = vSink.x > 0.5 ? vSink.y : 0.0;
     if (uSunk.x + uSunk.y > 0.0) {

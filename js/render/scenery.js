@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import { SUN_INTENSITY } from './bodies.js';
-import { SECTORS, DETAIL, HILLS, GROUND_N, WALLS_N, SOAK_N, STREET_EYE, MAX_LAT } from '../geo/scenery.js';
+import { SECTORS, DETAIL, HILLS, GROUND_N, WALLS_N, SOAK_N, STREET_EYE, MAX_LAT, WELLS } from '../geo/scenery.js';
 import { LOW_EYE } from '../geo/ground-lod.js';
 import { createSunShadow, SUN_TAPS } from './sunshadow.js';
 import { createMatter } from './matter.js';
@@ -145,6 +145,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         uHills: { value: null },
         uGroundN: { value: null }, uWalls: { value: null }, uSoak: { value: null },
         uSunk: { value: new THREE.Vector3() },               // whether streets have kerbs; how far off (m) calm water lies lower than its shore; no more than so much (geo/sunk.js)
+        uWells: { value: Array.from({ length: WELLS }, () => new THREE.Vector4()) }, uWellN: { value: 0 },      // (stairs that go down from the pavement: geo/fixtures.js)
         uDetail: { value: null },
         uWave: { value: new THREE.Vector3(0, 0, 2) }, uOpenSea: { value: new THREE.Vector2(0, 8) },
         uPave: { value: new THREE.Vector4(1.2, 0.6, 0.22, 0.5) },
@@ -591,8 +592,9 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             is: {
                 uMapM: new THREE.Vector4(site.near.n * site.near.cell, site.near.cell, site.far.n * site.far.cell, site.far.cell), uRect: new THREE.Vector4(...site.rect),
                 uPave: new THREE.Vector4(fitted(site.pave[0], 1), fitted(site.pave[1], 2), site.pave[2], site.pave[3]), uScript: new THREE.Vector2(site.script ?? 0, 0), uMapO: new THREE.Vector3((over[0] % 500 + 500) % 500, (over[1] % 500 + 500) % 500, over[2]),
-                uEye: new THREE.Vector4(0, 0, eyeM, 0), uWalk: new THREE.Vector2(), uLay: new THREE.Vector2(), uSunk: new THREE.Vector3(...(site.sunk ? [site.sunk.high && 1, site.sunk.far, site.sunk.most] : [0, 0, 0])),
+                uEye: new THREE.Vector4(0, 0, eyeM, 0), uWalk: new THREE.Vector2(), uLay: new THREE.Vector2(), uSunk: new THREE.Vector3(site.sunk?.high && 1, site.sunk?.far ?? 0, Math.max(site.sunk?.most ?? 0, site.wells?.length ? 2.9 : 0)),
             },
+            wells: Array.from({ length: WELLS }, (_, i) => new THREE.Vector4(...(site.wells ?? []).slice(4 * i, 4 * i + 4))), wellN: (site.wells?.length ?? 0) / 4,
             topM: Math.max(site.tallest + 40, 60), farLod: Math.log2(1200 / site.far.cell), shadow: shadows.side(), probes: light.side(),
         };
     }
@@ -616,7 +618,8 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         const q = p ?? NOWHERE;
         for (const k of MAPS) own[k].value = q.maps[k] ?? null;
         for (const k in q.is) own[k].value.copy(q.is[k]);
-        if (p) { own.uOpenSea.value.y = p.farLod; own.uTopM.value = p.topM; maxEyeM = p.maxEyeM; }
+        own.uWellN.value = p?.wellN ?? 0;
+        if (p) { own.uWells.value = p.wells; own.uOpenSea.value.y = p.farLod; own.uTopM.value = p.topM; maxEyeM = p.maxEyeM; }
         hills = q.hills;
         line = q.line;
         shadows.use(q.shadow);
