@@ -31,6 +31,7 @@ import { mountAnnouncer } from './announcer.js';
 import { bindShortcuts } from './shortcuts.js';
 import { mountInstallHint } from './install.js';
 import { mountFilmCaption } from './film-caption.js';
+import { mountWay } from './way.js';
 import { mountStill } from './still.js';
 import { mountCoach } from './coach.js';
 import { toCalendar, fromCalendar } from '../core/tz.js';
@@ -75,6 +76,7 @@ export function mountUI(rootEl, ctx) {
     const summary = startSceneSummary(uctx);
     const installHint = mountInstallHint(uctx);
     const film = mountFilmCaption(uctx);
+    const way = mountWay(uctx);
     const still = mountStill(rootEl, uctx);
     const coach = mountCoach(overlay, uctx);
 
@@ -113,7 +115,7 @@ export function mountUI(rootEl, ctx) {
             narrator();
             summary();
             installHint();
-            film.destroy();
+            way.destroy(); film.destroy();
             still.destroy();
             coach.destroy();
             ui.dispose();

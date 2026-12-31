@@ -63,7 +63,7 @@ ${VIEW_CHUNK}
     int mat = vMat.x;
 #if SHADOW_STEPS > 0
     // The back of a quay's wall or of a bridge's underside: whoever stands on top has all of it before him, under the ground, and it is worth no look (geo/sunk.js LONE, ALONE). Farther off it lies behind ground that is drawn later.
-    if (((mat == 4 && vMat.y > 63) || (mat == 0 && vMat.y == 6)) && dot(n, e) > 0.0) { gl_FragColor = vec4(plaster(vTone) * uAmbient * 0.2, 1.0); return; }
+    if (((mat == 4 && vMat.y > 63) || (mat == 0 && vMat.y == 6)) && dot(n, e) > 0.0) { gl_FragColor = vec4(plaster(vTone) * uAmbient * 0.2, uOpaque); return; }      // (nor is it there while the ground over it still comes out of the mist)
 #endif
     // (Lacquer and glass are closed skins: a corner's normal may not look away, and their back is the inside of a car.)
 #if SHADOW_STEPS > 0

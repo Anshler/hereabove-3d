@@ -454,10 +454,10 @@ export function createWeather({ fetchFn = (...a) => fetch(...a), nowMs = Date.no
          * @param {number} latDeg
          * @param {number} lonDeg
          * @param {number} tMs
-         * @param {{fast?:boolean, groundM?:number}} [o] fast: time is running away, so ask for nothing yet (call again
+         * @param {{fast?:boolean, soon?:boolean, groundM?:number}} [o] soon: a visit opens here, nobody is skimming through places: asked at once; fast: time is running away, so ask for nothing yet (call again
          *   once it settles); groundM: the ground's height there (m above sea level), when known, corrects the temperature
          */
-        want(latDeg, lonDeg, tMs, { fast = false, groundM: g } = {}) {
+        want(latDeg, lonDeg, tMs, { fast = false, soon = false, groundM: g } = {}) {
             if (dead) return;
             groundM = g;
             lastT = tMs;
@@ -478,7 +478,7 @@ export function createWeather({ fetchFn = (...a) => fetch(...a), nowMs = Date.no
                 pending = key;
                 clearTimeout(timer);
                 const at = cell;
-                timer = setTimeout(() => { timer = 0; load(plan, key, at, latDeg); }, settleMs);
+                timer = setTimeout(() => { timer = 0; load(plan, key, at, latDeg); }, soon ? 0 : settleMs);
             }
             const c = find(tMs);
             set(c ? 'ready' : need ? 'loading' : 'none');

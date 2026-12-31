@@ -74,6 +74,7 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/app/sound.js` | On by default. Loads `audio/soundscape.js` with the first click or key in the sky view (browsers play nothing before) and feeds it the hour, the season, the weather and the surroundings. Silent outside sky view and in a hidden page. |
 | | `js/app/tours.js` | Guided tours, loaded on demand: the pure step builders (`tonightSteps`, `yearSteps`, `eclipseSteps`, `ambientSteps`) and `createTourRunner` (captions, pause/resume/next, state capture and restore). No three.js. |
 | | `js/app/fallback.js` | Text-mode banner (with Retry after repeated context losses), context-lost overlay, fatal-error hand-off. |
+| | `js/app/early.js` | `askEarly(place)`: the scenery worker, asked for the place an address opens on before there is anything to draw it; `fliesIn(hash, …)`: who comes in from space. |
 | | `js/app/sw-client.js` | `createSwClient(deps)`, imported at idle time: registers `sw.js` (`swMode`: https hosts, or `#sw=1`; `#sw=0` unregisters), the "A new version is ready · Reload" toast, the first visit's warm-up, and the state behind `__app.sw`. No three.js. |
 | | `js/app/session.js` | `sessionStorage`, guarded (`sessionLoad`, `sessionSave`): this tab's context-loss record outlives a reload, not the tab. Saved preferences stay in `core/prefs.js`. |
 | | `js/app/wake-lock.js` | `createWakeLock({nav, doc, win})`: the one screen wake lock, held while any named reason holds it (`'red'` night vision, `'sky'` the sky view on a touch-first device, `'aim'` 'Point at the sky') and the page is visible; asked again when the page shows, quiet on a refusal, let go after 20 min without a tap or key. `R.wake` in `main.js`. |
@@ -272,7 +273,7 @@ the UI and the render stack with literal `import('./…')` calls, so:
    preview that was on screen, the Earth sharpens into it over 600 ms (`uSharpen`, instant with
    reduced motion); a map that arrives before the first frame is simply shown. While loading,
    texture progress moves only the loader's bar; a frame is requested when a map is in or failed.
-9. **Intro.** It plays on the first visit unless the hash has `intro=0`, a `cam`, `view=sky` or
+9. **Intro.** It plays on the first visit unless the hash has `intro=0`, a `cam`, `view=sky` (then only the way down: 'Straight to a street') or
    `tour`, or the user prefers reduced motion. Otherwise the beams launch with a short stagger. It
    holds its opening pose for the loader's 0.7 s fade (pre-roll), and the horizon disc grows out
    with the pin's ripple. A `tour=` link starts its tour here (also in text mode). On a first visit it is
@@ -322,6 +323,23 @@ closure of `js/main.js` and `js/ui/index.js`, the 3D list that of every `import(
 index.html's lists are stale, so a new render module or a new static import means one
 `npm run preload`. Modules that come later and the astro worker's
 graph (a worker has its own module map) are not preloaded.
+
+### Straight to a street
+
+An address that opens on the ground (`view=sky`, or where the last visit ended) says where, so nothing waits for the first picture to ask:
+
+1. `boot()` asks for the place as soon as the address and the tier are known (`app/early.js askEarly`: the scenery worker, long before three.js is there) and for the weather (`firstWeather`,
+   as one stands there). `render/scenery.js` takes over the worker and all it has said (`want` → `early.take`); another place or tier by then, and it starts anew.
+2. `bootRender()` tells the ground the hour, then the place (`ground.arrive`), and lets its programs begin before anything else is made. On a browser that has never linked them the full ones take Direct3D
+   seven to eight seconds. So the place is first seen with a set that knows only this hour and weather and none of the photographed surfaces (`lean.open`, three to five seconds), beside it what is not the
+   place's own (`besideP`), and the full programs come after both. Until they are here (`full`) **nothing may be drawn with them**: whatever asks for a program that is still being linked stands still until it
+   is (the geometry on its way to the card, `send`, did, for 2.6 s). A set made for the wrong weather costs all of it once more, which is why the weather is waited for (`WEATHER_WAIT_MS`) and winter stays in
+   unless the snow line is far up (`HILLS_M`). A browser that has linked the full ones before (`pref linked`, by version, graphics card and tier) has kept them, and gets them at once.
+3. The loader stays until the street stands (at most `STREET_WAIT_MS`; after 8 s one may go in without it) and says how far it is: `scenery.step` (asked, map here, built) and `scenery.linked`.
+4. Who has never been here and follows a *link* comes in from space (`fliesIn`, `runIntro({flight})`): the loader until the place is built and most of its programs are linked (`scenery.nearly`), then the globe, and
+   down to just the view of the link while the last ones come. The address stays the link's meanwhile. Later visits go straight to the street.
+
+Whoever gets to the ground otherwise (down from the globe at once, a jump to another place) sees the same steps as a fine bar on the plain (`bindWay` → bus `'way'` → `ui/way.js`).
 
 ### What comes later
 

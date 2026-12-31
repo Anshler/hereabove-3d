@@ -789,20 +789,20 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
      * with what was queued before it (polled between tasks, which never blocks), and only then is
      * it linked, so the main thread waits for one link at a time instead of a whole batch at once.
      * `paced` also does three's first use of the new programs (firstUse) before resolving: of its own ones only, once they are linked.
-     * `paced` and `quiet` with `rc.linkGently` set (the app stands, somebody looks at it): only some link at a time (compileBeside).
+     * `paced` and `quiet` with `rc.linkGently` set (the app stands, somebody looks at it), or `gently`: only some link at a time (compileBeside).
      * Resolves early when the context is lost.
-     * @param {{paced?:boolean, quiet?:boolean, only?:{root:THREE.Object3D, camera?:THREE.Camera, scene?:THREE.Scene}, but?:THREE.Object3D[]}} [opts]
+     * @param {{paced?:boolean, quiet?:boolean, gently?:boolean, only?:{root:THREE.Object3D, camera?:THREE.Camera, scene?:THREE.Scene}, but?:THREE.Object3D[]}} [opts]
      *   `quiet`: nothing on screen is waiting for this, so no frame is requested at the end; `only`: one branch, which need not be in
      *   the scene yet; `but`: branches the first picture does not show, left for later
      * @returns {Promise<void>} never rejects
      */
-    async function compile({ paced = false, quiet = false, only = null, but = null } = {}) {
+    async function compile({ paced = false, quiet = false, only = null, but = null, gently = false } = {}) {
         if (lost || restoring || disposed || deadGl()) return;
         const parallel = !!renderer.extensions?.has?.('KHR_parallel_shader_compile');
         let offLost = null;
         const lostP = new Promise((resolve) => { offLost = onContextLost(() => resolve()); });
         try {
-            await Promise.race([lostP, paced && !parallel ? compilePaced(only) : paced && quiet && rc.linkGently ? compileBeside(only) : compileAll(parallel, paced, only, but)]);
+            await Promise.race([lostP, paced && !parallel ? compilePaced(only) : paced && quiet && (rc.linkGently || gently) ? compileBeside(only, but) : compileAll(parallel, paced, only, but)]);
         } catch { /* compile errors surface at first render */ }
         offLost();
         if (!quiet) invalidate();
@@ -853,15 +853,15 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
      * compileAll while the picture moves (`rc.linkGently`). Thirty programs at once keep every core busy with the driver's compiler,
      * and the main thread comes to a halt for a second; so they are issued a few in each task, and only some link at a time.
      */
-    async function compileBeside(only) {
+    async function compileBeside(only, but = null) {
         const programs = renderer.info.programs, own = [], pending = [], over = () => lost || disposed;
         const run = (root, cam, sc) => linked(renderer.compile(root, cam, sc));
-        let gen = compileGen, units = compileUnits(true, only), t0 = performance.now();
+        let gen = compileGen, units = compileUnits(true, only, but), t0 = performance.now();
         for (let i = 0; i < units.length && !over(); i += 4) {
             // (Another tier meanwhile, with other materials: once more from the start; what is linked costs nothing.)
             if (gen !== compileGen) {
                 gen = compileGen;
-                units = compileUnits(true, only);
+                units = compileUnits(true, only, but);
                 i = 0;
             }
             const n0 = programs.length;
