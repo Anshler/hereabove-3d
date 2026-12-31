@@ -244,7 +244,7 @@ test('its code comes with the first shore, and it moves in real time only', () =
     assert.match(src('geo/scenery-worker.js'), /if \(c && tier !== 'low'\) postMessage\(\{ id, building: true, shore: true \}\)/);
     assert.match(src('render/scenery.js'), /tide\.push\(\.\.\.s\.standIns\.map\([^\n]*speck\(o\)[^\n]*\(\) => \{\s*stage\.clear\(\);\s*group\.add\(\(sea = s\)\.object3d\);/);
     // Meanwhile it hears of the weather and of another quality like every other part.
-    assert.match(src('render/scenery.js'), /const s = m\.createSea\(kit\);[^;]*parts\.push\(s\);\s*s\.setWeather\(weather\);[\s\S]*?await rc\.compile/);
+    assert.match(src('render/scenery.js'), /const s = m\.createSea\(kit\);[^;]*parts\.push\(s\);\s*s\.setWeather\(weather\);[\s\S]*?await link\(\{ only: \{ root: alone \} \}\)/);
     assert.match(src('render/scenery.js'), /look: Number\.isFinite\(site\.stand\[2\]\) \?/);
     assert.match(src('render/scenery.js'), /if \(!waited \|\| waited >= REST_MS\) tide\.shift\(\)\(\);/);
     const sea = src('render/sea.js');

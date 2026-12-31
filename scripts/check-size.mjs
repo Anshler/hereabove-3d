@@ -116,7 +116,7 @@ const MB = 1e6, KB = 1e3;
 // with their share of the shaders: + 192 KB, measured 1269 KB, budget + ~2 %.
 export const TIER_BUDGETS = { low: 4930 * KB, medium: 5450 * KB, high: 8 * MB };
 export const SKY_ENTRIES = ['js/render/scenery.js', 'js/render/weather.js', 'js/render/aurora-sky.js', 'js/geo/weather.js', 'js/audio/soundscape.js',
-    'js/render/sky-cube.js', 'js/geo/scenery-source.js', 'js/render/steps.js', 'js/app/step.js'];
+    'js/render/sky-cube.js', 'js/geo/scenery-source.js', 'js/geo/scenery-worker.js', 'js/render/steps.js', 'js/app/step.js'];
 // 2026-12-28, an empty world: its music in pieces and what is heard from afar (audio/music.js, afar.js) + 17 KB, and the coarser ground before them (geo/ground-lod.js) + 9: measured 1299 KB.
 // 2026-12-29: buildings that stand (geo/parts.js) + 14 KB, music that is recorded before it is heard (audio/soundscape.js) + 6: measured 1326 KB, budget + ~2 %.
 // 1350 → 1500 KB (2026-12-30): famous buildings as they are (js/geo/landmarks.js, 29 KB; their files, 4.3 MB in all, come one by one when one is near and count for the staged site), soft light
@@ -127,7 +127,8 @@ export const SKY_ENTRIES = ['js/render/scenery.js', 'js/render/weather.js', 'js/
 // staged site and come last), the eye, noon like film and the colours in the shade. What the code draws with it is what the forty megabytes of a game's models would be.
 // 1800 → 2000 KB (2026-12-30): everything the map's tiles hold is drawn (js/geo/lines.js, works.js, fixtures.js, grounds.js: rails, viaducts, piers, ropeways, runways, unpaved ways, what the map's points say) and the ground as it was
 // measured, with bridges one sees through (js/geo/lay.js, bridges.js): 100 KB of source, some 35 gzipped, and no tile more but four of the ground's height. Measured 1.89 MB.
-export const SKY_BUDGET = 2000 * KB;
+// 2000 → 2050 KB (2026-12-31): a place is seen before all its programs are linked (render/lean.js, scenery.js: + 8 KB of source, 3 gzipped), measured 2.00 MB.
+export const SKY_BUDGET = 2050 * KB;
 /** What a visit fetches by itself soon after the start, besides the boot's own lists. */
 export const SOON_ENTRIES = ['js/app/sw-client.js', 'js/astro/satellites.js'];
 /** What comes later, all of it together. */

@@ -330,7 +330,7 @@ test('no other place comes in under somebody who is on his way: what was asked f
     const js = read('js/render/scenery.js'), of = (name) => js.slice(js.indexOf(`function ${name}(`), js.indexOf('\n    }', js.indexOf(`function ${name}(`)));
     assert.match(of('ask'), /if \(due\) \{ owed = true; due = false; id = \+\+asks; key = place\.key; \}/);
     assert.match(of('retry'), /if \(coming\) \{ owed = true; return; \}/);
-    assert.match(of('want'), /due = owed = false;[\s\S]*due = true;\s*const mine = id/);
+    assert.match(of('want'), /due = owed = false;[\s\S]*due = true;\s*step = 0;\s*const mine = id/);
     assert.match(of('setQuality'), /else if \(wanted && !afoot\) want\(wanted\);/);
     assert.match(js, /if \(data\.site && place && moved\(\) && poor\(data\.missing\)\) \{ failed\(\); return; \}/, 'nor half a one in the stead of the whole one he walks about in');
     assert.match(of('cull'), /risen = eyeM > STREET_EYE - 0\.3 \|\| moved\(\);/, 'and he sees all the houses of that');

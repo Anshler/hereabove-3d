@@ -127,8 +127,8 @@ test('the real surroundings share the ground\'s light, load on demand and only w
     assert.doesNotMatch(groundJs, /^import .*scenery/m, 'no static import: the boot does not pay for it');
     assert.match(groundJs, /import\('\.\/scenery\.js'\)/);
     assert.match(groundJs, /const wish = inSky && layerOn && !marsHost && [^;]*, need = wish && online;/);
-    // The tier picks the shader variants, so it is set before they compile in the background (else the first draw links them: 1 s).
-    assert.match(groundJs, /scenery\.setQuality\(cfg\);[^\n]*\n\s*group\.add\(scenery\.object3d\);\s*stepper = walks\.createSteps\([^\n]*\n\s*clouds\?\.\(\)\?\.standIn\(\);\s*[^\n]*createSkyCube[^\n]*standIns\);\s*scenery\.warm\(\);/);
+    // The tier picks the shader variants, so it is set before they compile in the background (else the first draw links them: 1 s); so do the hour, the weather and the place, by which the first set is made.
+    assert.match(groundJs, /scenery\.setQuality\(cfg\);[^\n]*\n\s*group\.add\(scenery\.object3d\);\s*stepper = walks\.createSteps\([^\n]*\n\s*clouds\?\.\(\)\?\.standIn\(\);\s*[^\n]*createSkyCube[^\n]*standIns\);\n[^\n]*\n\s*scenery\.setEye\(eyeM\);\s*scenery\.setWeather\(weather\);\s*scenery\.setLight\(light\);\s*syncScenery\(\);\s*scenery\.warm\(\);/);
     // Depth: the scenery fills the front of the range, before anything the sky wrote (z/w in [-1, -0.1]).
     const n = Number(sc.TERRAIN_VERT.match(/S_NEAR = ([\d.]+)/)[1]), f = Number(sc.TERRAIN_VERT.match(/S_FAR = ([\d.]+)/)[1]);
     const zw = (w) => (0.45 * ((f + n) * w - 2 * f * n) / (f - n) - 0.55 * w) / w;

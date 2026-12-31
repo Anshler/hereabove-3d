@@ -47,6 +47,12 @@ const LAMPS = { low: 5, medium: 6, high: 14, max: STREAKS };
 /** Asked for soon after another, a place must stay put this long before its tiles are fetched (skimming through places costs nothing). */
 const SETTLE_MS = 450;
 const REVEAL_S = 3.2;
+/** So high (m) the hills about a place may be before it has said how high they are: a town by the sea sees mountains, and to have left the snow on them out costs all of it once more. */
+const HILLS_M = 2600;
+/** Programs the browser has kept from an earlier visit are linked by then (ms). */
+const KNOWN_MS = 1500;
+/** So much of the first programs is linked when the rest will be in the time it takes to come down from space (main.js has the same). */
+const NEARLY = 0.6;
 /** How far the neighbourhood alone may show (uReveal). */
 const HOLD = 0.62;
 /** A geometry round the viewer. (three would walk all its corners, once per mesh, for a middle it only sorts by.) */
@@ -103,9 +109,9 @@ const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t
 /**
  * @param {object} rc RenderContext
  * @param {{shared:Record<string, {value:any}>, onChange:() => void, onSkyline:(altDeg:Float32Array|null) => void,
- *   reducedMotion?:boolean}} deps `shared`: ground.js's light uniforms (the same objects)
+ *   reducedMotion?:boolean, early?:object|null}} deps `shared`: ground.js's light uniforms (the same objects); `early`: the place this visit opens on, asked for before there was anything to draw it (app/early.js)
  */
-export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion = false }) {
+export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion = false, early = null }) {
     const root = new THREE.Group(), group = new THREE.Group(), stage = new THREE.Group();
     root.name = 'ground.scenery';
     group.name = 'scenery.place';
@@ -196,7 +202,11 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     standIns.add(new THREE.Mesh(new THREE.BufferGeometry(), terrainMat), new THREE.Mesh(new THREE.BufferGeometry(), buildingMat),
         new THREE.Points(new THREE.BufferGeometry(), lampMat));
     group.add(standIns);
-    let warmP = Promise.resolve(), warming = false;
+    /**
+     * The full programs: linked, and each drawn with once? Whoever comes before they are (a link that opens in the street, on a first visit) sees the place with what the hour and the weather need (render/lean.js open)
+     * and all that is not the place's own (`besideP`); nothing is drawn with the full ones before.
+     */
+    let full = true, fullP = Promise.resolve(), besideP = null, warming = false, links = 0;
 
     /**
      * Further parts of the surroundings (plants, …), each its own module: `{object3d, standIns?, prepare(site), install(site),
@@ -229,8 +239,13 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             // (A part at once, only not seen yet: weather and quality may change while its programs are made.)
             parts.push(s);
             s.setWeather(weather);
+            // (It is drawn once the place stands with its full programs: until then the ground draws the water, and a place's first set does without it.)
+            for (const o of s.standIns) o.material.userData.late = true;
+            const alone = new THREE.Group();
+            alone.add(...s.standIns.map((o) => o.clone(false)));
             standIns.add(...s.standIns);
-            await rc.compile?.({ paced: true, quiet: true });
+            await link({ only: { root: alone } });
+            while (!full) await fullP;
             tide.push(...s.standIns.map((o) => () => { stage.clear(); stage.add(speck(o)); }), () => {
                 stage.clear();
                 group.add((sea = s).object3d);
@@ -251,12 +266,72 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             waited = Math.min(waited, REST_MS - NEXT_MS);     // (nobody rests: the first has waited for all of them)
             rc.invalidate();
         },
+        troupe(set) {
+            const all = new THREE.Group();
+            standIns.traverse((o) => { if (o.material && !o.material.userData.late) { const c = o.clone(false); c.material = set.get(o.material) ?? o.material; all.add(c); } });
+            return all;
+        },
+        soon(all) { for (const o of all.children) if (!(rc.direct && o.material.userData.offscreen)) dry.push(o); rc.invalidate(); },
     });
+    /** So high (m) no land here comes, and may lightning strike: what the lean programs go by. */
+    const farOf = (peak = place ? place.peak : HILLS_M) => peak + 1100, flashing = () => rc.rain?.flash?.on === true || weather?.code >= 95;
+    /** Somebody waits for a place: the programs to see it with, as the hour and the weather are, are begun. */
+    const foresee = (peak) => {
+        const first = full || !wanted || !warming || patient() ? null : lean.open(farOf(peak), flashing());
+        // With it goes what is not the place's own (not the plants' and the town's own meshes, which wear the full programs until a place dresses them, nor what only the globe shows: rc.unseen).
+        if (first) besideP ??= link({ but: [standIns, ...parts.map((p) => p.object3d), ...(rc.unseen ?? [])] });
+        return first;
+    };
+    const link = (o) => Promise.resolve(rc.compile?.({ paced: true, quiet: true, ...o })).catch(() => {});
+    /** Resolves once there is something to draw a place with. */
+    async function drawable(peak) {
+        // (Asked again after the last wait: the weather may have come meanwhile.)
+        for (let beside = false; !full && !(beside && lean.opens(farOf(peak), flashing()));) {
+            if (lean.opens(farOf(peak), flashing())) { await Promise.race([fullP, besideP]); beside = true; continue; }
+            const first = foresee(peak), left = patience - performance.now();
+            await Promise.race([fullP, ...(first ? [first] : []), ...(left > 0 ? [new Promise((r) => setTimeout(r, left + 1))] : [])]);
+        }
+    }
+    /** The full programs are expected at once (linkAll): nothing else is begun before this. */
+    let patience = 0;
+    const patient = () => performance.now() < patience;
+    let arrivals = 0;
+    /** How far the place that was asked for last has come (see `step`). */
+    let step = 0;
+    /**
+     * Links the programs, beside everything else. `hurry`: somebody waits already. Linked is not ready: the driver finishes a program at its first draw. Each draws one triangle without
+     * any area: a few a frame, or, with a place on screen, one at a time when the camera rests.
+     */
+    function linkAll(hurry) {
+        const mine = ++links;
+        // (Not what draws into a target of its own while the picture goes to the canvas: that would be another program.)
+        const seen = (o) => o.material && !(rc.direct && o.material.userData.offscreen);
+        full = false;
+        warming = true;
+        // (On a browser that has linked them before they are there in half a second: only if not, or if it has forgotten them, a set for the moment comes first.)
+        const known = hurry && rc.linkedBefore?.(tier) === true;
+        besideP = null;
+        const first = hurry && !known ? foresee() : null;
+        patience = known ? performance.now() + KNOWN_MS : 0;
+        if (known) setTimeout(() => { if (mine === links && !full) foresee(); }, KNOWN_MS + 20);
+        // (One after the other: together both take longer, and the map's worker beside them too. Between them what the globe shows, for whoever goes straight back up. And a few at a time: somebody looks at the place by then.)
+        fullP = (first ? Promise.all([first, besideP]).then(() => Promise.all((rc.unseen ?? []).map((root) => link({ only: { root }, gently: true })))) : Promise.resolve()).then(() => link({ gently: !!first })).then(() => new Promise((done) => {
+            if (mine !== links) { done(); return; }          // (another tier: its own are on their way, and whoever waits looks again and waits for those)
+            const list = [];
+            standIns.traverse((o) => { if (seen(o)) list.push(o); });
+            const end = () => { if (mine === links) { full = true; warming = false; rc.onLinked?.(tier); done(); rc.invalidate(); } };
+            if (!place) { dry.push(...list); end(); return; }
+            for (const o of list) if (lean.twinned(o.material)) tide.push(() => { stage.clear(); stage.add(speck(o)); waited = Math.min(waited, REST_MS - NEXT_MS); });
+            tide.push(() => { stage.clear(); end(); });
+            rc.invalidate();
+        }));
+    }
     /** Draws the place with these programs (null: the full ones). */
     let twins = null;
     const dressOne = (o) => { const m = o.userData.full ?? o.material, t = twins?.get(m); if (t) { o.userData.full = m; o.material = t; } else if (o.userData.full) { o.material = m; delete o.userData.full; } };
     function dress(set) {
         twins = set;
+        if (set) for (const [m, t] of set) t.blending = m.blending;      // (opaque or not goes with the mist)
         for (const o of group.children) if (o !== standIns) o.traverse(dressOne);
     }
     /** The full programs again, before the lean ones are let go of (and before another tier's are linked, which goes by what hangs in the scene). */
@@ -316,8 +391,15 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         } catch {
             return null;
         }
-        worker.addEventListener('message', ({ data }) => {
+        attend(worker);
+        return worker;
+    }
+
+    /** What the worker says is heard from now on. @returns {(data:object) => void} hears one more thing it has said */
+    function attend(w) {
+        const heard = (data) => {
             building = !!data.building;
+            if (building) step = Math.max(step, 1);
             tile = data.site?.detail ?? tile;
             if (data.shore && (data.id === id || data.id === coming?.id)) floods();
             if (coming && data.id === coming.id) { met(coming, data); return; }
@@ -325,7 +407,12 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             if (data.error) { failed(); return; }
             if (data.site) data.site.exact = exactly;
             if (data.site && place && moved() && poor(data.missing)) { failed(); return; }      // (he has walked out of the last place's middle, and that one is whole)
-            if (data.site) warmP.then(() => { if (data.id === id) install(data.site, data.skyline, data.hills, data.missing, !!data.partial, posted); });
+            if (data.site) {
+                // (Of two that wait for the same programs only the later one is shown: the whole place.)
+                const mine = ++arrivals, of = posted;
+                step = 2;
+                drawable(data.site.terrain.peak).then(() => { if (data.id === id && mine === arrivals) install(data.site, data.skyline, data.hills, data.missing, !!data.partial, of); });
+            }
             else if (data.skyline) {                             // (or only word that nothing is being built any more)
                 linePending = false;
                 lineEye = data.eyeM;
@@ -333,8 +420,9 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
                 onSkyline(line = data.skyline);
                 adapt();
             }
-        });
-        worker.addEventListener('error', (e) => {
+        };
+        w.addEventListener('message', ({ data }) => heard(data));
+        w.addEventListener('error', (e) => {
             e.preventDefault?.();
             worker?.terminate();
             worker = null;
@@ -343,7 +431,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             if (coming) missed(coming);
             if (due || state === 'loading' || place?.partial || key !== (place ? place.key : '')) failed();
         });
-        return worker;
+        return heard;
     }
 
     /** Nothing came: the plain ground, a word on screen, and another try later (or at once when the network is back). */
@@ -650,9 +738,9 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         drop();                                              // an older site still waiting to be shown
         if (!partial) due = false;
         const p = waiting = housed(site, skyline, terrainLine, partial, of), grain = tile ? grainOf(tile) : null;
-        const up = (t) => () => rc.renderer.initTexture(t), send = (gs, mat) => pieces(gs).map(([attrs, index]) => () => { stage.clear(); stage.add(sending(attrs, index, mat)); });
+        const up = (t) => () => rc.renderer.initTexture(t), send = (gs) => pieces(gs).map(([attrs, index]) => () => { stage.clear(); stage.add(sending(attrs, index, full ? terrainMat : lean.twin(terrainMat) ?? terrainMat)); });      // (by whatever program is linked: with another all would stand still until it is)
         jobs = [
-            ...Object.values(p.maps).map(up), ...(grain ? [up(grain)] : []), ...send(p.made.map((m) => m.geometry), terrainMat),
+            ...Object.values(p.maps).map(up), ...(grain ? [up(grain)] : []), ...send(p.made.map((m) => m.geometry)),
             () => {
                 stage.clear();
                 waiting = null;
@@ -680,7 +768,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
                 state = '';
                 setState('ready');
             },
-            ...p.parts.flatMap((q, i) => (q ? [...(q.textures ?? []).map(up), ...send(q.geometries, terrainMat), () => q.take()] : [() => parts[i].clear()])),
+            ...p.parts.flatMap((q, i) => (q ? [...(q.textures ?? []).map(up), ...send(q.geometries), () => q.take()] : [() => parts[i].clear()])),
             ...(site.coast && !sea ? [() => floods()] : []),
             () => { stage.clear(); shadows.setCasters(castersOf(p)); light.nudge(); },
         ];
@@ -922,16 +1010,26 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         if (Math.abs(at.lat) > MAX_LAT) { setState('none'); return; }
         if (!same) { if (!hush || state === 'off') setState('loading'); } else if (state === 'off') setState('ready');
         due = true;
+        step = 0;
         const mine = id, to = same && exact ? offsetToLatLon(place.at, eye.x, eye.y) : at, home = same && exact ? place.home : exact ? at.home ?? null : null;
         clearTimeout(retryT);
         setTimeout(() => {
             if (mine !== id || !wanted) return;
             // Deep in a build nobody wants any more (seconds, on a slow machine): start afresh.
             if (building) { worker.terminate(); worker = null; building = false; }
-            const w = ensureWorker();
-            if (!w) { failed(); return; }
             posted = k;
             exactly = exact;
+            // (This very place was asked for when the page opened: app/early.js.)
+            const ahead = worker ? null : early?.take({ lat: to.lat, lon: to.lon, tier, exact, home });
+            if (ahead) {
+                worker = ahead.worker;
+                id = ahead.id;
+                const heard = attend(worker);
+                for (const data of ahead.said) heard(data);
+                return;
+            }
+            const w = ensureWorker();
+            if (!w) { failed(); return; }
             w.postMessage({ op: 'site', id, lat: to.lat, lon: to.lon, tier, whole: !!same, exact, home, offline: globalThis.navigator?.onLine === false });
         }, performance.now() - asked < 1500 ? SETTLE_MS : 0);
         asked = performance.now();
@@ -1089,6 +1187,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         mood.beam.multiplyScalar(1 - fogK);                  // (in fog light comes from nowhere)
         mood.beam.multiplyScalar(gold.beam);
         mood.mist.copy(uMist.value);
+        foresee();
     }
 
     /** Can a hill anywhere here stand before the light? Most of the day none does, and no surface has to ask (scenery.glsl.js hillShade: read between two of its directions). */
@@ -1321,7 +1420,8 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             if (!shadows.update(own.uKeyDir.value, Math.abs(fi.simRate ?? 1) > 120, lit) && lit && parts.some((p) => p.animating)) shadows.sway(fi.timeS ?? 0);
         }
         if (light.update()) rc.invalidate();
-        if (matter.update(Math.min(fi.dtMs || 16, 60) / 1000)) rc.invalidate();
+        // (The first programs know nothing of them.)
+        if (full && matter.update(Math.min(fi.dtMs || 16, 60) / 1000)) rc.invalidate();
         cull(cam, axes.east, axes.north, axes.up);
         setStreaks(cam, axes.east, axes.north, axes.up);
         // Once nothing shines through it any more, the scenery's alpha says how much each pixel mirrors.
@@ -1343,7 +1443,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         rc.setMood?.(mood);
         own.uPxPerRad.value = rc.renderer.domElement.height / (2 * Math.tan(cam.fov * DEG / 2));
         // (Only when all of it is there and stays: jobs still to do bring other meshes and other uniforms.)
-        dress(lean.pick(opaque && !jobs.length && !dry.length && own.uReveal.value === 1 && own.uEnter.value === 1 && shared.uCover.value === 1 && shared.uProbe.value === 1, place.peak + 1100, rc.rain?.flash?.on === true, fi.timeS || 0));
+        dress(lean.pick(opaque && !jobs.length && !dry.length && own.uReveal.value === 1 && own.uEnter.value === 1 && shared.uCover.value === 1 && shared.uProbe.value === 1, place.peak + 1100, rc.rain?.flash?.on === true, fi.timeS || 0, full));
         glowMat.visible = own.uNightK.value > 0 && AIR[tier] > 0 && !opaque;
         lampMat.visible = own.uNightK.value > 0;             // (hiding the points would upload them at the first dusk)
         // The skyline follows the eye: refreshed once it moved by 4 %, and when it stops.
@@ -1379,6 +1479,7 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
             m.needsUpdate = true;
         }
         undress();
+        if (warming) linkAll(true);
         // (Somebody is on his way: the place he goes to comes in the new quality.)
         if (coming) { const { at, heard } = coming; ask(at).heard = heard; } else if (wanted && !afoot) want(wanted);
     }
@@ -1409,24 +1510,14 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
     return {
         /** Starts the worker and has it build a made-up town, so its code is warm when a real place is asked for. */
         rehearse() { if (!worker) ensureWorker()?.postMessage({ op: 'rehearse' }); },
-        /** Compiles the programs in the background; call once `object3d` is in the scene. */
-        warm() {
-            warming = true;
-            warmP = Promise.resolve(rc.compile?.({ paced: true, quiet: true })).catch(() => {}).then(() => {
-                // Linked is not ready: the driver finishes a program at its first draw. Each draws one triangle without
-                // any area, a few a frame.
-                // (Not what draws into a target of its own while the picture goes to the canvas: that would be another program.)
-                standIns.traverse((o) => { if (o.material && !(rc.direct && o.material.userData.offscreen)) dry.push(o); });
-                warming = false;
-                rc.invalidate();
-            });
-        },
+        /** Compiles the programs in the background; call once `object3d` is in the scene. After want(), if somebody waits for a place: what that needs comes first. */
+        warm() { linkAll(!!wanted); },
         /** The materials that draw into the shadow map (sky-cube.js link: into a target, not to the canvas). */
         casts,
         /** For whoever walks here (render/steps.js). */
         walk: {
             /** Can one take a step: does a whole place stand, to be seen? */
-            get can() { return shown && !!place?.open && !place.partial && !jobs.length && own.uReveal.value >= 1 && own.uOpaque.value > 0.5; },
+            get can() { return full && shown && !!place?.open && !place.partial && !jobs.length && own.uReveal.value >= 1 && own.uOpaque.value > 0.5; },
             group, get place() { return place; }, get coming() { return coming; }, eye, get eyeM() { return eyeM; }, axes: uniforms,
             ask, work, cross, standAt,
             /** Somebody is on his way: until he is there nothing else is asked for (a quality chosen meanwhile, stay). */
@@ -1443,6 +1534,12 @@ export function createScenery(rc, { shared, onChange, onSkyline, reducedMotion =
         },
         object3d: root, want, setLight, setWeather, setEye, update, setQuality, dispose,
         get state() { return state; },
+        /** How far a place that is on its way has come: 0 asked for, 1 its map is here, 2 it is built and waits only for its programs. */
+        get step() { return step; },
+        /** … and those programs (0…1). */
+        get linked() { return full ? 1 : lean.share; },
+        /** The place will be there in the time it takes to come down to it: it is built (a map service may keep it waiting for long), and only the longest programs are still being linked. */
+        get nearly() { return step > 1 && (full || lean.share > NEARLY); },
         get maxEyeM() { return maxEyeM; },
         /** How far the surroundings have replaced the plain ground (0…1). */
         get veil() { return group.visible ? smooth(0, 0.35, own.uReveal.value) * own.uEnter.value : 0; },

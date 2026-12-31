@@ -326,6 +326,8 @@ export function playIntro({ rig, beams = null, pin = null, snap, reducedMotion =
 export const DESCENT = Object.freeze({
     ms: 6400,
     tripMs: 3000,
+    /** For who follows a link to a street and has never been here: the last of the loading passes on the way down. */
+    linkMs: 3800,
     rigMs: 1800,
     /** Progress (0…1) by which it hovers while the place is not there yet, and the longest it does (ms). */
     hoverAt: 0.5,

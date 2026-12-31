@@ -99,6 +99,7 @@
 <link rel="modulepreload" href="js/app/session.js">
 <link rel="modulepreload" href="js/app/wake-lock.js">
 <link rel="modulepreload" href="js/app/later.js">
+<link rel="modulepreload" href="js/app/early.js">
 <link rel="modulepreload" href="js/ui/dom.js">
 <link rel="modulepreload" href="js/ui/shell.js">
 <link rel="modulepreload" href="js/ui/toast.js">
@@ -106,6 +107,7 @@
 <link rel="modulepreload" href="js/ui/shortcuts.js">
 <link rel="modulepreload" href="js/ui/install.js">
 <link rel="modulepreload" href="js/ui/film-caption.js">
+<link rel="modulepreload" href="js/ui/way.js">
 <link rel="modulepreload" href="js/ui/still.js">
 <link rel="modulepreload" href="js/ui/coach.js">
 <link rel="modulepreload" href="js/geo/coords.js">
@@ -271,6 +273,8 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
       'Where every world is, right now': 'Mọi thiên thể đang ở đâu, ngay lúc này',
       'Loading': 'Đang tải', 'Asking the sky what time it is': 'Đang hỏi bầu trời xem mấy giờ', 'Finding every planet': 'Đang tìm từng hành tinh',
       'Turning the Earth to your side': 'Đang xoay Trái Đất về phía bạn', 'Lighting the cities': 'Đang thắp sáng các thành phố', 'Letting the light in': 'Đang đón ánh sáng vào',
+      'On the way to {place}': 'Đang trên đường tới {place}', 'On the way there': 'Đang trên đường tới nơi', 'Laying out the streets': 'Đang trải ra những con phố', 'Raising the houses': 'Đang dựng những ngôi nhà',
+      'Go in now — the street will follow': 'Vào ngay — con phố sẽ hiện ra sau', 'Going in…': 'Đang vào…',
       'Ready': 'Sẵn sàng', 'Reload': 'Tải lại', 'Details': 'Chi tiết', '3D view of Earth and the sky': 'Khung nhìn 3D của Trái Đất và bầu trời',
       'Slow connection — continue with low detail': 'Mạng chậm — tiếp tục với mức chi tiết thấp',
       'Continuing with low detail…': 'Đang tiếp tục với mức chi tiết thấp…',
@@ -293,10 +297,10 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
     d.documentElement.lang = 'vi';
     d.title = VI[d.title] || d.title;
   }
-  /** The loader's text in the visit's language ({app} filled). */
-  function tr(s, app) {
+  /** The loader's text in the visit's language ({app} or {place} filled). */
+  function tr(s, name) {
     var x = (VI && VI[s]) || s;
-    return app ? x.replace('{app}', app) : x;
+    return name ? x.replace(/\{(app|place)\}/, function () { return name; }) : x;
   }
   w.__pcT = tr;
 
@@ -333,11 +337,18 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
   }
 
   w.__pcLoader = {
-    /** 0..1 progress; optional status text. */
-    progress: function (f, label) {
+    /** 0..1 progress; optional status text, and the {place} in it. */
+    progress: function (f, label, place) {
       var fill = $('pc-ld-fill');
       if (fill && Number.isFinite(f)) fill.style.transform = 'scaleX(' + Math.max(0.04, Math.min(1, f)).toFixed(3) + ')';
-      if (label) { var s = $('pc-ld-status'); if (s) s.textContent = tr(label) + '…'; }
+      if (label) { var s = $('pc-ld-status'); if (s) s.textContent = tr(label, place) + '…'; }
+    },
+    /** What the button that comes after a while offers instead of low detail, and what it says once pressed. */
+    offer: function (label, then) {
+      var b = $('pc-ld-slow');
+      b.textContent = tr(label);
+      b.disabled = false;                 // (pressed already for low detail, it has another meaning now)
+      w.__pcThen = then;
     },
     /** Fades the loader out and removes it. */
     done: function () {
@@ -557,11 +568,12 @@ body.is-intro-out #ui-root{animation:pc-ui-in .9s cubic-bezier(.2,.7,.2,1) both}
     if (!ld || ld.classList.contains('is-done') || ld.classList.contains('is-error')) return;
     $('pc-ld-actions').hidden = false;
     $('pc-ld-slow').addEventListener('click', function () {
-      w.__pcSlow = true;
+      var into = w.__pcThen;
+      if (!into) w.__pcSlow = true;
       this.disabled = true;
-      this.textContent = T('Continuing with low detail…');
-      try { w.dispatchEvent(new Event('pc:slow')); } catch (e) { /* very old browser */ }
-    }, { once: true });
+      this.textContent = T(into || 'Continuing with low detail…');
+      try { w.dispatchEvent(new Event(into ? 'pc:in' : 'pc:slow')); } catch (e) { /* very old browser */ }
+    });
   }, 8000);
 
   // After 40 s without the app's code even starting, say so (slow networks still get to finish).

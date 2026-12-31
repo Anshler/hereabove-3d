@@ -38,7 +38,7 @@ import { createExtras } from './astro/extras.js';
 import { isSelectionId, isExtraId } from './core/selection.js';
 import { registerExtras, registerStars } from './app/extras-setup.js';
 import { createAstroClient } from './astro/client.js';
-import { createSite, siteFor, manualSite } from './astro/skyglow.js';
+import { computeSkyglow, createSite, siteFor, manualSite } from './astro/skyglow.js';
 import { auroraSeen } from './astro/geomag.js';
 import { liftByRefraction } from './astro/photometry.js';
 import { guideRefs, separationDeg } from './astro/sky-guide.js';
@@ -59,6 +59,7 @@ import { buildDiagnostics } from './core/diagnostics.js';
 import { sessionLoad, sessionSave } from './app/session.js';
 import { createWakeLock } from './app/wake-lock.js';
 import { createLater } from './app/later.js';
+import { askEarly, closeUp, fliesIn } from './app/early.js';
 
 // ---------------------------------------------------------------------------------------------
 // Constants
@@ -239,13 +240,28 @@ function countLabelsVisible() {
 // ---------------------------------------------------------------------------------------------
 
 let loaderAt = 0;
+/** The name of the place this visit opens on, down on the ground ('': it has none); null: it opens elsewhere. */
+let headedFor = null;
+/** From now on the loader is one on the way to a street. @param {any} observer */
+function headFor(observer) {
+    headedFor = String(observer.name ?? '').replace(/^near\s+/i, '');
+    window.__pcLoader?.offer?.('Go in now — the street will follow', 'Going in…');
+    creep();
+}
+/** What the loader says on the way there, and the {place} in it. @returns {[string, string?]} */
+function streetWords() {
+    const step = R.mods?.ground?.scenery?.step ?? 0;
+    return step > 1 ? [(R.mods.ground.scenery.linked ?? 0) > 0.8 ? 'Letting the light in' : 'Raising the houses'] : step > 0 ? ['Laying out the streets'] : headedFor ? ['On the way to {place}', format.placeName(headedFor)] : ['On the way there'];
+}
 const loader = {
     /** (The interface and the 3D view are built side by side: the bar and its words only go forward.) */
     progress(f, label) {
         if (f < loaderAt) return;
         loaderAt = f;
+        // (On the way to a street the words are the street's.)
+        const [words, place] = headedFor === null || f >= 1 ? [label] : streetWords();
         try {
-            window.__pcLoader?.progress?.(f, label);
+            window.__pcLoader?.progress?.(f, words, place);
         } catch { /* cosmetic */ }
     },
     done() {
@@ -261,6 +277,8 @@ const loader = {
         if (window.__pcSlow) resolve(true);
         else window.addEventListener('pc:slow', () => resolve(true), { once: true });
     }),
+    /** … when he presses what is offered in its stead on the way to a street: to go in now. */
+    in: new Promise((resolve) => { window.addEventListener('pc:in', () => resolve(true), { once: true }); }),
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -649,6 +667,19 @@ async function boot() {
         track: hash.track === 'stars' || (hash.track === 'body' && isSelectionId(hash.selection)) ? hash.track : 'none',
         vantage, eyeM: (hash.view === 'sky' && hash.eyeM) || (last?.mode === 'sky' && last.eyeM) || EYE_M.min, wx: hash.wx ?? 'real',
     };
+    // Whoever comes to stand on the ground finds the place on its way: asked for now, and the code that draws it fetched beside the engine.
+    if (view.mode === 'sky' && !marsLink && layers.landscape !== false && !env.saveData) {
+        headFor(observer);
+        const exact = observer.spot === true;
+        R.early = askEarly({ lat: observer.latDeg, lon: observer.lonDeg, tier: governor.config().name, exact, home: exact ? observer.home ?? null : null });
+        for (const code of [import('./render/scenery.js'), import('./render/sky-cube.js'), import('./render/steps.js')]) code.catch(noop);      // (render/ground.js asks again, and says so if it cannot be had)
+        // Who follows a link to a street and has never been here comes in from space, down to just that view (runIntro): it says what this is, and the last of the loading passes on the way.
+        if (fliesIn(hash, { still: env.reducedMotion, online: navigator.onLine !== false, seen: prefs.load('introSeen', false) })) {
+            R.flyIn = { cam: hash.cam?.mode === 'sky' ? hash.cam : null };
+            view.mode = 'orbit';
+            hash.cam = undefined;
+        }
+    }
     // A second place to compare with (loc2=): links only, never saved.
     let observer2 = null;
     if (hash.observer2) {
@@ -694,12 +725,14 @@ async function boot() {
     const clock = createClock(clockOpts);
     R.clock = clock;
 
+    if (R.early) R.firstWeather = firstWeather(store, clock).catch(() => null);
     const snap = createSnapshot();
     const snapFull = createSnapshot();
     R.snapFull = snapFull;
     try {
         computeSnapshot(clock.tMs, store.get().observer, snapFull, { detail: 'full' });
         computeSnapshot(clock.tMs, store.get().observer, snap, { detail: 'frame' });
+        computeSkyglow(snap, null, snap.skyglow);            // (is it night? the ground's first programs go by it)
     } catch (err) {
         console.error('[main] first snapshot failed', err);
     }
@@ -824,7 +857,8 @@ async function boot() {
     // URL ↔ state.
     bindUrl({
         win: window, store, clock, getCam: () => R.rig?.getView?.() ?? null, onExternalChange: (p) => applyHash(p),
-        suspended: () => !!store.get().ui.tour,
+        // (On the way in from space the address stays the link's.)
+        suspended: () => !!store.get().ui.tour || !!R.flyIn,
     });
     reportHashProblems(hash, bus);
     if (locale() !== lang) bus.emit('toast', { message: `${LOCALES[lang]} could not be loaded, so the interface is in English.`, kind: 'warn' });
@@ -1052,6 +1086,9 @@ function enterTextMode(reason, err) {
     if (err) console.error(`[main] 3D view unavailable (${reason})`, err);
     if (textMode) return;
     textMode = true;
+    // (Nobody comes in from space any more, and nobody will draw the place that was asked for.)
+    R.flyIn = headedFor = null;
+    R.early?.drop();
     try {
         R.loop?.setRenderPaused(true);
     } catch { /* already headless */ }
@@ -1280,6 +1317,10 @@ async function bootRender(ctx) {
     const rc = m.context.createRenderContext(canvas, { tierCfg: currentCfg });
     R.rc = rc;
     rc.onInvalidate?.(() => loop.invalidate());
+    // Which of the ground's program sets this browser has linked before, on this graphics card, in this version: it has kept them, most likely (render/scenery.js linkAll).
+    const linkKey = (tier) => `${VERSION}|${env.rendererString}|${tier}`, linked = new Set([prefs.load('linked', [])].flat());
+    rc.linkedBefore = (tier) => linked.has(linkKey(tier));
+    rc.onLinked = (tier) => { if (!rc.linkedBefore(tier)) { linked.add(linkKey(tier)); prefs.save('linked', [...linked].slice(-4)); } };
 
     // Textures (placeholders until loaded).
     let textures = null;
@@ -1385,7 +1426,8 @@ async function bootRender(ctx) {
     // Fast-time streaks: shared uniforms for the stars and planet glyphs, set by its update().
     create('streaks', m.streaks && (() => m.streaks.createStreaks(rc, { store, reducedMotion: rm })));
     // A plain globe opens with the surface program that shows just that; the whole one follows (createLaterModules).
-    const begins = store.get(), introWanted = wantIntro(env, hash, store), opensOnGlobe = !introWanted && !(rm && firstVisit(hash, store)) && begins.view.mode !== 'sky';
+    const begins = store.get(), flyIn = R.flyIn ?? null, introWanted = !flyIn && wantIntro(env, hash, store), opensOnGlobe = !introWanted && !flyIn && !(rm && firstVisit(hash, store)) && begins.view.mode !== 'sky';
+    const opensOnGround = (begins.view.mode === 'sky' || !!flyIn) && begins.host.id === 'earth' && begins.layers.landscape !== false && !env.saveData;
     const firstLook = opensOnGlobe && begins.view.mode === 'orbit' && begins.view.vantage === 'none' && !hash.cam && !hash.tour && !begins.layers.footprint;
     const earth = create('earth', m.earth && (() => m.earth.createEarth(rc, { textures, reducedMotion: rm, firstLook })), earthScene);
     create('aurora', m.aurora && (() => m.aurora.createAurora(rc, { reducedMotion: rm })), earthScene);
@@ -1395,7 +1437,7 @@ async function bootRender(ctx) {
     create('dso', m.dso && (() => m.dso.createDsoLayer(rc, { provider: R.dsoProvider ?? null })));
     create('bodies', m.bodies && (() => m.bodies.createBodies(rc, { textures, horizon })), space);
     const ground = create('ground', m.ground && (() => m.ground.createGround(rc, {
-        textures, horizon, reducedMotion: rm, online: !env.saveData, clouds, aurora, sky: () => { landWarms = true; return loadWeather(); }, onScenery: (s) => bus.emit('scenery', s),
+        textures, horizon, reducedMotion: rm, online: !env.saveData, early: R.early, clouds, aurora, sky: () => { landWarms = true; return loadWeather(); }, onScenery: (s) => bus.emit('scenery', s),
     })));
     if (ground) {
         // The opening and trips tell the ground early that they are going down, so the place is on its way while the globe still turns.
@@ -1403,7 +1445,17 @@ async function bootRender(ctx) {
         ground.update = (fi) => update(R.landing && fi?.viewMode !== 'sky' ? Object.assign(early, fi, { viewMode: 'sky' }) : fi);
         // Who has stepped somewhere, or opens a link to such a spot, stands exactly there (before the ground hears of the place).
         if (ground.steps) store.subscribe((s) => s.observer, (o) => { ground.steps.exact = o.spot === true; ground.steps.home = o.home ?? null; }, { immediate: true });
+        // An address that opens on the ground says where: the place is on its way from now on, behind the loader, not from the first picture on.
+        // Their programs take longest of all: they are begun before anything else is made. What only the globe shows is linked behind them.
+        if (opensOnGround) {
+            rc.unseen = flyIn ? [] : [R.mods.earth, R.mods.aurora, R.mods.atmosphere].map((mod) => mod?.object3d).filter(Boolean);
+            R.landing = !!flyIn;                             // (the globe is what one sees, the ground where one goes)
+            loop.callModule(ground, 'apply', snap);          // (in the light of this hour: what is linked first goes by it)
+            ground.arrive?.(begins.observer.latDeg, begins.observer.lonDeg, R.firstWeather);
+            await withTimeout(ground.begun, SCENERY_CODE_WAIT_MS);
+        }
     }
+    else R.early?.drop();
     const trails = create('trails', m.trails && (() => m.trails.createTrails(rc)), earthFurnSpace);
     const beams = create('beams', m.beams && (() => m.beams.createBeams(rc, { reducedMotion: rm })), earthFurnSpace);
     // The second place's beams (two-observers: dashed, amber), from snap.second.
@@ -1538,7 +1590,7 @@ async function bootRender(ctx) {
     // 6. Compile. No eager upload meanwhile: it would wait on the main thread for the GPU process
     // to finish linking (textures.js holdUploads).
     updateLoaderProgress();
-    const compileP = withTimeout(rc.compile({ but: hidden }), COMPILE_MAX_WAIT_MS);
+    const compileP = withTimeout(rc.compile({ but: opensOnGround ? [...hidden, ...rc.unseen ?? [], ...(ground?.surroundings ? [ground.surroundings] : [])] : hidden }), COMPILE_MAX_WAIT_MS);      // (what the place is drawn with is linked in an order of its own)
     textures?.holdUploads?.(compileP);
     // (What follows measures the interface, and speaks through it.)
     await Promise.all([compileP, uiP]);
@@ -1549,6 +1601,8 @@ async function bootRender(ctx) {
     // (straight above the observer, north up), which is also where the intro ends.
     // A first visit under reduced motion opens where the film would have ended: on the street.
     if (arriveP && !introWanted && await withTimeout(arriveP, ARRIVAL_WAIT_MS)) {
+        headFor(st0.observer);
+        ground?.arrive?.(st0.observer.latDeg, st0.observer.lonDeg);
         store.set({ view: { mode: 'sky' } }, 'intro');
         prefs.save('introSeen', true);
         st0 = store.get();
@@ -1591,6 +1645,7 @@ async function bootRender(ctx) {
     bindWeather({ store, bus, clock, loop, online: !env.saveData });
     bindAurora({ store, bus, loop, snap });
     bindSteps({ store, bus, rc, rig, loop, snap, pick: m.picking, cities });
+    bindWay({ store, bus, rig });
 
     // 8. Ready: the previews (or, if they failed, the maps), or 5 s, or "continue with low detail".
     const slowP = loader.slow.then(() => 'slow');
@@ -1604,8 +1659,14 @@ async function bootRender(ctx) {
     // at once and the first frame is where the shaders link.
     await drawnFrame(loop, 4000);
     if (introWanted && warmed) await calmFrames(loop, CALM_MAX_MS);
-    // A visit that opens on the street waits a little for it: better the loader than an empty plain.
-    for (let ms = 0; ms < STREET_WAIT_MS && st0.view.mode === 'sky' && st0.host.id === 'earth' && R.mods.ground?.scenery?.state === 'loading'; ms += 100) await delay(100);
+    // A visit that opens on the street waits for it, and hears what is on its way: better the loader than an empty plain. Who would rather not wait is let in.
+    let letIn = false;
+    loader.in.then(() => { letIn = true; });
+    // (Who comes in from space need not wait for the last of it: that will be there by the time he lands.)
+    const coming = () => { const s = R.mods.ground?.scenery; return s?.state === 'loading' && !(flyIn && s.nearly); };
+    for (const t0 = performance.now(); performance.now() - t0 < (closeUp(hash) ? GLANCE_WAIT_MS : STREET_WAIT_MS) && !letIn && (st0.view.mode === 'sky' || flyIn) && st0.host.id === 'earth' && coming();) {
+        await delay(80);
+    }
     readyFlag = true;
     rc.linkGently = true;
     setPhase('ready', 1);
@@ -1614,6 +1675,8 @@ async function bootRender(ctx) {
     let filmP = null;
     if (introWanted) {
         settle(filmP = runIntro({ preRoll: true, arriveP }));
+    } else if (flyIn) {
+        settle(filmP = runIntro({ preRoll: true, arriveP: Promise.resolve(true), flight: flyIn }));
     } else if (st0.view.mode === 'orbit' && !hash.cam && st0.view.vantage === 'none') {
         try {
             settle(beams?.launch?.({ staggerMs: rm ? 0 : 90 }));
@@ -1692,6 +1755,27 @@ const WEATHER_MAX_RATE = 3600;
  * for, and the last place's weather stays until the place changes. Weather to taste (view.wx) takes its place,
  * made from it (core/weather-taste.js).
  */
+/** The real weather's source (geo/weather.js), made once: a visit that opens on the ground asks it before anything is drawn (firstWeather), bindWeather goes on with it. */
+let weatherSource = null, onWeather = noop;
+const theWeather = () => (weatherSource ??= import('./geo/weather.js').then((mod) => ({ mod, wx: mod.createWeather({ onChange: () => onWeather() }) }), (err) => { weatherSource = null; throw err; }));
+/**
+ * The weather a visit opens in: what the ground's first programs leave out goes by it, and made for another weather they would have to be made again.
+ * @returns {Promise<object|null>} null: none is shown, or it cannot be had
+ */
+async function firstWeather(store, clock) {
+    // (As one stands there: who comes in from space looks at the globe still.)
+    const now = store.get(), st = { ...now, view: { ...now.view, mode: 'sky' } }, o = basePlace(st.observer), taste = imaginedWeather(st);
+    if (!st.layers.weather) return null;
+    const real = navigator.onLine === false ? null : await withTimeout(theWeather().then(({ wx }) => new Promise((resolve) => {
+        const look = () => { const w = wx.at(clock.tMs, {}); if (w || wx.state === 'none') resolve(w ?? null); };
+        onWeather = look;
+        wx.want(o.latDeg, o.lonDeg, clock.tMs, { soon: true });
+        look();
+    })).catch(() => null), WEATHER_WAIT_MS);
+    // (The imagined kinds lie over the day's own cold and snow line: bindWeather's words.)
+    return taste === 'real' ? real || null : imagine(taste, real || null, o, clock.tMs, {});
+}
+
 function bindWeather({ store, bus, clock, loop, online }) {
     let geo = null, geoP = null, geoOff = false, wx = null, lat = NaN, lon = NaN, shown = false, walked = false;
     const next = {}, now = {}, made = {};
@@ -1708,9 +1792,10 @@ function bindWeather({ store, bus, clock, loop, online }) {
         if (on && st.view.mode === 'sky') {
             if (!weatherOff) loadWeather();
             if (!geoOff) {
-                geoP ??= import('./geo/weather.js').then((mod) => {
-                    geo = mod;
-                    wx = mod.createWeather({ onChange: sync });
+                geoP ??= theWeather().then((source) => {
+                    geo = source.mod;
+                    wx = source.wx;
+                    onWeather = sync;
                 }).then(sync, (err) => { geoP = null; geoOff = true; console.error('[main] the weather could not start', err); sync(); });
             }
             if (wx && online && navigator.onLine !== false) {
@@ -1827,8 +1912,14 @@ function bindSteps({ store, bus, rc, rig, loop, snap, pick, cities }) {
 
 /** The longest the loader waits before the opening for the map's answer, for the street's code, and for frames to come evenly (ms). */
 const SCENERY_CODE_WAIT_MS = 900, CALM_MAX_MS = 2600;
-/** The longest the loader stays for the street a visit opens on (ms). */
-const STREET_WAIT_MS = 3000;
+/** So much of a street's programs is linked (render/scenery.js `nearly`) when the way down to it may begin. */
+const NEARLY = 0.6;
+/** So long (ms) the first programs of the ground wait to hear what the weather is (a day of another year takes over two seconds): made for a wrong one they would have to be made again. */
+const WEATHER_WAIT_MS = 2800;
+/** The longest the loader stays for the street a visit opens on (ms): on a first visit the graphics driver alone needs some five seconds, on a slow line the map many more. */
+const STREET_WAIT_MS = 25000;
+/** … for one behind a telescope's picture, in which nothing of it is to be seen. */
+const GLANCE_WAIT_MS = 3000;
 /** Resolves once a dozen frames have come evenly, or after `maxMs`. */
 function calmFrames(loop, maxMs) {
     return new Promise((resolve) => {
@@ -1865,11 +1956,46 @@ function drawnFrame(loop, maxMs) {
     return Promise.race([drawn, delay(maxMs)]).then(() => { done = true; });
 }
 
+/** The next length (0…1) of a bar that stands at `f` while a street is on its way: toward how much of its map, its houses and what draws them is here. @param {number} [all] the share of the programs that counts as all */
+function nearer(f, all = 1) {
+    const s = R.mods?.ground?.scenery;
+    return Math.min(0.98, f + Math.max((0.2 + 0.4 * [0.15, 0.6, 1][s?.step ?? 0] + 0.4 * Math.min(1, (s?.linked ?? 0) / all) - f) * 0.16, (0.98 - f) * 0.003));
+}
+
+/** Who stands in the sky view while its ground is still on its way hears how far it has come (bus 'way', ui/way.js). */
+function bindWay({ store, bus, rig }) {
+    let timer = 0, f = 0;
+    const waits = () => { const s = store.get(); return s.status.phase === 'ready' && !s.status.introPlaying && s.view.mode === 'sky' && s.host.id === 'earth' && R.mods.ground?.scenery?.state === 'loading'; };
+    const tell = () => {
+        if (!waits()) { clearInterval(timer); timer = f = 0; bus.emit('way', null); return; }
+        // (Not over the globe, nor in the clouds on the way down.)
+        if (!(rig.skyBlend > 0.95)) return;
+        f = nearer(f);
+        bus.emit('way', { f, step: R.mods.ground.scenery.step });
+    };
+    const look = () => { if (!timer && waits()) timer = setInterval(tell, 100); };
+    bus.on('scenery', look);
+    store.subscribe((s) => `${s.view.mode}|${s.status.introPlaying}|${s.status.phase}`, look);
+}
+
+/** On the way to a street the loader's bar goes on by itself: most of what it tells happens in workers and on the graphics card. */
+function creep() {
+    if (readyFlag || textMode || headedFor === null) return;
+    updateLoaderProgress();
+    setTimeout(creep, 90);
+}
+
 function updateLoaderProgress() {
     if (readyFlag) return;
     const p = R.textures?.progress?.() ?? { loaded: 0, total: 0 };
     const tex = p.total > 0 ? Math.min(1, p.loaded / p.total) : 0;
     const f = 0.45 + 0.4 * tex + (compiled ? 0.1 : 0);
+    // (The globe's maps are the least of it: the street, by how far its map and houses have come and how much of what draws them is linked. The bar glides there, and never stands quite still.)
+    if (headedFor !== null) {
+        // (Who comes in from space is let go when most is linked: that is his whole.)
+        loader.progress(nearer(loaderAt, R.flyIn ? NEARLY : 1));
+        return;
+    }
     loader.progress(Math.min(0.98, f), tex < 1 ? 'Lighting the cities' : 'Letting the light in');
 }
 
@@ -2788,6 +2914,8 @@ function applyGovernorStep() {
 const ARRIVAL_WAIT_MS = 2500;
 /** On the street the picture stands alone this long, with its caption, before the interface comes (ms). */
 const ARRIVAL_HOLD_MS = 5200;
+/** … who has followed a link has come for its view, and gets the interface sooner. */
+const LINK_HOLD_MS = 1500;
 
 /**
  * Can the opening end on the street here? The sky view must have its surroundings, and the map service must answer:
@@ -2806,9 +2934,10 @@ const placeSettled = () => { const s = R.mods.ground?.scenery?.state; return s !
  * Plays the opening (or a replay): space, the beams, then down to the street (app/intro.js). Any pointer, wheel or
  * key input takes it to its end at once. `preRoll` (the first visit, started as the loader fades) holds the opening
  * pose until it is gone; `arriveP`: canArrive's answer, already asked for.
- * @param {{force?:boolean, preRoll?:boolean, arriveP?:Promise<boolean>|null}} [opts]
+ * `flight`: only the way down, to the view of the link one has followed ({cam}: the address's, or null).
+ * @param {{force?:boolean, preRoll?:boolean, arriveP?:Promise<boolean>|null, flight?:{cam:any}|null}} [opts]
  */
-async function runIntro({ force = false, preRoll = false, arriveP = null } = {}) {
+async function runIntro({ force = false, preRoll = false, arriveP = null, flight = null } = {}) {
     const store = R.store;
     const rig = R.rig;
     if (!store || !rig || introAbort) return 'busy';
@@ -2843,12 +2972,19 @@ async function runIntro({ force = false, preRoll = false, arriveP = null } = {})
     bus?.emit('intro', 'start');
     arriveP ??= canArrive(store.get()).catch(() => false);
     // The street's code and shaders (ready already on a first visit), and the place itself once the map answers.
-    R.mods.ground?.prepare?.();
+    if (!flight) R.mods.ground?.prepare?.();
     arriveP.then((ok) => { R.landing = ok && introAbort === ac; });
     let result = 'unavailable';
     const preRollMs = preRoll ? INTRO_TIMING.preRollMs : 0;
     try {
-        result = await Promise.race([
+        if (flight) {
+            try {
+                settle(R.mods.beams?.launch?.({ staggerMs: 60 }));
+                settle(R.mods.pin?.drop?.());
+            } catch { /* cosmetic */ }
+            await delay(preRollMs);
+            result = 'done';
+        } else result = await Promise.race([
             playIntro({
                 rig, beams: R.mods.beams, pin: R.mods.pin, snap: R.loop.snap,
                 reducedMotion: false, signal: ac.signal, labelsFeed: R.labelsFeed, preRollMs, bus,
@@ -2857,10 +2993,14 @@ async function runIntro({ force = false, preRoll = false, arriveP = null } = {})
         ]);
         if (await withTimeout(arriveP, ARRIVAL_WAIT_MS) && store.get().view.mode === 'orbit' && !store.get().ui.tour) {
             const r = await playDescent({
-                rig, pace: R.pace, bus, signal: ac.signal, ready: placeSettled,
-                start: () => store.set({ view: { ...store.get().view, mode: 'sky' } }, 'intro'),
+                rig, pace: R.pace, bus, signal: ac.signal, ready: placeSettled, ms: flight ? DESCENT.linkMs : DESCENT.ms,
+                start: () => {
+                    if (flight) prefs.save('introSeen', true);
+                    if (flight?.cam) R.nextLook = { azDeg: flight.cam.azDeg, altDeg: flight.cam.altDeg, fovDeg: flight.cam.fovDeg };
+                    store.set({ view: { ...store.get().view, mode: 'sky' } }, 'intro');
+                },
             });
-            if (r === 'landed') await Promise.race([delay(ARRIVAL_HOLD_MS), new Promise((resolve) => ac.signal.addEventListener('abort', resolve, { once: true }))]);
+            if (r === 'landed') await Promise.race([delay(flight ? LINK_HOLD_MS : ARRIVAL_HOLD_MS), new Promise((resolve) => ac.signal.addEventListener('abort', resolve, { once: true }))]);
         }
     } catch (err) {
         console.error('[main] intro failed', err);
@@ -2871,6 +3011,7 @@ async function runIntro({ force = false, preRoll = false, arriveP = null } = {})
         if (!ac.signal.aborted && result === 'timeout') ac.abort();
         introAbort = null;
         R.landing = false;
+        if (flight) R.flyIn = null;
         R.labelsFeed?.endIntro?.();
         store.set({ status: { ...store.get().status, introPlaying: false } }, 'intro');
         bus?.emit('intro', 'done');

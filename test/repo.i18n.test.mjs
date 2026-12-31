@@ -131,6 +131,11 @@ test('index.html: the inline loader has Vietnamese for every stage label, tip an
     assert.ok(vi.size >= 20, `found ${vi.size} loader strings`);
     const main = fs.readFileSync(path.join(ROOT, 'js/main.js'), 'utf8');
     const labels = [...main.matchAll(/loader\.progress\(([^;]*)\);/g)].flatMap((m) => [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
+    // (And what it says on the way to a street, with the button that lets one in before that is there.)
+    const street = main.slice(main.indexOf('function streetWords()'), main.indexOf('const loader = {')), offer = main.match(/offer\?\.\('([^']+)', '([^']+)'\)/);
+    const way = [...street.matchAll(/'([A-Z][^']+)'/g)].map((m) => m[1]);
+    assert.ok(way.length >= 4 && offer);
+    labels.push(...way, offer[1], offer[2]);
     const tipsSrc = html.slice(html.indexOf('var tips = '), html.indexOf('var tipEl'));
     const tips = [...tipsSrc.matchAll(/'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1]);
     assert.ok(labels.length >= 5 && tips.length >= 10);

@@ -296,7 +296,7 @@ export function createGround(rc, deps = {}) {
     }
 
     // --- The real surroundings (render/scenery.js), imported when first needed ---------------------
-    let weather = null;
+    let weather = null, foretold = null;
     let scenery = null, sceneryP = null, skylineNow = null, inSky = false, layerOn = true, eyeM = 1.7, moonK = 0;
     const place = { lat: NaN, lon: NaN };
     const light = {
@@ -396,9 +396,10 @@ export function createGround(rc, deps = {}) {
 
     /** Fetches and starts the module that draws the surroundings, once. */
     function loadScenery() {
-        sceneryP ??= Promise.all([import('./scenery.js'), import('./sky-cube.js'), import('./steps.js'), skyCode?.()]).then(([m, c, walks]) => {
+        sceneryP ??= Promise.all([import('./scenery.js'), import('./sky-cube.js'), import('./steps.js'), skyCode?.(), foretold]).then(([m, c, walks, , w]) => {
+            if (w && !weather) face.setWeather(w);
             scenery = m.createScenery(rc, {
-                shared: { ...gUniforms, ...(clouds?.()?.shade.uniforms ?? NO_SHADE) }, reducedMotion, onChange: sceneryChanged,
+                shared: { ...gUniforms, ...(clouds?.()?.shade.uniforms ?? NO_SHADE) }, reducedMotion, early: deps.early ?? null, onChange: sceneryChanged,
                 onSkyline(alt) {
                     skylineNow = alt;
                     if (!marsHost) setSkyline(horizon, alt);
@@ -410,12 +411,13 @@ export function createGround(rc, deps = {}) {
             stepper = walks.createSteps(rc, { walk: scenery.walk, reducedMotion, steps, group: scenery.walk.group });
             clouds?.()?.standIn();
             if (!cube && c.canCube(rc.renderer)) group.add((cube = c.createSkyCube(rc, { sky, ground })).standIns);
-            scenery.warm();
-            cube?.link([clouds?.()?.domeMaterial, ...scenery.casts].filter(Boolean));
+            // (The hour, the weather and the place first: if somebody waits for it, what it takes to see that is linked before anything else.)
             scenery.setEye(eyeM);
             scenery.setWeather(weather);
             scenery.setLight(light);
             syncScenery();
+            scenery.warm();
+            cube?.link([clouds?.()?.domeMaterial, ...scenery.casts].filter(Boolean));
         });
         return sceneryP;
     }
@@ -665,7 +667,7 @@ export function createGround(rc, deps = {}) {
         hTex.dispose();
     }
 
-    return {
+    const face = {
         object3d: group, apply, update, setViewMode, setLayers, setQuality, setHost, dispose, horizon, steps,
         /** The eye's height above the ground (m) in the real surroundings (app/lift.js). */
         setEye(m) { eyeM = m; scenery?.setEye(m); },
@@ -690,6 +692,20 @@ export function createGround(rc, deps = {}) {
             if (!online || !layerOn || marsHost) return;
             loadScenery().then(() => scenery.rehearse()).catch(() => { sceneryP = null; });
         },
+        /**
+         * This visit opens here, on the ground: the place is asked for at once, long before the first picture is drawn (update then goes on from it).
+         * @param {number} latDeg @param {number} lonDeg @param {Promise<object|null>} [weatherP] the weather there: what is linked first goes by it, so it is waited for
+         */
+        arrive(latDeg, lonDeg, weatherP = null) {
+            foretold = weatherP;
+            if (!Number.isFinite(lastLat)) { lastLat = latDeg; lastLon = lonDeg; }
+            inSky = true;
+            syncScenery();
+        },
+        /** Resolves once the code that draws the surroundings is here and their programs are on their way (or cannot be). */
+        get begun() { return Promise.resolve(sceneryP).catch(() => {}); },
+        /** What the surroundings are drawn with (their programs are linked apart), or null. */
+        get surroundings() { return scenery?.object3d ?? null; },
         /** Asks again for surroundings that failed (the notice's Retry). */
         retryScenery() { scenery?.retry(); if (!scenery) syncScenery(); },
         /**
@@ -703,9 +719,13 @@ export function createGround(rc, deps = {}) {
             status.groundM = scenery ? scenery.groundM : null;
             status.revealing = !!scenery && scenery.revealing;
             status.warming = !!scenery && scenery.warming;
+            status.step = scenery?.step ?? 0;
+            status.linked = scenery?.linked ?? 0;
+            status.nearly = !!scenery?.nearly;
             status.lean = scenery?.lean ?? null;
             status.serial = scenery ? scenery.serial : 0;
             return status;
         },
     };
+    return face;
 }
