@@ -1714,11 +1714,13 @@ change.
 - **Max.** "No budget": Display → Graphics → Max, `#q=max`, or a saved choice. It is always pinned,
   so the governor never touches it. Its 8192 px Earth maps and 4096 px Moon load only on Max, after
   the 4096 (and 1024 Moon) maps of the same imagery (`INTERIM` in `textures.js`), which show
-  meanwhile; so Max is ready as fast as High and sharpens in place. A GPU that cannot take a knob
+  meanwhile; so Max is ready as fast as High and sharpens in place. They are unpacked one after the
+  other, and in a street only once it stands; on a touch device the Earth's three, which nobody sees
+  from the ground, wait until somebody goes up to the globe (`loadRest` in `main.js`). A GPU that cannot take a knob
   loses that knob only (`tierConfig`): under 8192 px it keeps the 4k Earth maps, under 4096 the
   4k-only features, and postfx clamps MSAA to the context. The service worker never precaches them;
   they are cached on first use (checked against the version's hashes), so Max works offline after
-  one visit, and an update carries them over while their bytes are unchanged.
+  one visit (on a touch device: one that has seen the globe), and an update carries them over while their bytes are unchanged.
 - **Switching.** Display's Graphics and `?q=` pin a tier. Auto lets the governor step down, never up. If the
   frame-time EMA stays above 1.3 × the budget for 2 s, it lowers the DPR by 0.25 and then drops a
   tier, with a 5 s cooldown. Under `navigator.webdriver` the governor is never sampled.
@@ -1801,7 +1803,10 @@ change.
   grain of the city lights is off on a 512 px map.
 - **Decoded images.** The texture store closes each decoded `ImageBitmap` in the task after its
   upload, once its `onReady` listeners have read it: the GPU's copy is the only one. That is
-  33.5 MB of RAM per 4096 × 2048 map and 134 MB per 8192 × 4096 one. Measured with SwiftShader,
+  33.5 MB of RAM per 4096 × 2048 map and 134 MB per 8192 × 4096 one, so the four of Max go through one
+  at a time (`inLine`). On a phone-sized page (393 × 780 at 3x, Chrome on Direct3D) that and the wait in a
+  street took the page's peak from 1137 to 888 MB in a street and from 758 to 448 MB on the globe, and what the
+  graphics card holds in the street from 2.0 to 1.5 GB. Measured with SwiftShader,
   as the renderer process's resident memory once a tier's maps are in (two runs each): High
   640–647 → 561–572 MB, Max 1085 → 584 MB. The GPU process holds the same as before. Two kinds
   of map keep their image. One is marked ASSETS `keep`: the ocean masks `roughness2k` and `brc4k`,

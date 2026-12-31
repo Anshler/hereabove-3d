@@ -21,13 +21,13 @@
 import * as THREE from 'three';
 import {
     ASSETS, INTERIM, PREVIEW, LATE_KEYS, interimKeyFor, previewKeyFor, setMaxTextureSize, dayKeyFor, nightKeyFor, moonKeyFor,
-    maskKeyFor, cloudsKeyFor, keysForTier, download,
+    maskKeyFor, cloudsKeyFor, keysForTier, greatKeysFor, download,
 } from '../core/texture-plan.js';
 
 // The plan (which keys each tier loads, and their URLs) is pure: js/core/texture-plan.js.
 export {
     ASSETS, INTERIM, PREVIEW, LATE_KEYS, interimKeyFor, previewKeyFor, dayKeyFor, nightKeyFor, moonKeyFor, maskKeyFor, cloudsKeyFor,
-    keysForTier,
+    keysForTier, greatKeysFor,
 };
 
 /** Placeholder colours (sRGB hex) shown until a key loads; everything else is black. */
@@ -80,6 +80,9 @@ function afterFrame() {
  * out one per task, each after a frame, the re-uploads of maps already bound (setAnisotropy)
  * first: holdUploads' promise resolves once those are out, and the new maps follow.
  *
+ * The max tier's great maps (those with an INTERIM) are downloaded side by side but unpacked one after the other, each
+ * uploaded and its image closed before the next: four at once are 435 MB, more than a phone's browser gives a page.
+ *
  * Previews: get(key) of a day or night map returns its 512 px preview (PREVIEW) while the map
  * loads, once the preview is in (state 'preview'); onReady(key) still fires for the map itself.
  * @param {THREE.WebGLRenderer|null} renderer used for anisotropy, max size and eager upload
@@ -122,6 +125,17 @@ export function createTextureStore(renderer, { onProgress, prefetched = null } =
     const held = [];
     /** @type {Promise<void>|null} */
     let flushing = null;
+
+    /** The great maps' line (inLine). */
+    let line = Promise.resolve();
+
+    /** Runs `work` at once, or for a great map when the one before it is through, whatever became of that. */
+    function inLine(key, work) {
+        if (!interimKeyFor(key)) return work();
+        const p = line.then(work);
+        line = p.catch(() => {});
+        return p;
+    }
 
     const glLost = () => {
         try { return !!renderer?.getContext?.()?.isContextLost?.(); } catch { return false; }
@@ -374,20 +388,24 @@ export function createTextureStore(renderer, { onProgress, prefetched = null } =
         e.promise = (async () => {
             try {
                 const blob = await fetchBlob(asset.url, e, key);
-                const decoded = await decode(blob);
-                if (disposed) { decoded.image.close?.(); return; }
-                const tex = makeTexture(key, decoded);
-                // A tier switch's hold: bound once on the GPU, so no frame uploads it.
-                if (gate && !gateBinds) await new Promise((resolve) => upload(tex, resolve));
-                else upload(tex);
-                if (disposed) return;
-                e.tex = tex;
-                e.state = 'ready';
-                emit({ key, done: true });
-                for (const cb of [...e.listeners]) {
-                    try { cb(tex); } catch { /* one bad listener must not starve the others */ }
-                }
-                e.listeners.clear();
+                await inLine(key, async () => {
+                    if (disposed) return;
+                    const decoded = await decode(blob);
+                    if (disposed) { decoded.image.close?.(); return; }
+                    const tex = makeTexture(key, decoded), there = new Promise((resolve) => upload(tex, resolve));
+                    // A tier switch's hold: bound once on the GPU, so no frame uploads it.
+                    if (gate && !gateBinds) await there;
+                    if (disposed) return;
+                    e.tex = tex;
+                    e.state = 'ready';
+                    emit({ key, done: true });
+                    for (const cb of [...e.listeners]) {
+                        try { cb(tex); } catch { /* one bad listener must not starve the others */ }
+                    }
+                    e.listeners.clear();
+                    // (The next great map once this one's image is closed: initTexture does that in a task of its own.)
+                    if (interimKeyFor(key)) await there.then(() => new Promise((resolve) => setTimeout(resolve, 0)));
+                });
             } catch (err) {
                 e.state = 'failed';
                 emit({ key, error: err instanceof Error ? err : new Error(String(err)) });

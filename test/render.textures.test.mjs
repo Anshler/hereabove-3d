@@ -414,3 +414,47 @@ test('store: a new anisotropy on a closed map fetches it again before the re-upl
         globalThis.fetch = had;
     }
 }));
+
+test('store: the great maps are fetched side by side but unpacked one after the other, each closed before the next', async () => {
+    const hadF = globalThis.fetch, hadB = globalThis.createImageBitmap, calls = [], log = [];
+    let open = 0, most = 0;
+    globalThis.fetch = fakeFetch(calls);
+    globalThis.createImageBitmap = async () => { most = Math.max(most, ++open); await tick(4); const b = { width: 2, height: 1, close() { if (b.width) { b.width = 0; open--; } } }; return b; };
+    try {
+        const uploads = [], store = createTextureStore(fakeRenderer(uploads), {}), great = ['day8k', 'night8k', 'clouds8k', 'moon4k'];
+        for (const k of great) store.onReady(k, () => log.push(k));
+        const all = store.load(great);
+        assert.equal(calls.length, 4, 'all on their way at once');
+        await all;
+        assert.deepEqual([...log].sort(), [...great].sort());
+        assert.deepEqual(uploads, log);
+        assert.equal(most, 1);
+        assert.equal(open, 0);
+        // The others do not wait for one another.
+        most = 0;
+        await store.load(['day4k', 'night4k', 'moon']);
+        assert.equal(most, 3);
+        // One that cannot be unpacked does not hold up the next.
+        const again = createTextureStore(fakeRenderer([]), {}), good = globalThis.createImageBitmap;
+        let bad = 1;
+        globalThis.createImageBitmap = () => (bad-- > 0 ? Promise.reject(new Error('no memory')) : good());
+        await again.load(['day8k', 'night8k']);
+        assert.equal([again.isReady('day8k'), again.isReady('night8k')].filter(Boolean).length, 1);
+        globalThis.createImageBitmap = good;
+        // While uploads are held, one image waits for them, not four.
+        open = most = 0;
+        let release;
+        const third = createTextureStore(fakeRenderer([]), {});
+        third.holdUploads(new Promise((r) => { release = r; }), { bind: false });
+        const held = third.load(great);
+        await tick(40);
+        assert.equal(open, 1);
+        release();
+        await held;
+        assert.deepEqual([most, open], [1, 0]);
+        assert.ok(great.every((k) => third.isReady(k)));
+    } finally {
+        globalThis.fetch = hadF;
+        if (hadB) globalThis.createImageBitmap = hadB; else delete globalThis.createImageBitmap;
+    }
+});

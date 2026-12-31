@@ -1384,7 +1384,8 @@ async function bootRender(ctx) {
     if (textures && m.textures.keysForTier) {
         window.addEventListener('online', () => {
             const k = m.textures.keysForTier(currentCfg);
-            settle(textures.load([...k.critical, ...k.primary, ...(readyFlag ? [...k.deferred, ...m.textures.LATE_KEYS] : [])]));
+            settle(textures.load([...k.critical, ...k.primary]));
+            if (readyFlag) loadRest(currentCfg);
         });
     }
     R.tierSwitch = makeTierSwitch(rc, loop, textures, m.textures, currentCfg);
@@ -1722,7 +1723,7 @@ async function bootRender(ctx) {
     // 10. Deferred imagery once the first frames are out; not during the opening, whose picture would stand still for
     // half a second while the big maps go to the graphics card.
     Promise.resolve(filmP).then(() => idle(() => {
-        if (textures) settle(textures.load([...m.textures.keysForTier(currentCfg).deferred, ...m.textures.LATE_KEYS]));
+        if (textures) loadRest(currentCfg);
     }, 1500));
     // (Their files come down meanwhile: a visit that ends with the film opens whole offline too.)
     if (filmP && texPrefetch) idle(() => {
@@ -2904,7 +2905,8 @@ function makeTierSwitch(rc, loop, textures, texMod, cfg) {
             syncDeepStars(next);
             if (textures && texMod?.keysForTier) {
                 const keys = texMod.keysForTier(next);
-                settle(textures.load([...keys.critical, ...keys.primary, ...(readyFlag ? keys.deferred : [])]));
+                settle(textures.load([...keys.critical, ...keys.primary]));
+                if (readyFlag) loadRest(next);
             }
         },
         compile: (next) => {
@@ -2925,6 +2927,33 @@ function makeTierSwitch(rc, loop, textures, texMod, cfg) {
         commit: () => rc.commitTier(),
         onError: (phase, err) => console.error(`[main] tier switch failed (${phase})`, err),
     });
+}
+
+/** How often a great map that waits looks whether its moment has come (ms). */
+const GREAT_LOOK_MS = 700;
+let greatJob = 0;
+
+/**
+ * What a tier loads behind the first picture. Max's great maps (core/texture-plan.js greatKeysFor) come at a moment of their
+ * own: in a street once it stands, for a page needs most when a place is built and drawn for the first time; and on a phone,
+ * whose browser closes a page that asks for too much, the Earth's three only when somebody goes up to the globe.
+ */
+function loadRest(cfg) {
+    const { textures, texMod, store } = R, job = ++greatJob, great = texMod.greatKeysFor(cfg), all = [...great.globe, ...great.sky];
+    settle(textures.load([...texMod.keysForTier(cfg).deferred.filter((k) => !all.includes(k)), ...texMod.LATE_KEYS]));
+    const below = () => store.get().view.mode === 'sky' || (R.rig?.skyBlend ?? 0) > 0.02, building = () => below() && !R.tierSwitch?.pending && stillLoading();
+    const bring = async (keys, wait) => {
+        const left = keys.filter((k) => !textures.isReady(k));
+        while (left.length && wait()) {
+            await delay(GREAT_LOOK_MS);
+            if (job !== greatJob || textMode) return;
+        }
+        if (!left.length) return;
+        R.guard?.arm(store.get().quality.active);
+        await textures.load(left);
+    };
+    settle(bring(great.globe, store.get().status.coarse ? below : building));
+    settle(bring(great.sky, building));
 }
 
 /** The governor stepped down (DPR or tier): mirror it in the store and apply its config. */
