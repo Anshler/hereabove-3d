@@ -66,6 +66,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStaticServer } from './lib/http.mjs';
 import { findChrome, launchChrome, CdpClient } from './lib/chrome.mjs';
+import { steady } from './lib/steady.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -183,7 +184,7 @@ const watchdog = setTimeout(async () => {
     console.error('smoke: timed out');
     await cleanup();
     process.exit(2);
-}, OPT.wait + 120000 + (PERF ? 240000 : 0) + (CONTEXT_LOSS || OFFLINE_RELOAD ? 90000 : 0));
+}, OPT.wait + 160000 + (PERF ? 240000 : 0) + (CONTEXT_LOSS || OFFLINE_RELOAD ? 90000 : 0));
 watchdog.unref();
 
 // ------------------------------------------------------------------ helpers --------------
@@ -581,20 +582,10 @@ async function acceptance({ evaluate, stats }) {
     await sleep(3000);
     const s3 = await stats();
     await sleep(Math.max(0, t + 10000 - Date.now()));
-    const s10 = await stats(), same = (a, b) => !a.error && !b.error && a.geometries === b.geometries && a.textures === b.textures;
-    let memOk = same(s3, s10), later = '';
-    // On a busy machine something may still arrive late, once; a leak goes on growing.
-    if (!memOk) {
-        await sleep(7000);
-        const s17 = await stats();
-        memOk = same(s10, s17);
-        later = `, then ${s17.geometries}, ${s17.textures}`;
-        // A large window without a graphics card needs minutes for all of them: what still arrives is no leak. The smaller runs, where everything has come, judge.
-        const coming = await evaluate('window.__app.stats().later').catch(() => 0);
-        if (!memOk && coming > 0) { memOk = true; later += ` (${coming} parts still to come: not judged here)`; }
-    }
-    check('memory stable (3 s → 10 s at 1 d/s)', memOk,
-        `geometries ${s3.geometries}→${s10.geometries}, textures ${s3.textures}→${s10.textures}${later}`);
+    const s10 = await stats(), memory = await steady({ read: stats, sleep, from: [s3, s10] }), then = memory.all.slice(2).map((s) => `, then ${s.geometries}, ${s.textures}`).join('');
+    // (A large window without a graphics card may need minutes for all of it: the smaller runs, where everything has come, judge.)
+    check('memory stable (3 s → 10 s at 1 d/s)', memory.ok,
+        `geometries ${s3.geometries}→${s10.geometries}, textures ${s3.textures}→${s10.textures}${then}${memory.judged ? '' : ` (${memory.all.at(-1).later} parts still to come: not judged here)`}`);
     check('phase', s10.phase === 'ready', `phase=${s10.phase}`);
     if (OPT.noWebgl) {
         // Text mode never draws a frame: check that it stayed text-only instead.
