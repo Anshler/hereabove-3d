@@ -171,6 +171,23 @@ test('the clouds are marched a few tiles a frame; paused and finished, nothing i
     assert.ok(r.draws.length > n);
 });
 
+test('a sky belongs to its place and its moment, however one came there: by a link, by a jump, by hand', async () => {
+    const S = { ...SAMPLE, low: 0.4, windMs: 5, windDeg: 220 }, end = T0 + 3.6e6 + 9e5, tap = (u) => u.uTapO.value.flatMap((v) => [v.x, v.y]);
+    /** Off by so much, the noise being the same after each whole number. */
+    const off = (a, b) => Math.max(...a.map((v, i) => { const d = Math.abs(v - b[i]); return Math.min(d, 1 - d); }));
+    const sky = async (go) => { const { w, u, frame } = await layer(); w.setWeather(S); go(frame); for (let i = 0; i < 40; i++) frame(0.03, end); return tap(u); };
+    const link = await sky((frame) => frame(0.03, end)), jump = await sky((frame) => { frame(0.03, T0); frame(0.03, end); }), hand = await sky((frame) => { for (let t = end - 1.2e6; t <= end; t += 1e4) frame(0.03, t); });
+    const near = await sky((frame) => { frame(0.03, end - 4e5); for (let t = end - 4e5; t <= end; t += 2e4) frame(0.03, t); }), other = await sky((frame) => frame(0.03, end)), hour = await layer();
+    assert.ok(off(link, jump) < 1e-6 && off(link, near) < 1e-6 && off(link, other) < 1e-9, `${off(link, jump)} ${off(link, near)}`);
+    assert.ok(off(link, hand) < 1e-6, `drawn by hand out of another hour: ${off(link, hand)}`);
+    // The day's wind comes a moment after the first clouds.
+    const late = await layer();
+    late.w.setWeather({ ...S, windMs: 3, windDeg: 40 }); late.frame(0.03, end); late.frame(0.03, end + 500); late.w.setWeather(S); for (let i = 0; i < 9; i++) late.frame(0.03, end);
+    assert.ok(off(link, tap(late.u)) < 1e-6, `the wind arrives late: ${off(link, tap(late.u))}`);
+    hour.w.setWeather(S); hour.frame(0.03, end + 3.6e6);
+    assert.ok(off(link, tap(hour.u)) > 0.02, 'another hour has another sky');
+});
+
 test('a jump in time: the old sky stands still until a quick map takes over, and no map is drawn over one in use', async () => {
     const { w, u, frame, r, fi } = await layer('medium', {}, true);
     w.setWeather({ ...SAMPLE, low: 0.4, windMs: 8 });

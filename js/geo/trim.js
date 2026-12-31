@@ -18,21 +18,35 @@ export function opening(b, kind, a, k, bw, hh, bits, bays) {
     return windowAt(b, kind, a, k, bw, hh);
 }
 
-/** One wall (town.js relief): `at` (a, o): a metres along it, o out of it. */
-export function trimWall(m, b, st, { at, L, kind, F, S: { floor, fh, g }, ux, uy }) {
+/** One wall (town.js relief): `at` (a, o): a metres along it, o out of it; `ground` (x, y): how high the pavement lies. */
+export function trimWall(m, b, st, { at, L, kind, F, S: { floor, fh, g }, ux, uy, ground = () => b.low, plan = null }) {
     const bays = F[0] & 127, bw = L / Math.max(bays, 1), low = b.low, top = b.eaves, lot = (k) => hash(b.seed * 197 + 5, k), shop = bays && F[2] & BIT.shop, first = shop ? 1 : 0, cap = top - floor(b.floors);
     const is = (...k) => k.includes(b.skin), wood = is(SKIN.timber, SKIN.boards, SKIN.shingle, SKIN.logs), brick = is(SKIN.brick, SKIN.peeled), thin = /^(japan|korea|china|seasia)$/.test(st.name), classic = kind === FACE.classic, grid = kind === FACE.grid, tower = kind === FACE.tower, home = classic || kind === FACE.house || kind === FACE.flats;
     const stone = wood ? [92, 68, 50] : brick || lot(2) < 0.4 ? STONE.map((v, i) => 0.65 * v + 0.35 * b.rgb[i]) : shade(b.rgb, b.rgb[1] > 200 ? 0.88 : 1.13);
     /** A bar along the wall from a0 to a1, z0 to z1, standing out so far; `o`: from there on. */
     const bar = (a0, a1, z0, z1, out, c = stone, mat = MAT.plain, par = 0, o = 0) => { if (a1 - a0 > 0.02) m.as(c, mat, par).box(...at((a0 + a1) / 2, (o + out) / 2), z0, z1, ux, uy, (a1 - a0) / 2, (out - o) / 2, true); };
-    const posts = (w, ...q) => { for (let a = 0; a <= bays; a++) bar(Math.max(a * bw - w, 0), Math.min(a * bw + w, L), ...q); };
+    // On a slope the pavement lies lower than the floor along some of the wall: what stands on the ground goes down to it, and the house shows what it stands on.
+    const foot = (a) => Math.min(low, ground(...at(Math.min(Math.max(a, 0.1), L - 0.1), 0.15))), dip = low - Math.min(foot(0), foot(L / 2), foot(L)), lifted = dip > 0.22;
+    if (lifted) {
+        // (Behind a shop's pillars; a glass front has a rail of its own there.)
+        if (!tower) bar(0, L, low - 0.10, low - 0.005, shop ? 0.05 : 0.07);
+        // (A cellar has its light from there.)
+        for (let a = 0; a < bays && !b.great; a++) { const c = (a + 0.5) * bw; if (low - foot(c) > 1.2 && lot(40 + a) < 0.62 && bw > 1.3) { bar(c - 0.44, c + 0.44, low - 0.90, low - 0.28, 0.060); bar(c - 0.36, c + 0.36, low - 0.82, low - 0.36, 0.066, [34, 38, 42], MAT.mirror); for (const s of [-0.18, 0, 0.18]) bar(c + s - 0.012, c + s + 0.012, low - 0.82, low - 0.36, 0.084, [58, 60, 62], MAT.plain, 0, 0.066); } }
+        // The door's steps, as far as there is pavement for them.
+        if (kind === FACE.house && F[2] & BIT.painted) {
+            const c = bw * (0.5 + Math.floor(bays / 2)), fall = low - ground(...at(c, 0.6)), n = Math.round(fall / 0.17);
+            if (n > 0 && n < 10 && !(plan?.way(...at(c, 0.75 + 0.28 * n)) > 1)) for (let k = 0, o = 0; k < n; k++) { const e = 0.62 + 0.28 * k; m.as(shade(STONE, 0.78 + 0.04 * (k % 2)), MAT.plain, 3).box(...at(c, (o + e) / 2), low - fall - 0.3, low - 0.03 - 0.17 * k, ux, uy, 0.72, (e - o) / 2, true); o = e; }
+        }
+    }
+    // (What stands upright ends a little before the wall's ends, or its side would lie in one plane with that of all that goes along the wall, and flicker.)
+    const post = (x, w, ...q) => bar(Math.max(x - w, 0.01), Math.min(x + w, L - 0.01), ...q), posts = (...q) => { for (let a = 0; a <= bays; a++) post(a * bw, ...q); };
     if (tower) posts(0.035, floor(first), top, 0.11, ALU);
     if (grid) posts(0.21, floor(first), top - cap, 0.09, b.rgb, MAT.skin, b.skin);
     if (tower || grid || kind === FACE.office) for (let k = first; k < Math.min(b.floors, 24); k++) { const z = floor(k) + (tower ? 0.03 : grid ? 0.75 : 0.85); bar(0, L, z - 0.07, z, tower ? 0.06 : 0.13, tower ? ALU : stone); }
     if (shop && g * fh > 2.6) {
         const t = low + Math.min(g * fh - 0.85, 3.05), z = Math.min(low + g * fh - 0.10, t + 1.05), plain = thin || !home, c = plain ? ALU : pick(FRONTS, lot(5));
-        bar(0, L, z - 0.03, z + (plain ? 0.05 : 0.11), plain ? 0.14 : 0.22, c); bar(0, L, t + 0.07, t + 0.14, 0.07, c);
-        if (!plain) { bar(0, L, z - 0.12, z - 0.03, 0.12, c); posts(0.085, low - 0.2, t + 0.07, 0.07, c); posts(0.115, low - 0.2, low + 0.24, 0.10, c); }
+        bar(0, L, z - 0.03, z + (plain ? 0.05 : 0.09), plain ? 0.14 : 0.22, c); bar(0, L, t + 0.07, t + 0.14, 0.07, c);
+        if (!plain) { bar(0, L, z - 0.12, z - 0.03, 0.12, c); for (let a = 0; a <= bays; a++) { const x = a * bw, z0 = foot(x); post(x, 0.085, z0 - 0.2, t + 0.07, 0.07, c); post(x, 0.115, z0 - 0.2, z0 + 0.24, 0.10, c); } }
     }
     if (!home || is(SKIN.adobe, SKIN.rust, SKIN.sheet, SKIN.infill)) return;
     const balcony = F[2] & BIT.balcony && !b.rings[1], framed = !thin && (classic || lot(6) < (/^(med|fra)/.test(st.name) ? 0.8 : /^(alps|north|brit|lat)/.test(st.name) ? 0.55 : 0.3)), W = wood ? 0.10 : framed ? 0.14 : 0, gaps = [];
@@ -57,5 +71,9 @@ export function trimWall(m, b, st, { at, L, kind, F, S: { floor, fh, g }, ux, uy
         if (b.roof !== 'm') { bar(0, L, z, z + 0.11, 0.12); bar(0, L, z + 0.11, z + 0.24, 0.24); }
         if (!b.row && lot(12) < 0.4 && L > 3 && free > 0.46) for (const e of [0, 1]) for (let z = low + (shop ? g * fh : 0.75), l = 0.46; z < top - 0.6; z += 0.36, l = 0.74 - l) bar(e ? L - l : 0, e ? L : l, z, z + 0.345, 0.028);
     }
-    if (!shop) for (let k = 0, from = 0; k <= gaps.length; k++) { const [a, e] = gaps[k] ?? [L, L]; bar(from, a, low - 0.4, low + 0.32 + 0.4 * lot(9), 0.045, wood || lot(10) < 0.5 ? shade(STONE, 0.72) : shade(b.rgb, 0.80), MAT.skin, lot(11) < 0.5 ? SKIN.stone : 0); from = e; }
+    if (shop) return;
+    // (Its plinth, left out where a door or a low window is; under the floor it goes on unbroken.)
+    const c = wood || lot(10) < 0.5 ? shade(STONE, 0.72) : shade(b.rgb, 0.80), skin = lot(11) < 0.5 ? SKIN.stone : 0;
+    for (let k = 0, from = 0; k <= gaps.length; k++) { const [a, e] = gaps[k] ?? [L, L]; bar(from, a, low - (lifted ? 0 : 0.4), low + 0.32 + 0.4 * lot(9), 0.045, c, MAT.skin, skin); from = e; }
+    if (lifted) bar(0, L, low - dip - 0.25, low - 0.10, 0.045, c, MAT.skin, skin);
 }

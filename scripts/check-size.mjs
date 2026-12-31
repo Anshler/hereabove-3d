@@ -125,7 +125,9 @@ export const SKY_ENTRIES = ['js/render/scenery.js', 'js/render/weather.js', 'js/
 // 150 KB of source, some 50 gzipped, no download besides), measured 1.57 MB.
 // 1600 → 1800 KB (2026-12-31): trees, grass and hedges leaf by leaf (js/geo/sprigs.js, shaders/leaf.glsl.js), photographed surfaces and rooms (render/matter.js, shaders/matter.glsl.js; their pictures count for the
 // staged site and come last), the eye, noon like film and the colours in the shade. What the code draws with it is what the forty megabytes of a game's models would be.
-export const SKY_BUDGET = 1800 * KB;
+// 1800 → 2000 KB (2026-12-30): everything the map's tiles hold is drawn (js/geo/lines.js, works.js, fixtures.js, grounds.js: rails, viaducts, piers, ropeways, runways, unpaved ways, what the map's points say) and the ground as it was
+// measured, with bridges one sees through (js/geo/lay.js, bridges.js): 100 KB of source, some 35 gzipped, and no tile more but four of the ground's height. Measured 1.89 MB.
+export const SKY_BUDGET = 2000 * KB;
 /** What a visit fetches by itself soon after the start, besides the boot's own lists. */
 export const SOON_ENTRIES = ['js/app/sw-client.js', 'js/astro/satellites.js'];
 /** What comes later, all of it together. */

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeTile, polygonsOf, ringArea2 } from '../js/geo/mvt.js';
 import {
-    WALLS_N, soilOf, DETAIL, SECTORS, LAYERS, placeAbout, tilePlan, firstTiles, dropBlanks, decodeTerrarium, triangulate, toHalf, openSpot, sightOf, buildSite, skyline, fromShortbread,
+    WALLS_N, Z_DEM_NEAR, soilOf, DETAIL, SECTORS, LAYERS, placeAbout, tilePlan, firstTiles, dropBlanks, decodeTerrarium, triangulate, toHalf, openSpot, sightOf, buildSite, skyline, fromShortbread,
     soakMap, SOAK_N, SOAK_M,
 } from '../js/geo/scenery.js';
 import { band, regionOf } from '../js/geo/town.js';
@@ -331,7 +331,7 @@ test('the soak map: dry under what hangs over the street, a pair of wheel tracks
 
 test('a fine elevation tile that never came falls back to the coarse one, never to sea level', () => {
     const lat = 46.02, lon = 7.75, plan = tilePlan(lat, lon, 'high');
-    for (const t of plan.dem) { t.size = 16; t.data = new Float32Array(256).fill(t.z === 8 ? 1500 : 1600); }
+    for (const t of plan.dem) if (t.z === Z_DEM_NEAR) t.none = true; else { t.size = 16; t.data = new Float32Array(256).fill(t.z === 8 ? 1500 : 1600); }
     const centre = plan.dem.filter((t) => t.z === 11)[4];
     delete centre.data;
     const s = buildSite({ lat, lon, tier: 'high', ...plan });
@@ -344,7 +344,7 @@ test('a fine elevation tile that never came falls back to the coarse one, never 
 test('the first glimpse stands on the ground the whole place will have, whichever elevation tiles are still on their way', () => {
     const lat = 45.42, lon = 9.19, k = 2 ** 14, mpp = Math.cos(lat * Math.PI / 180) * 2 * Math.PI * 6378137, sin = Math.sin(lat * Math.PI / 180), cx = (lon + 180) / 360, cy = 0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI);
     const plan = tilePlan(lat, lon, 'medium'), hill = (x, y) => 300 + 90 * Math.sin(x / 3.1) * Math.cos(y / 2.3) + 25 * Math.sin(x * 2.1 + y);
-    for (const t of plan.dem) { t.size = 64; t.data = Float32Array.from({ length: 4096 }, (_, i) => (t.z === 11 ? hill(t.x * 64 + i % 64, t.y * 64 + (i >> 6)) : 300)); }
+    for (const t of plan.dem) if (t.z === Z_DEM_NEAR) t.none = true; else { t.size = 64; t.data = Float32Array.from({ length: 4096 }, (_, i) => (t.z === 11 ? hill(t.x * 64 + i % 64, t.y * 64 + (i >> 6)) : 300)); }
     const houses = Array.from({ length: 60 }, (_, i) => [-300 + (i % 20) * 30, [14, -36, 90][Math.floor(i / 20)]]);
     for (const t of plan.vec) {
         const at = (x, y) => [(cx + x / mpp) * k - t.x, (cy - y / mpp) * k - t.y];
@@ -435,11 +435,11 @@ test('what a place is called: by the nearest name for its size; a part is what i
 
 test('the backup schema (Shortbread) reads as the same map', () => {
     const f = (kind, extra = {}) => ({ type: 2, tags: { kind, ...extra }, rings: [[0, 0, 1, 1]] });
-    const m = fromShortbread({ buildings: [{ type: 3, tags: {}, rings: [[0, 0, 1, 0, 1, 1]] }], water_polygons: [f('river')], land: [f('park'), f('quarry')],
+    const m = fromShortbread({ buildings: [{}, { height: 186, min_height: 12, part: true }, { height: 200, hide_3d: true }].map((tags) => ({ type: 3, tags, rings: [[0, 0, 1, 0, 1, 1]] })), water_polygons: [f('river')], land: [f('park'), f('quarry')],
         streets: [f('residential'), f('subway'), f('primary', { tunnel: true })], street_polygons: [f('pedestrian')], place_labels: [f('village'), f('state_capital')] });
-    assert.equal(m.building[0].tags.render_height, 5, 'no height there: estimated like any other');
+    assert.deepEqual(m.building.map(({ tags: q }) => [q.render_height, q.render_min_height, !!q.hide_3d]), [[5, 0, false], [186, 12, false], [200, 0, true]], 'where nobody has mapped one it is estimated like any other');
     assert.equal(m.landcover.length, 1);
-    assert.deepEqual(m.transportation.map((r) => [r.tags.class, r.tags.brunnel]), [['minor', undefined], ['primary', 'tunnel'], ['pedestrian', undefined]]);
+    assert.deepEqual(m.transportation.map((r) => [r.tags.class, r.tags.brunnel]), [['minor', undefined], ['primary', 'tunnel'], ['pedestrian', undefined], ['transit', undefined]]);
     assert.deepEqual(m.place.map((p) => p.tags.class), ['village', 'city']);
     for (const k of LAYERS) assert.ok(Array.isArray(m[k]), k);
 });

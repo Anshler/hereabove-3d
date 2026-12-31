@@ -16,7 +16,7 @@
  * Nobody stepping on for a while, they go.
  * @module geo/scenery-worker
  */
-import { LAYERS, TAGS, SHORTBREAD, tilePlan, firstTiles, lacking, decodeTerrarium, doubled, fromShortbread, openWater, buildSite, skyline } from './scenery.js';
+import { LAYERS, TAGS, SHORTBREAD, Z_DEM_NEAR, tilePlan, firstTiles, lacking, decodeTerrarium, doubled, fromShortbread, openWater, buildSite, skyline } from './scenery.js';
 import { decodeTile } from './mvt.js';
 import { inflate } from './pmtiles.js';
 import { createLoader, NoTile } from './scenery-source.js';
@@ -145,7 +145,7 @@ async function load(plan, { lat, lon, home }, first, loader, signal, onFirst) {
         while (next < jobs.length && !signal.aborted) {
             const [kind, tile] = jobs[next++];
             try {
-                store.put(kind, tile, await loader.get(kind, tile, READ[kind], signal));
+                store.put(kind, tile, await loader.get(tile.z === Z_DEM_NEAR && kind === 'dem' ? 'near' : kind, tile, READ[kind], signal));
             } catch (err) {
                 tile.none = err instanceof NoTile;
                 if (tile.none) store.put(kind, tile, { none: true });
@@ -196,7 +196,7 @@ function send(id, s, missing, partial) {
     if (s.buildings) delete s.buildings.edges;
     const alt = skyline(current, 1.7, new Float32Array(HORIZON_SAMPLES));
     const hills = skyline({ ...current, edges: null }, 1.7, new Float32Array(360));
-    const buffers = new Set([alt.buffer, hills.buffer, s.lamps.buffer, s.soak.buffer, ...(s.walls ? [s.walls.buffer] : [])]);
+    const buffers = new Set([alt.buffer, hills.buffer, s.lamps.buffer, s.soak.buffer, ...(s.walls ? [s.walls.buffer] : []), ...(s.low ? [s.low.buffer] : [])]);
     const parts = [s.terrain, s.buildings, s.near, s.far, s.town?.solid, s.town?.fine, s.flora?.cards, s.flora?.cast, s.flora?.sprigs, s.flora?.sprigs?.cast, s.flora?.wood, s.coast, s.coast?.mesh, s.open, s.sunk];
     for (const part of parts) for (const v of Object.values(part ?? {}).flat()) if (ArrayBuffer.isView(v)) buffers.add(v.buffer);
     if (!sent) { s.detail = detailTile(); buffers.add(s.detail.buffer); sent = true; }
@@ -238,7 +238,7 @@ async function site({ id, lat, lon, tier, offline, whole, exact = false, home = 
         if (!s || !s.buildings) { postMessage({ id, building: false }); return; }
         stand = s.stand;
         was = s.shore;
-        as = { size: s.home.size, scale: s.home.scale };
+        as = { size: s.home.size, scale: s.home.scale, silence: s.home.silence, woods: s.home.woods, blown: s.home.blown };
         remember(s.home, plan);
         s.counts.took = plan.took;
         s.counts.loadMs = Math.round(t1 - t0);

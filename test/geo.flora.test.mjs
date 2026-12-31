@@ -2,7 +2,7 @@
 // what grows in which climate, and the seasons. On small hand-made maps, so no test needs the network.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CELLS, FINE, GROWTH, KIND, PLANTS, PLANT_IDS, VIEWS, buildFlora, climateOf, kindOf, seasonOf } from '../js/geo/flora.js';
+import { CELLS, FINE, GROWTH, KIND, PLANTS, PLANT_IDS, VIEWS, buildFlora, climateOf, kindOf, seasonOf, woodsOf } from '../js/geo/flora.js';
 import { anchorOf } from '../js/geo/anchor.js';
 
 const MPP = 2 * Math.PI * 6378137, box = (x0, y0, x1, y1) => [x0, y0, x1, y0, x1, y1, x0, y1];
@@ -91,6 +91,19 @@ test('without a map the satellite says where it is green: dark green grows trees
     const count = (c) => feet(plant({}, { sat: () => c })).length, trees = count(LEAFY), lawn = count(LAWN), town = count(GREY);
     assert.ok(trees > 200 && lawn < trees * 0.35 && town === 0, `${trees} · ${lawn} · ${town}`);
     assert.equal(feet(plant({}, { sat: () => [20, 40, 62] })).length, 0, 'the sea is not green');
+});
+
+test('a mountain pasture is as dark as a wood in the plain: how dark woods are is asked of the place, once for a whole walk', () => {
+    // A pasture west, a wood east, both darker than what is a wood elsewhere.
+    const PASTURE = [46, 64, 40], WOOD = [26, 38, 24], alp = (x) => (x < 0 ? PASTURE : WOOD), f = plant({}, { sat: alp }), west = feet(f).filter((t) => t[0] < -8).length, east = feet(f).filter((t) => t[0] > 8).length;
+    assert.ok(east > 200 && west < east * 0.03, `${west} in the pasture, ${east} in the wood`);
+    assert.ok(f.woods[0] > f.woods[1] && f.woods[1] > 29 && f.woods[0] < 51 && f.woods[2] === 1, f.woods.join());
+    const at = (t, dx) => `${Math.round((t[0] + dx) * 10)},${Math.round(t[1] * 10)}`, near = (list, dx) => new Set(list.filter((t) => t[0] + dx > 60 && Math.hypot(t[0] + dx, t[1]) < 130).map((t) => at(t, dx)));
+    assert.ok(near(feet(f), 0).size > 60);
+    // One and the same green, a town, too little of it: what holds everywhere.
+    const ask = (look, wood = () => false, town = () => 0) => woodsOf(look, wood, town);
+    for (const [why, got] of [['all alike', ask((x) => 34 + ((x / 16) & 3))], ['a town', ask((x) => (x < 0 ? 30 : 55), undefined, () => 0.9)], ['hardly any', ask((x, y) => (Math.hypot(x, y) < 90 ? 30 : NaN))], ['a wood in Sun and shade', ask((x) => (x < -300 ? 30 : 55), (x) => x > -300)]]) assert.deepEqual(got.slice(0, 2), [112, 60], why);
+    assert.ok(ask((x) => (x < 0 ? 30 : 55), (x) => x < 0)[2] === 1, 'the map knows the dark half for a wood');
 });
 
 test('streets are lined at an even pace, and lawns get grass, woods hardly any seed heads', () => {

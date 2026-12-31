@@ -22,7 +22,9 @@ test('metres() inverts sceneryClip: the depth buffer gives back the distance alo
 test('reflections come from the screen only where a surface mirrors and the ray really meets something', () => {
     assert.match(air, /float mirrorK = 1\.0 - texture\(tScene, vUv\)\.a;/);
     assert.match(air, /vec3 seen = min\(pcFinite\(texture\(tScene, at\)\.rgb\), vec3\(4\.0\)\);/);
-    assert.match(air, /add \+= mix\(uMiss, seen, hit \* edge\.x \* edge\.y\) \* mirrorK;/, 'what it meets, and past the picture\'s edge a dim guess, no black hole');
+    assert.match(air, /add \+= mix\(uMiss \* lid, seen, hit \* edge\.x \* edge\.y\) \* mirrorK;/, 'what it meets, and past the picture\'s edge a dim guess, no black hole');
+    assert.match(air, /abs\(dot\(n, uUpV\)\) > 0\.955 \* length\(n\)\) \{ hit = 0\.0; lid = 0\.3; \}/, 'a ray that rises never meets the upper side of what lies flat');
+    assert.match(air, /if \(i == 0\) step = t;/, 'and it looks from the water itself on: a wall\'s foot stands right in it');
     const guess = Number(/uMiss\.value\.copy\(mood\.miss\.value\)\.multiplyScalar\(([\d.]+) \* mood\.display\.value\)/.exec(air)[1]);
     assert.ok(guess > 0.08 && guess < 0.25, 'the light of a whole sky is some ten times what a wall gives back: more, and a wet street uphill is white as snow');
     // Dry streets mirror nothing: the strength is water or what the weather left (rain, or the damp of fog).
@@ -34,7 +36,7 @@ test('reflections come from the screen only where a surface mirrors and the ray 
     const [, from, to] = air.match(/float matte = uWet <= 0\.0 \? 0\.0 :[^;]*dry = 1\.0 - smoothstep\(([\d.]+), ([\d.]+), uWet\), sway = min\(uSway,[^;]*\* dry;/).map(Number), wider = Number(air.match(/if \(matte > max\(0\.02, ([\d.]+) \* sway\) && hit > 0\.0\) \{/)[1]);
     for (let wet = 0; wet <= 1; wet += 0.01) { const x = Math.min(Math.max((wet - from) / (to - from), 0), 1), sway = 0.048 * (1 - x * x * (3 - 2 * x)); assert.ok(Math.max(wet, wider * sway) > 0.3, `wet ${wet.toFixed(2)}: ${Math.max(wet, wider * sway)}`); }
     assert.match(scenery, /soaking = smoothstep\(0\.0, 0\.4, uWet\);[\s\S]*?uOpaque \* mix\(1\.0, keeps \* soaking, water\) : 0\.0;[\s\S]*?far1 = uNightK > 0\.0 \? 1\.0 : max\(smoothstep\(0\.02, 0\.1, clean\), soaking\);/);
-    assert.match(air, /if \(hit < 0\.5 && D\.z < -0\.05\) \{[^\n]*\n[^\n]*\n[^\n]*metres\(far\) > 9e5\) \{ at = far; hit = 1\.0; t = 1e4; \}/, 'past everything the sky, wherever the picture shows it');
+    assert.match(air, /if \(hit < 0\.5 && lid == 1\.0 && D\.z < -0\.05\) \{[^\n]*\n[^\n]*\n[^\n]*metres\(far\) > 9e5\) \{ at = far; hit = 1\.0; t = 1e4; \}/, 'past everything the sky, wherever the picture shows it');
     assert.match(scenery, /float keeps = max\(clean, 0\.4 \+ 0\.4 \* uNightK\);/, 'and none of them is lost on a rough river');
 });
 

@@ -17,15 +17,23 @@ const KIND = new Map([
     ...words('bank bureau_de_change post_office', 'bank'),
     ...words('place_of_worship', 'holy'),
     ...words('bus_stop', 'bus'), ...words('waste_basket', 'bin'), ...words('bollard', 'post'), ...words('bicycle_parking', 'rack'), ...words('post_box', 'letters'),
-    ...words('recycling', 'recycling'), ...words('telephone', 'phone'), ...words('shelter', 'shelter'), ...words('artwork', 'statue'),
+    ...words('recycling', 'recycling'), ...words('telephone', 'phone'), ...words('shelter', 'shelter'), ...words('artwork', 'statue'), ...words('tram_stop', 'bus'),
+    // (Shapes of geo/fixtures.js.)
+    ...words('subway_entrance', 'metro'), ...words('guidepost', 'guide'), ...words('board map map_board board;map stele', 'board'), ...words('drinking_water water_point', 'water'), ...words('fountain', 'basin'), ...words('toilets', 'toilets'), ...words('bicycle_rental', 'hire'),
+    ...words('charging_station', 'charge'), ...words('parcel_locker', 'locker'), ...words('lift_gate', 'barrier'), ...words('cycle_barrier', 'hoops'), ...words('picnic_site picnic_table', 'picnic'), ...words('viewpoint', 'view'), ...words('monument', 'memorial'), ...words('bench', 'bench'),
+    ...words('wayside_cross', 'cross'), ...words('wayside_shrine', 'shrine'), ...words('peak volcano', 'peak'),
 ]);
+/** A pitch the map has as a point: what is played there (OpenStreetMap's `sport`, the first of several). */
+const TABLES = /^(table_tennis|table_soccer)/;
+/** The points geo/town.js does not put in the street: what is in a house, what a pitch is for, what geo/things.js has shapes for. */
+export const ELSEWHERE = /^(food|care|bank|shop|holy|court|cross|shrine|peak)$/;
 /** Classes all of whose members are shops, whatever they sell. */
 const SHOPS = new Set('shop grocery alcohol_shop clothing_store butcher hairdresser laundry music bicycle beauty jewelry'.split(' '));
 /** Those that stand in a house. */
 const WARES = new Set(['food', 'care', 'bank', 'shop']);
 
 /** What a point of the map is here, or ''. @param {Record<string, any>} tags */
-export const poiKind = (tags) => KIND.get(tags.subclass) ?? KIND.get(tags.class) ?? (SHOPS.has(tags.class) ? 'shop' : '');
+export const poiKind = (tags) => (tags.class === 'pitch' ? (TABLES.test(tags.subclass) ? 'pingpong' : 'court') : null) ?? KIND.get(tags.subclass) ?? KIND.get(tags.class) ?? (SHOPS.has(tags.class) ? 'shop' : '');
 
 /** Cells (m) the shops are counted by; from this many in 3 × 3 of them on, a district's shops are on the map. */
 const CELL = 100, KNOWN = 12;

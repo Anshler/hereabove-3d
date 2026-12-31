@@ -121,7 +121,11 @@ export function standParts(buildings, outlines, roads, unknown) {
 
     for (const u of outlines) {
         const at = spots(u, 7), near = about(u), own = near.filter((c) => inside(c, u, true) > 0.5);
-        // (Who draws a house in parts has said how high they are.)
+        // Who draws a house in parts has said how high they are. But some say it of the whole alone, a tower of 186 m in Saigon and as many as one city in two has: then it is the whole that stands,
+        // or, where its other parts are known and all far lower, the part that is most of it.
+        const dumb = u.h > unknown ? own.filter((c) => c.h === unknown && !c.known) : [];
+        if (dumb.length && dumb.length === own.length) { for (const c of own) gone.add(c); u.known = true; back.push(u); add(u); continue; }
+        if (dumb.length && own.every((c) => c.h < 0.7 * u.h)) { const most = dumb.reduce((a, c) => (areaOf(c.rings[0]) > areaOf(a.rings[0]) ? c : a)); if (areaOf(most.rings[0]) > 0.5 * areaOf(u.rings[0])) { most.h = u.h; most.known = true; } }
         for (const c of own) { c.part = true; if (c.h === unknown) c.known = true; }
         const share = (list) => at.filter(([x, y]) => list.some((c) => within(c, x, y))).length / at.length;
         if (!own.length) {

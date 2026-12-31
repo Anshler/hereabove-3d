@@ -217,3 +217,18 @@ test('heights: a place a few steps away reads the same parts of the files, and n
     const anew = await createLoader().heights(LAGOS[0] + 0.0010001, LAGOS[1]);
     assert.deepEqual(near.data, anew.data, 'and it is what a first visit gets');
 });
+
+test('the surveyed ground near by: a tile kept from before is used when its service is down, nobody else is asked for it, and none is none', async () => {
+    const at = { z: 13, x: 4149, y: 2818 };
+    answer = () => bytes(5);
+    const before = createLoader();
+    assert.deepEqual(await before.get('near', at, read), { first: 5, service: 'mapterhorn' });
+    await before.keep();
+    calls.length = 0;
+    answer = () => { throw new TypeError('Failed to fetch'); };
+    assert.deepEqual(await createLoader().get('near', at, read), { first: 5, service: 'mapterhorn' });
+    await assert.rejects(createLoader().get('near', { ...at, x: 1 }, read), (e) => !(e instanceof NoTile));
+    answer = () => new Response(null, { status: 404 });
+    await assert.rejects(createLoader().get('near', { ...at, x: 2 }, read), NoTile);
+    assert.ok(calls.length > 0 && calls.every(([u]) => host(u) === 'tiles.mapterhorn.com'), 'what stands in for it has nothing finer');
+});

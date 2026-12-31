@@ -61,6 +61,10 @@ void main() {
 ${VIEW_CHUNK}
     vec3 n = normalize(vN);
     int mat = vMat.x;
+#if SHADOW_STEPS > 0
+    // The back of a quay's wall or of a bridge's underside: whoever stands on top has all of it before him, under the ground, and it is worth no look (geo/sunk.js LONE, ALONE). Farther off it lies behind ground that is drawn later.
+    if (((mat == 4 && vMat.y > 63) || (mat == 0 && vMat.y == 6)) && dot(n, e) > 0.0) { gl_FragColor = vec4(plaster(vTone) * uAmbient * 0.2, 1.0); return; }
+#endif
     // (Lacquer and glass are closed skins: a corner's normal may not look away, and their back is the inside of a car.)
 #if SHADOW_STEPS > 0
     bool shell = mat > 17;
@@ -78,7 +82,7 @@ ${VIEW_CHUNK}
 #ifdef MATTER
     mDx = dFdx(vUv); mDy = dFdy(vUv);
 #endif
-    float par = float(vMat.y), px = max(max(length(dFdx(vUv)), length(dFdy(vUv))), 1e-4), ao = 1.0, mir = 0.0;
+    float par = float(mat == 4 ? vMat.y & 63 : vMat.y), px = max(max(length(dFdx(vUv)), length(dFdy(vUv))), 1e-4), ao = 1.0, mir = 0.0;
     vec3 base = tinge(plaster(vTone) * 0.62, 0.35), glowing = vec3(0.0), T = abs(n.z) > 0.995 ? vec3(1.0, 0.0, 0.0) : normalize(vec3(-n.y, n.x, 0.0)), B = cross(n, T);
     vec2 tilt = vec2(0.0);
     float patches = 0.88 + 0.24 * (0.6 * rough(vUv * 0.55 + par) + 0.4 * rough(vec2(vUv.x * 1.9, vUv.y * 0.25) + par));
@@ -136,8 +140,9 @@ ${VIEW_CHUNK}
         float d0 = length(vUv - vec2(0.47, 0.30)), k = 1.0 - smoothstep(0.01, 0.05, px);
         base *= mix(1.0 - 0.30 * (1.0 - smoothstep(0.24, 0.26 + px, d0)), 1.0 - 0.75 * (1.0 - smoothstep(0.24, 0.25 + px, d0)) * step(0.35, fract(d0 * 26.0)), k);
     } else if (mat == 8) {                             // lamp glass; or a clock's face, lit from behind
-        glowing = (par > 0.5 ? vec3(0.62, 0.56, 0.42) : vec3(3.2, 2.5, 1.54)) * uNightK;
-        base = vec3(0.62, 0.60, 0.55) * (par > 0.5 ? 0.62 : 1.0);
+        // (par 2: glass of its own colour.)
+        glowing = (par > 1.5 ? base * 1.5 : par > 0.5 ? vec3(0.62, 0.56, 0.42) : vec3(3.2, 2.5, 1.54)) * uNightK;
+        if (par < 1.5) base = vec3(0.62, 0.60, 0.55) * (par > 0.5 ? 0.62 : 1.0);
     } else if (mat == 9) { mir = 0.62; base *= 0.35 + 0.2 * patches; }
     else if (mat == 10) { float on = signalOn(vMat.y); glowing = base * (1.6 + 0.8 * uNightK) * on; base *= 0.22 + 0.78 * on; }
     else if (mat == 11) {                              // solar cells
@@ -169,6 +174,8 @@ ${VIEW_CHUNK}
         base *= patches;
         if (vMat.y == 1) base *= 1.0 - 0.28 * max(line(vUv.x, 0.6, 0.012, px), line(vUv.y, 0.6, 0.012, px)) * (1.0 - smoothstep(0.05, 0.2, px));
         if (vMat.y == 2) mir = 0.10;
+        // A railway's ties, seen from farther off, dark between them (geo/works.js TIES).
+        if (vMat.y == 7) { float t = abs(fract(vUv.x * 1.886667) - 0.5) * 0.53004; base = mix(vec3(0.030, 0.029, 0.027), base, mix(1.0 - smoothstep(0.115 - 0.5 * px, 0.115 + 0.5 * px, t), 0.45, smoothstep(0.25, 0.6, px))); }
         // Cut stones in a row, a metre each: a thin joint, specks, the dirt of feet (geo/sunk.js).
         if (vMat.y == 3) base *= (1.0 - 0.55 * line(vUv.x, 1.0, 0.004, px) * min(1.0, 0.014 / px)) * (0.80 + 0.26 * rough(vUv * vec2(3.1, 9.0)) + 0.14 * rough(vUv * 61.0));
         // A bank: tufts, clods and stones.

@@ -180,3 +180,20 @@ test('a mapped colour may be a name', () => {
     assert.deepEqual([colourOf('#d48741'), colourOf('#fff')], [[212, 135, 65], [255, 255, 255]]);
     assert.deepEqual([colourOf('constructor'), colourOf('#12'), colourOf(undefined), colourOf('')], [null, null, null, null]);
 });
+
+test('a tower whose parts have no height is as high as its outline says (Vietcombank Tower, 186 m, was 5)', () => {
+    const base = part(slab(0, 0, 40, 40), 0, 5), shaft = part(slab(5, 5, 35, 35), 0, 5), whole = part(slab(-2, -2, 42, 42), 0, 186), near = part(slab(60, 0, 80, 20), 0, 12);
+    const out = stand([base, shaft, near], [whole]);
+    assert.deepEqual([out.length, out.includes(whole), out.includes(near), whole.h, whole.known], [2, true, true, 186, true]);
+    // One part has a height, and the one that is most of the house has none: it has the whole's.
+    const annex = part(slab(0, 0, 10, 10), 0, 19), main = part(slab(0, 10, 40, 50), 0, 5), tower = part(slab(0, 0, 40, 50), 0, 118);
+    assert.equal(stand([annex, main], [tower]).length, 2);
+    assert.deepEqual([annex.h, main.h, main.known], [19, 118, true]);
+    // Where a part is as high as the whole, a low one beside it is low: a porch.
+    const hall = part(slab(0, 0, 40, 40), 0, 30), porch = part(slab(0, 40, 40, 90), 0, 5);
+    stand([hall, porch], [part(slab(0, 0, 40, 90), 0, 30)]);
+    assert.deepEqual([porch.h, porch.known], [5, true]);
+    // An outline nobody has measured either says nothing.
+    const some = part(slab(0, 0, 9, 9), 0, 5), dumb = part(slab(0, 0, 10, 10), 0, 5);
+    assert.deepEqual(stand([some], [dumb]), [some]);
+});

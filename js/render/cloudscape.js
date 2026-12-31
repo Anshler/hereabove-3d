@@ -118,7 +118,7 @@ export function bodyAt(F, h, x, y, z) {
  */
 export function createCloudscape(rc, { field, heaps, far, key, onBegin }) {
     let tier = TIERS[rc?.tier?.name] ? rc.tier.name : 'medium';
-    const billowO = new THREE.Vector3(0.13, 0.57, 0.31);
+    const billowO = new THREE.Vector3(0.13, 0.57, 0.31), begun = billowO.clone();
     const V4 = () => new THREE.Vector4();
     // A job works on copies: what it began with holds until its last tile.
     const own = {
@@ -365,6 +365,11 @@ export function createCloudscape(rc, { field, heaps, far, key, onBegin }) {
             for (const s of [from, to, next, job]) if (s) { s.shift.x += x; s.shift.y += y; }
             const u = billowO.x - x * 0.36 * heaps.fine, v = billowO.y - y * 0.36 * heaps.fine;
             billowO.set(u - Math.floor(u), v - Math.floor(v), billowO.z);
+        },
+        /** The billows of a sky whose clouds have come so far (km) since they stood as they were drawn; what is shown stays where it is. */
+        hold(x, y) {
+            const u = begun.x - x * 0.36 * heaps.fine, v = begun.y - y * 0.36 * heaps.fine;
+            billowO.set(u - Math.floor(u), v - Math.floor(v), begun.z);
         },
         /** Another sky altogether: a quick map at once, then a full one. */
         cut() { want = 2; if (job && !job.quick) job = null; },
