@@ -55,8 +55,10 @@ import { playIntro, playDescent, placeAnswers, createPace, INTRO_TIMING, DESCENT
 import { bindSound } from './app/sound.js';
 import { showFallback, showContextLost, contextRestoring, hideContextLost, showFatal } from './app/fallback.js';
 import { recordLoss, retryRecord, lossRecord, capTier } from './core/context-loss.js';
+import { settingAfter } from './core/last-start.js';
 import { buildDiagnostics } from './core/diagnostics.js';
 import { sessionLoad, sessionSave } from './app/session.js';
+import { createStartGuard } from './app/last-start.js';
 import { createWakeLock } from './app/wake-lock.js';
 import { createLater } from './app/later.js';
 import { askEarly, closeUp, fliesIn } from './app/early.js';
@@ -568,6 +570,9 @@ async function boot() {
     // given up, or the session is held at a lower tier.
     const losses = lossRecord(sessionLoad(LOSS_KEY));
     R.losses = losses;
+    // A start that the browser killed (a phone that ran out of memory) left its mark: this one runs a graphics level lower.
+    const guard = R.guard = createStartGuard({ prefs, session: { load: sessionLoad, save: sessionSave }, coarse: env.coarse, again: performance.getEntriesByType?.('navigation')[0]?.type === 'reload', busy: stillLoading }), { died } = guard;
+    if (died?.text) sessionSave(LOSS_KEY, Object.assign(losses, { text: true }));
     const unstable = env.can3d && losses.text;
     if (unstable) env.can3d = false;
 
@@ -615,16 +620,20 @@ async function boot() {
     // Auto starts where the governor last settled on this GPU (if it dropped a tier recently), so
     // a device that cannot hold its detected tier does not pay the switch hitch on every visit.
     R.rendererString = env.rendererString;
+    let autoTier = autoStartTier(decision.ceiling, prefs.load('qualityLearned', null), env.rendererString, Date.now());
+    if (died && settingAfter(autoTier, died.lower) !== autoTier) prefs.save('qualityLearned', learnedTierRecord(autoTier = died.lower, env.rendererString, Date.now()));
     const governor = createGovernor({
-        tier: autoStartTier(decision.ceiling, prefs.load('qualityLearned', null), env.rendererString, Date.now()),
+        tier: autoTier,
         ceiling: decision.ceiling, coarse: env.coarse, dpr: env.dpr,
         maxTextureSize: env.maxTextureSize || undefined,
     });
-    const savedQuality = prefs.load('quality', null);
-    const qualitySetting = [hash.quality, savedQuality].find((q) => QUALITY_SETTINGS.includes(q)) ?? 'auto';
+    const lowered = (q) => (died ? settingAfter(q, died.lower) : q), savedQuality = lowered(prefs.load('quality', null));
+    if (died && savedQuality !== prefs.load('quality', null)) prefs.save('quality', savedQuality);
+    const qualitySetting = [lowered(hash.quality), savedQuality].find((q) => QUALITY_SETTINGS.includes(q)) ?? 'auto';
     let active = governor.pin(qualitySetting === 'auto' ? null : qualitySetting);
     if (window.__pcSlow && qualitySetting === 'auto') active = governor.pin('low');
     if (capTier(active, losses.cap) !== active) active = governor.pin(capTier(active, losses.cap));
+    if (env.can3d) guard.arm(active); else guard.end();
     // The tier's Earth maps start now, in parallel with the UI and the render stack (the previews
     // are already on their way: index.html preloads them, and these fetches reuse that).
     let texPrefetch = null;
@@ -708,6 +717,7 @@ async function boot() {
     R.governor = governor;
     bindBodyClasses(store);
     bindPreferences(store);
+    if (env.can3d) bindGuard(store, guard);
     bindMedia(store);
     bindNightVision(store);
     bindLastView(store);
@@ -900,6 +910,8 @@ async function boot() {
         }
     }
 
+    if (died && !textMode) sayLowered(died);
+
     // A `#tour=` link plays once the view is ready (in text mode, as captions and time jumps).
     if (hash.tour) settle(startTour(hash.tour));
 
@@ -1022,6 +1034,28 @@ function bindPreferences(store) {
     store.subscribe((s) => s.quality.setting, (q) => prefs.save('quality', q));
 }
 
+/** Something heavy is still coming in or being built (app/last-start.js). */
+function stillLoading() {
+    const st = R.store?.get().status;
+    return st?.phase !== 'ready' || st.scenery === 'loading' || !!R.tierSwitch?.pending || (R.later?.left.length ?? 0) > 0;
+}
+
+/** What asks for much memory at once is marked while it is under way: another graphics level, and on the ground every new place. */
+function bindGuard(store, guard) {
+    const heavy = () => guard.arm(store.get().quality.active);
+    store.subscribe((s) => s.quality.active, heavy);
+    for (const of of [(s) => s.view.mode, (s) => s.observer]) store.subscribe(of, () => { if (store.get().view.mode === 'sky') heavy(); });
+}
+
+/** The last start died and this one runs a level lower: say so, with the way back. @param {{tier:string}} died */
+function sayLowered(died) {
+    const { active } = R.store.get().quality, NAMES = { low: N_('Low'), medium: N_('Medium'), high: N_('High'), max: N_('Max') };
+    if (settingAfter(died.tier, active) === died.tier) return;
+    logTier({ from: died.tier, to: active, cause: 'died' });
+    R.bus?.emit('toast', { kind: 'warn', message: t('The page stopped unexpectedly at {from} graphics, so it now runs at {to}.', { from: t(NAMES[died.tier]), to: t(NAMES[active]) }), timeoutMs: 15000,
+        actionLabel: t('Back to {tier}', { tier: t(NAMES[died.tier]) }), onAction: () => R.actions?.setQuality(died.tier) });
+}
+
 /**
  * Night vision (ROADMAP night-vision-mode, display.red): html.is-red turns the whole page dim red
  * (css/app.css), the browser's bar goes black, and the screen stays awake. The wake lock is also held
@@ -1089,6 +1123,7 @@ function enterTextMode(reason, err) {
     // (Nobody comes in from space any more, and nobody will draw the place that was asked for.)
     R.flyIn = headedFor = null;
     R.early?.drop();
+    R.guard?.end();
     try {
         R.loop?.setRenderPaused(true);
     } catch { /* already headless */ }
@@ -2411,6 +2446,7 @@ function bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, lab
     });
     rc.onContextRestored?.(() => {
         if (textMode) return undefined;
+        R.guard?.arm(store.get().quality.active);            // (all of it goes to the card again)
         const resume = () => {
             if (textMode) return;
             hideContextLost();

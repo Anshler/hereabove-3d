@@ -1531,6 +1531,7 @@ body.is-coarse .ev__cal { width: 44px; height: 44px; }
 .graphics .seg__btn { height: 38px; padding: 0 4px; }
 .graphics .seg__btn.is-on { background: var(--accent); color: var(--accent-ink); }
 .graphics .note { min-height: 2.9em; margin-top: 10px; }
+.graphics .graphics__risk { min-height: 0; margin-top: 8px; }
 /* A Display group's state ("6 of 6 on"). */
 .fold__state { float: right; margin-left: var(--sp-3); color: var(--muted); font-weight: var(--fw-1); }
 /* A state that wraps below a long title (Vietnamese) stays in its summary. */
