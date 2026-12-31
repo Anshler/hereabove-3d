@@ -103,7 +103,8 @@ export function mountDisplay(root, ctx) {
     // Max is never chosen automatically, so its cost is spelled out next to the choice.
     const tierNote = h('p', { class: 'note' }), running = h('span', { class: 'graphics__now' });
     const qualityBox = h('section', { class: 'graphics', 'data-reveal': 'quality', 'aria-label': t('Graphics') },
-        h('div', { class: 'graphics__head' }, icon('sparkle', { size: 17 }), h('h3', null, t('Graphics')), running), quality.el, tierNote);
+        h('div', { class: 'graphics__head' }, icon('sparkle', { size: 17 }), h('h3', null, t('Graphics')), running), quality.el, tierNote,
+        h('p', { class: 'note graphics__risk for-coarse' }, t('Max needs a lot of memory and may crash the page on a phone or tablet. It then comes back one level lower.')));
 
     // ---------------------------------------------------------------- sky conditions
     // Light pollution in the Sky view (js/astro/skyglow.js), focused by a reveal.

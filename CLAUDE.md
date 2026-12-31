@@ -153,6 +153,8 @@ data/i18n/      locale tables keyed by the English text (vi.json), fetched only 
     re-fetching the current tier's maps. A second loss within 60 s steps down a tier for the
     session (remembered in sessionStorage for the next boot); a third falls back to text mode
     with Retry.
+  - A page the browser killed while loading (a phone out of memory) comes back one graphics level lower and says so
+    (`js/app/last-start.js`). Max itself is never limited, on phones either: the owner's choice.
   - Missing textures or catalog keep placeholders and show a toast.
   - Boot errors end on the inline loader's error panel, never a blank page.
 

@@ -77,6 +77,7 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/app/early.js` | `askEarly(place)`: the scenery worker, asked for the place an address opens on before there is anything to draw it; `fliesIn(hash, …)`: who comes in from space. |
 | | `js/app/sw-client.js` | `createSwClient(deps)`, imported at idle time: registers `sw.js` (`swMode`: https hosts, or `#sw=1`; `#sw=0` unregisters), the "A new version is ready · Reload" toast, the first visit's warm-up, and the state behind `__app.sw`. No three.js. |
 | | `js/app/session.js` | `sessionStorage`, guarded (`sessionLoad`, `sessionSave`): this tab's context-loss record outlives a reload, not the tab. Saved preferences stay in `core/prefs.js`. |
+| | `js/app/last-start.js` | `createStartGuard(deps)`: the mark that stands while a start (or a graphics level, a place, restored graphics) is loading, and `died`, what the mark of the last start says (`core/last-start.js`, pure). |
 | | `js/app/wake-lock.js` | `createWakeLock({nav, doc, win})`: the one screen wake lock, held while any named reason holds it (`'red'` night vision, `'sky'` the sky view on a touch-first device, `'aim'` 'Point at the sky') and the page is visible; asked again when the page shows, quiet on a refusal, let go after 20 min without a tap or key. `R.wake` in `main.js`. |
 | | `js/app/extras-setup.js` | `registerExtras(extras, {fetchJson, onDso})`: registers the guest-star and comet providers at boot, the spacecraft once `data/craft.json` arrives and the deep-sky objects once `data/dso.json` does; `registerStars(extras, {getCatalog, fetchJson})`: the catalogue-star provider once `sky.json` is decoded, following the selection and fetching `data/starinfo.json` on the first star (§4, Extra objects). |
 | Core | `js/core/store.js` | Immutable slices, selector subscriptions, `DEFAULT_STATE`. |
@@ -1713,11 +1714,13 @@ change.
 - **Max.** "No budget": Display → Graphics → Max, `#q=max`, or a saved choice. It is always pinned,
   so the governor never touches it. Its 8192 px Earth maps and 4096 px Moon load only on Max, after
   the 4096 (and 1024 Moon) maps of the same imagery (`INTERIM` in `textures.js`), which show
-  meanwhile; so Max is ready as fast as High and sharpens in place. A GPU that cannot take a knob
+  meanwhile; so Max is ready as fast as High and sharpens in place. They are unpacked one after the
+  other, and in a street only once it stands; on a touch device the Earth's three, which nobody sees
+  from the ground, wait until somebody goes up to the globe (`loadRest` in `main.js`). A GPU that cannot take a knob
   loses that knob only (`tierConfig`): under 8192 px it keeps the 4k Earth maps, under 4096 the
   4k-only features, and postfx clamps MSAA to the context. The service worker never precaches them;
   they are cached on first use (checked against the version's hashes), so Max works offline after
-  one visit, and an update carries them over while their bytes are unchanged.
+  one visit (on a touch device: one that has seen the globe), and an update carries them over while their bytes are unchanged.
 - **Switching.** Display's Graphics and `?q=` pin a tier. Auto lets the governor step down, never up. If the
   frame-time EMA stays above 1.3 × the budget for 2 s, it lowers the DPR by 0.25 and then drops a
   tier, with a 5 s cooldown. Under `navigator.webdriver` the governor is never sampled.
@@ -1800,7 +1803,10 @@ change.
   grain of the city lights is off on a 512 px map.
 - **Decoded images.** The texture store closes each decoded `ImageBitmap` in the task after its
   upload, once its `onReady` listeners have read it: the GPU's copy is the only one. That is
-  33.5 MB of RAM per 4096 × 2048 map and 134 MB per 8192 × 4096 one. Measured with SwiftShader,
+  33.5 MB of RAM per 4096 × 2048 map and 134 MB per 8192 × 4096 one, so the four of Max go through one
+  at a time (`inLine`). On a phone-sized page (393 × 780 at 3x, Chrome on Direct3D) that and the wait in a
+  street took the page's peak from 1137 to 888 MB in a street and from 758 to 448 MB on the globe, and what the
+  graphics card holds in the street from 2.0 to 1.5 GB. Measured with SwiftShader,
   as the renderer process's resident memory once a tier's maps are in (two runs each): High
   640–647 → 561–572 MB, Max 1085 → 584 MB. The GPU process holds the same as before. Two kinds
   of map keep their image. One is marked ASSETS `keep`: the ocean masks `roughness2k` and `brc4k`,
@@ -1855,6 +1861,7 @@ change.
 | `webglcontextlost` | Rendering pauses (the panels keep updating) and a non-blocking "Graphics were reset — restoring…" overlay appears. While the context is lost, `rc` disposes everything in the scenes, its stand-in quad and the whole post chain: every GL call is then a silent no-op, so only three's per-context bookkeeping goes, and a later `dispose()` never deletes the lost context's objects on the new one (no 'object does not belong to this context' warnings). On restore, `rc` builds a new chain for the current tier, `textures.restore(keep)` fetches the maps of that tier whose decoded copy was closed again (one at a time, HTTP or service-worker cache) and uploads them (another tier's, such as max's 8192 px maps after a step down, are dropped instead), and nothing draws until that promise settles; then rendering resumes. Meanwhile the overlay reads "Graphics are back — reloading the imagery…" (`contextRestoring()`): the 8 s "has not come back yet · Reload" offer is withdrawn, and Reload is offered again only after 30 s more. The context reports itself lost before `webglcontextlost` is dispatched, so `rc.render`, `capture` and `compile` also check `gl.isContextLost()`: no frame draws in between (one that did made three throw, left the session on the direct path and logged a blit feedback loop on every frame after the restore). |
 | A second context loss within 60 s | As above, and the session is held one tier lower (`governor.pin` and the staged tier switch) with the toast "Reduced graphics detail to keep things stable" (`core/context-loss.js`). The record is in `sessionStorage` (`app/session.js`), so a tab that reloads instead of restoring (iOS) boots at that tier. Saved preferences are untouched; choosing a tier in Display overrides it. At low there is nothing lower: it restores. |
 | A third context loss within 60 s | Text mode with the "graphics kept resetting" banner; its Retry reloads with the window cleared, held at low. Until then a reload of the tab boots in text mode too, and the feature detection skips the 3D preloads. |
+| The browser kills the page while it loads (a phone out of memory; Safari loads it again by itself, then gives up with "A problem repeatedly occurred") | The mark in `localStorage` (`starting`: level, time, tab, deaths in a row) is still there: this start runs one graphics level lower, a saved or linked level above that is lowered (Auto: `qualityLearned`), and a toast says so with a way back. No level is ever refused: whoever chooses it again gets it. Twice in a row at low: text mode with Retry. The mark goes 30 s after all has loaded (3 minutes at most), and whenever the page is hidden or left, so a reload, a closed tab or a page dropped in the background is no death; a second window beside one still starting is not taken for one either. |
 | A closed map cannot be fetched again on restore (or not within 15 s) | Its 512 px preview's image takes its place (day and night maps; others a 1 × 1 pixel of the placeholder colour), so no frame uploads a closed image; the key counts as failed, and the "Some imagery couldn't load." toast shows. The next `load()` of the key (a tier change, or `main.js` on the browser's `online` event) tries again: the stand-in's storage is disposed and the map goes back into the same Texture, so every material shows it. A failed first download is retried the same way. |
 | Context lost during a tier switch | The compile ends at once, the switch commits, and drawing stays paused (the `'context'` reason) until the restore, which builds the chain for the committed tier. |
 | A tier switch's compile hangs | After 10 s the switch commits anyway and resumes drawing; the first frame compiles what is left. |

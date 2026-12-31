@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    ASSETS, PREVIEW, keysForTier, previewKeyFor, dayKeyFor, setMaxTextureSize, download, prefetchTextures,
+    ASSETS, PREVIEW, keysForTier, greatKeysFor, previewKeyFor, dayKeyFor, setMaxTextureSize, download, prefetchTextures,
 } from '../js/core/texture-plan.js';
 import { TIERS, tierConfig } from '../js/core/quality.js';
 import { tierTextureKeys } from '../scripts/check-size.mjs';
@@ -41,6 +41,12 @@ test('every tier: the previews gate the loader, the day and night maps come next
     // Max starts with its 4096 stand-ins; the 8192 maps are deferred.
     assert.deepEqual(keysForTier(TIERS.max).primary, ['day4k', 'night4k']);
     assert.ok(keysForTier(TIERS.max).deferred.includes('day8k'));
+});
+
+test("the great maps are the max tier's alone: the Earth's for the globe, the Moon's for the sky", () => {
+    assert.deepEqual(greatKeysFor(TIERS.max), { globe: ['day8k', 'night8k', 'clouds8k'], sky: ['moon4k'] });
+    assert.deepEqual(greatKeysFor(tierConfig('max', { maxTextureSize: 4096 })), { globe: [], sky: ['moon4k'] }, 'a card that cannot hold them');
+    for (const name of ['low', 'medium', 'high']) assert.deepEqual(greatKeysFor(TIERS[name]), { globe: [], sky: [] }, name);
 });
 
 test('check-size counts exactly what keysForTier loads', () => {

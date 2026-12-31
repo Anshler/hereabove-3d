@@ -173,6 +173,17 @@ export function keysForTier(cfg) {
 }
 
 /**
+ * The great maps among a tier's deferred ones (max only): 130 MB each while they are unpacked, so they wait for a moment
+ * when little else is under way (js/main.js loadRest). `globe`: the Earth's, which nobody sees from the ground; `sky`: the Moon's.
+ * @param {object} cfg TierCfg
+ * @returns {{globe:string[], sky:string[]}}
+ */
+export function greatKeysFor(cfg) {
+    const great = keysForTier(cfg).deferred.filter((k) => interimKeyFor(k));
+    return { globe: great.filter((k) => k !== 'moon4k'), sky: great.filter((k) => k === 'moon4k') };
+}
+
+/**
  * Starts streaming one image now. `received` counts the bytes so far and `onChunk` (settable
  * later, e.g. by the texture store that takes the download over) hears each chunk. The body is
  * read at once, so a download nobody has claimed yet never stalls on a full pipe.
