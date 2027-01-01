@@ -792,6 +792,7 @@ async function boot() {
         lookNext: (look) => { R.nextLook = look; },
         skylineAt: (azDeg) => (R.horizon?.enabled ? horizonAltDeg(R.horizon, azDeg) : 0),
         arriving: (on) => { R.landing = on; },
+        warmWorld: (h) => (R.rc ? R.worldHost().then((w) => w.warm(h)) : Promise.resolve()),
         descend: (start) => playDescent({ rig: R.rig, pace: R.pace, start, ms: DESCENT.tripMs, ready: placeSettled }),
         sound: (on) => sound.ask(on),
         walk: { ahead: (m) => R.walk?.ahead(m) ?? null, off: () => R.walk?.off() ?? false, after: (fn) => R.walk?.after(fn) ?? false },
@@ -831,7 +832,7 @@ async function boot() {
     });
     R.loop = loop;
     bindSkySite(store, loop, cities, cityIndexP, bus);
-    bindHost({ store, bus, clock, loop, extras, cam: isOrbit(hash.host) ? hash.cam ?? null : null });
+    bindHost({ store, bus, clock, loop, extras, cam: isAway(hash.host) ? hash.cam ?? null : null });
     loop.setAuroraActivity(store.get().display?.aurora ?? 'typical');
     store.subscribe((s) => s.display?.aurora, (a) => loop.setAuroraActivity(a ?? 'typical'));
 
@@ -929,6 +930,9 @@ async function boot() {
  */
 function bindHost({ store, bus, clock, loop, extras, cam }) {
     const toEarth = () => { if (isAway(store.get().host)) store.set({ host: { id: 'earth' } }, 'host'); };
+    const worldHost = R.worldHost = () => (R.hostP ??= import('./app/world-host.js').then((m) => m.createWorldHost({
+        store, bus, clock, loop, extras, R, cam, getLayers: () => drawnLayers(store.get()), getTierCfg: () => currentCfg,
+    })));
     store.subscribe((s) => `${s.host.id}@${hostAt(s.host)}`, () => {
         const h = store.get().host, away = isAway(h), cl = document.body.classList;
         cl.toggle('is-mars', h.id === 'mars' && !isOrbit(h));
@@ -942,10 +946,7 @@ function bindHost({ store, bus, clock, loop, extras, cam }) {
             return;
         }
         if (!isHostBuilt(h)) { toEarth(); return; }
-        R.hostP ??= import('./app/world-host.js').then((m) => m.createWorldHost({
-            store, bus, clock, loop, extras, R, cam, getLayers: () => drawnLayers(store.get()), getTierCfg: () => currentCfg,
-        }));
-        R.hostP.then((w) => (isAway(store.get().host) ? w.enter() : undefined)).catch((err) => {
+        worldHost().then((w) => (isAway(store.get().host) ? w.enter() : undefined)).catch((err) => {
             console.error('[main] leaving the Earth failed', err);
             bus.emit('toast', { message: isOrbit(h) ? t("The view from there couldn't load.") : t("The view from Mars couldn't load."), kind: 'warn' });
             R.hostP = null;
@@ -3170,8 +3171,7 @@ function applyHash(p) {
     if (p.view) actions.setViewMode(p.view);
     // (After the place and the view: a new place starts on the ground.)
     store.set({ view: { eyeM: (store.get().view.mode === 'sky' && p.eyeM) || EYE_M.min } }, 'url');
-    if (p.host?.id === 'mars' && !isOrbit(p.host)) actions.standOnMars?.(p.host);
-    else if (isAway(p.host)) {
+    if (p.host?.id === 'mars' && !isOrbit(p.host)) { actions.standOnMars?.(p.host); if (p.cam) R.hostP?.then((w) => w.keepLook()); } else if (isAway(p.host)) {
         store.set({ host: { ...p.host, at: hostAt(p.host) }, view: { mode: 'sky', vantage: 'none', track: 'none' } }, 'url');
         // (A look of the link's own, set below, is to stay; without one the view is composed.)
         if (p.cam) R.hostP?.then((w) => w.keepLook());

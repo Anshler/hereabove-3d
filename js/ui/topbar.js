@@ -12,7 +12,7 @@ import { h, s, on, setText, uid } from './dom.js';
 import { icon } from './icons.js';
 import { marsSiteNear } from '../astro/mars-clock.js';
 import { isAway, isOrbit } from '../astro/bodies.js';
-import { roundKm, worldName } from './afloat.js';
+import { roundKm, standingText, worldName } from './afloat.js';
 import { isGuessedPlace } from '../core/store.js';
 import { t } from '../core/i18n.js';
 
@@ -69,7 +69,7 @@ export function mountTopbar(root, ctx) {
         if (mars) {
             const site = marsSiteNear(host.latDeg, host.lonDeg, 0.5);
             const name = host.name || site?.name;
-            const label = t('{site}, Mars', { site: name ? t(name) : t('Mars') });
+            const label = name ? t('{site}, Mars', { site: t(name) }) : standingText('mars');
             const coords = ui.latLonText(host.latDeg, host.lonDeg, 2);
             setText(chipName, label);
             setText(chipCoords, coords);
@@ -84,6 +84,14 @@ export function mountTopbar(root, ctx) {
             setText(chipCoords, high);
             chip.setAttribute('aria-label', t('Floating above {body}. Search places and the sky', { body: worldName(host.id) }));
             chip.title = label;
+            return;
+        }
+        if (away) {
+            const label = standingText(host.id), coords = ui.latLonText(host.latDeg, host.lonDeg, 0);
+            setText(chipName, label);
+            setText(chipCoords, coords);
+            chip.setAttribute('aria-label', t('{place}, {coords}. Search places and the sky', { place: label, coords }));
+            chip.title = `${label} · ${coords}`;
             return;
         }
         const o = store.get().observer;

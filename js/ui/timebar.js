@@ -27,7 +27,7 @@
  * @module ui/timebar
  */
 
-import { BODIES, BODY_INDEX, isAway, isOrbit } from '../astro/bodies.js';
+import { BODIES, BODY_INDEX, isAway, standsOn } from '../astro/bodies.js';
 import { h, on, setText, setAttr, clamp, openPopover, segmented, switchRow, tpl, setHidden, setTip } from './dom.js';
 import { icon, swapIcon } from './icons.js';
 import { parseCalendarInput, toCalendar, fromCalendar } from '../core/tz.js';
@@ -1050,7 +1050,7 @@ export function mountTimebar(root, ctx) {
         ensureSeries();
         const host = store.get().host;
         // On Mars the strip shows the Martian site's day and night (elevM marks its key apart).
-        const obs = isOrbit(host) ? SPACE_OBS : isAway(host) ? marsObs(host) : store.get().observer;
+        const obs = standsOn(host, 'mars') ? marsObs(host) : isAway(host) ? SPACE_OBS : store.get().observer;
         g2d.clearRect(0, 0, canvas.width, canvas.height);
         if (obs && lineImg) drawGradient(obs);
         drawGrid();

@@ -45,7 +45,7 @@
 // Priorities follow SPEC §C.6: selected 100, Sun/Moon 90, planets 80, extras 78, observer 70,
 // cardinal 60, stars 50 − mag, constellations 20.
 
-import { BODIES, BODY_INDEX, AU_ER, hostBodies, earthSlot, worldTraits } from '../astro/bodies.js';
+import { BODIES, BODY_INDEX, AU_ER, hostBodies, earthSlot, standsOn, worldTraits } from '../astro/bodies.js';
 import { starVisibility, adaptingLuminance, NL_TO_CDM2 } from '../astro/photometry.js';
 import { NATURAL_NL } from '../astro/skyglow.js';
 import { dsoContrast } from '../astro/dso.js';
@@ -161,7 +161,8 @@ export function labelBelow(st, sky, horizon = null) {
  */
 export function homeLightMinutes(snap) {
     const s = snap?.bodies?.[earthSlot(snap.host)]?.lightTimeS;
-    return Number.isFinite(s) ? Math.max(1, Math.round(s / 60)) : null;
+    // (From the Moon it is a second: nothing to tell.)
+    return Number.isFinite(s) && s > 30 ? Math.max(1, Math.round(s / 60)) : null;
 }
 
 /**
@@ -172,8 +173,9 @@ export function homeLightMinutes(snap) {
 function homeLightAnchor(out, state, snap, live) {
     const min = homeLightMinutes(snap), slot = earthSlot(snap.host), e = snap.bodies[slot];
     if (min === null || !live.homeLight) return;
-    const afloat = !!snap.near;
-    if (afloat ? snap.near.earthHidden : !(e.altGeomDeg > 2) || state.layers?.beams === false) return;
+    // (The beam from home stands on Mars alone; under Venus' clouds there is no light from home at all.)
+    const beam = standsOn({ id: snap.host, at: snap.hostAt }, 'mars'), afloat = !beam;
+    if (beam ? !(e.altGeomDeg > 2) || state.layers?.beams === false : snap.near ? snap.near.earthHidden : !e.above || worldTraits(snap.host, snap.hostAt).veiled) return;
     const text = min < 120 ? t('the light from home left {n} min ago', { n: min })
         : t('the light from home left {h} h {m} min ago', { h: Math.floor(min / 60), m: min % 60 });
     out.push({
@@ -210,6 +212,8 @@ function syncHomeLight(live, snap) {
         return;
     }
     live.homeLeft = false;
+    live.homeOffset[0] = live.homeName[0];
+    live.homeOffset[1] = live.homeName[1] + HOME_LINE_PX;
     const o = snap.observer, d = snap.bodies[slot].dirS;
     const k = d[0] * o.upS[0] + d[1] * o.upS[1] + d[2] * o.upS[2];
     let hx = d[0] - k * o.upS[0], hy = d[1] - k * o.upS[1], hz = d[2] - k * o.upS[2];

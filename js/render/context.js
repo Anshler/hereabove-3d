@@ -825,7 +825,7 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         }
         // (Those that came with this compile: others may be at theirs meanwhile, and are not to be waited for.)
         const own = programs.slice(n0);
-        return Promise.all(pending).then(() => (paced && parallel ? useLinked(own, () => lost || disposed) : undefined));
+        return Promise.all(pending).then(() => (paced && parallel ? useLinked(own, () => lost || disposed).then(useRest) : undefined));
     }
 
     /**
@@ -877,7 +877,14 @@ export function createRenderContext(canvas, { tierCfg } = {}) {
         }
         await Promise.all(pending);
         await useLinked(own, over);
+        await useRest();
     }
+
+    /**
+     * Whatever else is linked and was never drawn (a selection's ring, a trail's marks): what has just been made ready is about to keep the
+     * card busy with its first maps, and a first use in that frame waits for all of them.
+     */
+    const useRest = () => useLinked((renderer.info.programs ?? []).filter((p) => !linksStill(p)), () => lost || disposed);
 
     async function compilePaced(only) {
         const gl = renderer.getContext();

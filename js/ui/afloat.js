@@ -5,7 +5,12 @@
  * @module ui/afloat
  */
 import { BODIES, BODY_INDEX } from '../astro/bodies.js';
-import { t, dec } from '../core/i18n.js';
+import { t, dec, N_ } from '../core/i18n.js';
+
+/** Where one stands on a world, as the top bar, the caption and Up now say it: on rock, or at the cloud tops of what has none. */
+const STANDING = { moon: N_('On the Moon'), mercury: N_('On Mercury'), venus: N_('On Venus'), mars: N_('On Mars'), jupiter: N_('In Jupiter’s clouds'), saturn: N_('In Saturn’s clouds'),
+    uranus: N_('In Uranus’ clouds'), neptune: N_('In Neptune’s clouds') };
+export const standingText = (id) => (STANDING[id] ? t(STANDING[id]) : worldName(id));
 
 /** The worlds whose ground can be seen from above; of the others it is the clouds. */
 const WITH_GROUND = ['mercury', 'mars'];

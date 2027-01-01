@@ -16,7 +16,7 @@
  * @module ui/body-card
  */
 
-import { BODIES, BODY_INDEX, AU_KM, hostBodies, earthSlot, isAway } from '../astro/bodies.js';
+import { BODIES, BODY_INDEX, AU_KM, hostBodies, earthSlot, isAway, worldTraits } from '../astro/bodies.js';
 import { placeText } from './afloat.js';
 import { h, on, setText, setAttr, menu, switchRow, setHidden } from './dom.js';
 import { icon } from './icons.js';
@@ -315,6 +315,9 @@ export function mountBodyCard(root, ctx) {
         swSun.set(!!ly.sunPath);
     }
 
+    /** Under clouds that never part (Venus). */
+    const veiled = () => !!worldTraits(store.get().host)?.veiled;
+
     /**
      * 'Find it', or why not to look (whyNotLook).
      * @param {string|null} see null: neither line
@@ -323,7 +326,7 @@ export function mountBodyCard(root, ctx) {
      * @param {number} [fromMs] when the dark brings it out
      */
     function showFind(see, guide, now, fromMs = NaN) {
-        let why = whyNotLook(see, !(fromMs > now) ? '' : fromMs - now < 864e5 ? ui.fmtClock(fromMs) : ui.fmtWhen(fromMs, now));
+        let why = see && veiled() ? t('Sixty kilometres of cloud hide everything above the ground of Venus, by day and by night.') : whyNotLook(see, !(fromMs > now) ? '' : fromMs - now < 864e5 ? ui.fmtClock(fromMs) : ui.fmtWhen(fromMs, now));
         const found = see && !why ? guide?.() : null;
         // findIt gives no way up from the horizon that passes the Sun.
         if (see && !why && guide && !found) why = t('The Sun is on the way up to it: do not search there. Wait until the Sun has set.');
@@ -334,7 +337,7 @@ export function mountBodyCard(root, ctx) {
         }
         setText(noLookText, why);
         setHidden(noLook, !why);
-        if (found) setText(findText, see === 'day' || riskySun(ui.snap) ? `${lowerFirst(found.text)} ${t('By day, stand where a building hides the Sun.')}` : lowerFirst(found.text));
+        if (found) setText(findText, !ui.away?.() && (see === 'day' || riskySun(ui.snap)) ? `${lowerFirst(found.text)} ${t('By day, stand where a building hides the Sun.')}` : lowerFirst(found.text));
         setHidden(findLine, !found);
     }
 
@@ -551,7 +554,9 @@ export function mountBodyCard(root, ctx) {
         const rs = ui.riseSetFor(id, now);
         const rtsBox = facts.rts.dd.firstChild;
         let msg = '';
-        if (!rs.known) msg = ui.onMars?.() ? t('Rise and set times are not computed on Mars yet') : t('Computing…');
+        // (Another world's days are its own: nobody has computed them.)
+        setHidden(facts.rts.el, !!ui.away?.());
+        if (!rs.known) msg = t('Computing…');
         else if (rs.status === 'circumpolar' && rs.riseMs == null && rs.setMs == null) msg = t('Up all day — it never sets here today');
         else if (rs.status === 'never' && rs.riseMs == null) msg = t('Stays below the horizon all day');
         setHidden(rtsMsg, !msg);

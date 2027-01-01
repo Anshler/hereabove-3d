@@ -11,7 +11,7 @@
  * @module render/world-ground
  */
 import * as THREE from 'three';
-import { LAY_VERT, LAND_FRAG, CRATER_VERT, CRATER_FRAG, MARCH_FRAG, GROUND_VERT, GROUND_FRAG, STONE_VERT, STONE_FRAG, CAST_FRAG, FOOT_VERT, FOOT_FRAG } from './shaders/world-ground.glsl.js';
+import { LAY_VERT, LAND_FRAG, LAND_PARTS, CRATER_VERT, CRATER_FRAG, MARCH_FRAG, GROUND_VERT, GROUND_FRAG, STONE_VERT, STONE_FRAG, CAST_FRAG, FOOT_VERT, FOOT_FRAG } from './shaders/world-ground.glsl.js';
 import { LAY, REACH_M, EYE_M, FAR_MOST, CRATER_N, layR, cratersOf, stoneSteps, stoneMesh } from '../geo/world-land.js';
 import { floatTargets } from './sunshadow.js';
 
@@ -67,7 +67,7 @@ export function createWorldGround(rc, land, { axes, film, light, air = {}, pass 
     const uniforms = { ...film, ...axes, ...light, ...air, ...own };
     const far = (i) => land.far[i];
     const make_ = {
-        uStrip: { value: new THREE.Vector2(0, 1) }, uCell: own.uCell, uSeed: own.uSeed, uRound: { value: land.radiusKm * 1000 }, uRough: { value: land.rough }, uFars: { value: land.far.length },
+        uStrip: { value: new THREE.Vector2(0, 1) }, uCell: own.uCell, uSeed: own.uSeed, uThree: { value: 3 }, uRound: { value: land.radiusKm * 1000 }, uRough: { value: land.rough }, uFars: { value: land.far.length },
         uFar: { value: Array.from({ length: FAR_MOST }, (_, i) => (far(i) ? new THREE.Vector4(far(i).x, far(i).y, far(i).a, far(i).b) : new THREE.Vector4(0, 0, 1, 1))) },
         uFarB: { value: Array.from({ length: FAR_MOST }, (_, i) => (far(i) ? new THREE.Vector4(far(i).turn, far(i).h, far(i).layered, far(i).ring) : new THREE.Vector4())) },
         uMix: { value: new THREE.Vector4(land.slabs ?? 0, land.ripples ?? 0, land.dark ?? 0, land.wind) }, uBright: { value: land.id === 'mars' ? 0 : 0.30 },
@@ -76,7 +76,9 @@ export function createWorldGround(rc, land, { axes, film, light, air = {}, pass 
     const mats = [];
     const mat = (name, vertexShader, fragmentShader, more = {}) => { const m = new THREE.ShaderMaterial({ name: `place.${name}`, vertexShader, fragmentShader, ...more, defines: { WORLD: world, ...more.defines } }); mats.push(m); return m; };
     const off = (name, vert, frag, more = {}) => { const m = mat(name, vert, frag, { uniforms: make_, depthTest: false, depthWrite: false, toneMapped: false, ...more }); m.userData.offscreen = true; return m; };
-    const landMat = off('land', LAY_VERT, LAND_FRAG), craterMat = off('craters', CRATER_VERT, CRATER_FRAG, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide });
+    const added = { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor };
+    const landMats = Array.from({ length: LAND_PARTS[world] }, (_, i) => off(`land.${i}`, LAY_VERT, LAND_FRAG, { ...(i ? added : {}), defines: { PART: i } }));
+    const craterMat = off('craters', CRATER_VERT, CRATER_FRAG, { ...added, side: THREE.DoubleSide });
     const openMat = off('open', LAY_VERT, MARCH_FRAG, { defines: { OPEN: '', STEPS: 1, GROW: '1.2' } }), marchMat = off('march', LAY_VERT, MARCH_FRAG, { defines: { STEPS: 44, GROW: '1.28' } }), quickMat = off('march.quick', LAY_VERT, MARCH_FRAG, { defines: { STEPS: 20, GROW: '1.62' } });
     const lit = { SUN_TAPS: 5, GRAINS: 3, SHADOWS: '' };
     const groundMat = mat('ground', GROUND_VERT, GROUND_FRAG, { uniforms, defines: lit });
@@ -131,7 +133,7 @@ export function createWorldGround(rc, land, { axes, film, light, air = {}, pass 
         craterMesh();
         castStones();                                        // (none yet: a program that reads no shadows at all would draw an error)
         jobs = [];
-        for (let i = 0; i < n; i++) jobs.push(() => { strip(landMat, map, i / n, 1 / n, !nCraters && i === n - 1); if (nCraters) strip(null, map, i / n, 1 / n, i === n - 1, makeScene); });
+        for (let i = 0; i < n; i++) jobs.push(() => { landMats.forEach((m, k) => strip(m, map, i / n, 1 / n, !nCraters && i === n - 1 && k === landMats.length - 1)); if (nCraters) strip(null, map, i / n, 1 / n, i === n - 1, makeScene); });
         for (let i = 0; i < n / 2; i++) jobs.push(() => strip(openMat, open, 2 * i / n, 2 / n, i === n / 2 - 1));
         const steps = stoneSteps(land, T.stones);
         const grow = () => { const t0 = performance.now(); let s; do s = steps.next(); while (!s.done && performance.now() - t0 < 3); if (s.done) jobs.push(...stoneJobs(s.value)); else jobs.unshift(grow); };

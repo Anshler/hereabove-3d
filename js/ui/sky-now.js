@@ -19,7 +19,7 @@
  * @module ui/sky-now
  */
 
-import { BODIES, BODY_INDEX, hostBodies, earthSlot, isAway } from '../astro/bodies.js';
+import { BODIES, BODY_INDEX, hostBodies, earthSlot, isAway, worldTraits } from '../astro/bodies.js';
 import { marsClockText, marsSeason, marsSiteNear } from '../astro/mars-clock.js';
 import { auroraText } from '../astro/geomag.js';
 import { compareSight } from '../astro/parallax.js';
@@ -32,7 +32,7 @@ import { mountSkyDome } from './sky-dome.js';
 import { BORTLE_NAMES } from './layer-list.js';
 import { skyDarkState, toggleDarkSky } from './sky-tools.js';
 import { cloudNote } from './weather.js';
-import { earthText, floatingText, whyTexts, worldName } from './afloat.js';
+import { earthText, floatingText, standingText, whyTexts, worldName } from './afloat.js';
 import { t, N_, dec } from '../core/i18n.js';
 
 /** The summary's badge, and the twilight's name in its ⓘ. */
@@ -485,7 +485,14 @@ export function mountSkyNow(root, ctx) {
             l2 = t('Ls {ls}°, {season}', { ls: Math.round(m.time.lsDeg), season: t(marsSeason(m.time.lsDeg, m.site.latDeg)) });
             const e = snap.bodies[BODY_INDEX.mars];
             if (e && Number.isFinite(e.lightTimeS)) l3 = t('The light from home left {n} min ago', { n: Math.max(1, Math.round(e.lightTimeS / 60)) });
-            why.push(t('Rise and set times are not computed on Mars yet.'));
+            why.push(t('Rise and set times are computed for the Earth alone.'));
+        } else if (isAway(snap.host)) {
+            // On another world's ground, or at its cloud tops.
+            const e = snap.bodies[earthSlot(snap.host)];
+            l1 = standingText(snap.host);
+            l2 = worldTraits(snap.host, 'ground').veiled ? t('Sixty kilometres of cloud hide everything above the ground of Venus, by day and by night.')
+                : t('The light from home takes {time}', { time: ui.fmt('fmtLightTime', e.lightTimeS > 90 ? Math.round(e.lightTimeS / 60) * 60 : e.lightTimeS) });
+            why.push(t('Rise and set times are computed for the Earth alone.'));
         } else {
             const n = ui.almanac.night?.twilight;
             if (n && Number.isFinite(n.astroDuskMs) && Number.isFinite(n.astroDawnMs)) {

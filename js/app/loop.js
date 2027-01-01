@@ -827,7 +827,8 @@ export function createLoop(deps) {
         labelOpts.horizon = skyBlend >= 0.5 && world.horizon;
         labelOpts.near = skyBlend >= 0.5 ? snap.near : null;
         labelOpts.refrK = airBend(world, skyBlend);
-        labelOpts.skyLum = skyBrightness(snap.observer.sunAltDeg, obsc, skyBlend) * (1 - filterK);
+        // (Where there is no air the sky is black by day.)
+        labelOpts.skyLum = !world.dome ? 0 : skyBrightness(snap.observer.sunAltDeg, obsc, skyBlend) * (1 - filterK);
     }
 
     /**

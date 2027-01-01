@@ -41,17 +41,18 @@ test('the table of worlds: every host keeps the nine slots, its own holding the 
     }
 });
 
-test('on the ground or beside it: defaults, and what is not built yet counts as the other', () => {
+test('on the ground or beside it: defaults, and what each place has', () => {
     assert.deepEqual([HOST_AT_DEFAULT.mars, HOST_AT_DEFAULT.moon, HOST_AT_DEFAULT.saturn], ['ground', 'ground', 'orbit']);
     assert.equal(hostAt('mars'), 'ground');
     assert.equal(hostAt({ id: 'mars', at: 'orbit' }), 'orbit');
-    assert.equal(hostAt({ id: 'venus', at: 'ground' }), 'orbit', 'no ground there yet');
+    for (const id of [...IDS, 'moon']) assert.equal(hostAt({ id, at: 'ground' }), 'ground', id);
     assert.equal(hostAt({ id: 'earth', at: 'orbit' }), 'ground');
-    assert.equal(isHostBuilt('moon'), false, 'the Moon waits for its ground; its orbit is the globe view\'s vantage');
+    assert.equal(hostAt({ id: 'moon', at: 'orbit' }), 'ground', 'the Moon\'s orbit is the globe view\'s vantage');
+    for (const id of [...IDS, 'moon']) assert.ok(isHostBuilt(id), id);
     assert.ok(isAway({ id: 'mars' }) && !isOrbit({ id: 'mars' }) && standsOn({ id: 'mars' }, 'mars'));
     assert.ok(isOrbit({ id: 'mars', at: 'orbit' }) && !standsOn({ id: 'mars', at: 'orbit' }, 'mars'));
     assert.ok(!isAway({ id: 'earth' }) && !isAway(null) && !isOrbit('earth'));
-    assert.deepEqual([worldTraits('earth').ground, worldTraits('mars').ground, worldTraits('mars', 'orbit').ground, worldTraits('saturn').ground], ['earth', 'mars', null, null]);
+    assert.deepEqual([worldTraits('earth').ground, worldTraits('mars').ground, worldTraits('mars', 'orbit').ground, worldTraits('saturn').ground], ['earth', 'land', null, null]);
     assert.equal(worldTraits('saturn').horizon, false);
     assert.deepEqual([airBend(undefined, 0.5), airBend(worldTraits('earth'), 2), airBend(worldTraits('mars'), 1), airBend(worldTraits('saturn'), 1)], [0.5, 1, 0, 0]);
 });
@@ -256,12 +257,11 @@ test('what it takes to see something beside a planet: nothing but that it is not
     assert.equal(sunIsRisk(m), true);
 });
 
-test('links: host= and hat=, the site only on a ground, what is not built yet beside it', () => {
+test('links: host= and hat=, the site only on a ground', () => {
     assert.deepEqual(parseHash('#host=saturn').host, { id: 'saturn', at: 'orbit' });
     assert.deepEqual(parseHash('#host=mars&hat=orbit').host, { id: 'mars', at: 'orbit' });
-    assert.deepEqual(parseHash('#host=venus&hat=ground&hloc=10,20').host, { id: 'venus', at: 'orbit' });
-    assert.equal(parseHash('#host=moon').host, undefined, 'the Moon\'s ground is not built: the Earth');
-    assert.deepEqual(parseHash('#host=moon').invalid ?? [], []);
+    assert.deepEqual(parseHash('#host=venus&hat=ground&hloc=10,20').host, { id: 'venus', at: 'ground', latDeg: 10, lonDeg: 20 });
+    assert.equal(parseHash('#host=moon').host.at, 'ground');
     assert.deepEqual(parseHash('#host=pluto').invalid, ['host']);
     assert.deepEqual(parseHash('#host=saturn&hat=low').invalid, ['hat']);
     assert.equal(parseHash('#host=saturn&cam=s:10,-5,30').cam.altDeg, -5);
@@ -273,7 +273,7 @@ test('links: host= and hat=, the site only on a ground, what is not built yet be
         assert.doesNotMatch(h, /hloc=/);
         assert.deepEqual(parseHash(h).host, host);
     }
-    assert.doesNotMatch(serializeHash({ state: { ...st, host: { ...DEFAULT_STATE.host, id: 'moon' } } }), /host=/);
+    assert.match(serializeHash({ state: { ...st, host: { ...DEFAULT_STATE.host, id: 'moon', at: 'ground', latDeg: 10, lonDeg: 20 } } }), /host=moon&.*hloc=10,20|hloc=10,20.*host=moon/);
 });
 
 test('the words beside a planet', () => {

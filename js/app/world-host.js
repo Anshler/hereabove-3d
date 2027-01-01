@@ -20,12 +20,14 @@
  *
  * @module app/world-host
  */
-import { hostAt, isAway, isOrbit } from '../astro/bodies.js';
+import { earthSlot, hostAt, isAway, isOrbit, worldTraits } from '../astro/bodies.js';
 import { createSnapshot } from '../astro/snapshot.js';
 import { separationDeg } from '../astro/sky-guide.js';
 
 /** So far (degrees) the composed look may have moved on before the view follows it, and how long it takes to (ms). */
 const DRIFT_DEG = 0.8, FOLLOW_MS = 900;
+/** The first look on a ground: this far below the Earth (degrees), so wide. */
+const GROUND_DOWN_DEG = 11, GROUND_FOV_DEG = 56;
 
 /** What to load for a place: its key from `placeOf`. */
 const PLACES = {
@@ -81,10 +83,23 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
         return { mode: 'sky', azDeg: l.azDeg, altDeg: l.altDeg, fovDeg: Math.min(95, 2 * Math.atan(Math.tan(l.fovDeg * Math.PI / 360) * z.h / h) * 180 / Math.PI) };
     }
 
+    /** On a ground: toward the Earth on arrival, as high as leaves the horizon in the picture; then the view is one's own. */
+    function aimFromGround(rig) {
+        const h = host(), key = `${h.id}@${h.latDeg},${h.lonDeg}`;
+        if (aimedAt === key) return;
+        aimedAt = key;
+        aimed = null;
+        if (own) { own = false; if (rig.mode !== 'sky') rig.setMode?.('sky', { animate: false }); return; }
+        loaded[active].astro.compute(clock?.tMs ?? loop.snap.tMs, h, scratch ??= createSnapshot(), { detail: 'full' });
+        const e = scratch.bodies[earthSlot(h)];
+        if (e?.above) rig.setView?.({ mode: 'sky', azDeg: e.azDeg, altDeg: worldTraits(h).veiled ? 6 : Math.min(50, Math.max(4, e.altDeg - GROUND_DOWN_DEG)), fovDeg: GROUND_FOV_DEG });
+    }
+
     /** Cuts to the composed look on arrival; later follows it, unless somebody has turned the view or brought his own. */
     function aim() {
         const rig = R.rig;
-        if (active !== 'orbit' || !rig || store.get().view.mode !== 'sky') return;
+        if (!rig || store.get().view.mode !== 'sky') return;
+        if (active !== 'orbit') { aimFromGround(rig); return; }
         if (aimedAt !== host().id) {
             aimedAt = host().id;
             aimed = null;
@@ -107,12 +122,12 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
     }
 
     /** The place's own module, compiled before it is ever drawn, added once. */
-    function loadModule(key) {
+    function loadModule(key, h = host()) {
         const P = PLACES[key], L = loaded[key];
         if (L.moduleP || !R.rc) return L.moduleP ?? null;
         const rc = R.rc;
         L.moduleP = P.module(rc, {
-            id: host().id, site: host(), textures: R.textures ?? null, reducedMotion: !!store.get().status.reducedMotion, horizon: R.horizon ?? null, lively: () => store.get().display?.lively !== false,
+            id: h.id, site: h, textures: R.textures ?? null, reducedMotion: !!store.get().status.reducedMotion, horizon: R.horizon ?? null, lively: () => store.get().display?.lively !== false,
         }).then(async (mod) => {
             const cfg = getTierCfg();
             if (cfg) loop.callModule(mod, 'setQuality', cfg);
@@ -132,6 +147,18 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
     }
 
     return {
+        /**
+         * Makes a place ready before anybody goes there: its code, its programs. (The first time that is a second or more, in
+         * which one would otherwise look into the dark.) Rejects when it cannot be had.
+         * @param {{id:string, at?:string, latDeg?:number, lonDeg?:number}} h
+         */
+        async warm(h) {
+            const key = placeOf(h);
+            if (!PLACES[key]) throw new Error(`no such place: ${key}`);
+            const L = loaded[key] ??= {};
+            L.astro ??= await PLACES[key].astro();
+            await loadModule(key, h);
+        },
         /** Goes to the store's host. Resolves once it can be seen (its module drawn), or as far as that is possible yet. */
         async enter() {
             await null;      // (keepLook first, where a link brings both)
@@ -144,7 +171,6 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
             if (extras && L.astro.provider && !L.offProvider) {
                 try { L.offProvider = extras.register(L.astro.provider()); } catch (err) { console.error('[host] provider', err); }
             }
-            if (key !== 'orbit') aimedAt = '';
             active = key;
             loop.setHost({ compute: (t, out, opt) => L.astro.compute(t, host(), out, opt) });
             loop.broadcast('setHost', host().id, hostAt(host()));
@@ -166,7 +192,7 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
             if (active) loop.setHost(loop.host);
         },
         /** A link's own look is on its way to the camera: this world is not aimed at. */
-        keepLook() { if (aimedAt === host().id) aimed = null; else own = true; },
+        keepLook() { if (aimedAt.split('@')[0] === host().id) aimed = null; else own = true; },
         get active() { return active !== ''; },
     };
 }

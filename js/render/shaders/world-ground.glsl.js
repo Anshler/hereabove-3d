@@ -55,13 +55,21 @@ float layR(float v) {
 }
 `;
 
-/** The land itself: height (m), its slopes, and what lies there (`A`: bare rock 1, sand −1; on airless worlds how bright). */
+/** Into how many programs the land of each WORLD is cut (LAND_FRAG, PART). */
+export const LAND_PARTS = Object.freeze([2, 4, 3]);
+/**
+ * The land itself: height (m), its slopes, and what lies there (`A`: bare rock 1, sand −1; on airless worlds how bright).
+ *
+ * It is a sum, and each PART of it a program and a pass of its own, added to the last: 0 the far hills, 1 the soil, 2 bedrock or plates, 3 sand. In one
+ * piece Direct3D's compiler took 4 s over Mars, which pastes every call in and unrolls every loop it can count; so, side by side, it takes 0.4 s.
+ */
 export const LAND_FRAG = /* glsl */`
 precision highp float;
 precision highp int;
 varying vec2 vLay;
 uniform vec2 uCell;           // the map's texel
 uniform uint uSeed;
+uniform int uThree;           // 3: how often a loop goes round that is not to be unrolled
 uniform float uRound;         // the planet's radius (m)
 uniform float uRough;
 uniform vec4 uFar[${FAR_MOST}];   // x, y, half width toward one, across
@@ -116,19 +124,24 @@ float farLand(vec2 p) {
     return sum;
 }
 float land(vec2 p) {
-    float r = length(p), h = farLand(p) - r * r / (2.0 * uRound);
+    float h = 0.0;
     gStuff = 0.0;
-#if WORLD == 0
+#if PART == 0
+    h = farLand(p) - dot(p, p) / (2.0 * uRound);
+#elif WORLD == 0
     // The Moon, Mercury: gardened by impacts for four billion years, soft at every size.
-    h += uRough * octaves(p, 1500.0, 0.0, 0.0078, 0.94, uSeed);
+    h = uRough * octaves(p, 1500.0, 0.0, 0.0078, 0.94, uSeed);
     float clod = octaves(p, 0.42, 0.0, 0.024, 1.0, uSeed + 90u), lump = wave(p / 0.9, uSeed + 95u).x;
     h += uRough * clod * (0.55 + 0.75 * smoothstep(-0.5, 0.6, lump));
     gStuff = 0.10 * wave(p / 61.0, uSeed + 80u).x + 0.09 * wave(p / 7.3, uSeed + 81u).x + 0.06 * wave(p / 830.0, uSeed + 82u).x;
 #elif WORLD == 1
     // Mars: a plain of soil, bedrock broken into plates that looks out of it, and sand the wind has put in ripples.
-    h += uRough * octaves(p, 1100.0, 0.0, 0.0052, 0.95, uSeed) + 0.5 * uRough * octaves(p, 0.5, 0.0, 0.016, 1.0, uSeed + 90u);
+#if PART == 1
+    h = uRough * octaves(p, 1100.0, 0.0, 0.0052, 0.95, uSeed) + 0.5 * uRough * octaves(p, 0.5, 0.0, 0.016, 1.0, uSeed + 90u);
+#else
     float where = wave(p / 47.0, uSeed + 40u).x + 0.45 * wave(p / 13.0, uSeed + 41u).x + 0.20 * wave(p / 3.1, uSeed + 42u).x;
     float rock = smoothstep(0.02, 0.10, where + uMix.x * 1.5 - 0.72), sandy = smoothstep(-0.05, 0.25, -where * 0.8 + 0.5 * wave(p / 90.0, uSeed + 43u).x + uMix.y * 1.3 - 0.72) * (1.0 - rock);
+#if PART == 2
     if (rock > 0.0 && gPx < 3.0) {
         // (Cracks open and closed again, plates sunk here and there; where one lies low the dust has it.)
         vec2 q = p + 0.55 * vec2(wave(p / 1.9, uSeed + 44u).x, wave(p / 1.9, uSeed + 45u).x) + 0.10 * vec2(wave(p / 0.33, uSeed + 56u).x, wave(p / 0.33, uSeed + 57u).x);
@@ -136,21 +149,26 @@ float land(vec2 p) {
         float gap = 0.004 + 0.030 * smoothstep(-0.2, 0.6, wave(p / 1.1, uSeed + 58u).x), wide = max(0.020, 2.6 * gPx), plate = smoothstep(gap, gap + wide, c.x) * (1.0 - 0.45 * (1.0 - smoothstep(0.004, 0.010 + wide, c2.x)) * step(c.y, 0.55) * smoothstep(0.016, 0.007, gPx));
         float top = 0.012 + 0.085 * c.y * c.y + 0.040 * dot(c.yz - 0.5, fract(q / vec2(2.6, 1.5)) - 0.5) + 0.014 * wave(p / 0.45, uSeed + 48u).x + 0.006 * wave(p / 0.13, uSeed + 49u).x + 0.0025 * wave(p / 0.05, uSeed + 59u).x;
         float soil = 0.030 + 0.045 * wave(p / 2.3, uSeed + 60u).x + 0.016 * wave(p / 0.7, uSeed + 61u).x, up = plate * top * 1.4 - soil;
-        h += rock * max(up, 0.0);
+        h = rock * max(up, 0.0);
         gStuff = rock * smoothstep(-0.002, 0.008 + 0.2 * gPx, up);
     }
+#else
     if (sandy > 0.0) {
         vec2 w = vec2(cos(uMix.w), sin(uMix.w)), q = p + w * (1.6 * wave(p / 11.0, uSeed + 50u).x);
         float big = dot(q, w) / 2.7 + 0.9 * wave(p / 9.0, uSeed + 51u).x, t = fract(big), crest = t < 0.66 ? t / 0.66 : (1.0 - t) / 0.34;
         float patch_ = smoothstep(0.1, 0.55, wave(p / 31.0, uSeed + 52u).x + 0.25) * smoothstep(0.1, 0.45, 2.7 / max(gPx * 4.0, 1e-3));
-        h += sandy * patch_ * 0.16 * crest * crest * (3.0 - 2.0 * crest);
+        h = sandy * patch_ * 0.16 * crest * crest * (3.0 - 2.0 * crest);
         float l = 0.115, w2 = smoothstep(2.0 * gPx, 4.5 * gPx, l);
         if (w2 > 0.0) { float a = dot(p, w) / l + 1.4 * wave(p / 0.8, uSeed + 53u).x + 0.5 * wave(p / 0.27, uSeed + 54u).x, u = fract(a), c = u < 0.62 ? u / 0.62 : (1.0 - u) / 0.38; h += sandy * w2 * 0.0085 * c * (0.6 + 0.4 * wave(p / 1.9, uSeed + 55u).x); }
-        gStuff -= sandy;
+        gStuff = -sandy;
     }
+#endif
+#endif
 #else
     // Venus: thin plates of basalt side by side, split along their beds, dark grit in the joints between them (Venera 9, 13, 14).
-    h += uRough * octaves(p, 900.0, 0.4, 0.0050, 0.95, uSeed);
+#if PART == 1
+    h = uRough * octaves(p, 900.0, 0.4, 0.0050, 0.95, uSeed);
+#else
     vec2 q = p + 0.16 * vec2(wave(p / 0.8, uSeed + 44u).x, wave(p / 0.8, uSeed + 45u).x) + 0.05 * vec2(wave(p / 0.21, uSeed + 46u).x, wave(p / 0.21, uSeed + 47u).x);
     float soil = 0.020 + 0.050 * wave(p / 3.3, uSeed + 41u).x + 0.030 * wave(p / 0.9, uSeed + 42u).x + octaves(p, 0.16, 0.0, 0.05, 1.0, uSeed + 43u);
     float plates = -1.0;
@@ -164,7 +182,8 @@ float land(vec2 p) {
     }
     plates += 0.0045 * wave(p / 0.23, uSeed + 70u).x + octaves(p, 0.07, 0.0, 0.035, 1.0, uSeed + 71u);
     gStuff = smoothstep(-0.004, 0.006 + 0.25 * gPx, plates - soil);
-    h += mix(soil, plates, gStuff);
+    h = mix(soil, plates, gStuff);
+#endif
 #endif
     return h;
 }
@@ -172,8 +191,13 @@ void main() {
     float r = layR(vLay.y), a = vLay.x * TURN, dr = uCell.y / layDv(r);
     vec2 d = vec2(cos(a), sin(a)), p = d * r;
     gPx = max(max(r * uCell.x * TURN, 0.55 * dr), 0.0006);
-    float e = 0.7 * gPx, h = land(p), stuff = gStuff;
-    gl_FragColor = vec4(h, (land(p + vec2(e, 0.0)) - h) / e, (land(p + vec2(0.0, e)) - h) / e, stuff);
+    float e = 0.7 * gPx, stuff = 0.0;
+    vec3 h = vec3(0.0);                 // here, a little east, a little north
+    for (int k = 0; k < uThree; k++) {
+        float z = land(p + e * vec2(k == 1, k == 2));
+        if (k == 0) { h.x = z; stuff = gStuff; } else if (k == 1) h.y = z; else h.z = z;
+    }
+    gl_FragColor = vec4(h.x, (h.yz - h.x) / e, stuff);
 }
 `;
 

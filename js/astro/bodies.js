@@ -165,7 +165,7 @@ export const isAway = (host) => hostId(host) !== 'earth';
 export const isOrbit = (host) => isAway(host) && hostAt(host) === 'orbit';
 /** Standing on the ground of `id` (not floating beside it). @param {string|{id:string, at?:string}|null|undefined} host @param {string} id */
 export const standsOn = (host, id) => hostId(host) === id && hostAt(host) === 'ground';
-/** Is this host a place the app can show? (The Moon is not, until it has a ground.) @param {string|{id:string}|null|undefined} host */
+/** Is this host a place the app can show? @param {string|{id:string}|null|undefined} host */
 export const isHostBuilt = (host) => hasGround(host) || hasOrbit(host);
 
 /**
