@@ -191,8 +191,8 @@ void main() {
         if (here > 0.03) { sum += here * shine(p, k, least, P); meanT += here * t; meanW += here; left -= here; }
         t += max(0.5 * fuzz, 0.6 * least);
     }
-    // (Out of steps on the way along the tops: what is left is far off in the haze.)
-    if (d.z < 0.0 && left > 0.0 && t < far) { sum += left * air; meanT += left * 400.0; meanW += left; left = 0.0; }
+    // (Past the last of the tops, or out of steps along them: what is left is far off in the haze. It comes in over a third of a degree, or it would begin with a line.)
+    if (d.z < 0.0) { float e = left * (1.0 - smoothstep(-0.006, 0.0, d.z)); sum += e * air; meanT += e * 400.0; meanW += e; left -= e; }
     float a = 1.0 - left;
     vec3 D = exp(-uHazeK * (meanW > 0.0 ? meanT / meanW : 0.0));
     sum = sum * D + air * (1.0 - D) * a;
@@ -243,11 +243,13 @@ void main() {
     // (Before the first map: the haze below.)
     if (uMix.y < 1.0) c = alt < 0.0 ? vec4(airLight(normalize(vec3(d.xy, 0.01)), uSun), 1.0) * (1.0 - smoothstep(-0.6, 0.0, alt)) : vec4(0.0);
     c *= alt > HIGH * 0.72 ? 1.0 - smoothstep(HIGH * 0.72, HIGH - 0.1, alt) : 1.0;
-    vec3 l = c.rgb * uLight * uTint;
+    // (The map holds light times how much of it is there. The eye's curve takes the light alone, or on the direct path, which mixes what has been through it, every outline would glow.)
+    vec3 l = c.rgb / max(c.a, 1e-3) * uLight * uTint;
     float b = dot(l, vec3(0.2126, 0.7152, 0.0722));
     l = b > 0.6 ? l * ((0.6 + (b - 0.6) / (1.0 + (b - 0.6) / 0.9)) / b) : l;
-    gl_FragColor = vec4(pcFinite(l * uFade), c.a * uFade);
+    gl_FragColor = vec4(pcFinite(l), c.a * uFade);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    gl_FragColor.rgb *= gl_FragColor.a;
 }
 `;
