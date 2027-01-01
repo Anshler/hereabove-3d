@@ -2,7 +2,8 @@
  * Events tab: the next 12 months of sky events after the *simulated* time (Moon phases, oppositions,
  * conjunctions, elongations, eclipses, seasons, occultations, transits, apsides, ring-plane
  * crossings, meteor showers), by month; each row jumps there. "Next up" leads, then the filters; All
- * shows 8 weeks (12 events at least), then 'Show the rest'. Satellite passes (ui/sat-passes.js) join
+ * shows 8 weeks (12 events at least), then 'Show the rest'; From here leaves out what one's place
+ * does not see. Every row says when and where it is seen from here, or why not (astro/event-sight.js). Satellite passes (ui/sat-passes.js) join
  * them: bright ones under All, every one under Satellites; their row watches the pass. The list
  * comes from the UI hub (`services.astro` `events`, ±1 year). Each event has its glyph
  * (ui/event-glyphs.js); 'Add to calendar' (ui/ics.js) saves an .ics offline: Next up, per row, and
@@ -29,6 +30,7 @@ const MOON_KINDS = new Set(['moon-phase', 'lunar-eclipse', 'occultation', 'lunar
 
 export const FILTERS = [
     { id: 'all', label: N_('All'), test: () => true },
+    { id: 'here', label: N_('Seen from here'), test: (e) => e.visibleHere === true || e.kind === 'sat-pass' },
     { id: 'moon', label: N_('Moon'), test: (e) => MOON_KINDS.has(e.kind) },
     { id: 'planets', label: N_('Planets'), test: (e) => PLANET_KINDS.has(e.kind) },
     { id: 'eclipses', label: N_('Eclipses'), test: (e) => e.kind.includes('eclipse') || e.kind === 'transit' },
@@ -71,12 +73,17 @@ export function mountEventsPanel(root, ctx) {
     const bundleBtn = h('button', { class: 'btn btn--soft btn--sm ev-bundle', type: 'button', hidden: true }, icon('calendar', { size: 16 }), h('span'));
     const moreBtn = h('button', { class: 'btn btn--soft btn--sm ev-bundle', type: 'button', hidden: true });
     const empty = h('p', { class: 'empty' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), t('Computing upcoming events…'));
-    // Standing on Mars (ROADMAP stand-on-mars, phase 1): the events are the Earth observer's.
+    // Away from the Earth the events are still the Earth observer's.
     const marsNote = h('p', { class: 'note note--mars', hidden: true },
-        t('You are standing on Mars: these events, times and jumps are for your place on the Earth.'));
-    offs.push(store.subscribe((st) => st.host?.id, (id) => { marsNote.hidden = id !== 'mars'; }, { immediate: true }));
+        t('These events are for your place on the Earth: choosing one takes you back there.'));
+    offs.push(store.subscribe((st) => st.host?.id, (id) => { marsNote.hidden = id === 'earth'; }, { immediate: true }));
+    /** On a phone the sheet covers the sky an event opens: down with it. */
+    const lower = () => {
+        const u = store.get().ui;
+        if (u.sheet !== 'peek') store.set({ ui: { ...u, sheet: 'peek' } }, 'events');
+    };
     root.append(marsNote, next, filterBar, list, empty, moreBtn, bundleBtn,
-        h('p', { class: 'note' }, t('Times are in the time bar’s zone. Choosing an event moves the clock, and the view where useful.')));
+        h('p', { class: 'note' }, t('Times are in the time bar’s zone. Choosing an event moves the clock there and turns the view to it.')));
 
     /** Under All, the rows past the window wait for 'Show the rest'; another filter shows them all. */
     let expanded = false;
@@ -115,7 +122,9 @@ export function mountEventsPanel(root, ctx) {
         const b = /** @type {HTMLElement} */ (e.target).closest('[data-ev]');
         if (!b) return;
         const ev = shownEvents[Number(b.dataset.ev)];
-        if (ev) ui.act(ev.kind === 'sat-pass' ? 'watchPass' : 'jumpToEvent', ev.kind === 'sat-pass' ? ev.pass : ev);
+        if (!ev) return;
+        lower();
+        ui.act(ev.kind === 'sat-pass' ? 'watchPass' : 'jumpToEvent', ev.kind === 'sat-pass' ? ev.pass : ev);
     }));
     offs.push(on(bundleBtn, 'click', () => {
         if (!bundle.length) return;
@@ -189,6 +198,9 @@ export function mountEventsPanel(root, ctx) {
             'aria-label': t('Add {event} to a calendar', { event: ev.title }), title: t('Add to calendar (.ics)'),
         }, icon('calendar', { size: 16 }), text);
         const sat = (ev) => ev.kind === 'sat-pass';
+        // When and where it is seen from here, or why not (where the detail does not say it).
+        const see = (ev) => (ev.see ? h('span', { class: 'ev__see' }, icon(ev.visibleHere ? 'eye' : 'eye-off', { size: 14 }), h('span', null, ev.see)) : null);
+        const away = (ev) => (ev.visibleHere === false ? ' is-away' : '');
 
         // "Next up" hero card.
         const first = upcoming[0];
@@ -199,7 +211,7 @@ export function mountEventsPanel(root, ctx) {
                 h('span', { class: 'ev-next__label' }, t('Next up')),
                 h('div', { class: 'ev-next__row' },
                     h('span', { class: 'ev__icon ev__icon--lg', style: { '--c': eventColor(first) }, 'aria-hidden': 'true' }, eventGlyph(first, { size: 34, south })),
-                    h('div', { class: 'ev__main' }, h('span', { class: 'ev-next__title' }, first.title), meta,
+                    h('div', { class: 'ev__main' }, h('span', { class: 'ev-next__title' }, first.title), meta, see(first),
                         first.detail ? h('span', { class: 'ev__detail' }, first.detail) : null)),
                 h('div', { class: 'btn-row' },
                     h('button', { class: 'btn btn--primary btn--sm', type: 'button', 'data-ev': '0',
@@ -227,7 +239,7 @@ export function mountEventsPanel(root, ctx) {
             // The row is the Jump (Watch) button; its detail is its description.
             items.push(h('li', { class: 'ev-item' },
                 h('button', {
-                    class: 'ev', type: 'button', 'data-ev': String(i), 'aria-describedby': ev.detail ? `ev-d${i}` : null,
+                    class: `ev${away(ev)}`, type: 'button', 'data-ev': String(i), 'aria-describedby': ev.detail ? `ev-d${i}` : null,
                     'aria-label': sat(ev) ? t('Watch {event}, {when}', { event: ev.title, when: ui.fmtSpoken(ev.tMs) })
                         : t('Jump to {event}, {when}', { event: ev.title, when: ui.fmtSpoken(ev.tMs) }),
                 },
@@ -235,6 +247,7 @@ export function mountEventsPanel(root, ctx) {
                 h('span', { class: 'ev__main' },
                     h('span', { class: 'ev__title' }, ev.title),
                     meta,
+                    see(ev),
                     ev.detail ? h('span', { class: 'ev__detail', id: `ev-d${i}` }, ev.detail) : null),
                 icon('chevron-right', { size: 16 })),
                 calBtn(ev, i)));

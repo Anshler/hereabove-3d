@@ -689,7 +689,7 @@ export function mountLocation(root, ctx) {
         input.focus();
     }));
     offs.push(on(homeBtn, 'click', () => {
-        ui.act('leaveMars');
+        ui.act('leaveWorld');
         ui.closePalette();
     }));
     offs.push(on(pickBtn, 'click', () => {

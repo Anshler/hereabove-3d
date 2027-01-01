@@ -17,7 +17,7 @@
  */
 import { riseTransitSet, twilight, tonight, sunAltitudeSeries, altitudeSeries } from './almanac.js';
 import { aeObserverOf } from './ae.js';
-import { upcomingEvents } from './events.js';
+import { upcomingEvents, eventPlace } from './events.js';
 import { apparentPath, stationaryPoints } from './paths.js';
 import { eclipsePath, citiesInPath } from './eclipse-path.js';
 import { orbitPolylines, moonOrbitPolyline } from './orrery.js';
@@ -59,6 +59,7 @@ function eclipsePathOp({ peakMs, stepS, cities, nCities }) {
  *  - twilight  {observer, nearMs}                        → Twilight
  *  - tonight   {observer, nearMs, tz?, hour12?}          → {nightStartMs, nightEndMs, reports, twilight, series}
  *              (series: the 10-min altitudes behind the verdicts, packed Float32Arrays, transferred)
+ *  - eventPlace {ev, places, hour12?} → {index, event}|null, the nearest of the places that sees an event, and the event there
  *  - events    {observer, fromMs, days?, tz?, hour12?, skyLp?} → AstroEvent[] (skyLp: the site's artificial
  *              zenith light, natural-sky units, for the meteor rates "under this sky")
  *  - visibilityYear {observer, firstMidnightMs, nights?, stepMin?, startMin?, spanMin?, bodyIds?}
@@ -88,6 +89,7 @@ export const OPS = Object.freeze({
     riseSet: riseSetAll,
     twilight: ({ observer, nearMs }) => twilight(observer, nearMs),
     tonight: ({ observer, nearMs, tz, hour12 }) => tonight(observer, nearMs, { tz, hour12 }),
+    eventPlace: ({ ev, places, hour12 }) => eventPlace(ev, places, { hour12: !!hour12 }),
     events: ({ observer, fromMs, days, tz, hour12, skyLp }) => upcomingEvents(observer, fromMs, days ?? 365, { tz, hour12, skyLp }),
     visibilityYear: ({ observer, firstMidnightMs, ...opts }) => visibilityYear(observer, firstMidnightMs, opts),
     sunFigures: ({ observer, tMs, dayStartMs }) => sunFigures(observer, tMs, { dayStartMs }),

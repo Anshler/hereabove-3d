@@ -17,16 +17,19 @@ import { createSnapshot, computeSnapshot } from '../astro/snapshot.js';
 import { seeNow } from '../astro/visibility.js';
 import { eclipsePath, citiesInPath, nearestCentrePoint, shadowPoint } from '../astro/eclipse-path.js';
 import { createEclipseChase } from './eclipse-chase.js';
+import { createEventJump, eventFraming, ECLIPSE_FOV_DEG } from './event-jump.js';
 import { localSolarEclipseAt } from '../astro/local-eclipse.js';
 import { homeNear, serializeHash } from '../core/url-state.js';
 import { LOCALES, locale, t, N_ } from '../core/i18n.js';
 import { placeName, compassWord, fmtDate, fmtTime } from '../core/format.js';
 import { SKY_DARK_SETTINGS, AURORA_SETTINGS, canLift, isGuessedPlace, imaginedWeather } from '../core/store.js';
 import { clocksOf } from '../geo/coords.js';
+import { siteForEarth } from '../astro/world-site.js';
 import { createTrips } from './trips.js';
 import { EXPOSE_KINDS, TRAILS_RATE, trailsLook, nextDarkMs, analemmaPlan } from './expose.js';
 
-export { shadowPoint };
+export { shadowPoint, eventFraming };
+export { ECLIPSE_LEAD_MS, ECLIPSE_FOV_DEG, PARTIAL_ECLIPSE_FOV_DEG, TRANSIT_FOV_DEG } from './event-jump.js';
 
 /** @typedef {import('../core/types.js').Observer} Observer */
 /** @typedef {import('../core/types.js').AstroEvent} AstroEvent */
@@ -44,8 +47,8 @@ const TRACK_KINDS = new Set(['none', 'body', 'stars']);
 const VANTAGE_KINDS = new Set(['none', 'l1', 'moon']);
 /** Vantage points (globe view, url `vt`): their names in the menu, the caption and announcements. */
 export const VANTAGES = Object.freeze({
-    l1: Object.freeze({ name: N_('View from L1'), detail: N_('The sunlit Earth from 1.5 million km sunward, as NASA’s DSCOVR sees it') }),
-    moon: Object.freeze({ name: N_('Earthrise'), detail: N_('The Earth rising over the Moon’s limb, from a 150 km lunar orbit') }),
+    l1: Object.freeze({ name: N_('The Earth from the Sun’s side'), detail: N_('The sunlit Earth from 1.5 million km sunward, as NASA’s DSCOVR sees it') }),
+    moon: Object.freeze({ name: N_('The Earth from the Moon'), detail: N_('The Earth rising over the Moon’s limb, from a 150 km lunar orbit') }),
 });
 /** The telescope's narrowest framing (the rig's sky-view floor). */
 export const TELESCOPE_FOV_MIN = 0.02;
@@ -53,11 +56,8 @@ const TZ_MODES = new Set(['observer', 'device', 'utc']);
 const QUALITY_SETTINGS = new Set(['auto', 'low', 'medium', 'high', 'max']);
 const MAX_UNDO = 12;
 const MAX_RECENT = 8;
-const JUMP_ANIMATE_MS = 1400;
 /** 'Watch this pass' starts the clock this long before the satellite becomes visible. */
 export const PASS_LEAD_MS = 30000;
-/** An event flight lasts the time sweep plus this (the globe ↔ sky transitions take 1.8 s). */
-const EVENT_FLY_EXTRA_MS = 400;
 /** An event link's sky field when the event names none: the rig's default (camera/rig.js SKY_FOV). */
 const LINK_SKY_FOV_DEG = 56;
 /** The opening sky look (degrees): low enough for the ground to show, the body OPEN_LIFT above its centre (past OPEN_FIT, out of view). */
@@ -65,15 +65,6 @@ const OPEN_ALT_MIN = 15, OPEN_ALT_MAX = 20, OPEN_LIFT = 12, OPEN_FIT = 42;
 /** With the Sun higher than this (degrees) the first look goes down the street; a lower Sun is looked at itself. */
 const STREET_SUN = 12;
 const DAY_MS = 864e5;
-/** A total or annular eclipse jump lands this long before second contact, playing at 1×. */
-export const ECLIPSE_LEAD_MS = 20e3;
-/** Sky-view fields of view of eclipse framings: the central phase and lunar eclipses fill 5°. */
-export const ECLIPSE_FOV_DEG = 5;
-export const PARTIAL_ECLIPSE_FOV_DEG = 10;
-/** A transit of Mercury or Venus: the Sun's disc with room around it. */
-export const TRANSIT_FOV_DEG = 2;
-/** AE eclipse altitudes are the refracted centre; the Sun's upper limb is this much higher. */
-const SUN_LIMB_DEG = 0.27;
 const MAX_PATHS = 4;
 const TIERS = Object.freeze({ low: N_('low'), medium: N_('medium'), high: N_('high'), max: N_('max') });
 const AURORA_SAY = Object.freeze({ quiet: N_('Aurora activity: quiet (modelled)'), typical: N_('Aurora activity: typical (modelled)'),
@@ -238,42 +229,6 @@ function toPlace(o) {
 function sameSpot(a, b) {
     return !!a && !!b && Math.abs(a.latDeg - b.latDeg) < 1e-6 && Math.abs(a.lonDeg - b.lonDeg) < 1e-6
         && (a.elevM ?? 0) === (b.elevM ?? 0) && a.name === b.name && a.tz === b.tz && !!a.spot === !!b.spot;
-}
-
-/**
- * How an event jump frames its event (pure; jumpToEvent applies it):
- * - a local total or annular solar eclipse whose central phase is (partly) above the horizon
- *   lands 20 s before second contact (before third when only C3 is up: totality at sunrise) and
- *   plays at 1×, looking at the Sun mid-way through what follows at a 5° field;
- * - any other local solar eclipse lands paused on its `visibleMs` (maximum, or the visible part
- *   nearest it) at 10°; a lunar eclipse seen from here on its `visibleMs` at 5° on the Moon;
- * - a transit seen from here on its `visibleMs` at 2°, a star occultation at 5° on the Moon, and a
- *   meteor shower on its best hour here (`visibleMs`), facing `ev.look` (the radiant);
- * - everything else lands paused on its instant with the current field.
- * `aimMs` is the instant whose sky the look is aimed at (equal to `tMs` unless playing).
- * @param {AstroEvent & Record<string, any>} ev
- * @returns {{tMs:number, aimMs:number, play:boolean, fovDeg:number|undefined}|null}
- */
-export function eventFraming(ev) {
-    const at = Number(ev?.tMs);
-    if (!Number.isFinite(at)) return null;
-    const vis = Number.isFinite(ev.visibleMs) ? ev.visibleMs : at;
-    if (ev.kind === 'local-solar-eclipse') {
-        const c2 = ev.c2Ms, c3 = ev.c3Ms, alt = ev.sunAltDeg ?? {};
-        const up = (a) => Number.isFinite(a) && a + SUN_LIMB_DEG > 0;
-        if (ev.eclipseKind !== 'partial' && Number.isFinite(c2) && Number.isFinite(c3) && (up(alt.c2) || up(alt.c3))) {
-            const land = (up(alt.c2) ? c2 : c3) - ECLIPSE_LEAD_MS;
-            return { tMs: land, aimMs: (land + c3) / 2, play: true, fovDeg: ECLIPSE_FOV_DEG };
-        }
-        return { tMs: vis, aimMs: vis, play: false, fovDeg: PARTIAL_ECLIPSE_FOV_DEG };
-    }
-    if (ev.kind === 'lunar-eclipse' && ev.view === 'sky') return { tMs: vis, aimMs: vis, play: false, fovDeg: ECLIPSE_FOV_DEG };
-    // A transit seen from here: the Sun at a 2° field when it is up; a star occultation: the Moon at 5°.
-    if (ev.kind === 'transit' && ev.view === 'sky') return { tMs: vis, aimMs: vis, play: false, fovDeg: TRANSIT_FOV_DEG };
-    if (ev.kind === 'occultation') return { tMs: at, aimMs: at, play: false, fovDeg: ECLIPSE_FOV_DEG };
-    // A meteor shower: its best hour here, facing the radiant (ev.look), paused on the hour's picture.
-    if (ev.kind === 'meteor-shower' && Number.isFinite(ev.visibleMs)) return { tMs: vis, aimMs: vis, play: false, fovDeg: undefined };
-    return { tMs: at, aimMs: at, play: false, fovDeg: undefined };
 }
 
 /**
@@ -653,22 +608,6 @@ export function createActions(deps) {
         }
     }
 
-    /**
-     * 'View from <body>': the globe as the body sees it, the camera on the body's direction over
-     * the place where it stands overhead (the body itself is behind the camera). In sky view it
-     * turns to the body, like flyToBody.
-     * @param {string} id
-     */
-    function viewFromBody(id) {
-        const b = bodyNow(id);
-        if (!b) return;
-        if (store.get().view.mode === 'sky') {
-            flyToBody(id);
-            return;
-        }
-        settle(rig().flyToDir?.(b.dirS, { animate: !reducedMotion() }));
-    }
-
     /** The body's (or extra object's) entry in the current frame snapshot, when the 3D view is there to steer. */
     function bodyNow(id) {
         if (!rig()) return null;
@@ -724,9 +663,10 @@ export function createActions(deps) {
         const name = typeof site?.name === 'string' ? site.name.slice(0, 80) : site ? '' : cur.name ?? '';
         chase.stop();
         const view = store.get().view;
-        const wasMars = cur.id === 'mars';
+        const wasMars = cur.id === 'mars' && cur.at === 'ground';
+        if (cur.id === 'earth') leftFrom = view.mode;
         store.set({
-            host: { id: 'mars', latDeg: lat, lonDeg: lon, name },
+            host: { id: 'mars', at: 'ground', latDeg: lat, lonDeg: lon, name },
             view: { ...view, mode: 'sky', vantage: 'none', track: 'none' },
         }, 'actions');
         say(wasMars ? t('Moved on Mars to {place}', { place: name ? t(name) : t('the new site') })
@@ -735,11 +675,51 @@ export function createActions(deps) {
         return true;
     }
 
-    /** Back to the Earth (the observer's own place, still in sky view). */
-    function leaveMars() {
-        const h = store.get().host;
-        if (h.id !== 'mars') return;
-        store.set({ host: { ...h, id: 'earth' } }, 'actions');
+    /** A place on that world from which the Earth is to be seen now. */
+    const siteOn = (id) => {
+        const { latDeg, lonDeg, name } = siteForEarth(id, clock.tMs);
+        return { latDeg, lonDeg, name };
+    };
+
+    /** The view one had on the Earth before one left for another world: leaving gives it back. */
+    let leftFrom = null;
+
+    /**
+     * 'See the Earth from <body>' (ui/worlds.js): the Sun's side is L1, the Moon's is Earthrise (the
+     * vantage points near the Earth); from a planet, over its edge ('orbit') or on its ground or cloud
+     * tops ('ground'; store.host, astro/host-worlds.js). The Earth is selected there: it stands in that
+     * planet's own slot (astro/bodies.js hostBodies).
+     * @param {string} id a body id
+     * @param {{at?:'orbit'|'ground'}} [opts]
+     * @returns {boolean} on the way there
+     */
+    function seeEarthFrom(id, { at = 'orbit' } = {}) {
+        if (!isBodyId(id)) return false;
+        if (id === 'sun' || (id === 'moon' && at === 'orbit')) {
+            leaveWorld();
+            return setVantage(id === 'sun' ? 'l1' : 'moon');
+        }
+        if (!has3d()) {
+            toast(t('Other worlds need the 3D view.'), 'info');
+            return false;
+        }
+        const st = store.get();
+        if (st.status.introPlaying) return false;
+        if (st.host.id === id && st.host.at === at) return true;
+        chase.stop();
+        if (st.host.id === 'earth') leftFrom = st.view.mode;
+        store.set({ host: { ...st.host, id, at, ...(at === 'ground' ? siteOn(id) : null) }, view: { ...st.view, mode: 'sky', vantage: 'none', track: 'none' }, selection: id }, 'actions');
+        return true;
+    }
+
+    /** Back to the Earth: one's own place, in the view one left it from. */
+    function leaveWorld() {
+        const st = store.get();
+        if (st.host.id === 'earth') return;
+        const mode = leftFrom ?? 'sky';
+        leftFrom = null;
+        // (The Earth stood in the planet's slot: selected on, it would be the planet.)
+        store.set({ host: { ...st.host, id: 'earth' }, view: { ...st.view, mode }, selection: null }, 'actions');
         say(t('Back on the Earth'));
     }
 
@@ -1277,86 +1257,12 @@ export function createActions(deps) {
         settle(deps.runIntro({ force: true }));
     }
 
-    /**
-     * Jumps to an event: sweeps the clock there (to the instant eventFraming picks, paused, or
-     * playing at 1× for a central solar eclipse), applies the event's selection and view, and
-     * moves the camera in one shot that overlaps the sweep: over the Moon's shadow for a solar
-     * eclipse in globe view, toward the selected body in sky view (at the framing's field of
-     * view). A solar eclipse becomes the eclipse in focus (`ui.eclipse`); any other event clears it.
-     * @param {AstroEvent} ev
-     */
-    function jumpToEvent(ev) {
-        const plan = eventFraming(ev);
-        if (!plan) return;
-        chase.stop();
-        const animateMs = reducedMotion() ? 0 : JUMP_ANIMATE_MS;
-        clock.pause();
-        clock.setTime(plan.tMs, { animateMs });
-        if (plan.play) {
-            clock.setRate?.(1);
-            clock.play?.();
-        }
-        if (ev.select && isBodyId(ev.select)) select(ev.select);
-        setEclipseFocus(ev);
-        const view = store.get().view;
-        const mode = ev.view && VIEW_MODES.has(ev.view) ? ev.view : view.mode;
-        // Aim before the view changes: the rig then already heads for the event's mode, and the
-        // view.mode subscriber (main.js) joins that transition instead of queuing a second leg. The
-        // 'event' source tells it not to add a look of its own from the pre-sweep frame.
-        // A vantage point stays put in globe view: L1 watches the eclipse shadow cross the disc.
-        if (rig() && !(mode === 'orbit' && (view.vantage ?? 'none') !== 'none')) {
-            try {
-                aimAtEvent(ev, plan, mode, animateMs);
-            } catch { /* the jump itself still happens */ }
-        }
-        // The fresh view: the aim may already have ended a vantage point (the rig's onVantageEnd).
-        if (view.mode !== mode) store.set({ view: { ...store.get().view, mode, vantage: 'none' } }, 'event');
-    }
-
-    /** ui.eclipse = {peakMs, kind, local, eventId} for a solar eclipse event, else null. */
-    function setEclipseFocus(ev) {
-        const solar = ev.kind === 'solar-eclipse' || ev.kind === 'local-solar-eclipse';
-        const ui = store.get().ui;
-        const eclipse = solar
-            ? { peakMs: Number(ev.tMs), kind: ev.eclipseKind ?? null, local: ev.kind === 'local-solar-eclipse', eventId: ev.id ?? null }
-            : null;
-        if (!eclipse && !ui.eclipse) return;
-        store.set({ ui: { ...ui, eclipse } }, 'actions');
-    }
-
-    /**
-     * The camera move of an event jump, aimed from a snapshot at the framing's aim instant (the
-     * loop's frame still shows the start of the sweep). Rig flights are Earth-fixed and sky looks
-     * are horizon-fixed, so both can run while the clock sweeps. An animated flight outlasts the
-     * sweep, so that with Earth-lock off the turning Earth cannot carry the target away after it.
-     */
-    function aimAtEvent(ev, plan, mode, animateMs) {
-        const r = rig();
-        const animate = animateMs > 0;
-        scratchSnap ??= createSnapshot();
-        computeSnapshot(plan.aimMs, store.get().observer, scratchSnap, { detail: 'frame' });
-        if (mode === 'orbit' && (ev.kind === 'solar-eclipse' || ev.kind === 'local-solar-eclipse')) {
-            // Over the Moon's shadow: greatest eclipse when known, else where the axis meets the Earth.
-            // From sky view this is the sky → globe transition itself, ending over the shadow.
-            const g = ev.geo;
-            const p = g && Number.isFinite(g.latDeg) && Number.isFinite(g.lonDeg) ? g : shadowPoint(scratchSnap);
-            settle(r.flyToLatLon?.(p.latDeg, p.lonDeg, { distance: 2.6, animate, durationMs: animateMs + EVENT_FLY_EXTRA_MS }));
-        } else if (mode === 'sky' && ev.select && isBodyId(ev.select)) {
-            // Sky events: turn to the selected body as it stands at the event.
-            const b = scratchSnap.bodies[BODY_INDEX[ev.select]];
-            if (b && b.altGeomDeg > -5) {
-                const look = { azDeg: b.azGeomDeg, altDeg: b.altGeomDeg };
-                if (Number.isFinite(plan.fovDeg)) look.fovDeg = plan.fovDeg;
-                settle(r.setMode?.('sky', { animate, look }));
-            }
-        } else if (mode === 'sky' && ev.look && Number.isFinite(ev.look.azDeg) && Number.isFinite(ev.look.altDeg)) {
-            // Events without a body (meteor showers): face the direction the event gives.
-            const look = { azDeg: ev.look.azDeg, altDeg: ev.look.altDeg };
-            const fov = Number.isFinite(plan.fovDeg) ? plan.fovDeg : ev.look.fovDeg;
-            if (Number.isFinite(fov)) look.fovDeg = fov;
-            settle(r.setMode?.('sky', { animate, look }));
-        }
-    }
+    /** Showing an event, from one's place or from space (app/event-jump.js). */
+    const show = createEventJump({
+        store, clock, bus, rig, has3d, reducedMotion, settle, select, toast, say, setObserver, standInPath, telescopeFov, cities,
+        stopChase: () => chase.stop(), leaveWorld, astro: () => deps.astro ?? null, lift: () => deps.lift ?? null, skylineAt: deps.skylineAt ?? (() => 0),
+    });
+    const { jump: jumpToEvent, setEclipseFocus } = show;
 
     /**
      * 'Play the eclipse' (the Eclipse Companion): runs eclipsePlayRange(ev) as a once-through
@@ -1776,7 +1682,7 @@ export function createActions(deps) {
     function watchPass(pass) {
         if (!pass || !isExtraId(pass.id) || !Number.isFinite(pass.startMs)) return false;
         // The pass is for the Earth place: standing on Mars, go back there first.
-        if (store.get().host?.id === 'mars') leaveMars();
+        leaveWorld();
         chase.stop();
         clock.pause();
         clock.setTime(pass.startMs - PASS_LEAD_MS, { animateMs: 0 });
@@ -1823,14 +1729,16 @@ export function createActions(deps) {
         setVantage, lift,
         // Phase 5: the flat world map, a second place to compare with, the solar-system zoom.
         toggleMap, setObserver2, compareWith, frameObservers, setSystem,
-        // Phase 6: stand on Mars (the sky view from an areographic site) and back.
-        standOnMars, leaveMars,
+        // The Earth from every other world (ui/worlds.js), Mars from a site of one's choice, and back.
+        standOnMars, seeEarthFrom, leaveWorld,
         toggleLayer, setQuality, setTzMode, setSkyDark, setAuroraActivity, setNightVision, setLanguage, share,
         // The light of the day, trips after it and to beautiful places, weather to taste, sound (app/trips.js).
         ...trips,
         toggleFullscreen, toggleCinema, resetCamera, replayIntro, jumpToEvent,
+        // The event on show (ui.event): its other picture, a place that sees it, and done with it.
+        otherView: show.other, goWhereSeen: show.go, endEvent: show.end,
         // Extensions beyond SPEC §C.9 (used by shortcuts / the shell when present).
-        toggleDebug, openPalette, shareUrl, viewFromBody, getView,
+        toggleDebug, openPalette, shareUrl, getView,
         // Phase 7: the diagnostics report (About → Copy diagnostics).
         diagnostics, copyDiagnostics,
         // Eclipse 2027 (ROADMAP Phase 1): the shared path request and 'Stand in the path'.

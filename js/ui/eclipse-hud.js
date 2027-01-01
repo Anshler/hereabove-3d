@@ -155,9 +155,9 @@ export function mountEclipseHud(root, ctx) {
         on(playBtn, 'click', () => cur?.ev && ui.act('playEclipse', cur.ev)),
         on(jumpBtn, 'click', () => cur?.ev && ui.act('jumpToEvent', cur.ev)),
         on(standBtn, 'click', () => {
-            if (!cur?.standMs) return;
+            if (!cur?.standMs && !cur?.seek) return;
             standBtn.disabled = true;
-            Promise.resolve(ui.act('standInPath', cur.standMs)).catch(() => null).then(() => { standBtn.disabled = false; });
+            Promise.resolve(cur.standMs ? ui.act('standInPath', cur.standMs) : ui.act('goWhereSeen', cur.seek)).catch(() => null).then(() => { standBtn.disabled = false; });
         }),
     ];
 
@@ -181,6 +181,8 @@ export function mountEclipseHud(root, ctx) {
         const solar = !ev || ev.kind === 'local-solar-eclipse';
         return {
             id: `${ev ? ev.id : 'away'}|${peakMs}|${okey}`, ev, solar, peakMs, contacts: ev ? eclipseContacts(ev) : [],
+            // A partial one that is not seen here: any place that sees it.
+            seek: !ev && focus?.kind === 'partial' ? ui.events.list?.find((x) => x.kind === 'solar-eclipse' && Math.abs(x.tMs - peakMs) < 864e5) ?? null : null,
             standMs: solar && g?.kind && g.kind !== 'partial' && !isCentral(ev) ? g.peakMs : 0,
             kind: (ev ? (solar && !isCentral(ev) ? 'partial' : ev.eclipseKind) : g?.kind || focus.kind) || 'partial',
         };
@@ -192,8 +194,8 @@ export function mountEclipseHud(root, ctx) {
         const head = name ? t(name) : `${c.kind[0].toUpperCase()}${c.kind.slice(1)} ${c.solar ? 'solar' : 'lunar'} eclipse`;
         setText(title, s ? t('{title} · {m} m {s} s', { title: head, m: Math.floor(s / 60), s: pad2(s % 60) }) : head);
         track.hidden = playBtn.hidden = jumpBtn.hidden = disc.hidden = !ev;
-        standBtn.hidden = !c.standMs;
-        setText(standBtn.lastChild, c.kind === 'annular' ? t('Stand in the path of annularity') : t('Stand in the path of totality'));
+        standBtn.hidden = !c.standMs && !c.seek;
+        setText(standBtn.lastChild, c.seek ? t('Go where it can be seen') : c.kind === 'annular' ? t('Stand in the path of annularity') : t('Stand in the path of totality'));
         // The jump goes to C2 − 20 s, or C3 − 20 s when totality begins before sunrise (actions.jumpToEvent).
         const ends = ev?.centralUp === 'sunrise';
         setText(jumpBtn, !isCentral(ev) || !c.solar ? t('Jump to the peak') : c.kind === 'annular'

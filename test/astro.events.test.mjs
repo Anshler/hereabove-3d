@@ -248,7 +248,10 @@ test('Luxor 2027-08-02: contacts, totality and the Sun at each contact, in Cairo
 test('localSolarEclipseAt gives the same event for one site, or null when no eclipse is near', () => {
     const list = upcomingEvents(LUXOR_TZ, Date.parse('2027-07-31T00:00:00Z'), 4).find((e) => e.kind === 'local-solar-eclipse');
     const one = localSolarEclipseAt(LUXOR_TZ, Date.parse('2027-08-02T10:06:00Z'));
-    assert.deepEqual(one, list);
+    // (Where to look from here is added to the list's: astro/event-sight.js.)
+    const { visibleHere, seeAltDeg, seeAzDeg, seeHow, hidden, see, ...same } = list;
+    assert.deepEqual(one, same);
+    assert.deepEqual([visibleHere, hidden, see, seeHow, Math.round(seeAltDeg)], [true, null, '', 'eye', 82]);
     assert.equal(localSolarEclipseAt(LUXOR_TZ, Date.parse('2027-05-01T00:00:00Z')), null);
     assert.throws(() => localSolarEclipseAt(LUXOR_TZ, NaN), TypeError);
 });

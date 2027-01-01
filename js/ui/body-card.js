@@ -1,8 +1,8 @@
 /**
  * Details tab: the selected body's card (docs/roadmap/UI-REDESIGN.md §4.8). The name, phase disc
  * and kind; the verdict once (badge and tonight's best moment); the action row, never more than
- * four: Look at it · Telescope and Follow (aria-pressed) · More (Turn the globe toward it, View the
- * Earth from {name}, Earthrise, Compare…; text mode keeps Compare alone, as a button). Then a
+ * four: Look at it · Telescope and Follow (aria-pressed) · More (See the Earth from it, worlds.js; Turn
+ * the globe toward it, Compare…; text mode keeps Compare alone, as a button). Then a
  * satellite's passes, the position sentence (the one place the constellation is named), 'find
  * it' in hands at arm's length (astro/sky-guide.js) or why not to look (astro/visibility.js: near
  * the Sun, hidden by daylight; the Sun always warns), the light time, the facts, More positions,
@@ -28,6 +28,7 @@ import { isExtraId } from '../core/selection.js';
 import { extraSky } from '../astro/extras.js';
 import { createPassBox } from './sat-passes.js';
 import { LAYER_GROUPS } from './layer-list.js';
+import { worldList, worldOf } from './worlds.js';
 import { t, N_, dec } from '../core/i18n.js';
 
 const SYNODIC_DAYS = 29.530589;
@@ -158,14 +159,13 @@ export function mountBodyCard(root, ctx) {
         const st = store.get();
         return st.status?.webgl === false ? 'text' : st.view?.mode === 'sky' ? 'sky' : st.view?.system ? 'system' : 'globe';
     };
-    /** Who the "Earth from" item names: "the Sun", "the Moon", "Mars". */
+    /** Who "See the Earth from" names: "the Sun", "the Moon", "Mars". */
     const fromName = () => { const id = sel(); return id === 'sun' || id === 'moon' ? ui.bodySubject(id, false) : ui.bodyName(id); };
     const moreItems = [
-        { icon: 'target', name: t('Turn the globe toward it'), detail: t('Bring the side where it is overhead to the front'), hidden: () => mode() !== 'globe', run: () => ui.act('flyToBody', sel()) },
-        { icon: 'globe', name: () => t('View the Earth from {body}', { body: fromName() }), detail: t('The side of the Earth that faces it'),
-            hidden: () => mode() !== 'globe' || isExtraId(sel()) || ui.onMars?.(), run: () => ui.act('viewFromBody', sel()) },
-        { kind: 'check', icon: 'vantage', name: t('Earthrise'), detail: t('The Earth rising over the Moon’s limb, from lunar orbit'), checked: () => store.get().view?.vantage === 'moon',
-            hidden: () => mode() !== 'globe' || sel() !== 'moon' || ui.onMars?.(), run: () => ui.act('setVantage', store.get().view?.vantage === 'moon' ? 'none' : 'moon') },
+        // (On another world the Earth stands in that world's own place: nothing to see from there.)
+        { icon: 'vantage', name: () => t('See the Earth from {body}', { body: fromName() }), detail: () => worldList().find((w) => w.id === sel())?.detail ?? '',
+            hidden: () => isExtraId(sel()) || worldOf(store.get()) === sel(), run: () => ui.act('seeEarthFrom', sel()) },
+        { icon: 'target', name: t('Turn the globe toward it'), detail: t('Frame it beyond the Earth, with its beam'), hidden: () => mode() !== 'globe', run: () => ui.act('flyToBody', sel()) },
         { icon: 'compare', name: t('Compare from a second place…'), detail: t('Its own pin and beams, side by side in Up now'),
             hidden: () => isExtraId(sel()) || ui.onMars?.(), run: () => ui.act('compareWith') },
     ];

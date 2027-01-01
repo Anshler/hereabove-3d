@@ -129,6 +129,8 @@ export function mountShell(root, ctx) {
     children.push(weather);
     let gone = false;
     const hud = lazyPart(() => import('./eclipse-hud.js').then((m) => m.mountEclipseHud(hudEl, ctx)), { name: 'the Eclipse Companion' });
+    const eventChip = lazyPart(() => import('./event-chip.js').then((m) => m.mountEventChip(ctx)), { bus: ctx.bus, name: 'the event' });
+    offs.push(store.subscribe((s) => s.ui?.event, (e) => { if (e && !eventChip.now) eventChip.use(() => {}); }, { immediate: true }));
     const help = lazyPart(() => import('./help.js').then((m) => m.mountHelp(overlay, ctx)), { bus: ctx.bus, name: 'the help' });
     children.push(hud, help);
     for (const tb of TABS) {

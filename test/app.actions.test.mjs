@@ -423,7 +423,7 @@ test('telescope: ui.scope keeps the way back; leaveTelescope restores the field 
     };
     const store = createStore({ observer: LUXOR, view: { mode: 'sky', earthLock: true, track: 'none' }, status: { reducedMotion: true } });
     const actions = createActions({
-        store, clock: { tMs: s.tMs }, bus: { emit() {}, on: (k, fn) => { on[k] = fn; } },
+        store, clock: { tMs: s.tMs }, bus: { emit() {}, on: (k, fn) => { const was = on[k]; on[k] = (v) => { was?.(v); fn(v); }; } },
         prefs: { load: (_k, d) => d, save() {}, remove() {} }, render: { rig }, getSnap: () => s,
     });
     const scope = () => store.get().ui.scope;

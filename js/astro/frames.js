@@ -232,6 +232,16 @@ export function eclipticToScene(lonDeg, latDeg = 0, out = new Float64Array(3)) {
 // ---------------------------------------------------------------------------
 
 /**
+ * Ecliptic longitude (J2000, degrees, −180…180) of a scene-frame vector.
+ * @param {ArrayLike<number>} v
+ * @returns {number}
+ */
+export function eclipticLonDeg(v) {
+    const e = OBLIQUITY_J2000_DEG * DEG2RAD;
+    return Math.atan2(-v[2] * Math.cos(e) + v[1] * Math.sin(e), v[0]) * RAD2DEG;
+}
+
+/**
  * Converts an astronomy-engine RotationMatrix (or its raw `rot` array) into a
  * row-major 3×3. AE's RotateVector computes x' = rot[0][0]x + rot[1][0]y + …,
  * so `rot` is indexed [column][row] and M[i*3+j] = rot[j][i].

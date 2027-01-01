@@ -30,7 +30,7 @@ import * as format from './core/format.js';
 import { LOCALES, pickLocale, setLocale, locale, t, N_ } from './core/i18n.js';
 import { loadCities, placeToObserver } from './geo/cities.js';
 import { createGeocoder, createLruCache } from './geo/geocode.js';
-import { createHorizon, openAzimuth, goldenAzimuth } from './geo/horizon.js';
+import { createHorizon, openAzimuth, goldenAzimuth, horizonAltDeg } from './geo/horizon.js';
 import { mapPointOfDir } from './geo/mapview.js';
 import { BODIES, isBodyId, bodyById } from './astro/bodies.js';
 import { createSnapshot, computeSnapshot } from './astro/snapshot.js';
@@ -790,6 +790,7 @@ async function boot() {
         runIntro: (opts) => runIntro(opts),
         toggleDebug: () => toggleDebug(),
         lookNext: (look) => { R.nextLook = look; },
+        skylineAt: (azDeg) => (R.horizon?.enabled ? horizonAltDeg(R.horizon, azDeg) : 0),
         arriving: (on) => { R.landing = on; },
         descend: (start) => playDescent({ rig: R.rig, pace: R.pace, start, ms: DESCENT.tripMs, ready: placeSettled }),
         sound: (on) => sound.ask(on),
@@ -3149,7 +3150,7 @@ function applyHash(p) {
     // (After the place and the view: a new place starts on the ground.)
     store.set({ view: { eyeM: (store.get().view.mode === 'sky' && p.eyeM) || EYE_M.min } }, 'url');
     if (p.host?.id === 'mars') actions.standOnMars?.(p.host);
-    else if (store.get().host.id === 'mars') actions.leaveMars?.();
+    else if (store.get().host.id === 'mars') actions.leaveWorld?.();
     if (typeof p.earthLock === 'boolean') actions.setEarthLock(p.earthLock);
     if (p.selection !== undefined) actions.select(p.selection);
     actions.setTracking?.(p.track ?? 'none');

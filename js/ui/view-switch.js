@@ -1,7 +1,7 @@
 /**
  * The toolbar (docs/roadmap/UI-REDESIGN.md §4.2), the same four labelled controls in every view:
  * [Globe | Sky | Map] [Sound] [Tools ▾] [Share ▾] [⋯]. Tools follows the view: on the globe, where to
- * look from, Turn with the Earth, Reset the view and Sky view tools…; in Sky view, Follow, the
+ * look from (with a page of its own for the other worlds: worlds.js), Turn with the Earth, Reset the view and Sky view tools…; in Sky view, Follow, the
  * telescope, the ruler and pointing (sky-tools.js), the weather (lift.js) and long exposures (expose.js).
  * Sound is there in Sky view only (app/sound.js). Globe stays
  * checked at L1, Earthrise and the solar system, and returns to the close view. Phones get a
@@ -24,13 +24,14 @@ import { solarFilter } from '../astro/photometry.js';
 import { load as loadPref, save as savePref } from '../core/prefs.js';
 import { imaginedWeather } from '../core/store.js';
 import { hidesSky } from './weather.js';
+import { worldChip, worldItems, worldOf, worldTitle } from './worlds.js';
 import { t, N_, intl } from '../core/i18n.js';
 
-/** The viewpoints' chips: [title, detail, icon] (English; t() where shown). */
+/** The viewpoints' chips: [title, detail (English; t() where shown), icon]. */
 const VANTAGE_CHIP = Object.freeze({
-    l1: [N_('View from L1'), N_('1.5 million km sunward'), 'sun'],
-    moon: [N_('Earthrise'), N_('Lunar orbit, 150 km up · play time to watch it rise'), 'moon'],
-    system: [N_('Solar system'), N_('Distances to scale · planets enlarged, not to scale'), 'planet'],
+    l1: [worldTitle.bind(null, 'sun'), N_('1.5 million km sunward, at the L1 point'), 'sun'],
+    moon: [worldTitle.bind(null, 'moon'), N_('Earthrise, 150 km above the Moon · play time to watch it rise'), 'moon'],
+    system: [() => t('Solar system'), N_('Distances to scale · planets enlarged, not to scale'), 'planet'],
 });
 const TOOLS_NAME = { orbit: N_('Tools for the globe'), map: N_('Tools for the map'), sky: N_('Tools for the Sky view') };
 
@@ -98,8 +99,16 @@ export function mountViewSwitch(root, ctx) {
         checked: () => (view().track ?? 'none') === kind, run: () => ui.act('setTracking', kind),
         ...(kind === 'body' ? { disabled: () => !sel(), disabledText: t('Select something first') } : null),
     });
+    /** The menu's other page, 'worlds', for the one opening that asks for it. */
+    let page = '';
+    const turnTo = (p) => { page = p; requestAnimationFrame(() => tools.open()); };
+    /** See the Earth from…: the list of worlds, one step on. */
+    const worlds = (group) => ({ group, icon: 'vantage', name: t('See the Earth from…'), detail: t('The Moon, Mars, Saturn and every other planet'), run: () => turnTo('worlds') });
     const toolsItems = () => {
-        const mode = view().mode;
+        const mode = view().mode, p = page;
+        page = '';
+        if (p === 'worlds') return [...worldItems(ctx), { group: 9, icon: 'globe', name: t('Near the Earth'), detail: t('Back to where you were'), hidden: () => !worldOf(st()), run: () => goHome() },
+            { group: 9, icon: 'tools', name: t('Other tools…'), run: () => turnTo('') }];
         if (mode === 'sky') {
             const x = st().ui.expose;
             const lx = t('A long photograph');
@@ -120,7 +129,7 @@ export function mountViewSwitch(root, ctx) {
                 ...(x ? [{ group: lx, icon: 'aperture', name: t('Stop the exposure'), detail: t('Long exposure: {preset}', { preset: t(EXPOSE_PRESETS.find((p) => p.id === x)?.title ?? x) }), run: () => ui.act('expose', null) }]
                     : EXPOSE_PRESETS.map((p) => ({ id: p.id, group: lx, icon: 'aperture', name: t(p.title), detail: t(p.desc), run: () => ui.act('expose', p.id) }))),
                 ...(st().quality?.active === 'low' ? [{ note: t('Low quality stacks without the glow (bloom).'), group: lx }] : []),
-                reset(),
+                worlds(8), reset(),
             ];
         }
         const skyTools = { group: 10, icon: 'sky', name: t('Sky view tools…'), detail: t('Weather, telescope, following and long photographs'),
@@ -128,14 +137,14 @@ export function mountViewSwitch(root, ctx) {
         if (mode === 'map') return [reset(), skyTools];
         return [
             look('none', 'globe', t('Near the Earth'), t('Orbit the globe from close by')),
-            look('l1', 'sun', t('The L1 point'), t('The sunlit Earth from 1.5 million km, as NASA’s DSCOVR sees it')),
-            look('moon', 'moon', t('Earthrise'), t('The Earth rising over the Moon’s limb, from lunar orbit')),
             look('system', 'planet', t('The whole solar system'), t('Zoom out until the beams become lines across the solar system')),
+            worlds(t('Look from')),
             { kind: 'check', group: 9, icon: 'globe', name: t('Turn with the Earth'), detail: t('Your place stays in view as the Earth turns'), kbd: 'L',
                 hidden: () => vt() !== 'none', checked: () => !!view().earthLock, run: () => ui.act('setEarthLock', !view().earthLock) },
             reset(), skyTools,
         ];
     };
+    const goHome = () => (st().host?.id !== 'earth' ? ui.act('leaveWorld') : ui.act('setViewMode', 'orbit'));
     const tools = menu({ button: toolsBtn, label: t('Tools'), items: toolsItems, host, placement });
 
     const shareMenu = menu({
@@ -181,9 +190,14 @@ export function mountViewSwitch(root, ctx) {
         return solarFilter(sc.fovDeg, ui.snap?.eclipse?.obscurationAtObserver) > 0.5 ? 'on' : 'off';
     };
     let filterSaid = '';
+    let worldSaid = '';
     offs.push(ui.on('snap', () => {
         const f = sunFilter();
         if (f !== filterSaid) { filterSaid = f; sync(); }
+        // (Away from home the chip counts the distance: once the first readout from there is in, and as time runs.)
+        if (st().host?.id === 'earth') return;
+        const w = worldChip(ctx)?.detail ?? '';
+        if (w !== worldSaid) { worldSaid = w; ui.modes?.update('world', { detail: w }); }
     }));
 
     function sync() {
@@ -212,12 +226,15 @@ export function mountViewSwitch(root, ctx) {
         if (!gl()) {
             // Text mode (from the start, or a fall mid-session): no 3D view, so no view chips, and
             // Esc goes on to clear the selection.
-            for (const id of ['view', 'map', 'scope', 'follow']) m.clear(id);
+            for (const id of ['view', 'map', 'scope', 'follow', 'world']) m.clear(id);
             return;
         }
         const back = { label: t('Back to the globe'), done: t('Back to the globe'), run: () => (v.system ? leaveSystem() : ui.act('setViewMode', 'orbit')) };
-        if (mode === 'orbit' && VANTAGE_CHIP[k]) m.set('view', { icon: VANTAGE_CHIP[k][2], title: t(VANTAGE_CHIP[k][0]), detail: t(VANTAGE_CHIP[k][1]), exit: back });
+        // (An event on show has a chip of its own, which says what the view from space is.)
+        if (mode === 'orbit' && VANTAGE_CHIP[k] && !s.ui.event) m.set('view', { icon: VANTAGE_CHIP[k][2], title: VANTAGE_CHIP[k][0](), detail: t(VANTAGE_CHIP[k][1]), exit: back });
         else m.clear('view');
+        const away = worldChip(ctx);
+        if (away) m.set('world', away); else m.clear('world');
         if (mode === 'map') {
             m.set('map', { icon: 'map', title: t('World map'), exit: back,
                 detail: t('Lines: sunset, civil, nautical and astronomical twilight. Dots: overhead now.') });
@@ -238,7 +255,7 @@ export function mountViewSwitch(root, ctx) {
                 exit: { label: t('Stop following'), done: t('Not following'), run: () => ui.act('setTracking', 'none') } });
         } else m.clear('follow');
     }
-    for (const sel_ of [(s) => s.view, (s) => s.selection, (s) => s.ui.scope, (s) => s.ui.ruler, (s) => s.ui.aim, (s) => s.ui.expose, (s) => s.status?.webgl, (s) => s.display?.sound, (s) => s.host?.id]) {
+    for (const sel_ of [(s) => s.view, (s) => s.selection, (s) => !!s.ui.event, (s) => s.ui.scope, (s) => s.ui.ruler, (s) => s.ui.aim, (s) => s.ui.expose, (s) => s.status?.webgl, (s) => s.display?.sound, (s) => s.host?.id, (s) => s.host?.at]) {
         offs.push(store.subscribe(sel_, sync));
     }
 

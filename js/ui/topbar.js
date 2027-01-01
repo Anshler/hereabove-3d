@@ -58,7 +58,7 @@ export function mountTopbar(root, ctx) {
         class: 'btn btn--soft glass topbar__home', type: 'button', hidden: true, 'data-tip': t('Back to the Earth'), 'data-tip-side': 'bottom',
     }, icon('globe', { size: 16 }), h('span', null, t('Back to Earth')));
     root.append(brand, h('div', { class: 'topbar__loc' }, chip, home));
-    offs.push(on(home, 'click', () => ui.act('leaveMars')));
+    offs.push(on(home, 'click', () => ui.act('leaveWorld')));
 
     offs.push(on(chip, 'click', () => ui.openPalette()));
 

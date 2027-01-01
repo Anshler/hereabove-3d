@@ -37,6 +37,12 @@
  * `peakMs` is the event's instant (global greatest eclipse, or the local maximum when `local`);
  * either works for eclipsePath / actions.eclipsePath. `kind` is the event's eclipseKind.
  * @typedef {{peakMs:number, kind:'total'|'annular'|'partial'|null, local:boolean, eventId:string|null}} EclipseFocus */
+/** The event on show (app/event-jump.js; the chip: ui/event-chip.js). `side`: from one's own sky or from space, `space` that
+ * picture's kind, `other`: both exist; `here`: seen from the observer's place, else `hidden` why not (astro/event-sight.js)
+ * and `go`: a city that sees it can be looked for. The rest is the event's own.
+ * @typedef {{id:string, kind:string, title:string, side:'sky'|'space', space:'system'|'moon'|'shadow'|'side'|'axis'|null, select:string|null, tMs:number,
+ *   other:boolean, go:boolean, hidden:string|null, here:boolean, look:{azDeg:number, altDeg:number}|null, conj:string|null, quarter:number|null,
+ *   season:string|null, body:string|null, pair:string[]|null, how:string|null, elongDeg:number|null}} EventOnShow */
 /** The guided tour on screen (js/app/tours.js): its lower-third caption and step, null when none plays.
  * While it is set, layers are not saved to prefs, the URL hash is not written and the UI narrator is
  * quiet (unless `paused`); the tour restores the state it found when it ends.
@@ -63,7 +69,7 @@
  *   quality:{setting:'auto'|'low'|'medium'|'high'|'max', active:'low'|'medium'|'high'|'max', ceiling:'low'|'medium'|'high'},
  *   ui:{panel:'sky'|'details'|'events'|'explore'|'display', sheet:'peek'|'half'|'full', cinema:boolean, help:boolean, palette:boolean|'compare'|'mars'|'earth'|'denied',
  *       ruler?:RulerState|null, aim?:AimState|null,
- *       eclipse:EclipseFocus|null, tour:TourState|null, scope:object|null, chase:{rising:boolean, home:object}|null, trip:boolean, still:boolean},
+ *       eclipse:EclipseFocus|null, event:EventOnShow|null, tour:TourState|null, scope:object|null, chase:{rising:boolean, home:object}|null, trip:boolean, still:boolean},
  *   status:{phase:'boot'|'loading'|'ready'|'error', progress:number, webgl:boolean, onlineSearch:'unknown'|'ok'|'down',
  *           reducedMotion:boolean, coarse:boolean, introPlaying:boolean,
  *           scenery:'off'|'loading'|'ready'|'none'} }} AppState */
@@ -129,6 +135,7 @@
  *   'local-solar-eclipse'|'equinox'|'solstice'|'occultation'|'brilliancy'|'transit'|'lunar-apsis'|'ring-plane'|'meteor-shower',
  *   bodyId:BodyId|null, tMs:number, title:string, detail:string,
  *   select:BodyId|null, view:'orbit'|'sky'|null, look?:{azDeg:number, altDeg:number, fovDeg?:number}}} AstroEvent
+ * From here (astro/event-sight.js, every kind): visibleHere, visibleMs, seeAltDeg, seeAzDeg, seeHow, hidden, and `see` in words.
  * `look` (meteor showers): where a sky-view jump faces when no body is selected. Phase 6 kinds: astro/events.js. */
 
 // ─────────────────────── Additional shared shapes (G2 modules) ───────────────────────
