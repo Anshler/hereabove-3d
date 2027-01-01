@@ -39,7 +39,7 @@ export const CREDITS = [
     ['CelesTrak (T. S. Kelso)', N_('orbital elements of the ISS, Tiangong, Hubble and bright rocket bodies (refreshed with each deploy; SGP4 after Vallado et al. 2006)'), N_('Public data'), 'https://celestrak.org/'],
     ['Stephenson & Green, Historical Supernovae and their Remnants (2002)', N_('the guest stars of 1006, 1054, 1181, 1572 and 1604: dates and brightness from the records'), N_('Facts cited'), 'https://global.oup.com/academic/product/historical-supernovae-and-their-remnants-9780198507666'],
     ['NOAA PSL, NSIDC', N_('snow and sea ice through the year on the globe'), N_('Public data'), 'https://psl.noaa.gov/'],
-    ['Solar System Scope', N_('Earth day, night and cloud maps (via three.js examples); 8K Earth and 4K Moon maps on Max quality'), 'CC BY 4.0', 'https://www.solarsystemscope.com/textures/'],
+    ['Solar System Scope', N_('Earth day, night and cloud maps (via three.js examples); 8K Earth and 4K Moon maps on Max quality; the other planets and Saturn’s rings'), 'CC BY 4.0', 'https://www.solarsystemscope.com/textures/'],
     ['NASA Visible Earth', N_('Moon imagery via three.js examples'), N_('Public domain'), 'https://visibleearth.nasa.gov/'],
     ['International Meteor Organization', N_('meteor shower calendar: peaks (solar longitude), radiants, ZHR, velocities'), N_('Facts, cited'), 'https://www.imo.net/resources/calendar/'],
     ['Open-Meteo Geocoding', N_('online place search'), 'CC BY 4.0', 'https://open-meteo.com/'],

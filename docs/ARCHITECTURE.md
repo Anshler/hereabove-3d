@@ -57,7 +57,7 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/main.js` | Boot sequence, service wiring, store-to-module subscriptions, click picking, tier switching, the intro runner, the guided-tour loader (`startTour`), `window.__app`. |
 | | `sw.js` | The service worker (classic script; §9 'The service worker'). In the repo it is the dev worker (network first); the deploy stamps a content-hashed `VERSION` into its staged copy, which installs each version atomically from `sw-manifest.json`. |
 | App glue | `js/app/actions.js` | `createActions(deps)`: the only API the UI calls besides `store` and `clock` (read-only queries too, such as `getView()`, the camera's field for the Sky dome, and `shareUrl({event})`, a link to an event's sky). Also `normalizeObserver`, `eventFraming` (how a jump frames its event), `eclipseFocusExpired`, `eclipsePlayRange` and `lookSpanning`. |
-| | `js/app/mars-host.js` | `createMarsHost(deps)`: standing on Mars (loaded by `main.js bindHost` the first time `store.host` is Mars). `enter()` hands the loop a Mars snapshot source (`loop.setHost`), broadcasts `setHost('mars')`, hides the Earth-only groups (`R.earthGroups`), registers the `sat:` provider and adds `render/mars-sky.js` once a renderer exists; `leave()` undoes it. No three.js. |
+| | `js/app/world-host.js` | `createWorldHost(deps)`: away from the Earth (loaded by `main.js bindHost` the first time `store.host` leaves it). `enter()` hands the loop that world's snapshot source (`loop.setHost`), broadcasts `setHost(id, at)`, hides the Earth-only groups (`R.earthGroups`), registers the place's extras, and loads, compiles out of sight and adds its render module once a renderer exists; `leave()` undoes it. Beside a planet it aims the camera (cut to `worldLook`, then follows while nobody turns the view; `keepLook()` for a link's own). A new kind of place is an entry in `PLACES`. No three.js. |
 | | `js/app/eclipse-chase.js` | `ribbonPlan` (which eclipse the globe's path ribbon shows), `chaseLegs`/`chaseTarget` and `createEclipseChase` (the shadow chase behind `actions.chaseEclipse`). No three.js. |
 | | `js/app/loop.js` | `createLoop(deps)`: the frame loop with render-on-demand, guarded module calls and strikes, governor sampling, the 4 Hz readout and idle supersampling (extra jittered frames once nothing moves, `core/sampling.js`). `redraw()` draws one frame on demand (captures); `step(now, dt, io)` runs one whole frame on a caller's time base (video sessions). |
 | | `js/app/tier-switch.js` | `createTierSwitch(hooks)`: the staged tier switch's sequencing (pause, stage, compile, commit, resume; DPR steps at once; a newer request replaces a staged one; a 10 s cap), driven by `main.js makeTierSwitch` (§8, Applying a tier). No three.js. |
@@ -140,7 +140,10 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/astro/orrery.js` | The solar-system zoom, pure: the crossfade (`systemBlend`, 80 → 150 R), the camera's pose (`systemPose`: pivot sliding from the Earth to the Sun, ecliptic direction, `liftLat`), the orbit polylines (`orbitPolylines`, the worker's `orbits`), the retrograde figure's sight lines (`sightAt`, `sightLines`, `sightStepMs`) and the edge arrows' place (`edgeExit`). |
 | | `js/astro/vantage.js` | Vantage points (loaded by the rig on first use): the L1 pose (235 R sunward, 4° toward ecliptic north, north up, 0.7°), the Earthrise orbit (`planLunarOrbit`: 150 km up, in the plane through the Earth direction nearest the ecliptic, rising over the sunlit limb; `lunarOrbitPose`: the orbiter's place at any time, looking along its track), `vantageFov`, `vantageNear`, `moonInFront`. |
 | | `js/astro/extras.js` | The extra-object registry (`createExtras`): providers per kind, `fill(snap)` → `snap.extras`, `state`, `meta`, `card`, `onChange`; `topocentricScene`, `extraAltAz`, `extraSky` (§4, Extra objects). |
-| | `js/astro/host-mars.js` | Standing on Mars: `computeMarsSnapshot(t, site, out, opts)` fills a Snapshot for an areographic site (slot 4 = the Earth, `snap.mars`), `marsMoonPosition` (Phobos and Deimos from mean elements), `createMarsMoonsProvider` (`sat:` extras). Loaded on demand (app/mars-host.js). |
+| | `js/astro/host-common.js` | The sky of any other world: `computeGroundSnapshot(t, {id, latDeg, lonDeg}, out, opts)` for a place on the ground of any body with an IAU rotation, and what it shares with the views from beside one (`beginSky`, `fillBodies`: the nine slots from an observer's offset, magnitudes, phases, poles). Loaded on demand. |
+| | `js/astro/host-mars.js` | Standing on Mars: `computeMarsSnapshot(t, site, out, opts)`, the ground snapshot with the Mars clock, its moons and site names (`snap.mars`), `marsMoonPosition` (Phobos and Deimos from mean elements), `createMarsMoonsProvider` (`moon:` extras). Loaded on demand (app/world-host.js). |
+| | `js/astro/host-worlds.js` | Beside a planet, the Earth over its edge: `computeWorldSnapshot(t, id, out, opts)` fills a Snapshot and `snap.near` (where the globe stands, what it hides, its moons), `worldLook(snap, aspect)` composes the picture, `limbAngle`, `limbGap`, `throughRings`; `WORLDS` says from how far each is looked at. Loaded on demand. |
+| | `js/astro/rings.js`, `saturn-rings.js` | The rings of the four giants: `ringDepth(id, r)`, `ringProfile(id, n)` (depth and dust glow along the radius); Saturn's line of depths is made by `scripts/build-rings.mjs`. Loaded on demand. |
 | | `js/astro/mars-clock.js` | Mars time (Allison & McEwen 2000 / Mars24: MSD, MTC, LMST, LTST, Ls, EOT, the solar declination), the landing sites, mission sols, `marsClockText` ('Sol N · hh:mm LMST'), `marsSunAltDeg`. |
 | | `js/astro/guest-stars.js` | The five naked-eye supernovae of 1006–1604 (`GUEST_STARS`, remnant positions, records), `guestMagnitude` (light-curve templates), `guestRiseSet` (AE `DefineStar` on `Star8`), the 'guest' provider. |
 | | `js/astro/comets.js` | Halley's Comet at its 1066, 1456, 1910, 1986 and 2061 apparitions: Kepler solvers (elliptic, hyperbolic, Barker), `elementsB1950ToJ2000`, light-time geocentric positions, the magnitude law, tail geometry (`fillTails`), the 'comet' provider. |
@@ -196,7 +199,8 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/render/trails.js`, `flare.js`, `debug.js` | Retrograde paths, procedural lens flare, from space only (six-spike starburst, hexagonal aperture ghosts; no textures; on the ground just the diamond ring's starburst), `?debug=1` overlay. |
 | | `js/render/eclipse-path.js` | The path of a central solar eclipse on the globe: ribbon, centre line, 30-min ticks, the live umbra marker; reveal modes for the chase. |
 | | `js/render/extras.js` | Extra objects at infinity: guest stars as points of the star field's own material (`sky.starMaterial`), hollow-diamond markers (spacecraft), the selected extra's ring; `pickCandidates()`. |
-| | `js/render/mars-sky.js` | Standing on Mars (added by app/mars-host.js, loaded on demand): the Mars dome (`shaders/mars.glsl.js`: butterscotch day, blue aureole and twilight), Phobos and Deimos as true-size depth-writing discs, and the light-from-home beam to the Earth. |
+| | `js/render/mars-sky.js` | Standing on Mars (added by app/world-host.js, loaded on demand): the Mars dome (`shaders/mars.glsl.js`: butterscotch day, blue aureole and twilight), Phobos and Deimos as true-size depth-writing discs, and the light-from-home beam to the Earth. |
+| | `js/render/near-world.js` | The planet one floats beside (added by app/world-host.js, loaded on demand; `shaders/near.glsl.js`): one quad that stands in the sky at the planet and traces a ray per pixel for the globe and its map, its air, its rings (a half-float line with mip levels of its own) and the last of the Sun's light over the limb; Jupiter's moons as small lit balls. Drawn over the sky (`renderOrder` −50), premultiplied, without depth. `PAINT` holds each world's looks. |
 | | `js/render/dso.js` | Deep-sky objects as faint, true-size procedural sprites (one instanced quad each, per-type profiles, structure only at zoom; `deepSky` layer) and `pick(tapDir, radPerPx)` inside an object's outline. |
 | | `js/render/precession.js` | The `precession` layer: the pole's circle (illustrative), its 1000–3000 track with century ticks, live crosses on the pole and equinoxes of date; `anchors()` for the label feed (`getSkyMarks`). |
 | | `js/render/comets.js` | A comet's coma (true angular size, 5 px floor) and its ion and dust tails, billboards at infinity through the tail samples. |
@@ -1078,37 +1082,51 @@ an **extra object** with a namespaced id (`core/selection.js`): `<kind>:<key>`, 
   six (`ui/sat-passes.js`) with a countdown to sim time and **Watch this pass**
   (`actions.watchPass`: the clock cut — not swept, so tracking never loses it below the horizon —
   to 30 s before it appears, playing at 1×, the satellite selected and, in sky view, tracked).
-### Standing on Mars (phase 1: the sky view)
+### Away from the Earth: on the ground of a world, or beside it
 
-- **State.** `store.host` `{id:'earth'|'mars', latDeg, lonDeg, name}`: the world the observer stands
-  on and the Martian site (planetocentric °N/°E, Jezero Crater by default; kept on Earth, so 'Stand on
-  Mars' returns to it). URL `host=mars` (+ `hloc=lat,lon` off Jezero; §10). `actions.standOnMars(site?)`
-  sets it with `view.mode 'sky'`; `actions.leaveMars()` clears it. `main.js bindHost` returns to the
-  Earth whenever the view leaves the sky (the globe and the map stay the Earth's in phase 1) or an
-  Earth place is chosen (any observer change not from boot).
+- **State.** `store.host` `{id, at, latDeg, lonDeg, name}`: the world the observer is at, and how. `at` is 'ground' (a site there,
+  planetocentric °N/°E; on Mars Jezero Crater by default, kept on Earth, so 'Stand on Mars' returns to it) or 'orbit' (floating beside
+  the planet, the Earth over its edge; no site). Left out it is the world's own (`HOST_AT_DEFAULT`: Mars and the Moon 'ground', the others
+  'orbit'). URL `host=`, `hat=`, `hloc=` (§10). `actions.standOnMars(site?)` sets it with `view.mode 'sky'`. `main.js bindHost` returns
+  to the Earth (`host.id 'earth'`) whenever the view leaves the sky (the globe and the map stay the Earth's) or an Earth place is chosen (any
+  observer change not from boot or a step).
+- **The table of worlds** (`astro/bodies.js`, pure): `HOST_IDS`, `hostBodies(host)`, `earthSlot(host)`, `hostAt(host)`, `isAway`, `isOrbit`, `standsOn(host, id)`,
+  and `worldTraits(host)`: what a place has (ground, dome, refraction, extinction, a horizon). Nothing else compares a
+  host with 'mars' to find out. The loop puts the traits of the drawn snapshot on `rc.world`; render modules read them
+  there (`airBend(rc.world, k)` is the refraction to draw) or in `setHost(id, at)`. A new ground is a line in `GROUND_TRAITS`, an entry in `app/world-host.js PLACES` and a
+  render module for its sky; until it is there `hostAt` answers 'orbit' for it, and the Moon (`isHostBuilt` false) leads back to the Earth.
 - **Snapshots.** The loop's `setHost({compute})` replaces `computeSnapshot` for both the frame and the
   full snapshot with `astro/host-mars.js computeMarsSnapshot(t, store.host, out, opt)`: the same
-  Snapshot, with `snap.host = 'mars'` and `snap.mars` (clock, site, moons, light time). The second
-  place, the light-pollution site and the aurora are skipped on Mars. Everything else (tools that
+  Snapshot, with `snap.host = 'mars'`, `snap.hostAt = 'ground'` and `snap.mars` (clock, site, moons, light time; null anywhere else);
+  beside a planet `astro/host-worlds.js computeWorldSnapshot(t, id, out, opt)`, with `snap.hostAt = 'orbit'` and `snap.near` (null
+  anywhere else). The second place, the light-pollution site and the aurora are skipped away from the Earth. Everything else (tools that
   compute their own snapshots: tours, recorder, expose, aim) stays the Earth's.
-- **The BODIES contract.** It is kept: slot 4 (`id 'mars'`, key 5) holds the Earth in a Mars
-  snapshot (`astro/bodies.js EARTH_TARGET`, `hostBodies(host)`), so beam and glyph instances, the 1–9
+- **The BODIES contract.** It is kept: the world's own slot holds the Earth (on Mars slot 4, `id 'mars'`, key 5;
+  `hostBodies(host)`, `earthSlot(host)`), so beam and glyph instances, the 1–9
   keys and `sel=mars` stay valid. Names and colours come from `hostBodies(snap.host)` (labels feed,
-  edge chips, Up now, the card, the UI hub's `bodyName`); CSS turns `--body-mars`
-  blue under `body.is-mars`.
+  edge chips, Up now, the card, the UI hub's `bodyName`); `bindHost` gives that slot's
+  `--body-<id>` the Earth's blue.
 - **The scene.** The camera stays on the unit sphere where the Martian zenith points
   (`observer.posS = upS`): the hidden globe lies under the ground. Earth-only modules are created
   inside `earthOnly` groups (globe, atmosphere, aurora, meteors, trails, Sun paths, eclipse ribbon,
-  beams, pins, comets, spacecraft) that `app/mars-host.js` hides. Render modules with a
-  `setHost(id)`: `ground` (Mars palette `#define MARS`, no Preetham dome, a low ridge, no real surroundings),
+  beams, pins, comets, spacecraft) that `app/world-host.js` hides. Render modules with a
+  `setHost(id, at)`: `ground` (Mars palette `#define MARS`, no Preetham dome, a low ridge, no real surroundings),
   `bodies` (the Earth's blue glyph in slot 4, the Moon as an extra glyph instance, dust extinction, a
   bluish solar glow), `edge-chips` (names). `render/mars-sky.js` adds the dome, Phobos and Deimos
   (opaque-depth discs, so a transit bites the Sun) and the home beam.
+- **Beside a planet.** There is no ground (`ground` draws nothing), no compass, no horizon: names and bodies are tested against the globe
+  instead (`snap.near.gapOf(dirS)`, `bodies[i].above`), which hides stars' names, taps and edge chips behind it. `render/near-world.js`
+  is drawn over the whole sky; `render/bodies.js` takes the Sun's glare out by `near.sunHidden`, and `flare.js` its flare.
+  The Earth keeps its label and, as its second line, the light time (`homeLightAnchor`), both on the side away from the planet
+  (`LabelAnchor.left`, `eitherSide`). `app/world-host.js` composes the view for the free part of the picture and lets it follow until somebody
+  turns it. `ui/afloat.js` has the words: Up now lists distance, brightness and angle from the Sun instead of altitudes, the card the
+  angle from the planet's edge, the time bar's strip has no hours. Its maps (`core/texture-plan.js worldKeysFor`) are fetched on arrival
+  and belong to no tier's list; a context restore brings back that of the world one is at (`main.js restoreKeys`).
 - **Extras.** Providers may name a `host` ('earth' for comets and spacecraft, whose parallax is the
   Earth's; 'mars' for `moon:phobos` and `moon:deimos`); the registry marks them not present in a
   snapshot of the other world. Glyph `'disc'`: drawn by its own module, picked like a glyph.
-- **Degrading the Earth's features.** The UI hub's `riseSetFor` and `tonightFor` return nothing on
-  Mars (the almanac worker is the Earth observer's), the card hides the sub-point, footprint, compare,
+- **Degrading the Earth's features.** The UI hub (`ui.away()`, `ui.onMars()`, `ui.afloat()`) answers `riseSetFor` and `tonightFor` with nothing away
+  from the Earth (the almanac worker is the Earth observer's), the card hides the sub-point, footprint, compare,
   Earthrise, paths, the year planner and the Earth's eyepiece portrait, the Events tab says its times
   are for the place on Earth, and the date button's zone gives way to the Mars stamp
   'Sol N · hh:mm LMST' (its name says Earth time and the sol) while the scrubber strip shows the
@@ -1959,8 +1977,10 @@ report carries the version.
 - `vt` is a vantage point: `l1` or `moon` (globe view only; `cam` is then the orbit pose it returns
   to). A link opens straight there; the Earthrise orbit is planned at the link's time, so the Earth
   stands just over the limb.
-- `host=mars` stands on Mars (sky view; §4 'Standing on Mars'); `hloc=lat,lon` is the areographic
-  site, planetocentric °N/°E, written only off Jezero Crater. `sel=moon:phobos` selects a moon of Mars.
+- `host=mars` stands on Mars (sky view; §4 'Away from the Earth'); `hloc=lat,lon` is the site on whatever world is stood on,
+  planetocentric °N/°E, on Mars written only off Jezero Crater. `host=saturn` (or `mercury`, `venus`, `jupiter`, `uranus`, `neptune`) floats beside that
+  planet with the Earth over its edge, at azimuth and altitude 0 of `cam=s:`. `hat=orbit|ground` is written only when it is not what the world
+  stands for by itself: `host=mars&hat=orbit`. A ground that is not built opens beside the planet, `host=moon` on the Earth. `sel=moon:phobos` selects a moon of Mars.
 - `tab` opens a panel tab (`core/store.js PANELS`: `sky`, `details`, `events`, `explore`, `display`)
   and raises the phone's sheet to half. The old tabs' ids are aliases (`PANEL_ALIASES`): `layers`
   opens Display, `settings` opens it at Sky conditions and `about` with About this app open; an
@@ -2091,6 +2111,7 @@ About's 'Install app' (`ui/install.js`); the browser's own install UI is left al
   when the Phase 7 lanes merged; low and medium stay under 6 MB, high under 8 MB) and the 36 MB
   deploy limit. Max (≈ 22.3 MB) is reported but has no budget; its 8192 px maps (≈ 15.2 MB) are why
   the deploy limit went from 12 to 32 MB, with the famous buildings (`data/landmarks/`) to 36 (the staged site is ≈ 31.7 MB; GitHub Pages allows 1 GB).
+- **`node scripts/build-rings.mjs`** makes `js/astro/saturn-rings.js` from the ring map and prints the mean depth of each ring.
 - **`npm run preload`** (`node scripts/lib/modgraph.mjs --write`, `--check` to verify) regenerates
   index.html's boot modulepreload lists (§3 'Early downloads').
 - **`npm run textures`** (`scripts/build-textures.mjs`) re-encodes the derived textures in headless
@@ -2099,7 +2120,8 @@ About's 'Install app' (`ui/install.js`); the browser's own install UI is left al
   JPEG and WebP encoder output differs between Chrome versions. The vendored upstream files stay
   in `vendor/VENDOR.json` with their upstream hashes. `--only=8192,moon_4096` rebuilds just the
   matching outputs and keeps the other lock entries. The Max maps' 8192 px sources (Solar System
-  Scope's cloud map and Moon, 25 MB) are `cache` entries in `vendor/VENDOR.json`: gitignored under
+  Scope's cloud map and Moon, 25 MB) and its maps of the other planets and of Saturn's rings (38 MB) are `cache` entries in `vendor/VENDOR.json`, from their copies on
+  Wikimedia Commons (the author's own site asks for a captcha since): gitignored under
   `data/raw/textures/`, downloaded by `npm run vendor`, verified when present and skipped by
   `--check` when not (the derived outputs' own hashes are still checked).
 

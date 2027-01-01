@@ -72,7 +72,7 @@ const float NPI = 3.14159265358979;
 vec3 st(vec3 v) { return v + (uStretch - 1.0) * dot(v, uPole) * uPole; }
 
 // Light scattered toward us by small particles, by the angle from the Sun (radians): a narrow lobe, a wide one, and a little all round.
-float forward(float a) { return 7.0 * exp(-a / 0.045) + 2.2 * exp(-a / 0.16) + 0.16 + 0.10 * cos(a) * cos(a); }
+float forward(float a) { return 7.0 * exp(-a / 0.045) + 2.2 * exp(-a / 0.16) + 0.22 + 0.10 * cos(a) * cos(a); }
 
 // The rings at a point of their plane. tr: how much light of what lies behind comes through; returns what they shine with.
 vec3 ringLight(vec3 q, float r, float fw, vec3 d, float a, out float tr) {
@@ -188,7 +188,7 @@ void main() {
         vec3 tauS = uTau * way * exp(clamp(-dip / H, -30.0, 12.0));
         vec3 tauV = uTau * path;
         // (Against the Sun the light goes the same way as the look, all through the air: the brightest layer is where one sees just through.)
-        vec3 come = exp(-min(tauS + 0.4 * tauV * smoothstep(0.2, 1.0, dot(d, uLight)), vec3(60.0)));
+        vec3 come = exp(-min(tauS + 0.4 * tauV * smoothstep(0.75, 0.97, dot(d, uLight)), vec3(60.0)));
         vec3 air = (1.0 - exp(-tauV)) * come;
         // A thin high haze, three times as tall: it catches the Sun round more of the limb.
         float H3 = 3.2 * H, d3 = exp(-hc / H3) * (globe > 0.5 ? path : 1.0);

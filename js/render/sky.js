@@ -44,6 +44,7 @@ const CONS_ALPHA_ORBIT = 0.17;
 const CONS_ORBIT_REF = 4;
 const CONS_ORBIT_MIN = 0.45;
 const CONS_FLOOR = 0.15;
+const CONS_AFLOAT = 0.5;
 
 // EQJ → galactic rotation (IAU 1958), rows of gal = M·eqj; from astronomy-engine's Rotation_EQJ_GAL.
 const EQJ_TO_GAL = [
@@ -735,8 +736,10 @@ export function createSky(rc, deps = {}) {
         const camDist = cam && cam.position ? cam.position.length() : CONS_ORBIT_REF;
         const orbitA = CONS_ALPHA_ORBIT * Math.min(1, Math.max(CONS_ORBIT_MIN, CONS_ORBIT_REF / Math.max(camDist, 1e-6)));
         const overcast = 1 - 0.92 * skyBlend * (deps.clouds?.()?.veil ?? 0);        // no figures drawn on cloud
-        cons.uniforms.uAlpha.value = (orbitA + (CONS_ALPHA_SKY - orbitA) * skyBlend) * consE * strobe * overcast;
-        cons.uniforms.uHighlightAlpha.value = CONS_ALPHA_SKY * consE * overcast;
+        // (Quieter beside a planet: it is that picture one came for.)
+        const quiet = world && !world.ground ? CONS_AFLOAT : 1;
+        cons.uniforms.uAlpha.value = (orbitA + (CONS_ALPHA_SKY - orbitA) * skyBlend) * consE * strobe * overcast * quiet;
+        cons.uniforms.uHighlightAlpha.value = CONS_ALPHA_SKY * consE * overcast * quiet;
         cons.mesh.visible = layers.constellations && consCount > 0;
         eqGrid.uniforms.uAlpha.value = 0.18 * (0.5 + 0.5 * e);
         eqGrid.mesh.visible = layers.eqGrid;

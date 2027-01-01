@@ -2,7 +2,7 @@
  * Beside another planet, looking home (pure, no three.js or DOM): the picture Cassini took on 19 July 2013, "The Day the Earth Smiled".
  *
  * There is no ground here. The observer floats a few radii from a planet, which hangs large in the picture, and the Earth stands just
- * off its edge. From the outer planets the Earth never leaves the Sun's neighbourhood (at most 48° from Mars, 11.5° from Jupiter, 6° from
+ * off its edge. From the outer planets the Earth never leaves the Sun's neighbourhood (at most 47° from Mars, 12° from Jupiter, 6° from
  * Saturn, 3° from Uranus, 2° from Neptune), so it can be seen only while the planet itself hides the Sun: that is what chooses the place.
  *
  * `computeWorldSnapshot(tMs, hostId, out, opts)` fills the frame loop's Snapshot as the other hosts do (astro/host-common.js
@@ -52,7 +52,7 @@ const GAP_K = 0.55, DEEP_K = 0.25, DEEP_MAX = 0.8 * DEG2RAD;
 /** The planet stands no further toward the Sun than this (the cosine of its position angle at the Earth). */
 const LEAN_MAX = 0.8;
 /** Nearer the Sun than this (degrees) the Earth cannot be made out while the Sun stands free. */
-const LOST_DEG = 2.5;
+const LOST_DEG = 1.5;
 const N = BODIES.length, SUN = BODY_INDEX.sun;
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));

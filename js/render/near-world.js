@@ -30,7 +30,9 @@ const RING_N = 2048, MOONS = 4;
 /** The world comes up out of the dark, and its map over the belts, in so many ms. */
 const COME_MS = 1400, MAP_MS = 900;
 /** A moon is never drawn smaller than this radius, CSS px (but fainter, the smaller it is). */
-const MOON_PX = 1.1;
+const MOON_PX = 1.3;
+/** Sunlight on a moon: mostly a thin crescent, which has to be seen. */
+const MOON_GAIN = 3.2;
 
 /**
  * How each world is painted. `ext`: the quad's half-width (tangent); `sat`, `tint`, `gain`: the map's colours and the day side; `night`: the
@@ -40,9 +42,9 @@ const MOON_PX = 1.1;
  */
 const PAINT = {
     mercury: { ext: 0.75, sat: 1, tint: [0.80, 0.76, 0.72], gain: 2.3, night: [0.050, 0.052, 0.062], term: 0.012, h: 0, tau: [0, 0, 0], air: [0, 0, 0], far: [0, 0, 0], rim: 0, corona: 1.6, spill: [1.0, 0.93, 0.82] },
-    venus: { ext: 0.6, sat: 0.72, tint: [1.02, 1.0, 0.98], gain: 0.95, night: [0.034, 0.030, 0.027], term: 0.13, h: 0.0042, tau: [9, 12, 19], air: [1.0, 0.91, 0.72], far: [1.0, 0.95, 0.84], rim: 1.05, corona: 0.35, spill: [1.0, 0.87, 0.62] },
+    venus: { ext: 0.6, sat: 0.72, tint: [1.02, 1.0, 0.98], gain: 0.95, night: [0.030, 0.027, 0.0245], term: 0.13, h: 0.0042, tau: [9, 12, 19], air: [1.0, 0.91, 0.72], far: [1.0, 0.95, 0.84], rim: 1.05, corona: 0.35, spill: [1.0, 0.87, 0.62] },
     mars: { ext: 0.65, sat: 0.62, tint: [0.98, 0.95, 0.94], gain: 1.2, night: [0.075, 0.070, 0.070], term: 0.06, h: 0.0052, tau: [7, 8.5, 11], air: [0.72, 0.84, 1.0], far: [1.0, 0.78, 0.58], rim: 0.72, corona: 0.3, spill: [0.95, 0.92, 0.95] },
-    jupiter: { ext: 1.7, sat: 1, tint: [1.0, 0.94, 0.86], gain: 1.1, night: [0.032, 0.030, 0.029], term: 0.05, h: 0.0032, tau: [12, 18, 29], air: [1.0, 0.89, 0.74], far: [0.95, 0.92, 0.92], rim: 1, corona: 0.16, spill: [1.0, 0.82, 0.56], rings: [0, 0.075], dust: [1.0, 0.86, 0.72], ring: [1, 1, 1] },
+    jupiter: { ext: 1.7, sat: 1, tint: [1.0, 0.94, 0.86], gain: 1.1, night: [0.042, 0.040, 0.038], term: 0.05, h: 0.0032, tau: [12, 18, 29], air: [1.0, 0.89, 0.74], far: [0.95, 0.92, 0.92], rim: 1, corona: 0.16, spill: [1.0, 0.82, 0.56], rings: [0, 0.075], dust: [1.0, 0.86, 0.72], ring: [1, 1, 1] },
     saturn: { ext: 0.7, sat: 1.05, tint: [1.0, 0.94, 0.84], gain: 1.05, night: [0.016, 0.0145, 0.013], term: 0.06, h: 0.0052, tau: [10, 15, 25], air: [1.0, 0.90, 0.70], far: [1.0, 0.94, 0.84], rim: 1.0, corona: 0.1, spill: [1.0, 0.84, 0.58], rings: [1.25, 0.42], dust: [0.80, 0.90, 1.0], ring: [1.0, 0.95, 0.87], shine: 0.13 },
     uranus: { ext: 1.1, sat: 0.9, tint: [0.92, 1.0, 1.02], gain: 1.0, night: [0.050, 0.060, 0.066], term: 0.07, h: 0.0044, tau: [26, 14, 12], air: [0.60, 0.96, 1.0], far: [0.66, 0.94, 1.0], rim: 1.0, corona: 0.05, spill: [0.72, 0.96, 1.0], rings: [0.5, 0.085], dust: [0.86, 0.95, 1.0], ring: [0.8, 0.86, 0.9] },
     neptune: { ext: 1.5, sat: 0.48, tint: [1.0, 1.28, 1.16], gain: 1.0, night: [0.085, 0.092, 0.110], term: 0.07, h: 0.0040, tau: [30, 16, 11], air: [0.42, 0.72, 1.0], far: [0.50, 0.76, 1.0], rim: 1.05, corona: 0.03, spill: [0.60, 0.82, 1.0], rings: [0, 0.10], dust: [0.84, 0.92, 1.0], ring: [1, 1, 1] },
@@ -167,7 +169,6 @@ export function createNearWorld(rc, deps = {}) {
         u.uAir.value.set(...p.air);
         u.uAirFar.value.set(...p.far);
         u.uRim.value = p.rim;
-        u.uCorona.value = p.corona;
         u.uSpill.value.set(...p.spill);
         u.uShine.value = p.shine ?? 0;
         u.uRingGain.value.set(p.rings?.[0] ?? 0, p.rings?.[1] ?? 0);
@@ -224,6 +225,8 @@ export function createNearWorld(rc, deps = {}) {
         for (let i = 0; i < 3; i++) W[i] /= l;
         const t = Math.tan(limbAngle(c, W, near.poleS, near.flattening, near.distR));
         u.uBurst.value.set(dot(W, right) * t, dot(W, up) * t, near.sunHidden * Math.exp(Math.min(near.sunGapDeg, 0) / 0.55));
+        // (Beside the Sun itself no corona is seen.)
+        u.uCorona.value = PAINT[id].corona * (0.25 + 0.75 * near.sunHidden);
         u.uFill.value.set(dot(W, right) * 0.8, dot(W, up) * 0.8, -0.6);
     }
 
@@ -269,7 +272,7 @@ export function createNearWorld(rc, deps = {}) {
             M.u.uEdge.value = px / q;
             M.u.uSolid.value = clamp(m.angRadius / px - 0.5, 0, 1);
             M.u.uMoonLight.value.set(dot(m.lightS, A), dot(m.lightS, B), -dot(m.lightS, d));
-            const col = MOON_COLORS[m.id] ?? [0.6, 0.6, 0.6], g = (m.lit ? 1.25 : 0.03) * Math.max(0.35, Math.min(1, (m.angRadius / R) ** 1.5));
+            const col = MOON_COLORS[m.id] ?? [0.6, 0.6, 0.6], g = (m.lit ? MOON_GAIN : 0.03) * Math.max(0.35, Math.min(1, (m.angRadius / R) ** 1.5));
             M.u.uMoonCol.value.set(col[0] * g, col[1] * g, col[2] * g);
             M.mesh.renderOrder = m.near ? -49 : -51;
             M.mesh.visible = true;
