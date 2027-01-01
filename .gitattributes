@@ -6,3 +6,6 @@
 # (vendor/VENDOR.json) and to the build-script output (CI freshness check).
 vendor/** -text
 data/** -text
+
+# Films are large: Git LFS keeps them, the history only a pointer.
+docs/images/*.mp4 filter=lfs diff=lfs merge=lfs -text

@@ -7,6 +7,7 @@
  * @module ui/sky-tools
  */
 
+import { isAway } from '../astro/bodies.js';
 import { t } from '../core/i18n.js';
 import { load as loadPref, save as savePref } from '../core/prefs.js';
 
@@ -29,7 +30,7 @@ const DARK_SITE = ['pristine', '1', '2', '3'];
  * site (the setting), else ''.
  */
 export function skyDarkState(st, snap) {
-    if (st.host?.id === 'mars' || !(snap?.observer?.sunAltDeg <= -12)) return '';
+    if (isAway(st.host) || !(snap?.observer?.sunAltDeg <= -12)) return '';
     if (isDarkSite(st)) return 'dark';
     return st.display?.skyDark === 'auto' && snap.skyglow?.bortle >= 7 ? 'city' : '';
 }

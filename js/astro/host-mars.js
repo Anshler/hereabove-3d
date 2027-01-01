@@ -4,54 +4,30 @@
  * `computeMarsSnapshot(tMs, site, out, opts)` fills the same preallocated Snapshot the frame loop
  * draws, for an observer at an areographic site, so the renderers, labels and panels work unchanged:
  *
- *  - Directions. Every body comes from `AE.BackdatePosition(t, 'Mars', target, true)`: the
- *    Mars-centred vector corrected for light time and aberration (the Moon included), less the
- *    site's own position on a sphere of Mars's mean radius (13″ of parallax for the Earth at its
- *    closest). The BODIES contract keeps its nine slots: slot 4 ('mars', key 5) holds the Earth
- *    (astro/bodies.js hostBodies), so beams, glyphs, the 1–9 keys and URL ids stay valid.
- *  - The local frame. Up, north and east come from Mars's IAU rotation model
- *    (AE.RotationAxis('Mars') → frames.iauBodyMatrix, planetocentric lat/lon on a sphere); alt/az
- *    from frames.dirToAltAz. No refraction: Mars's air bends a horizon ray by ~0.01°.
- *  - Magnitudes, phases and angular sizes from the Mars-centred geometry, with astronomy-engine's own
- *    phase laws (Mallama & Hilton 2018 for the Earth). The Sun is two thirds of its size from Earth.
+ *  - Directions, the local frame, magnitudes and sizes: `computeGroundSnapshot` (astro/host-common.js), the same for every world
+ *    one can stand on. Slot 4 ('mars', key 5) holds the Earth. The Sun is two thirds of its size from Earth; no refraction (Mars's
+ *    air bends a horizon ray by ~0.01°).
  *  - Phobos and Deimos (`snap.mars.moons`) from JPL's mean elements in their Laplace planes
  *    (Brozović, Jacobson & Park 2025, MAR099; mean longitude rates of Jacobson 2010, Phobos's
  *    secular acceleration) — good to a degree or so over decades: an illustrative badge. Phobos
  *    rises in the west twice a sol and crosses the Sun as a dark fleck (Perseverance, sol 397).
  *  - `snap.mars`: the Mars clock (astro/mars-clock.js), the site, the light time from the Earth.
- *  - The scene is still the Earth's: the camera stands on the unit sphere at the point whose normal
- *    is the Martian zenith (observer.posS = upS), so the hidden globe lies under the ground. The
- *    Earth's rotation (earthMatrix) is left as it is for the modules that read it.
  *
  * No typed arrays are allocated per call (`snap.mars` is created once per snapshot).
  *
  * @module astro/host-mars
  */
-import { AE } from './ae.js';
-import { BODIES, BODY_INDEX, AU_KM, AU_ER, LIGHT_S_PER_AU } from './bodies.js';
-import {
-    DEG2RAD, RAD2DEG, wrap360, earthRotationM3, m3ToSceneM4, m4ToQuat, dirToAltAz, sceneToRaDec, iauBodyMatrix,
-} from './frames.js';
-import { twilightClass } from './photometry.js';
-import { computeGalilean } from './moons.js';
-import { NO_GAP } from './totality.js';
+import { BODY_INDEX, AU_KM } from './bodies.js';
+import { DEG2RAD, RAD2DEG, dirToAltAz } from './frames.js';
+import { computeGroundSnapshot, setSceneUnit } from './host-common.js';
 import { MARS_RADIUS_KM, DEFAULT_MARS_SITE, createMarsTime, marsTimeTT, marsSiteNear } from './mars-clock.js';
 import { t, N_, dec } from '../core/i18n.js';
 import { fmtInt } from '../core/format.js';
 
 /** The BODIES slot that holds the Earth when the observer stands on Mars. */
 export const EARTH_SLOT = BODY_INDEX.mars;
-const N = BODIES.length;
-const SUN = 0, MOON = 1;
-const JUPITER = BODY_INDEX.jupiter;
-const SATURN = BODY_INDEX.saturn;
-const TARGET = BODIES.map((b, i) => (i === EARTH_SLOT ? 'Earth' : b.ae));
-const RADIUS_KM = BODIES.map((b, i) => (i === EARTH_SLOT ? 6371.0 : b.radiusKm));
 const RAD2ARCSEC = RAD2DEG * 3600;
 const KM_PER_AU = AU_KM;
-const SUN_MAG_1AU = -26.74;
-const MOON_MEAN_AU = 385000.6 / AU_KM;
-const COS_OBL = 0.9174820621, SIN_OBL = 0.3977771559;   // J2000 mean obliquity
 
 /**
  * Phobos and Deimos: JPL SSD mean elements (epoch 2000-01-01.5 TDB, Laplace frame; MAR099,
@@ -73,32 +49,10 @@ export const MARS_MOONS = Object.freeze([
 ]);
 
 // Module scratch (R5).
-const E3 = new Float64Array(9);
-const M3 = new Float64Array(9);
-const B3 = new Float64Array(9);
-const UP = new Float64Array(3), NORTH = new Float64Array(3), EAST = new Float64Array(3);   // EQJ
-const SITE = new Float64Array(3);    // the site's position from Mars's centre, AU, EQJ
-const HELIO = new Float64Array(3 * N);
 const ALTAZ = { altDeg: 0, azDeg: 0 };
-const RADEC = { raDeg: 0, decDeg: 0 };
 const MV = new Float64Array(3);
-const MARS_H = new Float64Array(3);
-
-/** EQJ (x, y, z) → normalised scene vector (x, z, −y). */
-function setSceneUnit(out, x, y, z) {
-    const len = Math.hypot(x, y, z);
-    const k = len > 0 ? 1 / len : 0;
-    out[0] = x * k;
-    out[1] = z * k;
-    out[2] = -y * k;
-}
-
-/** Row-major 3×3 times (x, y, z) into out. */
-function m3apply(m, x, y, z, out) {
-    out[0] = m[0] * x + m[1] * y + m[2] * z;
-    out[1] = m[3] * x + m[4] * y + m[5] * z;
-    out[2] = m[6] * x + m[7] * y + m[8] * z;
-}
+/** The place handed on (host-common.js reads its id): filled per call. */
+const PLACE = { id: 'mars', latDeg: 0, lonDeg: 0 };
 
 /**
  * A moon of Mars from its mean elements: the Mars-centred position, km, EQJ (into out).
@@ -157,34 +111,6 @@ export function createMarsInfo() {
     };
 }
 
-/** astronomy-engine's planet phase laws (VisualMagnitude, MIT), without the distance term. */
-function phaseLaw(i, alphaDeg) {
-    const x = alphaDeg / 100;
-    switch (BODIES[i].id) {
-        case 'mercury': return -0.60 + x * (4.98 + x * (-4.88 + x * 3.02));
-        case 'venus': return alphaDeg < 163.6 ? -4.47 + x * (1.03 + x * (0.57 + x * 0.13)) : 0.98 - 1.02 * x;
-        case 'jupiter': return -9.40 + 0.50 * x;
-        case 'uranus': return -7.19 + 0.25 * x;
-        case 'neptune': return -6.87;
-        default: return 0;
-    }
-}
-
-/** The Earth's V(1, α) (Mallama & Hilton 2018): −3.99 − 1.060e-3·α + 2.054e-4·α². */
-function earthLaw(alphaDeg) { return -3.99 - 1.060e-3 * alphaDeg + 2.054e-4 * alphaDeg * alphaDeg; }
-
-/** Saturn with its rings (astronomy-engine's SaturnMagnitude, Schlyter), for a viewing vector. */
-function saturnMag(alphaDeg, r, d, vx, vy, vz, ttDays, out) {
-    // The viewing vector's J2000 ecliptic latitude and longitude.
-    const ey = vy * COS_OBL + vz * SIN_OBL, ez = -vy * SIN_OBL + vz * COS_OBL;
-    const lat = Math.atan2(ez, Math.hypot(vx, ey)), lon = Math.atan2(ey, vx);
-    const ir = 28.06 * DEG2RAD, Nr = (169.51 + 3.82e-5 * ttDays) * DEG2RAD;
-    const tilt = Math.asin(Math.sin(lat) * Math.cos(ir) - Math.cos(lat) * Math.sin(ir) * Math.sin(lon - Nr));
-    const st = Math.sin(Math.abs(tilt));
-    out.ringTiltDeg = tilt * RAD2DEG;
-    return -9.0 + 0.044 * alphaDeg + st * (-2.6 + 1.2 * st) + 5 * Math.log10(r * d);
-}
-
 /**
  * Computes the sky from a site on Mars into `out` (in place).
  * @param {number} tMs UTC milliseconds
@@ -194,151 +120,11 @@ function saturnMag(alphaDeg, r, d, vx, vy, vz, ttDays, out) {
  * @returns {import('../core/types.js').Snapshot} out
  */
 export function computeMarsSnapshot(tMs, site, out, opts) {
-    if (!out || !out.bodies || out.bodies.length !== N) throw new TypeError('computeMarsSnapshot: `out` must come from createSnapshot()');
-    if (!Number.isFinite(tMs)) return out;
-    const full = opts != null && opts.detail === 'full';
-    const time = AE.MakeTime(new Date(tMs));
-    let lat = Number(site?.latDeg), lon = Number(site?.lonDeg);
-    lat = Number.isFinite(lat) ? Math.min(90, Math.max(-90, lat)) : DEFAULT_MARS_SITE.latDeg;
-    lon = Number.isFinite(lon) ? ((((lon + 180) % 360) + 360) % 360) - 180 : DEFAULT_MARS_SITE.lonDeg;
-
-    out.tMs = tMs;
-    out.jdUT = tMs / 86400000 + 2440587.5;
-    out.detail = full ? 'full' : 'frame';
-    out.host = 'mars';
-    // The Earth keeps turning under the hidden globe (modules that read it stay consistent).
-    out.gastDeg = earthRotationM3(time, E3);
-    m4ToQuat(m3ToSceneM4(E3, out.earthMatrix), out.earthQuat);
-
-    // The Martian local frame: body-fixed → EQJ from the IAU rotation model.
-    const ax = AE.RotationAxis('Mars', time);
-    iauBodyMatrix(ax.ra, ax.dec, ax.spin, M3);
-    const cp = Math.cos(lat * DEG2RAD), sp = Math.sin(lat * DEG2RAD), cl = Math.cos(lon * DEG2RAD), sl = Math.sin(lon * DEG2RAD);
-    m3apply(M3, cp * cl, cp * sl, sp, UP);
-    m3apply(M3, -sp * cl, -sp * sl, cp, NORTH);
-    m3apply(M3, -sl, cl, 0, EAST);
-    const rAU = MARS_RADIUS_KM / KM_PER_AU;
-    SITE[0] = UP[0] * rAU; SITE[1] = UP[1] * rAU; SITE[2] = UP[2] * rAU;
-    const o = out.observer;
-    o.latDeg = lat;
-    o.lonDeg = lon;
-    o.elevM = 0;
-    setSceneUnit(o.upS, UP[0], UP[1], UP[2]);
-    setSceneUnit(o.northS, NORTH[0], NORTH[1], NORTH[2]);
-    setSceneUnit(o.eastS, EAST[0], EAST[1], EAST[2]);
-    o.posS[0] = o.upS[0]; o.posS[1] = o.upS[1]; o.posS[2] = o.upS[2];
-
-    const mh = AE.HelioVector('Mars', time);
-    MARS_H[0] = mh.x; MARS_H[1] = mh.y; MARS_H[2] = mh.z;
-
-    for (let i = 0; i < N; i++) {
-        const st = out.bodies[i];
-        const v = AE.BackdatePosition(time, 'Mars', TARGET[i], true);
-        const gx = v.x, gy = v.y, gz = v.z;
-        const x = gx - SITE[0], y = gy - SITE[1], z = gz - SITE[2];
-        const dist = Math.hypot(x, y, z);
-        setSceneUnit(st.dirS, x, y, z);
-        setSceneUnit(st.geoDirS, gx, gy, gz);
-        st.distAU = dist;
-        st.distER = dist * AU_ER;
-        st.lightTimeS = dist * LIGHT_S_PER_AU;
-        dirToAltAz(st.dirS, o.upS, o.northS, o.eastS, ALTAZ);
-        st.altGeomDeg = st.altDeg = ALTAZ.altDeg;
-        st.azGeomDeg = st.azDeg = ALTAZ.azDeg;
-        sceneToRaDec(st.dirS, RADEC);
-        st.raJ2000H = st.raDateH = RADEC.raDeg / 15;
-        st.decJ2000Deg = st.decDateDeg = RADEC.decDeg;
-        // Heliocentric target (AU, EQJ): Mars + the Mars-centred vector.
-        const hx = i === SUN ? 0 : MARS_H[0] + gx, hy = i === SUN ? 0 : MARS_H[1] + gy, hz = i === SUN ? 0 : MARS_H[2] + gz;
-        HELIO[i * 3] = hx; HELIO[i * 3 + 1] = hy; HELIO[i * 3 + 2] = hz;
-        const r = Math.hypot(hx, hy, hz);
-        st.angDiamArcsec = 2 * Math.asin(Math.min(1, RADIUS_KM[i] / (dist * KM_PER_AU))) * RAD2ARCSEC;
-        st.ringTiltDeg = 0;
-        if (i === SUN) {
-            st.mag = SUN_MAG_1AU + 5 * Math.log10(dist);
-            st.phaseAngleDeg = 0;
-            st.phaseFrac = 1;
-            st.lightS[0] = -st.dirS[0]; st.lightS[1] = -st.dirS[1]; st.lightS[2] = -st.dirS[2];
-            st.elongDeg = 0;
-            st.elongSide = null;
-        } else {
-            // Phase angle: at the target, between the Sun (−h) and the observer (−v).
-            const c = (hx * x + hy * y + hz * z) / (r * dist);
-            const alpha = Math.acos(Math.max(-1, Math.min(1, c))) * RAD2DEG;
-            st.phaseAngleDeg = alpha;
-            st.phaseFrac = (1 + Math.cos(alpha * DEG2RAD)) / 2;
-            setSceneUnit(st.lightS, -hx, -hy, -hz);
-            if (i === MOON) {
-                const a = alpha * DEG2RAD;
-                st.mag = -12.717 + 1.49 * Math.abs(a) + 0.0431 * a * a * a * a + 5 * Math.log10(r * (dist / MOON_MEAN_AU));
-            } else if (i === EARTH_SLOT) {
-                st.mag = earthLaw(alpha) + 5 * Math.log10(r * dist);
-            } else if (i === SATURN) {
-                st.mag = saturnMag(alpha, r, dist, x, y, z, time.tt, st);
-            } else {
-                st.mag = phaseLaw(i, alpha) + 5 * Math.log10(r * dist);
-            }
-            const s0 = out.bodies[SUN].dirS;
-            const ce = s0[0] * st.dirS[0] + s0[1] * st.dirS[1] + s0[2] * st.dirS[2];
-            st.elongDeg = Math.acos(Math.max(-1, Math.min(1, ce))) * RAD2DEG;
-            // East of the Sun (evening) when the body is ahead of it in ecliptic longitude.
-            st.elongSide = wrap360(eclipticLon(st.dirS) - eclipticLon(s0)) > 180 ? 'morning' : 'evening';
-        }
-        // A planet's (and the Earth's) IAU pole and prime meridian when its light left.
-        if (BODIES[i].kind === 'planet' || i === EARTH_SLOT) {
-            try {
-                const ra = AE.RotationAxis(TARGET[i], time.AddDays(-st.lightTimeS / 86400));
-                iauBodyMatrix(ra.ra, ra.dec, ra.spin, B3);
-                setSceneUnit(st.poleS, B3[2], B3[5], B3[8]);
-                setSceneUnit(st.primeS, B3[0], B3[3], B3[6]);
-                st.spinDeg = wrap360(ra.spin);
-            } catch { /* keep the last */ }
-        }
-        st.subLatDeg = NaN;
-        st.subLonDeg = NaN;
-        if (full) {
-            try {
-                const cst = AE.Constellation(st.raJ2000H, st.decJ2000Deg);
-                st.constellation.symbol = cst.symbol;
-                st.constellation.name = cst.name;
-            } catch { /* keep */ }
-        }
-        const semi = i === SUN ? st.angDiamArcsec / 7200 : 0;
-        st.above = st.altDeg + semi > 0;
-    }
-
-    const sun = out.bodies[SUN];
-    out.sunDirS[0] = sun.dirS[0]; out.sunDirS[1] = sun.dirS[1]; out.sunDirS[2] = sun.dirS[2];
-    o.sunAltDeg = sun.altGeomDeg;
-    o.twilight = twilightClass(o.sunAltDeg);
-
-    // The Moon mesh (hidden on Mars) stays where the Earth's Moon is, at its own orientation.
-    const g = AE.GeoMoon(time);
-    const mp = out.moonPosS;
-    mp[0] = g.x * AU_ER; mp[1] = g.z * AU_ER; mp[2] = -g.y * AU_ER;
-    const mx = AE.RotationAxis('Moon', time);
-    iauBodyMatrix(mx.ra, mx.dec, mx.spin, B3);
-    m3ToSceneM4(B3, out.moonMatrix, mp[0], mp[1], mp[2]);
-    out.moonPhaseDeg = wrap360(eclipticLon(out.bodies[MOON].dirS) - eclipticLon(sun.dirS));
-
-    // Heliocentric positions (scene axes): Mars stands in for the observer's planet.
-    const hl = out.helio;
-    hl.earthS[0] = MARS_H[0]; hl.earthS[1] = MARS_H[2]; hl.earthS[2] = -MARS_H[1];
-    for (let i = 0; i < N; i++) {
-        hl.posS[i * 3] = HELIO[i * 3];
-        hl.posS[i * 3 + 1] = HELIO[i * 3 + 2];
-        hl.posS[i * 3 + 2] = -HELIO[i * 3 + 1];
-    }
-
-    computeGalilean(time, out.bodies[JUPITER], out.galilean);
-    const ecl = out.eclipse;
-    ecl.solar = false;
-    ecl.lunar = false;
-    ecl.obscurationAtObserver = 0;
-    ecl.moonLitFraction = 1;
-    ecl.beads.count = 0;
-    ecl.beads.total = 0;
-    ecl.beads.gapArcsec = NO_GAP;
+    PLACE.latDeg = Number.isFinite(Number(site?.latDeg)) ? Number(site.latDeg) : DEFAULT_MARS_SITE.latDeg;
+    PLACE.lonDeg = Number.isFinite(Number(site?.lonDeg)) ? Number(site.lonDeg) : DEFAULT_MARS_SITE.lonDeg;
+    const time = computeGroundSnapshot(tMs, PLACE, out, opts);
+    if (!time) return out;
+    const o = out.observer, sun = out.bodies[BODY_INDEX.sun], lat = o.latDeg, lon = o.lonDeg;
 
     // Mars time, the moons of Mars, the light from home.
     const info = out.mars ?? (out.mars = createMarsInfo());
@@ -354,16 +140,11 @@ export function computeMarsSnapshot(tMs, site, out, opts) {
     return out;
 }
 
-function eclipticLon(d) {
-    // Scene (x, y, z) = EQJ (x, z, −y): ecliptic longitude atan2(y·cosε + z·sinε, x) in EQJ.
-    return Math.atan2(-d[2] * COS_OBL + d[1] * SIN_OBL, d[0]) * RAD2DEG;
-}
-
 function fillMoon(el, m, ttDays, o, sun) {
     marsMoonPosition(el, ttDays, MV);
     const rKm = MARS_RADIUS_KM;
-    // Topocentric: less the site (UP is the EQJ zenith).
-    const x = MV[0] - UP[0] * rKm, y = MV[1] - UP[1] * rKm, z = MV[2] - UP[2] * rKm;
+    // Topocentric: less the site, on the zenith (scene (x, y, z) = EQJ (x, z, −y)).
+    const u = o.upS, x = MV[0] - u[0] * rKm, y = MV[1] + u[2] * rKm, z = MV[2] - u[1] * rKm;
     const d = Math.hypot(x, y, z);
     setSceneUnit(m.dirS, x, y, z);
     m.distKm = d;

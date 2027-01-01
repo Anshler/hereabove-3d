@@ -11,6 +11,7 @@ import { BODY_INDEX } from '../js/astro/bodies.js';
 import { seeNow } from '../js/astro/visibility.js';
 import { createStore } from '../js/core/store.js';
 import { createActions, selectionLook, viewModeLook, openingLook, eventFraming } from '../js/app/actions.js';
+import * as eventJump from '../js/app/event-jump.js';
 import { upcomingEvents } from '../js/astro/events.js';
 import { localSolarEclipseAt } from '../js/astro/local-eclipse.js';
 
@@ -149,7 +150,7 @@ function makeApp({ observer, t0, view, cam }) {
     const actions = createActions({
         store, clock: clockApi, bus: { emit() {} },
         prefs: { load: (_k, d) => d, save() {}, remove() {} },
-        render: { rig: h.rig }, getSnap: () => snap,
+        render: { rig: h.rig }, getSnap: () => snap, eventJump,
     });
     if (cam) h.rig.setView(cam);
     h.rig.update(0, snap);

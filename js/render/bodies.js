@@ -19,7 +19,7 @@
  * illustrative landscape's silhouette (geo/horizon.js).
  */
 import * as THREE from 'three';
-import { BODIES, BODY_INDEX, EARTH_TARGET, MOON_RADIUS_ER, SUN_ANG_RADIUS_1AU_RAD, sunAngularRadius } from '../astro/bodies.js';
+import { BODIES, EARTH_TARGET, MOON_RADIUS_ER, SUN_ANG_RADIUS_1AU_RAD, sunAngularRadius, earthSlot, worldTraits, airBend } from '../astro/bodies.js';
 import {
     DISC_VERT, DISC_FRAG, GLYPH_VERT, GLYPH_FRAG, RETICLE_VERT, RETICLE_FRAG, MOON_VERT, MOON_FRAG,
 } from './shaders/bodies.glsl.js';
@@ -41,10 +41,10 @@ const SUN = 0;
 const MOON = 1;
 const FIRST_PLANET = 2;
 const N_PLANETS = BODIES.length - FIRST_PLANET;
-/** Glyph instances: the planets, and one more for the Moon seen from Mars (a point there; setHost). */
+/** Glyph instances: the planets, and one more for the Moon seen from another world (a point there; setHost). */
 const N_GLYPHS = N_PLANETS + 1;
-/** The slot that holds the Earth when the observer stands on Mars (astro/bodies.js EARTH_TARGET). */
-const EARTH_SLOT = BODY_INDEX.mars;
+/** Beside another world the Earth is what one came to see: its glyph is never drawn fainter than a star of this magnitude. */
+const HOME_MAG = 0.6;
 /** HDR radiance of the Sun's core (before extinction and exposure); render/totality.js scales beads by it. */
 export const SUN_INTENSITY = 30;
 const SUN_CORE = [1.0, 0.95, 0.85];
@@ -101,11 +101,6 @@ const MOON_FRONT_Z = 2e-5;
 const MOON_FRONT_GAIN = 0.42;
 const ACQUIRE_S = 0.45;
 const EXT_K = [0.10, 0.17, 0.30];
-// Mars (setHost): dust extinction, nearly grey (illustrative: much of the dust's extinction is
-// forward scattering into the aureole, so the low Sun stays a disc in rover images), and a
-// bluish glow around the Sun (the dust's narrow forward lobe; shaders/mars.glsl.js).
-const EXT_K_MARS = [0.20, 0.21, 0.23];
-const SUN_GLOW_MARS = [0.55, 0.72, 1.0];
 
 /**
  * Kasten–Young airmass and per-channel atmospheric transmission for sin(altitude); mirrors
@@ -195,10 +190,10 @@ export function createBodies(rc, deps = {}) {
     const moonDirCam = new Float64Array([1, 0, 0]);
     const linColors = BODIES.map(b => new THREE.Color(b.color));
     const lights = BODIES.map((b, i) => (b.light ? new THREE.Color(b.light) : linColors[i]));
-    const slotColors = { earth: linColors[EARTH_SLOT].clone(), mars: new THREE.Color(EARTH_TARGET.color) };
-    // Standing on Mars (setHost): the Earth in slot 4, the Moon as a glyph, Mars's dust extinction.
-    let marsHost = false;
-    let extK = EXT_K;
+    const earthColor = new THREE.Color(EARTH_TARGET.color);
+    // Away from the Earth (setHost): the Earth in that world's slot (`home`), the Moon as a glyph, that world's air (astro/bodies.js
+    // worldTraits) or none. `hides`: how much of the Sun the planet beside one covers (snap.near).
+    let away = false, home = -1, world = worldTraits('earth'), homeKept = null, hides = 0;
     const upS = new Float64Array([0, 1, 0]);
     const northS = new Float64Array([0, 0, -1]);
     const eastS = new Float64Array([1, 0, 0]);
@@ -434,13 +429,21 @@ export function createBodies(rc, deps = {}) {
             });
         } catch { /* keep the 1024 map */ }
     }
-    bindMoon(moonKeyFor(cfg));
+    /** The Moon's map for the tier and for how near one is to it. */
+    function moonKey0() {
+        const key = moonKeyFor(moonFront && cfg?.name !== 'low' ? { moonTex: 'moon4k' } : cfg);
+        if (moonFront && key === 'moon4k') textures?.load?.([key])?.catch?.(() => {});
+        return key;
+    }
+    bindMoon(moonKey0());
 
     // --- picking -------------------------------------------------------------------------------------
     // Pick targets at their drawn (lifted) directions, refreshed by pickCandidates().
     const pickDirs = BODIES.map(() => new Float64Array([1, 0, 0]));
     const candidates = BODIES.map((b, i) => ({ id: b.id, dirS: pickDirs[i] }));
     const pickList = [];
+    /** Beside a planet: what it does not hide (snap.bodies[i].above). */
+    const shows = BODIES.map(() => true);
 
     /** Moves the Moon mesh and its depth pass to world point `p` (orientation kept). */
     function placeMoon(p) {
@@ -457,13 +460,14 @@ export function createBodies(rc, deps = {}) {
         const p = iParams.array, limit = planetLimitMag(sunAltDeg, obscuration);
         for (let k = 0; k < N_GLYPHS; k++) {
             const i = k < N_PLANETS ? FIRST_PLANET + k : MOON;
-            const m = mags[i];
-            const w = k < N_PLANETS ? scopeW[i] : 0;
+            const m = i === home ? Math.min(mags[i], HOME_MAG) : mags[i];
+            const w = k < N_PLANETS || i === home ? scopeW[i] : 0;
             p[k * 4] = glyphSizePx(m);
             p[k * 4 + 1] = glyphIntensity(m) * (1 - w);
             p[k * 4 + 2] = spikesOn && m < -1.5 ? 1 : 0;
             // 1 at night; the nearer the daylight or the dusk brings it to the edge of sight, the more (GLYPH_VERT): 2 there, then gone.
-            p[k * 4 + 3] = haveSnap && w < 0.998 ? 1 + clamp(1 - (limit - m) / clamp(6 - m, 1, 7), 0, 1.2) : 0;
+            // (Home is what one came for: the dusk of another world never hides it altogether.)
+            p[k * 4 + 3] = haveSnap && w < 0.998 ? i === home ? 1 : 1 + clamp(1 - (limit - m) / clamp(6 - m, 1, 7), 0, 1.2) : 0;
         }
         iParams.needsUpdate = true;
     }
@@ -515,7 +519,8 @@ export function createBodies(rc, deps = {}) {
             dirs[i][0] = d[0]; dirs[i][1] = d[1]; dirs[i][2] = d[2];
             sinAlt[i] = up ? d[0] * up[0] + d[1] * up[1] + d[2] * up[2] : 1;
             mags[i] = Number.isFinite(b.mag) ? b.mag : FALLBACK_MAG[i];
-            eqR[i] = i >= FIRST_PLANET && !(marsHost && i === EARTH_SLOT) ? eqAngRadius(b.id, b.distAU) : 0;
+            shows[i] = b.above !== false;
+            eqR[i] = i >= FIRST_PLANET && i !== home ? eqAngRadius(b.id, b.distAU) : 0;
         }
         sunR = sunAngularRadius(snap.bodies[SUN].distAU);
         moonUniforms.uSunR.value = sunR;
@@ -527,6 +532,7 @@ export function createBodies(rc, deps = {}) {
         // at ~1/5 of that, so the sunlit cap stays the brightest part through the partial phases.
         moonUniforms.uUmbraGain.value = 1 / (1 + moonLit / UMBRA_ADAPT);
         sunAltDeg = snap.observer && Number.isFinite(snap.observer.sunAltDeg) ? snap.observer.sunAltDeg : -90;
+        hides = snap.near ? clamp(snap.near.sunHidden, 0, 1) : 0;
         obscuration = snap.eclipse && Number.isFinite(snap.eclipse.obscurationAtObserver)
             ? clamp(snap.eclipse.obscurationAtObserver, 0, 1) : 0;
         const sd = dirs[SUN];
@@ -567,7 +573,8 @@ export function createBodies(rc, deps = {}) {
     function update(fi) {
         if (!fi) return;
         skyBlend = Number.isFinite(fi.skyBlend) ? clamp(fi.skyBlend, 0, 1) : 0;
-        refr.uRefrK.value = skyBlend;
+        const airK = world.ext ? skyBlend : 0;       // how much of the way down into an air that dims and reddens
+        refr.uRefrK.value = airBend(world, skyBlend);
         const cam = fi.camera || (rc && rc.camera);
         const r = rc && rc.renderer;
         let w = 1, h = 1, dpr = 1;
@@ -578,9 +585,12 @@ export function createBodies(rc, deps = {}) {
         // Telescope zoom: glyphs give way to true discs (render/planets.js draws them by the same weight).
         let scopeChanged = false;
         for (let i = FIRST_PLANET; i < BODIES.length; i++) {
+            if (i === home) continue;
             const w = skyBlend > 0.01 ? scopeBlend(eqR[i] * pxPerRad) * Math.min(1, skyBlend) : 0;
             if (Math.abs(w - scopeW[i]) > 1e-3 || (w === 0) !== (scopeW[i] === 0)) { scopeW[i] = w; scopeChanged = true; }
         }
+        // (Home as a ball is render/world-earth.js's.)
+        if (home >= 0 && Math.abs((rc.homeDisc ?? 0) - scopeW[home]) > 1e-3) { scopeW[home] = rc.homeDisc ?? 0; scopeChanged = true; }
         if (scopeChanged && haveSnap) writeGlyphParams();
 
         // Moon placement. Orbit view: the geocentric position. Sky view: where the observer sees
@@ -600,14 +610,14 @@ export function createBodies(rc, deps = {}) {
         sunUniforms.uEdge.value = 1 / pxPerRad;
         sunUniforms.uOcclude.value = skyBlend;
         writeFlattening(cam);
-        extinctionRGB(sinAlt[SUN], tint, extK);
+        extinctionRGB(sinAlt[SUN], tint, world.ext ?? EXT_K);
         // Through the telescope's solar filter (app/loop.js) the Sun is yellow-orange.
         const sf = fi.sunFilter || 0;
-        const cold = marsHost ? 0 : (rc.cold ?? 0) * skyBlend;      // a winter's Sun is a coin: white, or it were a warm spot in its own pale glow
+        const cold = away ? 0 : (rc.cold ?? 0) * skyBlend;      // a winter's Sun is a coin: white, or it were a warm spot in its own pale glow
         for (let k = 1; k < 3; k++) tint[k] += (tint[0] - tint[k]) * 0.95 * cold;
-        const tr = (1 + (tint[0] - 1) * skyBlend) * display;
-        const tg = (1 + (tint[1] - 1) * skyBlend) * display * (1 - 0.4 * sf);
-        const tb = (1 + (tint[2] - 1) * skyBlend) * display * (1 - 0.85 * sf);
+        const tr = (1 + (tint[0] - 1) * airK) * display;
+        const tg = (1 + (tint[1] - 1) * airK) * display * (1 - 0.4 * sf);
+        const tb = (1 + (tint[2] - 1) * airK) * display * (1 - 0.85 * sf);
         // Orbit view: glare belongs to the visible part of the disc (the glow quad is only depth-
         // clipped by the Earth, which left a large beige disc hanging off the limb when the Sun was
         // behind it), and sunlight grazing the limb crosses the whole atmosphere, so an orbital
@@ -651,6 +661,8 @@ export function createBodies(rc, deps = {}) {
             // The eye, adapted to the darkening sky, sees the last of the photosphere dazzle.
             adapt = 1 + (photosphereAdapt(obscuration) - 1) * skyBlend;
         }
+        // Behind the planet one floats beside: its glare goes with it (the disc itself is painted over, render/near-world.js).
+        occl *= 1 - hides * skyBlend;
         // Thin crescent: below ~1 px the disc's anti-aliased rim misdraws the sliver (it lit ±45°
         // of limb at FOV 5°); DISC_FRAG draws it as a flux-conserving ring instead (uThin).
         const gapPx = gapArcsec * ARCSEC * pxPerRad;
@@ -661,7 +673,7 @@ export function createBodies(rc, deps = {}) {
         // Out in the solar-system zoom the orrery's Sun takes over, faded across (sunHandover).
         const keep = 1 - sunHandover(fi && Number.isFinite(fi.systemBlend) ? fi.systemBlend : 0);
         const photo = (obscuration >= 1 ? 1 - skyBlend : 1) * adapt * keep;
-        const core = SUN_INTENSITY * photo * (1 - thin) * Math.max(1, 1 + ((SUN_LAST + (SUN_LEAST - SUN_LAST) * smooth(-0.5, 2.5, sunAltDeg)) / Math.max(SUN_INTENSITY * lum(tr, tg, tb), 1e-6) - 1) * skyBlend);
+        const core = SUN_INTENSITY * photo * (1 - thin) * Math.max(1, 1 + ((SUN_LAST + (SUN_LEAST - SUN_LAST) * smooth(-0.5, 2.5, sunAltDeg)) / Math.max(SUN_INTENSITY * lum(tr, tg, tb), 1e-6) - 1) * airK);
         sunUniforms.uCoreColor.value.setRGB(
             SUN_CORE[0] * core * tr * limbT[0],
             SUN_CORE[1] * core * tg * limbT[1],
@@ -676,15 +688,15 @@ export function createBodies(rc, deps = {}) {
         // Warmth: how much of the green the limb took out, or the hidden-Sun limb glow's share.
         const glare = 1.5 * occl * (0.35 + 0.65 * Math.sqrt(limbT[1])) * (1 - 0.75 * cold);
         const cg = SUN_CORONA_GAIN * corona;
-        const sink = marsHost ? 0 : skyBlend * (1 - smooth(5, 22, sunAltDeg));
+        const sink = away ? 0 : skyBlend * (1 - smooth(5, 22, sunAltDeg));
         // (Gone with the disc; and on the low tier, where it is laid over the finished sky, a large one were a ball with an edge.)
         const gain = glare * (1 + LOW_GLOW * sink * (1 - 0.8 * cold) * (cfg?.bloom ? 1 : 0.3)) * (1 - sink * smooth(0.2, -1.4, sunAltDeg + Math.asin(rc.dip ?? 0) / DEG)) + cg;
         const cw = Math.max(1 - limbT[1], gain > 1e-6 ? cg / gain : 0);
         sunUniforms.uGlowGain.value = gain * keep;
         sunUniforms.uGlowScale.value = (SUN_GLOW_SCALE + (SUN_CORONA_SCALE - SUN_GLOW_SCALE) * cw) * (1 + (cfg?.bloom ? 0.6 : 0) * sink);
-        const glow = marsHost ? SUN_GLOW_MARS : SUN_GLOW;
+        const glow = world.sunGlow ?? SUN_GLOW;
         // On the ground by day the glare is white: a warm one drew a dull ring into the white sky round the Sun.
-        const pale = marsHost ? 0 : skyBlend * smooth(8, 25, sunAltDeg);
+        const pale = away ? 0 : skyBlend * smooth(8, 25, sunAltDeg);
         const gl = (i) => glow[i] + (1 - glow[i]) * pale;
         // The eye is dazzled by the logarithm of the light rather than by the light, so the glow shrinks steadily as the Sun
         // sinks; and it is light scattered on a shorter way through the air than the disc's own: gold where that is red.
@@ -703,12 +715,12 @@ export function createBodies(rc, deps = {}) {
         for (let k = 0; k < N_GLYPHS; k++) {
             const i = k < N_PLANETS ? FIRST_PLANET + k : MOON;
             const c = lights[i];
-            if (skyBlend > 0) {
-                extinctionRGB(sinAlt[i], tint, extK);
+            if (airK > 0) {
+                extinctionRGB(sinAlt[i], tint, world.ext);
                 const g = Math.max(tint[1], 1e-4);
-                col[k * 3] = c.r * (1 + (tint[0] - 1) * skyBlend);
-                col[k * 3 + 1] = c.g * (1 + (g - 1) * skyBlend);
-                col[k * 3 + 2] = c.b * (1 + (tint[2] - 1) * skyBlend);
+                col[k * 3] = c.r * (1 + (tint[0] - 1) * airK);
+                col[k * 3 + 1] = c.g * (1 + (g - 1) * airK);
+                col[k * 3 + 2] = c.b * (1 + (tint[2] - 1) * airK);
             } else {
                 col[k * 3] = c.r; col[k * 3 + 1] = c.g; col[k * 3 + 2] = c.b;
             }
@@ -740,11 +752,14 @@ export function createBodies(rc, deps = {}) {
                 moonAngR = Math.asin(Math.min(1, MOON_RADIUS_ER / dist));
             }
         }
-        // From Mars the Moon is a point beside the Earth: a glyph (N_GLYPHS), not the mesh.
-        moon.visible = moonDepth.visible = haveSnap && !marsHost;
+        // From another world the Moon is a point beside the Earth: a glyph (N_GLYPHS), not the mesh.
+        moon.visible = moonDepth.visible = haveSnap && !away;
         const front = !!fi.moonFront;
         if (front !== moonFront) {
             moonFront = front;
+            // (Its ground fills the picture there: the great map, whatever the tier but low; on a tier of smaller maps it goes again.)
+            bindMoon(moonKey0());
+            if (!front && moonKey !== 'moon4k') textures?.drop?.(['moon4k']);
             moonNearZ.value = front ? MOON_FRONT_Z : 0;
             moonDepthMaterial.colorWrite = front;
             if (front && !moonHiGeometry) moonHiGeometry = new THREE.SphereGeometry(MOON_RADIUS_ER, 384, 192);
@@ -784,7 +799,7 @@ export function createBodies(rc, deps = {}) {
         aureoleUniforms.uGlowGain.value = (0.012 + 0.338 * small) * aure;
         aureoleUniforms.uGlowScale.value = (2.2 - 1.7 * small) * DEG;
         aureoleUniforms.uGlowColor.value.set(0.80 * moonUniforms.uTint.value.x, 0.86 * moonUniforms.uTint.value.y, 1.0 * moonUniforms.uTint.value.z);
-        aureole.visible = aure > 0.002 && !marsHost;
+        aureole.visible = aure > 0.002 && !away;
 
         // Reticle.
         if (selIndex >= 0 && haveSnap && atInfinity) {
@@ -836,7 +851,7 @@ export function createBodies(rc, deps = {}) {
     function setQuality(c) {
         if (!c) return;
         cfg = c;
-        bindMoon(moonKeyFor(cfg));
+        bindMoon(moonKey0());
         if (haveSnap) writeGlyphParams();
     }
 
@@ -846,16 +861,19 @@ export function createBodies(rc, deps = {}) {
 
     function setReducedMotion(on) { reducedMotion = !!on; }
 
-    /** The world the observer stands on: on Mars slot 4 is the Earth (blue), the Moon a glyph. */
-    function setHost(id) {
-        const mars = id === 'mars';
-        if (mars === marsHost) return;
-        marsHost = mars;
-        extK = mars ? EXT_K_MARS : EXT_K;
-        linColors[EARTH_SLOT].copy(mars ? slotColors.mars : slotColors.earth);
-        glyphGeo.instanceCount = mars ? N_GLYPHS : N_PLANETS;
-        if (selIndex === EARTH_SLOT) {
-            const c = linColors[EARTH_SLOT];
+    /** Where the observer is (astro/bodies.js hosts): away from the Earth that world's slot holds the Earth (blue), and the Moon is a glyph. */
+    function setHost(id, at) {
+        world = worldTraits(id, at);
+        const slot = earthSlot(id);
+        if (slot === home) { if (haveSnap) writeGlyphParams(); return; }
+        if (homeKept) { linColors[home].copy(homeKept.color); lights[home] = homeKept.light; }
+        homeKept = slot >= 0 ? { color: linColors[slot].clone(), light: lights[slot] } : null;
+        away = slot >= 0;
+        home = slot;
+        if (away) { linColors[slot].copy(earthColor); lights[slot] = earthColor; }
+        glyphGeo.instanceCount = away ? N_GLYPHS : N_PLANETS;
+        if (selIndex >= 0) {
+            const c = linColors[selIndex];
             reticleUniforms.uColor.value.setRGB(0.35 + 0.65 * c.r, 0.35 + 0.65 * c.g, 0.35 + 0.65 * c.b);
         }
         if (haveSnap) writeGlyphParams();
@@ -871,8 +889,8 @@ export function createBodies(rc, deps = {}) {
         pickList.length = 0;
         for (let i = 0; i < candidates.length; i++) {
             const d = i === MOON ? moonDirCam : dirs[i];
-            if (skyBlend > 0.5 && clearanceDeg(horizon, d, upS, northS, eastS, skyBlend) < -0.3) continue;
-            liftByRefraction(d, upS, skyBlend, pickDirs[i]);
+            if (!world.horizon ? !shows[i] : skyBlend > 0.5 && clearanceDeg(horizon, d, upS, northS, eastS, skyBlend) < -0.3) continue;
+            liftByRefraction(d, upS, airBend(world, skyBlend), pickDirs[i]);
             pickList.push(candidates[i]);
         }
         return pickList;

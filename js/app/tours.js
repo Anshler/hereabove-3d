@@ -24,7 +24,7 @@
  * No three.js here.
  * @module app/tours
  */
-import { BODIES, BODY_INDEX, isBodyId } from '../astro/bodies.js';
+import { BODIES, BODY_INDEX, isAway, isBodyId } from '../astro/bodies.js';
 import { createSnapshot, computeSnapshot } from '../astro/snapshot.js';
 import { tonight as tonightReport } from '../astro/almanac.js';
 import { localSolarEclipseAt } from '../astro/local-eclipse.js';
@@ -795,6 +795,8 @@ export function createTourRunner(deps) {
      */
     async function start(id) {
         if (!isTourId(id)) return false;
+        // (A tour tells of the sky over one's place: from another world one comes home first.)
+        if (isAway(store.get().host)) actions.leaveWorld?.();
         // A tour started from another keeps the state the first one found.
         const saved = run ? run.saved : capture();
         if (run) finish(run, 'restart');

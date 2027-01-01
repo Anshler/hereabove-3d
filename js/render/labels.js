@@ -61,6 +61,7 @@ import { azimuthDeg, horizonAltDeg } from '../geo/horizon.js';
 const DECLUTTER_MS = 100;
 const NEW_MS = 600;
 const PAD = 3;            // px of breathing room between labels
+const HOLD = 4;           // … and so much closer two that are shown may come before the lesser one goes: at the limit itself every frame would decide anew
 const EDGE = 4;           // label boxes keep this far inside the free area
 const NUDGE_MAX = 12;     // px a label may be shifted to stay inside it; beyond that it hides
 const NUDGE_SEL = 72;     // the same for the selected body
@@ -117,7 +118,7 @@ function nowMs() {
 /**
  * @typedef {{ id:string, text:string, kind:'body'|'observer'|'star'|'constellation'|'cardinal'|'trail'|'ruler',
  *   priority:number, color?:string, dirS?:ArrayLike<number>, posS?:ArrayLike<number>, offsetPx?:ArrayLike<number>,
- *   ariaLabel?:string, interactive:boolean, selected?:boolean, below?:boolean, hidden?:boolean, faint?:boolean,
+ *   ariaLabel?:string, interactive:boolean, selected?:boolean, below?:boolean, hidden?:boolean, faint?:boolean, left?:boolean, eitherSide?:boolean,
  *   gate?:()=>boolean }} LabelAnchor
  */
 
@@ -151,6 +152,7 @@ export function createLabels(rootEl, { cap = 24, now = nowMs } = {}) {
     let horizonOn = false;   // sky view: hide star/constellation names below the horizon
     let refrK = 0;           // sky view: refraction lift of direction anchors (the view blend)
     let landscape = null;    // the shared horizon profile (geo/horizon.js), or null
+    let near = null;         // the planet one floats beside (snap.near), or null: it hides the names behind it
     let northS = null, eastS = null;
     const LIFT = new Float64Array(3);
     let skyLum = -1;         // last --sky-lum written (quantised)
@@ -447,7 +449,7 @@ export function createLabels(rootEl, { cap = 24, now = nowMs } = {}) {
             Y = PM[1] * vx + PM[5] * vy + PM[9] * vz + PM[13];
             W = PM[3] * vx + PM[7] * vy + PM[11] * vz + PM[15];
             if (!(W > 1e-6)) return false;
-            if (segmentHitsSphere(cx, cy, cz, px, py, pz)) return false;
+            if (!near && segmentHitsSphere(cx, cy, cz, px, py, pz)) return false;
         } else {
             let d = a.dirS;
             if (!(Number.isFinite(d[0]) && Number.isFinite(d[1]) && Number.isFinite(d[2]))) return false;
@@ -461,7 +463,8 @@ export function createLabels(rootEl, { cap = 24, now = nowMs } = {}) {
             Y = PM[1] * vx + PM[5] * vy + PM[9] * vz;
             W = PM[3] * vx + PM[7] * vy + PM[11] * vz;
             if (!(W > 1e-6)) return false;
-            if (rayHitsSphere(cx, cy, cz, dx, dy, dz)) return false;
+            // (Beside a planet no Earth lies below; the planet itself hides the names behind it.)
+            if (near ? (it.kind === 'star' || it.kind === 'constellation') && near.gapOf(d) < 0 : rayHitsSphere(cx, cy, cz, dx, dy, dz)) return false;
             // Sky view: the ground hides everything below the horizon, so do the names of stars
             // and constellations there (bodies keep theirs, marked is-below).
             if (horizonOn && upS && (it.kind === 'star' || it.kind === 'constellation')) {
@@ -476,7 +479,8 @@ export function createLabels(rootEl, { cap = 24, now = nowMs } = {}) {
         const sx = (X / W * 0.5 + 0.5) * w + (off ? off[0] || 0 : 0);
         const sy = (0.5 - Y / W * 0.5) * h + (off ? off[1] || 0 : 0);
         if (!(Number.isFinite(sx) && Number.isFinite(sy))) return false;
-        if (!fit(it, sx, sy, false, NUDGE_MAX)) {
+        // (`a.left`: the feed wants the text on that side, away from what lies on the other; `a.eitherSide`: there, or where there is room.)
+        if (!fit(it, sx, sy, a.left === true, NUDGE_MAX) && !(a.eitherSide === true && fit(it, sx, sy, a.left !== true, NUDGE_MAX))) {
             // The selected body, its marker in the free area: the text on the left, or a larger shift.
             if (it.kind !== 'body' || !isSelected(a) || !(sx >= fx0 && sx <= fx1 && sy >= fy0 && sy <= fy1)) return false;
             if (!fit(it, sx, sy, true, NUDGE_MAX) && !fit(it, sx, sy, false, NUDGE_SEL) && !fit(it, sx, sy, true, NUDGE_SEL)) return false;
@@ -543,10 +547,11 @@ export function createLabels(rootEl, { cap = 24, now = nowMs } = {}) {
             if (!it.ok || n >= capNow || (!it.measured && !it.tried && !it.shown)) continue;
             const x0 = it.sx + (it.leftNow ? -it.rx1 : it.rx0) - PAD, y0 = it.sy + it.ry0 - PAD;
             const x1 = it.sx + (it.leftNow ? -it.rx0 : it.rx1) + PAD, y1 = it.sy + it.ry1 + PAD;
+            const s = it.shown ? HOLD : 0;
             let free = true;
             for (let k = 0; k < n; k++) {
                 const o = k * 4;
-                if (x0 < rects[o + 2] && x1 > rects[o] && y0 < rects[o + 3] && y1 > rects[o + 1]) { free = false; break; }
+                if (x0 + s < rects[o + 2] && x1 - s > rects[o] && y0 + s < rects[o + 3] && y1 - s > rects[o + 1]) { free = false; break; }
             }
             if (!free) continue;
             const o = n * 4;
@@ -615,6 +620,7 @@ export function createLabels(rootEl, { cap = 24, now = nowMs } = {}) {
         horizonOn = opts?.horizon === true;
         refrK = Number.isFinite(opts?.refrK) ? Math.min(1, Math.max(0, opts.refrK)) : 0;
         landscape = opts?.landscape || null;
+        near = opts?.near || null;
         northS = opts?.northS || null;
         eastS = opts?.eastS || null;
         writeSkyLum(opts?.skyLum);

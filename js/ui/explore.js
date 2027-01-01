@@ -2,8 +2,8 @@
  * Explore tab (UI-REDESIGN §4.10): the light that falls somewhere right now (actions.chaseLight), beautiful places
  * (core/places.js, each under a sky painted for its Sun), guided tours (actions.startTour), the sky you were born under
  * (astro/sky-caption.js), Moments and Famous comets (core/moments.js hash links; a few, then 'Show
- * all'), a second place (actions.compareWith) and Mars (the search's Mars mode). Tours and Mars need
- * the 3D view. A moment or 'Show my sky' lowers the phone sheet, so the sky shows.
+ * all'), the Earth from every other world (ui/worlds.js), a second place (actions.compareWith) and the
+ * landing sites on Mars (the search's Mars mode). Tours and worlds need the 3D view. A moment or 'Show my sky' lowers the phone sheet, so the sky shows.
  *
  * @module ui/explore
  */
@@ -16,6 +16,7 @@ import { skyCss, outline } from './sky-picture.js';
 import { skyCaption } from '../astro/sky-caption.js';
 import { h, on, setText } from './dom.js';
 import { icon } from './icons.js';
+import { worldList, worldOf } from './worlds.js';
 import { t } from '../core/i18n.js';
 
 /**
@@ -95,11 +96,14 @@ export function mountExplore(root, ctx) {
     offs.push(on(twoRemove, 'click', () => ui.act('setObserver2', null)));
     offs.push(on(mars.el, 'click', () => {
         const s = store.get();
-        if (s.host?.id === 'mars') ui.act('leaveMars');
-        else store.set({ ui: { ...s.ui, palette: 'mars' } });
+        store.set({ ui: { ...s.ui, palette: 'mars' } });
     }));
+    // The Earth from every other world: one chip each, as in Details.
+    const worldBtns = worldList().map((w) => h('button', { class: 'bchip bchip--pick', type: 'button', 'data-world': w.id, 'aria-pressed': 'false', 'data-tip': w.detail, style: { '--c': `var(--body-${w.id})` },
+        onClick: () => { lower(); ui.act('seeEarthFrom', w.id); } }, h('span', { class: 'dot', 'aria-hidden': 'true' }), h('span', { class: 'bchip__name' }, w.name)));
+    const worlds = group(t('See the Earth from'), h('div', { class: 'pick-grid', role: 'group', 'aria-label': t('See the Earth from') }, worldBtns));
 
-    root.append(chase, spots, tours, group(t('The sky you were born under'), h('p', { class: 'note' }, t('Your birthday, seen from where you are now.')), bornForm),
+    root.append(chase, spots, worlds, tours, group(t('The sky you were born under'), h('p', { class: 'note' }, t('Your birthday, seen from where you are now.')), bornForm),
         history(t('Moments in history'), MOMENTS, 4, t('Show all {n} moments', { n: MOMENTS.length }), 'moments'),
         history(t('Famous comets'), FAMOUS_COMETS, 3, t('Show all {n} comets', { n: FAMOUS_COMETS.length }), 'moments moments--comets'),
         group(t('Other places'), h('div', { class: 'tours' }, two.el, mars.el), twoOn),
@@ -148,16 +152,18 @@ export function mountExplore(root, ctx) {
         const s = store.get();
         const gl = s.status?.webgl !== false;
         // startTour and standOnMars need the 3D view.
-        chase.hidden = spots.hidden = tours.hidden = mars.el.hidden = !gl;
+        chase.hidden = spots.hidden = tours.hidden = worlds.hidden = mars.el.hidden = !gl;
+        const from = worldOf(s);
+        for (const b of worldBtns) b.setAttribute('aria-pressed', String(b.dataset.world === from));
         setText(two.d, gl ? t('A second pin and its beams, compared in Up now') : t('The sky from a second place, compared in Up now'));
-        const o2 = s.observer2, onMars = s.host?.id === 'mars';
-        two.el.hidden = onMars;
-        twoOn.hidden = !o2 || onMars;
+        const o2 = s.observer2, away = s.host?.id !== 'earth';
+        two.el.hidden = away;
+        twoOn.hidden = !o2 || away;
         if (o2) setText(twoName, t('Comparing with {place}', { place: ui.placeShort(o2) }));
-        setText(mars.name, onMars ? t('Back to the Earth') : t('Stand on Mars'));
-        setText(mars.d, onMars ? t('Leave Mars for your place on the Earth') : t('The sky from a landing site, with the Earth as an evening star'));
+        setText(mars.name, t('Stand on Mars'));
+        setText(mars.d, t('Choose a landing site, or any place there'));
     };
-    for (const sel of [(s) => s.status?.webgl, (s) => s.observer2, (s) => s.host?.id]) offs.push(store.subscribe(sel, sync));
+    for (const sel of [(s) => s.status?.webgl, (s) => s.observer2, (s) => s.host?.id, (s) => s.view?.vantage]) offs.push(store.subscribe(sel, sync));
     sync();
 
     return { destroy() { bornWait?.(); offs.forEach((off) => off()); root.textContent = ''; } };

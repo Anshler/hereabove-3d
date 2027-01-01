@@ -433,6 +433,8 @@ function viaducts(o) {
             const mid = (lo + hi) / 2, d = hypot(cx, cy), foot = (e) => ground(...at(e)) - 0.4;
             m.at(cx, cy, 10);
             const beam = (e0, e1, h0, h1, half, c, skin) => { const [x, y] = at((e0 + e1) / 2); m.as(c, skin ? MAT.skin : MAT.plain, skin).box(x, y, z + h0, z + h1, -v, u, abs(e1 - e0) / 2, half, true); };
+            // (A bridge that hangs, or an arch, carries its rails too.)
+            if (o.hung?.(...at(mid))) continue;
             if (steel) {
                 const l = stand(hi + 1.7, 1), k = stand(lo - 1.7, -1);
                 if (l === null && k === null) continue;
@@ -579,13 +581,14 @@ function hangs(m, f, what, x, y, z, u, v, reach, lot) {
 export function buildWorks(o) {
     const { map, reach, works } = o, out = { props: [], walls: [], over: [] }, home = { ...o, lat: works.lat, lon: works.lon }, k = 1 / 111320, e = k / cos(works.lat * PI / 180), { hx, hy } = o.w;
     const cable = (x, y) => roped(works.lat + (y - hy) * k, works.lon + (x - hx) * e);
+    const roads = works.high?.length ? highways(home) : null;
     if (map.rails?.length) {
         for (const kind of ['rail', 'tram']) rails({ ...home, kind });
-        const v = viaducts(home);
+        const v = viaducts({ ...home, hung: roads?.hung });
         out.props.push(...v.props); out.over.push(...v.over);
         if (reach.street) out.props.push(...wires({ ...home, cable }));
     }
-    if (works.high?.length) { const v = highways(home); out.props.push(...v.props); out.over.push(...v.over); }
+    if (roads) { out.props.push(...roads.props); out.over.push(...roads.over); }
     if (works.deck) out.walls.push(...piers({ ...home, deck: works.deck }));
     if (map.ropes?.length) ropes(home);
     if (map.strips?.length && reach.street) airfield(home);

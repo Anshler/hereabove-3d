@@ -16,8 +16,12 @@
 // `view=map` is the flat world map (the globe unrolled); its `cam` is `m:lat,lon,dist` (the map's
 // centre and the camera's distance from the plane). `loc2` (with `n2`, `tz2`) is a second place to
 // compare with (two-observers): its own pin and dashed beams on the globe, side by side in Sky now.
-// `host=mars` stands on Mars (stand-on-mars: the sky view from an areographic site); `hloc` is that
-// site, planetocentric °N,°E, written only when it is not Jezero Crater (the default). `tab` opens a
+// `host=mars` stands on Mars (stand-on-mars: the sky view from an areographic site); `hloc` is the site on whatever world is stood on,
+// planetocentric °N,°E, on Mars written only when it is not Jezero Crater (the default). `host=saturn`, or any other planet, floats
+// beside it with the Earth over its edge (astro/host-worlds.js): no site, and `cam=s:az,alt,fov` as in any sky view, with the Earth at
+// 0,0. `hat=orbit` or `hat=ground` says which of the two, where that is not what the world stands for by itself (astro/bodies.js
+// HOST_AT_DEFAULT): `host=mars&hat=orbit` is the Earth over Mars's edge. A ground that is not built yet opens beside the planet, the
+// Moon's on the Earth. `tab` opens a
 // panel tab (store PANELS, e.g. the install shortcut's `tab=events`, or an old tab's id from
 // PANEL_ALIASES: `settings` and `about` also give `reveal`, the section to open); like `tour`, it is
 // read, never written. `lang` (en, vi: core/i18n.js LOCALES) picks the interface's language for
@@ -39,10 +43,14 @@
 import { MIN_MS, MAX_MS, snapRate } from './clock.js';
 import { DEFAULT_STATE, imaginedWeather, SKY_DARK_SETTINGS, AURORA_SETTINGS, VANTAGE_SETTINGS, VIEW_MODES, HOST_DEFAULT, PANELS, PANEL_ALIASES, EYE_M } from './store.js';
 import { canonTz, daysInMonth } from './tz.js';
+import { HOST_IDS, HOST_AT_DEFAULT, hostAt, isAway, isHostBuilt } from '../astro/bodies.js';
 import { isTourId } from './tour-catalog.js';
 import { normalizeSelectionId, isSelectionId } from './selection.js';
 import { LOCALES } from './i18n.js';
 import { isTaste } from './weather-taste.js';
+
+/** Where one stands on a world when nothing says otherwise: on Mars in Jezero Crater, elsewhere in the middle of its map. */
+const siteOf = (id) => (id === 'mars' ? { latDeg: HOST_DEFAULT.latDeg, lonDeg: HOST_DEFAULT.lonDeg } : { latDeg: 0, lonDeg: 0 });
 
 const QUALITY_SETTINGS = Object.freeze(['auto', 'low', 'medium', 'high', 'max']);
 /** `ly` letters in canonical order (SPEC §F.4). Case-sensitive: c = lines, C = names; w = meteors, W = weather. */
@@ -55,7 +63,7 @@ export const LAYER_CODES = Object.freeze([
 ].map((pair) => Object.freeze(pair)));
 const LAYER_BY_CODE = new Map(LAYER_CODES);
 const KNOWN_KEYS = new Set(['loc', 'n', 'cc', 'tz', 'el', 't', 'r', 'p', 'view', 'lock', 'sel', 'ly', 'q', 'sky', 'au', 'cam', 'trk', 'vt', 'intro', 'debug', 'tour', 'tab',
-    'spot', 'loc2', 'n2', 'tz2', 'host', 'hloc', 'lang', 'up', 'wx']);
+    'spot', 'loc2', 'n2', 'tz2', 'host', 'hat', 'hloc', 'lang', 'up', 'wx']);
 const MAX_HASH_LEN = 4096;
 const NAME_MAX = 80;
 const ELEV_MIN = -500, ELEV_MAX = 9000;
@@ -481,15 +489,19 @@ function parseViewKeys(params, out, invalid) {
     }
     if (params.has('host')) {
         const v = params.get('host').trim().toLowerCase();
-        if (v === 'mars') {
-            out.host = { id: 'mars', latDeg: HOST_DEFAULT.latDeg, lonDeg: HOST_DEFAULT.lonDeg };
-            if (params.has('hloc')) {
+        if (!HOST_IDS.includes(v)) { if (v !== '') invalid.push('host'); } else if (v !== 'earth' && isHostBuilt(v)) {
+            const hat = (params.get('hat') ?? '').trim().toLowerCase(), said = hat === 'orbit' || hat === 'ground';
+            if (!said && hat !== '') invalid.push('hat');
+            const at = hostAt({ id: v, at: said ? hat : undefined });
+            out.host = at === 'ground' ? { id: v, at, ...siteOf(v) } : { id: v, at };
+            if (at === 'ground' && params.has('hloc')) {
                 const [la, lo] = params.get('hloc').split(',').map(strictNum);
                 if (Number.isFinite(la) && Number.isFinite(lo) && Math.abs(la) <= 90) {
-                    out.host = { id: 'mars', latDeg: la, lonDeg: wrapLon(lo) };
+                    out.host.latDeg = la;
+                    out.host.lonDeg = wrapLon(lo);
                 } else invalid.push('hloc');
             }
-        } else if (v !== 'earth' && v !== '') invalid.push('host');
+        }
     }
     if (params.has('intro')) {
         const f = parseFlag(params.get('intro'), undefined);
@@ -596,11 +608,14 @@ export function serializeHash({ state, clock, cam, extra } = {}) {
         if (s.view?.mode === 'orbit' && vt !== 'none' && VANTAGE_SETTINGS.includes(vt)) parts.push(`vt=${vt}`);
         const h = s.host;
         const up = s.view?.eyeM;
-        if (s.view?.mode === 'sky' && up > UP_FROM && h?.id !== 'mars') parts.push(`up=${fmtNum(Math.min(up, EYE_M.max), 1)}`);
-        if (h?.id === 'mars') {
-            parts.push('host=mars');
-            if (Number.isFinite(h.latDeg) && Number.isFinite(h.lonDeg) && Math.abs(h.latDeg) <= 90
-                && (Math.abs(h.latDeg - HOST_DEFAULT.latDeg) > 5e-5 || Math.abs(wrapLon(h.lonDeg) - HOST_DEFAULT.lonDeg) > 5e-5)) {
+        if (s.view?.mode === 'sky' && up > UP_FROM && !isAway(h)) parts.push(`up=${fmtNum(Math.min(up, EYE_M.max), 1)}`);
+        if (isAway(h) && isHostBuilt(h)) {
+            parts.push(`host=${h.id}`);
+            const at = hostAt(h);
+            if (at !== HOST_AT_DEFAULT[h.id]) parts.push(`hat=${at}`);
+            const site = siteOf(h.id);
+            if (at === 'ground' && Number.isFinite(h.latDeg) && Number.isFinite(h.lonDeg) && Math.abs(h.latDeg) <= 90
+                && (Math.abs(h.latDeg - site.latDeg) > 5e-5 || Math.abs(wrapLon(h.lonDeg) - site.lonDeg) > 5e-5)) {
                 parts.push(`hloc=${fmtNum(h.latDeg, 4)},${fmtNum(wrapLon(h.lonDeg), 4)}`);
             }
         }

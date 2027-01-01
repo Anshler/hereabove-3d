@@ -23,6 +23,14 @@ test('lock entries have the documented shape and pinned https URLs', () => {
             assert.match(e.license, /^CC-BY-4\.0 \(Solar System Scope\)$/);
             continue;
         }
+        if (e.version === 'Solar System Scope, Wikimedia Commons copy') {
+            // The same author's maps as Wikimedia Commons holds them (scripts/fetch-vendor.mjs says why): an upload can be replaced, so
+            // the sha256 is the pin here too. Build inputs only.
+            assert.match(e.url, /^https:\/\/upload\.wikimedia\.org\/wikipedia\/commons\/[0-9a-f]\/[0-9a-f]{2}\/Solarsystemscope_texture_[248]k_\w+\.(jpg|png)$/, `${e.path}: source URL`);
+            assert.match(e.license, /^CC-BY-4\.0 \(Solar System Scope\)$/);
+            assert.equal(e.cache, true, 'a build input only');
+            continue;
+        }
         if (e.name === 'hipparcos-new-reduction') {
             // NASA HEASARC's export of van Leeuwen (2007): not versioned either, so the sha256 is the pin.
             assert.equal(e.url, 'https://heasarc.gsfc.nasa.gov/FTP/heasarc/dbase/tdat_files/heasarc_hipnewcat.tdat.gz');
@@ -35,13 +43,16 @@ test('lock entries have the documented shape and pinned https URLs', () => {
 
 test('cache entries are gitignored build inputs that never ship', () => {
     const cached = LOCK.filter((e) => e.cache);
-    assert.deepEqual(cached.map((e) => e.path), ['data/raw/textures/8k_earth_clouds.jpg', 'data/raw/textures/8k_moon.jpg',
+    assert.deepEqual(cached.map((e) => e.path), [...['8k_earth_clouds.jpg', '8k_moon.jpg', '8k_mercury.jpg', '4k_venus_atmosphere.jpg', '8k_mars.jpg', '8k_jupiter.jpg',
+        '8k_saturn.jpg', '8k_saturn_ring_alpha.png', '2k_uranus.jpg', '2k_neptune.jpg'].map((f) => `data/raw/textures/${f}`),
         'data/raw/cache/stars.8.json', 'data/raw/cache/heasarc_hipnewcat.tdat.gz']);
     const ignore = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
     assert.match(ignore, /^data\/raw\/textures\/$/m);
     assert.match(ignore, /^data\/raw\/cache\/$/m);
+    // The rings' map becomes a line of numbers (scripts/build-rings.mjs → js/astro/saturn-rings.js), the others textures.
+    const rings = fs.readFileSync(path.join(ROOT, 'scripts/build-rings.mjs'), 'utf8');
     for (const e of cached.filter((c) => c.path.startsWith('data/raw/textures/'))) {
-        assert.ok(DERIVED.some((d) => d.from === e.path), `${e.path} feeds a derived texture`);
+        assert.ok(DERIVED.some((d) => d.from === e.path) || rings.includes(e.path), `${e.path} feeds a derived texture, or the rings`);
     }
     // The star inputs feed scripts/build-stars.mjs (data/raw/hip2.json and data/stars8.json).
     const src = fs.readFileSync(path.join(ROOT, 'scripts/build-stars.mjs'), 'utf8');

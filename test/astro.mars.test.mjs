@@ -155,23 +155,23 @@ test('the moons of Mars are extra objects present only in a Mars snapshot; comet
 });
 
 test('URL: host=mars with an optional hloc round-trips; Jezero is the default', () => {
-    assert.deepEqual(parseHash('#host=mars').host, { id: 'mars', latDeg: 18.4447, lonDeg: 77.4508 });
-    assert.deepEqual(parseHash('#host=mars&hloc=-4.5895,137.4417').host, { id: 'mars', latDeg: -4.5895, lonDeg: 137.4417 });
+    assert.deepEqual(parseHash('#host=mars').host, { id: 'mars', at: 'ground', latDeg: 18.4447, lonDeg: 77.4508 });
+    assert.deepEqual(parseHash('#host=mars&hloc=-4.5895,137.4417').host, { id: 'mars', at: 'ground', latDeg: -4.5895, lonDeg: 137.4417 });
     assert.deepEqual(parseHash('#host=mars&hloc=95,0').invalid, ['hloc']);
-    assert.deepEqual(parseHash('#host=venus').invalid, ['host']);
+    assert.deepEqual(parseHash('#host=phobos').invalid, ['host']);
     assert.equal(parseHash('#host=earth').host, undefined);
     const st = { ...DEFAULT_STATE, view: { ...DEFAULT_STATE.view, mode: 'sky' } };
     assert.doesNotMatch(serializeHash({ state: st }), /host=/);
     assert.match(serializeHash({ state: { ...st, host: { ...DEFAULT_STATE.host, id: 'mars' } } }), /host=mars(?!&hloc)/);
     const h = serializeHash({ state: { ...st, host: { id: 'mars', latDeg: -4.5895, lonDeg: 137.4417 } } });
     assert.match(h, /host=mars&hloc=-4\.5895,137\.4417/);
-    assert.deepEqual(parseHash(h).host, { id: 'mars', latDeg: -4.5895, lonDeg: 137.4417 });
+    assert.deepEqual(parseHash(h).host, { id: 'mars', at: 'ground', latDeg: -4.5895, lonDeg: 137.4417 });
 });
 
 test('no per-call allocation of typed arrays in the Mars snapshot (R5)', async () => {
     const { readFileSync } = await import('node:fs');
     const src = readFileSync(new URL('../js/astro/host-mars.js', import.meta.url), 'utf8');
-    const body = src.slice(src.indexOf('export function computeMarsSnapshot'), src.indexOf('function eclipticLon'));
+    const body = src.slice(src.indexOf('export function computeMarsSnapshot'), src.indexOf('const MOON_FACTS'));
     assert.doesNotMatch(body, /new Float(32|64)Array/);
     const mt = createMarsTime();
     assert.equal(marsTimeTT(0, 0, mt), mt, 'the clock fills its out parameter');

@@ -11,6 +11,7 @@
 // ───────────────────────────── SPEC §C.1 (verbatim) ─────────────────────────────
 
 /** @typedef {'sun'|'moon'|'mercury'|'venus'|'mars'|'jupiter'|'saturn'|'uranus'|'neptune'} BodyId */
+/** @typedef {'earth'|'moon'|'mercury'|'venus'|'mars'|'jupiter'|'saturn'|'uranus'|'neptune'} HostId astro/bodies.js HOST_IDS */
 /** @typedef {{latDeg:number, lonDeg:number, elevM:number, name:string, country:string, tz:string|null, tzApprox:boolean,
  *   source:'default'|'url'|'saved'|'tzguess'|'click'|'city'|'search'|'geo'|'manual'|'visit',
  *   spot?:boolean, from?:object|null, home?:{lat:number, lon:number, az:number|null, side:number|null}|null}} Observer `spot`: one stands at these very coordinates (stepped there, or a link with spot=1); else the sky view picks the finest spot near by;
@@ -37,6 +38,12 @@
  * `peakMs` is the event's instant (global greatest eclipse, or the local maximum when `local`);
  * either works for eclipsePath / actions.eclipsePath. `kind` is the event's eclipseKind.
  * @typedef {{peakMs:number, kind:'total'|'annular'|'partial'|null, local:boolean, eventId:string|null}} EclipseFocus */
+/** The event on show (app/event-jump.js; the chip: ui/event-chip.js). `side`: from one's own sky or from space, `space` that
+ * picture's kind, `other`: both exist; `here`: seen from the observer's place, else `hidden` why not (astro/event-sight.js)
+ * and `go`: a city that sees it can be looked for. The rest is the event's own.
+ * @typedef {{id:string, kind:string, title:string, side:'sky'|'space', space:'system'|'moon'|'shadow'|'side'|'axis'|null, select:string|null, tMs:number,
+ *   other:boolean, go:boolean, hidden:string|null, here:boolean, look:{azDeg:number, altDeg:number}|null, conj:string|null, quarter:number|null,
+ *   season:string|null, body:string|null, pair:string[]|null, how:string|null, elongDeg:number|null}} EventOnShow */
 /** The guided tour on screen (js/app/tours.js): its lower-third caption and step, null when none plays.
  * While it is set, layers are not saved to prefs, the URL hash is not written and the UI narrator is
  * quiet (unless `paused`); the tour restores the state it found when it ends.
@@ -49,9 +56,9 @@
  * @typedef {{source:string, offsetDeg:number, aligned:string|null}} AimState */
 /** `observer2`: a second place to compare with (ROADMAP two-observers), or null. view.mode 'map' is
  * the flat world map (the globe unrolled; camera/rig.js, geo/mapview.js).
- * `host`: the world the observer stands on (ROADMAP stand-on-mars; core/store.js HOST_DEFAULT): the Earth, or
- * the sky view from an areographic site on Mars (planetocentric °N/°E).
- * @typedef {{ observer:Observer, observer2:Observer|null, host:{id:'earth'|'mars', latDeg:number, lonDeg:number, name?:string},
+ * `host`: the world the observer is at (ROADMAP stand-on-mars; core/store.js HOST_DEFAULT): the Earth, a site on the ground of another
+ * (planetocentric °N/°E), or a place beside it (`at` 'orbit': no site). `at` may be left out (astro/bodies.js hostAt).
+ * @typedef {{ observer:Observer, observer2:Observer|null, host:{id:HostId, at?:'ground'|'orbit', latDeg:number, lonDeg:number, name?:string},
  *   selection:SelectionId|null,
  *   view:{mode:'orbit'|'sky'|'map', earthLock:boolean, track:'none'|'body'|'stars', vantage:'none'|'l1'|'moon', system:boolean,
  *     eyeM:number,     // the sky view's eye height above the ground at rest (app/lift.js)
@@ -63,7 +70,7 @@
  *   quality:{setting:'auto'|'low'|'medium'|'high'|'max', active:'low'|'medium'|'high'|'max', ceiling:'low'|'medium'|'high'},
  *   ui:{panel:'sky'|'details'|'events'|'explore'|'display', sheet:'peek'|'half'|'full', cinema:boolean, help:boolean, palette:boolean|'compare'|'mars'|'earth'|'denied',
  *       ruler?:RulerState|null, aim?:AimState|null,
- *       eclipse:EclipseFocus|null, tour:TourState|null, scope:object|null, chase:{rising:boolean, home:object}|null, trip:boolean, still:boolean},
+ *       eclipse:EclipseFocus|null, event:EventOnShow|null, tour:TourState|null, scope:object|null, chase:{rising:boolean, home:object}|null, trip:boolean, still:boolean},
  *   status:{phase:'boot'|'loading'|'ready'|'error', progress:number, webgl:boolean, onlineSearch:'unknown'|'ok'|'down',
  *           reducedMotion:boolean, coarse:boolean, introPlaying:boolean,
  *           scenery:'off'|'loading'|'ready'|'none'} }} AppState */
@@ -104,8 +111,9 @@
  *   helio:{earthS:Float64Array, posS:Float64Array}, // heliocentric AU, scene axes, Sun at the origin (every detail level):
  *                              // the Earth's position, and per BODIES index (×3) the Earth + the body's geocentric vector
  *   second:object|null,        // the second place's Snapshot at the same instant (two-observers); set by the frame loop
- *   host:'earth'|'mars',         // the world the observer stands on (astro/host-mars.js fills a Mars sky: slot 4 is the Earth)
- *   mars:import('../astro/host-mars.js').MarsInfo|null   // Mars only: clock, site, Phobos and Deimos, light time from home
+ *   host:HostId, hostAt:'ground'|'orbit',   // the world the observer stands on or floats beside (away from home its slot is the Earth)
+ *   mars:import('../astro/host-mars.js').MarsInfo|null   // on Mars only: clock, site, Phobos and Deimos, light time from home
+ *   near:import('../astro/host-worlds.js').NearWorld|null   // beside a planet only: the globe in the picture, what it hides, the composed look
  *   }} Snapshot */
 /** TierCfg. `dprCap` is Infinity on max (no cap). `msaa` is a request: postfx clamps it to MAX_SAMPLES.
  *  The last three keys are max-only; absent means the 1024 Moon, 8x anisotropy and a one-tap cloud shadow.
@@ -129,6 +137,7 @@
  *   'local-solar-eclipse'|'equinox'|'solstice'|'occultation'|'brilliancy'|'transit'|'lunar-apsis'|'ring-plane'|'meteor-shower',
  *   bodyId:BodyId|null, tMs:number, title:string, detail:string,
  *   select:BodyId|null, view:'orbit'|'sky'|null, look?:{azDeg:number, altDeg:number, fovDeg?:number}}} AstroEvent
+ * From here (astro/event-sight.js, every kind): visibleHere, visibleMs, seeAltDeg, seeAzDeg, seeHow, hidden, and `see` in words.
  * `look` (meteor showers): where a sky-view jump faces when no body is selected. Phase 6 kinds: astro/events.js. */
 
 // ─────────────────────── Additional shared shapes (G2 modules) ───────────────────────
@@ -175,7 +184,7 @@
 /** Result of `parseHash`. Every key is optional; `invalid` lists keys that were present but rejected or clamped.
  * @typedef {{ observer?:Observer&{cc:string}, observer2?:Observer&{cc:string}, tMs?:number, live?:boolean, rate?:number, playing?:boolean,
  *   view?:'orbit'|'sky'|'map', earthLock?:boolean, selection?:SelectionId|null, layers?:Layers,
- *   quality?:'auto'|'low'|'medium'|'high'|'max', skyDark?:string, aurora?:'quiet'|'typical'|'storm', cam?:CamView, track?:'body'|'stars', vantage?:'l1'|'moon', eyeM?:number, host?:{id:'mars', latDeg:number, lonDeg:number}, intro?:boolean, debug?:boolean, tour?:string, panel?:string, reveal?:'conditions'|'about', lang?:string, wx?:string, invalid?:string[] }} HashState */
+ *   quality?:'auto'|'low'|'medium'|'high'|'max', skyDark?:string, aurora?:'quiet'|'typical'|'storm', cam?:CamView, track?:'body'|'stars', vantage?:'l1'|'moon', eyeM?:number, host?:{id:HostId, at:'ground'|'orbit', latDeg?:number, lonDeg?:number}, intro?:boolean, debug?:boolean, tour?:string, panel?:string, reveal?:'conditions'|'about', lang?:string, wx?:string, invalid?:string[] }} HashState */
 
 /** Device probe for `detectTier` (js/core/quality.js).
  * @typedef {{webgl2:boolean, rendererString?:string, maxTextureSize?:number, dpr?:number, deviceMemory?:number, cores?:number,

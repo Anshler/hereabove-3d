@@ -68,7 +68,9 @@ where it is the real one.*
 - **What is up tonight.** When each planet rises and sets, how high it climbs, and whether you need binoculars.
 - **Eclipses, where and when they happen.** Jump to one and watch the Moon's shadow arrive.
 - **The real star sky.** 5,000 stars, the 88 constellations, the Milky Way, comets, satellites and the ISS.
-- **Two places at once.** Compare your sky with somebody else's, somewhere far away. Or leave, and stand on Mars.
+- **The Earth from every other world.** Watch it rise over the Moon, find it as a blue star behind Saturn's rings, then go down: stand among the craters of the Moon and Mercury, in the dusk of Mars,
+  or over the clouds of Jupiter, each under its own sky.
+- **Two places at once.** Compare your sky with somebody else's, somewhere far away.
 
 [![The Earth at night from space, beams running from Hanoi to the Moon and the planets](docs/images/globe.jpg "21.0285, 105.8542")](https://anshler.github.io/hereabove-3d/#loc=21.0285,105.8542&n=Hanoi&cc=VN&tz=Asia/Ho_Chi_Minh&t=2026-11-24T11:05:00Z&view=orbit&intro=0)
 

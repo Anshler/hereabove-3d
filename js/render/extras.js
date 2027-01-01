@@ -20,6 +20,7 @@
  * @module render/extras
  */
 import * as THREE from 'three';
+import { airBend } from '../astro/bodies.js';
 import { INFINITY_VERT_CHUNK } from './shaders/sky.glsl.js';
 import { bvToRgb, liftByRefraction } from '../astro/photometry.js';
 
@@ -232,7 +233,7 @@ export function createExtrasLayer(rc, { extras, sky = null } = {}) {
         update(fi) {
             if (!fi) return;
             if (Number.isFinite(fi.skyBlend)) skyBlend = fi.skyBlend;
-            mUniforms.uRefrK.value = Math.max(0, Math.min(1, skyBlend));
+            mUniforms.uRefrK.value = airBend(rc?.world, skyBlend);
             mUniforms.uPx.value = Math.max(1, rc?.dpr || 1);
         },
         setLayers(l) { if (l) layers = { ...l }; if (lastSnap) apply(lastSnap); },
@@ -252,7 +253,7 @@ export function createExtrasLayer(rc, { extras, sky = null } = {}) {
                 if (!(s.id === selection || (s.glyph !== 'none' && layerOn(s)))) continue;
                 const c = pickPool[pickList.length];
                 c.id = s.id;
-                if (up) liftByRefraction(st.dirS, up, skyBlend, c.dirS);
+                if (up) liftByRefraction(st.dirS, up, airBend(rc?.world, skyBlend), c.dirS);
                 else c.dirS.set(st.dirS);
                 pickList.push(c);
             }

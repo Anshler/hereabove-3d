@@ -1361,6 +1361,9 @@ uniform vec2 uScript;
 float stroke(vec2 p, vec2 a, vec2 b) { return length(max(max(a - p, p - b), 0.0)); }
 // How far p is from the nearest stroke of a sign: in heights of it, which stands on 0, its middle at x = 0.
 float letter(vec2 p, vec3 id) {
+#ifdef UNREAD
+    return 9.0;                                         // (a place's first programs, render/lean.js: blank signs)
+#else
     float a = hash1(id), b = hash1(id + 17.0), c = hash1(id + 31.0), d = 9.0, w = 0.24;
     if (uScript.x < 0.5 && a < 0.24) {                 // round, closed or open to the right
         d = b > 0.5 && p.x > 0.10 && abs(p.y - 0.5) < 0.17 ? 0.3 : abs(length(vec2(p.x * 1.72, p.y - 0.5)) - 0.43) * 0.8;
@@ -1391,6 +1394,7 @@ float letter(vec2 p, vec3 id) {
         if (fract(b * 9.0) > 0.55) d = min(d, length(p - vec2(-0.12, over ? 0.72 - 0.75 * step(0.5, fract(c * 7.0)) : 1.04)));
     }
     return d;
+#endif
 }
 // A name in the middle of a board W metres wide, h high, p from its middle: how much of it is there; one pixel is px metres.
 float nameAt(vec2 p, float W, float h, float id, float px) {

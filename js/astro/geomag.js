@@ -259,7 +259,7 @@ const REACH_DEG = 8, REACH_STORM_DEG = 13;
  */
 export function auroraSeen(snap, soon = 0) {
     const aur = snap?.aurora, obs = snap?.observer;
-    if (snap?.host === 'mars' || !aur || !obs?.posS || !Number.isFinite(aur.kp) || !(obs.sunAltDeg - soon < -8)) return 0;      // (the Earth's ovals mean nothing from Mars)
+    if ((snap?.host ?? 'earth') !== 'earth' || !aur || !obs?.posS || !Number.isFinite(aur.kp) || !(obs.sunAltDeg - soon < -8)) return 0;      // (the Earth's ovals mean nothing from another world)
     magCoords(obs.posS, aur, MC);
     const lat = Math.abs(MC.magLatDeg), { eqDeg, poleDeg } = ovalAt(aur, MC.mltH);
     if (lat > poleDeg + 1) return -Math.max(0, 1 - (lat - poleDeg - 1) / (REACH_DEG - 1));

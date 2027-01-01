@@ -45,7 +45,7 @@
 // Priorities follow SPEC §C.6: selected 100, Sun/Moon 90, planets 80, extras 78, observer 70,
 // cardinal 60, stars 50 − mag, constellations 20.
 
-import { BODIES, BODY_INDEX, AU_ER, hostBodies } from '../astro/bodies.js';
+import { BODIES, BODY_INDEX, AU_ER, hostBodies, earthSlot, standsOn, worldTraits } from '../astro/bodies.js';
 import { starVisibility, adaptingLuminance, NL_TO_CDM2 } from '../astro/photometry.js';
 import { NATURAL_NL } from '../astro/skyglow.js';
 import { dsoContrast } from '../astro/dso.js';
@@ -124,6 +124,10 @@ const CON_NAME_HIDE = 0.25;
 const CON_NAME_FAINT = 0.55;
 const DEFAULT_MAG_LIMIT = 6.0;
 
+/** Seen from another planet the Earth and its Moon have a name each from so many px apart. */
+const MOON_APART_PX = 26;
+const angleOf = (a, b) => 2 * Math.asin(Math.min(1, 0.5 * Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])));
+
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const glyphSizePx = (mag) => clamp(3.0 + (1.5 - mag) * 1.4, 3, 12);
 /** NaN-safe "is below the horizon". */
@@ -151,37 +155,66 @@ export function labelBelow(st, sky, horizon = null) {
 }
 
 /**
- * Whole minutes of light time from the Earth to a Mars observer (snap.host 'mars'), else null.
+ * Whole minutes of light time from the Earth to an observer on or beside another world, else null.
  * @param {Snapshot} snap
  * @returns {number|null}
  */
 export function homeLightMinutes(snap) {
-    if (!snap || snap.host !== 'mars') return null;
-    const s = snap.bodies?.[BODY_INDEX.mars]?.lightTimeS;
-    return Number.isFinite(s) ? Math.max(1, Math.round(s / 60)) : null;
+    const s = snap?.bodies?.[earthSlot(snap.host)]?.lightTimeS;
+    // (From the Moon it is a second: nothing to tell.)
+    return Number.isFinite(s) && s > 30 ? Math.max(1, Math.round(s / 60)) : null;
 }
 
 /**
- * Standing on Mars, the note on the light from home (render/mars-sky.js): it rides the beam, which
- * climbs the Earth's vertical circle from the observer's feet, halfway up to the Earth
- * (live.homeLight, syncHomeLight). Only while the Earth is up and the beams layer is on.
+ * Away from home, the note on the light from there. Standing on a world it rides the beam (render/mars-sky.js), which climbs the
+ * Earth's vertical circle from the observer's feet, halfway up to the Earth (live.homeLight, syncHomeLight), while the Earth is up and
+ * the beams layer is on. Floating beside one there is no beam and no up: it is the second line of the Earth's own label.
  */
 function homeLightAnchor(out, state, snap, live) {
-    const min = homeLightMinutes(snap);
-    const e = snap.bodies[BODY_INDEX.mars];
-    if (min === null || !live.homeLight || !(e.altGeomDeg > 2) || state.layers?.beams === false) return;
-    const text = t('the light from home left {n} min ago', { n: min });
+    const min = homeLightMinutes(snap), slot = earthSlot(snap.host), e = snap.bodies[slot];
+    if (min === null || !live.homeLight) return;
+    // (The beam from home stands on Mars alone; under Venus' clouds there is no light from home at all.)
+    const beam = standsOn({ id: snap.host, at: snap.hostAt }, 'mars'), afloat = !beam;
+    if (beam ? !(e.altGeomDeg > 2) || state.layers?.beams === false : snap.near ? snap.near.earthHidden : !e.above || worldTraits(snap.host, snap.hostAt).veiled) return;
+    const text = min < 120 ? t('the light from home left {n} min ago', { n: min })
+        : t('the light from home left {h} h {m} min ago', { h: Math.floor(min / 60), m: min % 60 });
     out.push({
-        id: 'home-light', text, kind: 'trail', priority: PRIORITY.planet + 2, color: hostBodies('mars')[BODY_INDEX.mars].color,
-        dirS: live.homeLight, offsetPx: GLYPH_OFFSET, ariaLabel: t('The light from the Earth left {n} minutes ago', { n: min }), interactive: false,
+        id: 'home-light', text, kind: 'trail', priority: PRIORITY.planet + 2, color: hostBodies(snap.host)[slot].color,
+        dirS: afloat ? e.dirS : live.homeLight, offsetPx: afloat ? live.homeOffset : GLYPH_OFFSET,
+        ariaLabel: t('The light from the Earth left {n} minutes ago', { n: min }), interactive: false,
     });
 }
 
+/** Beside a planet its moons are named, in passing: small words by small lights (render/near-world.js draws them). */
+function nearMoonAnchors(out, snap) {
+    for (const m of snap.near?.moons ?? []) {
+        out.push({
+            id: `near:${m.id}`, text: m.name, kind: 'star', priority: PRIORITY.starBase, color: STAR_COLOR, dirS: m.dirS, offsetPx: GLYPH_OFFSET,
+            ariaLabel: m.name, interactive: false, gate: () => !m.hidden,
+        });
+    }
+}
+
+/** The second line of the Earth's label stands this far under the first, CSS px. */
+const HOME_LINE_PX = 27;
+
 /** live.homeLight: on the Earth's vertical circle, at half its altitude (no allocation). */
 function syncHomeLight(live, snap) {
-    const h = live.homeLight;
-    if (!h || snap.host !== 'mars') return;
-    const o = snap.observer, d = snap.bodies[BODY_INDEX.mars].dirS;
+    const h = live.homeLight, slot = earthSlot(snap.host);
+    if (!h || slot < 0) return;
+    if (snap.near) {
+        // Under the Earth's own name (bodyLabelOffsets), both on the side away from the planet.
+        const o = snap.observer.eastS, c = snap.near.dirS, name = live.homeName;
+        live.homeLeft = c[0] * o[0] + c[1] * o[1] + c[2] * o[2] > 0;
+        if (live.homeLeft) name[0] = -name[0];
+        live.homeOffset[0] = name[0];
+        live.homeOffset[1] = name[1] + HOME_LINE_PX;
+        return;
+    }
+    live.homeLeft = false;
+    live.homeOffset[0] = live.homeName[0];
+    live.homeOffset[1] = live.homeName[1] + HOME_LINE_PX;
+    const o = snap.observer, d = snap.bodies[slot].dirS;
     const k = d[0] * o.upS[0] + d[1] * o.upS[1] + d[2] * o.upS[2];
     let hx = d[0] - k * o.upS[0], hy = d[1] - k * o.upS[1], hz = d[2] - k * o.upS[2];
     const hl = Math.hypot(hx, hy, hz) || 1;
@@ -200,7 +233,7 @@ function syncHomeLight(live, snap) {
 function bodyAnchors(out, state, snap, sky, live, opts, where = null) {
     const map = where === 'map', system = where === 'system';
     const sel = state.selection ?? null;
-    // Standing on Mars, slot 4 is the Earth (astro/bodies.js hostBodies) and carries the light time.
+    // Away from the Earth that world's slot is the Earth (astro/bodies.js hostBodies).
     const table = hostBodies(snap.host);
     for (let i = 0; i < BODIES.length; i++) {
         const b = table[i];
@@ -208,7 +241,7 @@ function bodyAnchors(out, state, snap, sky, live, opts, where = null) {
         const name = t(b.name);
         const st = snap.bodies[i];
         const selected = sel === b.id;
-        // From Mars the Earth outranks everything but the selection, and the Moon beside it is a planet-like point.
+        // From elsewhere the Earth outranks everything but the selection, and the Moon beside it is a planet-like point.
         const home = b !== BODIES[i];
         const base = home ? PRIORITY.earth : b.kind === 'planet' || (table !== BODIES && b.id === 'moon') ? PRIORITY.planet : PRIORITY.sunMoon;
         /** @type {LabelAnchor & Record<string, any>} */
@@ -268,6 +301,9 @@ function bodyAnchors(out, state, snap, sky, live, opts, where = null) {
         } else {
             a.posS = live.bodyOrbit[i];
         }
+        // What the planet beside one hides has no name either, but for the Earth, which one came to look for.
+        // (The Moon is a point in the Earth's light until one zooms in on the two.)
+        if (snap.near && !home) a.gate = b.id === 'moon' && !selected ? () => st.above && live?.moonApart === true : () => st.above;
         out.push(a);
     }
 }
@@ -315,7 +351,8 @@ function extraAnchors(out, state, snap, extras, sky, live) {
             selected,
             dirS: st.dirS,
             offsetPx: GLYPH_OFFSET,
-            gate: () => st.present === true,
+            // (Nor while the planet beside one hides it.)
+            gate: () => st.present === true && !(snap.near?.gapOf(st.dirS) < 0),
             below: labelBelow(st, sky),
         };
         if (along) { a.posS = along; a.alongBeam = true; }
@@ -476,6 +513,7 @@ export function bodyLabelOffsets(snap, pxPerRad, selIndex, offsets) {
     const sep = Math.acos(clamp(a[0] * b[0] + a[1] * b[1] + a[2] * b[2], -1, 1)) * k;
     // The Moon over the Sun: the larger disc frames both (render/bodies.js does the same).
     const sunDisc = sep < sunR + moonR ? Math.max(sunR, moonR) : sunR;
+    const home = earthSlot(snap.host);
     for (let i = 0; i < BODIES.length; i++) {
         let disc, ring = RETICLE_PX;
         if (i === SUN) {
@@ -488,7 +526,7 @@ export function bodyLabelOffsets(snap, pxPerRad, selIndex, offsets) {
             const m = snap.bodies[i].mag;
             // At telescope zoom the true disc (Saturn: its rings) outgrows the glyph.
             const b = snap.bodies[i];
-            const trueR = eqAngRadius(b.id, b.distAU) * (b.id === 'saturn' ? RING_OUTER : 1) * k;
+            const trueR = i === home ? 0 : eqAngRadius(b.id, b.distAU) * (b.id === 'saturn' ? RING_OUTER : 1) * k;
             disc = Math.max(0.5 * glyphSizePx(Number.isFinite(m) ? m : 6), trueR);
             if (trueR > SCOPE_FROM_PX) ring = Math.max(RETICLE_PX, trueR + RETICLE_GAP_PX);
         }
@@ -566,6 +604,8 @@ export function buildAnchors(state, snap, catalog, trails, opts = {}) {
         return out;
     }
 
+    // From under the clouds of Venus nothing in the sky is ever seen: only the ground's own bearings are named.
+    if (sky && worldTraits(snap.host, snap.hostAt).veiled) { if (live) cardinalAnchors(out, live, false); return out; }
     bodyAnchors(out, state, snap, sky, live, opts, map ? 'map' : null);
     if (!map && opts.extras) opts.extrasPending = !extraAnchors(out, state, snap, opts.extras, sky, live);
     if (live && !sky && !opts.hideObserver) observerAnchor(out, state, live);
@@ -577,8 +617,9 @@ export function buildAnchors(state, snap, catalog, trails, opts = {}) {
             posS: live.parallaxAt ?? snap.moonPosS, offsetPx: PARALLAX_OFFSET, ariaLabel: opts.parallax, interactive: false,
         });
     }
-    if (live && sky) cardinalAnchors(out, live, false);
+    if (live && sky && worldTraits(snap.host, snap.hostAt).horizon) cardinalAnchors(out, live, false);
     if (live && sky) homeLightAnchor(out, state, snap, live);
+    if (sky) nearMoonAnchors(out, snap);
     if (live && !sky && opts.rimCardinals && layers.horizon !== false && !opts.hideObserver) cardinalAnchors(out, live, true);
     if (catalog && layers.stars !== false && layers.starNames) starAnchors(out, catalog, sky, state.selection ?? null);
     if (catalog && layers.constellationNames) constellationAnchors(out, catalog);
@@ -726,6 +767,7 @@ export function createLabelsFeed({ labels, store, snap, getCatalog = () => null,
         pin2Head: new Float64Array([NaN, NaN, NaN]),
         parallaxAt: new Float64Array(3),
         homeLight: new Float64Array([0, 1, 0]),
+        homeOffset: new Float64Array([7, 12]), homeName: new Float64Array(GLYPH_OFFSET), homeLeft: false, moonApart: false,
     };
     // The parallax note's text (rebuilt only when it changes, at most every PARALLAX_EVERY_MS).
     let parallax = '';
@@ -749,7 +791,10 @@ export function createLabelsFeed({ labels, store, snap, getCatalog = () => null,
     /** @type {'orbit'|'sky'|'map'|'system'|null} */
     let builtMode = null;
     let usesBeamPoints = false;
-    let hostKey = -1;   // −1 on the Earth, else the light-time minutes shown (Mars)
+    /** Where one is, and the minutes of light time shown there (null on the Earth). */
+    let hostId = 'earth', hostAt = 'ground', hostMin = null;
+    /** The note on the light from home, while there is one. @type {any} */
+    let homeLight = null;
 
     // Intro choreography. With the beams' own anchors, labels already wait for their beam to land;
     // the per-body gating below is the fallback when that API is missing.
@@ -795,6 +840,7 @@ export function createLabelsFeed({ labels, store, snap, getCatalog = () => null,
         };
         anchors = buildAnchors(store.get(), snap, getCatalog(), getTrails(), opts);
         bodyAnchor.fill(null);
+        homeLight = anchors.find((a) => a.id === 'home-light') ?? null;
         selIndex = -1;
         nameAnchors = [];
         extraList = [];
@@ -850,9 +896,9 @@ export function createLabelsFeed({ labels, store, snap, getCatalog = () => null,
      * @param {LabelView} [view]
      */
     function sync(camera, mode, view) {
-        // A new host world, or a new minute of light time from home (Mars): new names.
-        const hk = snap.host === 'mars' ? homeLightMinutes(snap) ?? 0 : -1;
-        if (hk !== hostKey) { hostKey = hk; dirty = true; }
+        // A new world, or a new minute of light time from home: new names.
+        const min = homeLightMinutes(snap);
+        if (min !== hostMin || snap.host !== hostId || snap.hostAt !== hostAt) { hostMin = min; hostId = snap.host; hostAt = snap.hostAt; dirty = true; }
         if (mode === 'orbit' && store.get().observer2) {
             // The parallax note follows the time, but only a changed figure rebuilds the list.
             const now = Date.now();
@@ -882,10 +928,16 @@ export function createLabelsFeed({ labels, store, snap, getCatalog = () => null,
             syncRim(live, getPin(), camera);
         } else {
             syncCardinals(live, snap, view && view.horizon);
-            syncHomeLight(live, snap);
             const pm = camera?.projectionMatrix?.elements;
             const h = view && view.viewportH > 0 ? view.viewportH : 0;
             bodyLabelOffsets(snap, pm && h ? 0.5 * h * pm[5] : 0, selIndex, bodyOffset);
+            const slot = earthSlot(snap.host);
+            if (snap.near) live.moonApart = angleOf(snap.bodies[MOON].dirS, snap.bodies[slot].dirS) * (pm && h ? 0.5 * h * pm[5] : 0) > MOON_APART_PX;
+            live.homeName = slot >= 0 ? bodyOffset[slot] : live.homeName;
+            syncHomeLight(live, snap);
+            if (slot >= 0) {
+                for (const a of [bodyAnchor[slot], homeLight]) if (a) { a.left = live.homeLeft; a.eitherSide = !!snap.near; }
+            }
         }
         for (let i = 0; i < BODIES.length; i++) {
             const a = bodyAnchor[i];

@@ -18,8 +18,11 @@ import * as THREE from 'three';
 
 /** What stands: true of every twin. (uBeams: the low tier has no air pass.) */
 const STANDS = { uReveal: 1, uEnter: 1, uCover: 1, uOpaque: 1, uProbe: 1 };
-/** What the first set of a place does without instead: the photographed surfaces, which are not in yet (render/matter.js). As a constant nought they would still cost their compiler a second. */
-const BARE = 'MATTER';
+/**
+ * What the first set of a place does without instead (null: not defined at all): the photographed surfaces, which are not in yet (render/matter.js; as a constant nought they
+ * would still cost their compiler a second), and with them, till the full programs come, the writing on signs and the fine relief of walls: 38 % of the houses' program.
+ */
+const BARE = Object.freeze({ MATTER: null, WALLS: 0, UNREAD: '' });
 /**
  * The kinds of weather and hour: is it neutral now (u: the uniforms, far: a height (m) no land here comes near), and what the shaders then may take for granted. A name with
  * a dot is one number of a vector whose others go on.
@@ -77,10 +80,10 @@ export function createLean(rc, uniforms, { materials, standIns, later, troupe = 
     const serves = (t, key) => (t.key & ~key) === 0;
     const bare = () => !(uniforms.uMatterK?.value > 0);
 
-    function begin(key, is, without = null) {
+    function begin(key, is, bare = null) {
         KINDS.forEach((k, i) => { if (key >> i & 1) Object.assign(is, k.is); });
-        const set = { key, open: null, ready: false, used: ++uses, twins: new Map(materials().filter((m) => !(without && m.userData.late)).map((m) => [m, twinOf(m, is)])) };
-        if (without) for (const t of set.twins.values()) delete t.defines[without];
+        const set = { key, open: null, ready: false, used: ++uses, twins: new Map(materials().filter((m) => !(bare && m.userData.late)).map((m) => [m, twinOf(m, is)])) };
+        if (bare) for (const t of set.twins.values()) for (const [k, v] of Object.entries(bare)) if (v === null) delete t.defines[k]; else t.defines[k] = v;
         if (sets.length >= KEPT) {
             const old = sets.filter((s) => s !== shown).sort((a, b) => a.used - b.used)[0];
             sets.splice(sets.indexOf(old), 1);
@@ -152,9 +155,10 @@ export function createLean(rc, uniforms, { materials, standIns, later, troupe = 
             const last = shown;
             shown = null;
             if (!able()) { wish = -1; return null; }
-            // (The surfaces are in: a first set knows nothing of them.)
-            if (full && !bare()) for (const t of sets.filter((q) => q.open)) { sets.splice(sets.indexOf(t), 1); drop(t); }
-            const key = keyNow(far, flash);
+            const key = keyNow(far, flash), firsts = full ? sets.filter((q) => q.open) : [];
+            // (The full programs are here: a first set knows nothing of the surfaces, the writing and the walls' relief. Its leaner successor is made at once.)
+            for (const t of firsts) { sets.splice(sets.indexOf(t), 1); drop(t); }
+            if (firsts.length && stands) { wish = key; since = s - 2 * STEADY_S; }
             // (The leanest of those that leave out nothing that is there; a first set only where there is no other.)
             let best = null, here = false;
             const worth = (t) => (t.open ? 0 : 100) + count(t.key);

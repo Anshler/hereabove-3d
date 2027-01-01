@@ -1,6 +1,6 @@
 /**
  * The Mars sky view (ROADMAP stand-on-mars, phase 1), loaded only when the observer stands on Mars
- * (app/mars-host.js adds it to the scene and the frame loop):
+ * (app/world-host.js adds it to the scene and the frame loop):
  *
  * - The dome (shaders/mars.glsl.js): a butterscotch dust sky by day, a blue aureole around a low
  *   Sun, a long blue-and-brown twilight. ground.js hides the Earth's Preetham dome and draws its own

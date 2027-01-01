@@ -98,7 +98,7 @@ function openable({ matter = 0, khr = true } = {}) {
     return { u, links, roots, soon, full, lean, rest: async () => { for (let i = 0; i < 12; i++) await null; } };
 }
 
-test('a place\'s first set: all at once, for the hour and weather it is, without the photographed surfaces and with nothing taken for granted of the mist', async () => {
+test('a place\'s first set: all at once, for the hour and weather it is, without the photographed surfaces, the walls\' relief and the signs\' writing, and with nothing taken for granted of the mist', async () => {
     const { links, roots, soon, full, lean, rest } = openable();
     const p = lean.open(FAR, false);
     assert.ok(p && roots.length === 1 && roots[0].children.length === 2, 'one link for all of them');
@@ -111,8 +111,8 @@ test('a place\'s first set: all at once, for the hour and weather it is, without
     await p; await rest();
     assert.ok(lean.opens(FAR, false) && soon.length === 1);
     const twins = lean.pick(false, FAR, false, 0, false), t = twins.get(full[0]);
-    assert.ok(t.fragmentShader === 'uniform float uReveal; const float uWet = 0.0;' && !('MATTER' in t.defines) && t.defines.WALLS === 1, JSON.stringify([t.fragmentShader, t.defines]));
-    assert.ok(full[0].defines.MATTER === 2 && lean.twin(full[0]) === t);
+    assert.ok(t.fragmentShader === 'uniform float uReveal; const float uWet = 0.0;' && !('MATTER' in t.defines) && t.defines.WALLS === 0 && 'UNREAD' in t.defines, JSON.stringify([t.fragmentShader, t.defines]));
+    assert.ok(full[0].defines.MATTER === 2 && full[0].defines.WALLS === 1 && !('UNREAD' in full[0].defines) && lean.twin(full[0]) === t);
 });
 
 test('until the full programs are linked nothing is drawn with them: what does not fit any more goes on for a moment', async () => {
@@ -130,12 +130,11 @@ test('until the full programs are linked nothing is drawn with them: what does n
     assert.ok(night && night !== day);
     u.uNightK.value = 0;
     assert.ok(lean.pick(true, FAR, false, 10, false), 'one that knows more than it needs still serves');
-    // The full ones are here: a first set serves on, until the surfaces come, of which it knows nothing.
-    assert.ok(lean.pick(true, FAR, false, 11, true));
-    u.uMatterK.value = 0.1;
-    assert.equal(lean.pick(true, FAR, false, 12, true), null);
-    u.uMatterK.value = 0;
-    assert.equal(lean.pick(false, FAR, false, 13, true), null, 'and is let go of');
+    // The full ones are here: a first set, with its blank signs, is let go of, whether there are photographed surfaces or not, and its leaner successor begun at once.
+    const before = links.length;
+    assert.equal(lean.pick(true, FAR, false, 11, true), null);
+    lean.pick(true, FAR, false, 11.02, true);
+    assert.ok(links.length > before, 'not after a while of steady light');
 });
 
 test('the weather comes after the first set is made and before anything is drawn: even then not with the full programs', async () => {

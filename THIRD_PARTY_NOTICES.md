@@ -18,6 +18,7 @@ those files are recorded, with their source, recipe and hash, in
 | [GeoNames](https://www.geonames.org/) gazetteer | dump retrieved 2026-10 | CC BY 4.0 | `data/cities.json` (derived) |
 | Earth textures by [Solar System Scope](https://www.solarsystemscope.com/textures/), via the three.js examples | three.js r170 | CC BY 4.0 | `assets/textures/earth_day_4096.jpg`, `earth_night_4096.jpg`, `earth_bump_roughness_clouds_4096.jpg`; derived: `earth_day_2048.webp`, `earth_night_2048.webp`, `earth_clouds_2048.webp`, `earth_roughness_2048.webp`, `earth_day_preview.webp`, `earth_night_preview.webp` |
 | Max-quality textures by [Solar System Scope](https://www.solarsystemscope.com/textures/) (8K Earth day, night and cloud maps, 8K Moon) | downloaded 2026-11, pinned by SHA-256 | CC BY 4.0 | `assets/textures/earth_day_8192.jpg`, `earth_night_8192.jpg`; derived: `earth_clouds_8192.webp`, `moon_4096.webp` |
+| Planet maps and Saturn's rings by [Solar System Scope](https://www.solarsystemscope.com/textures/) (8K Mercury, Mars, Jupiter, Saturn and ring map, 4K Venus atmosphere, 2K Uranus, Neptune), from their copies on [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:Solar_System_Scope) | downloaded 2027-01, pinned by SHA-256 | CC BY 4.0 | derived: `assets/textures/mercury_*.webp`, `venus_*.webp`, `mars_*.webp`, `jupiter_*.webp`, `saturn_*.webp`, `uranus_1024.webp`, `neptune_2048.webp`, `js/astro/saturn-rings.js` |
 | Moon texture from the three.js examples (NASA-derived imagery) | three.js r170 | see below | `assets/textures/moon_1024.jpg` |
 | [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) spacecraft state vectors (Voyager 1, Voyager 2, New Horizons, JWST) | retrieved 2026-11-04 (`scripts/build-craft.mjs`) | public data, see below | `data/craft.json` (derived) |
 | Snow cover (NSIDC Northern Hemisphere EASE-Grid Weekly Snow Cover and Sea Ice Extent, mean months) and sea-ice concentration ([NOAA OI SST V2](https://psl.noaa.gov/data/gridded/data.noaa.oisst.v2.html)), data provided by the NOAA PSL, Boulder, Colorado, USA, from their website at <https://psl.noaa.gov> | retrieved 2026-12-27 (`scripts/build-seasons.mjs`) | public domain (US government) | `data/seasons.png` (derived) |
@@ -198,6 +199,13 @@ the same [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) licence and a
 `scripts/build-textures.mjs`: `earth_clouds_8192.webp` is `8k_earth_clouds.jpg` as greyscale,
 clamped to the value range the app uses and re-encoded as WebP; `moon_4096.webp` is `8k_moon.jpg`
 reduced to 4096×2048 and re-encoded as WebP.
+
+The views of the Earth from beside another planet use Solar System Scope's maps of Mercury, Venus (its
+atmosphere), Mars, Jupiter, Saturn, Uranus and Neptune, and its map of Saturn's rings, under the same licence and
+attribution, taken from the unchanged copies on Wikimedia Commons (`Solarsystemscope_texture_*`; URLs and SHA-256 in
+`vendor/VENDOR.json`). Changes made by `scripts/build-textures.mjs`: reduced to 4096×2048 and 2048×1024 (Uranus to 1024×512) and
+re-encoded as WebP. Changes made by `scripts/build-rings.mjs`: the transparency of the ring map along the radius, laid on the rings' measured
+radii and turned into an optical depth per sample (`js/astro/saturn-rings.js`).
 
 ## Other three.js example imagery
 

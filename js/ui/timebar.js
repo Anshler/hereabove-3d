@@ -27,7 +27,7 @@
  * @module ui/timebar
  */
 
-import { BODIES, BODY_INDEX } from '../astro/bodies.js';
+import { BODIES, BODY_INDEX, isAway, standsOn } from '../astro/bodies.js';
 import { h, on, setText, setAttr, clamp, openPopover, segmented, switchRow, tpl, setHidden, setTip } from './dom.js';
 import { icon, swapIcon } from './icons.js';
 import { parseCalendarInput, toCalendar, fromCalendar } from '../core/tz.js';
@@ -136,6 +136,8 @@ export function eclipseSpan(ev, out) {
     return true;
 }
 
+/** The strip beside a planet: the colour of no hour. */
+const C_SPACE = [34, 41, 60];
 // Standing on Mars (store.host): the scrubber's day/night strip and the stamp follow the Martian
 // site's Sun and clock (astro/mars-clock.js). TT ≈ UT + 69.2 s is plenty for a colour strip.
 const MT = createMarsTime();
@@ -494,7 +496,7 @@ export function mountTimebar(root, ctx) {
     let lastStampAt = 0;
     let lastYear = NaN;
     let zoneText = '';               // the zone's long form: accessible names, the popover, announcements
-    let fitZone = () => {};
+    let fitZone = () => {}, stood = false;
     const refit = () => setTimeout(() => fitZone());
     function syncControls(force = false) {
         const { playing, live, rate, range } = clock;
@@ -560,8 +562,10 @@ export function mountTimebar(root, ctx) {
             do pl.textContent = `${place.slice(0, n).trimEnd()}…`; while (pl.scrollWidth >= w && --n > 5);
             if (n < 6) zoneLong.textContent = zoneShort.textContent;
         };
-        fitZone();
+        // (Measured once the bar stands: while the interface is being put together every question for a size lays it all out.)
+        if (stood) fitZone(); else refit();
     }
+    let solKey = '', solLong = false;
     function syncStamp(force) {
         const now = performance.now();
         if (!force && now - lastStampAt < 90) return;
@@ -584,13 +588,17 @@ export function mountTimebar(root, ctx) {
         syncZone(tm, st.display?.tzMode || 'observer');
         const stamp = ui.fmtSpoken(tm);
         const host = st.host;
-        const mars = host?.id === 'mars';
+        const mars = ui.onMars();
         if (stampMars.hidden === mars) stampMars.hidden = !mars;
         let sol = '';
         if (mars) {
             const site = marsSiteNear(host.latDeg, host.lonDeg, 0.5);
-            sol = marsClockText(marsTimeTT(ttDaysApprox(tm), host.lonDeg, MT), site ? { ...site, lonDeg: host.lonDeg } : { lonDeg: host.lonDeg }).text;
-            setText(stampMars, sol);
+            const c = marsClockText(marsTimeTT(ttDaysApprox(tm), host.lonDeg, MT), site ? { ...site, lonDeg: host.lonDeg } : { lonDeg: host.lonDeg });
+            sol = c.text;
+            // (Days are counted where somebody has landed; and where the bar is too narrow for them there is the time alone.)
+            const key = `${!!site}|${c.text.length}|${window.innerWidth}|${ui.layout}|${dateBtn.parentElement?.clientWidth ?? 0}`;
+            if (key !== solKey) { solKey = key; setText(stampMars, c.text); solLong = !!site && dateBtn.scrollWidth <= dateBtn.clientWidth; }
+            setText(stampMars, solLong ? c.text : c.time);
         }
         const v = { stamp, zone: zoneText, sol };
         setAttr(dateBtn, 'aria-label', mars ? t('Earth date and time: {stamp}, {zone}. On Mars: {sol}. Open the time panel', v)
@@ -708,7 +716,7 @@ export function mountTimebar(root, ctx) {
             seriesRev += 1;
         }
         ensureOne(series, key);
-        if (store.get().host?.id === 'mars') return;   // the bands are the Earth observer's
+        if (isAway(store.get().host)) return;   // the bands are the Earth observer's
         ensureOne(moonSeries, key);
         const id = bandBody();
         if (id !== bodySeries.id) {
@@ -796,21 +804,22 @@ export function mountTimebar(root, ctx) {
     /**
      * Computes columns [from, to) of the cached rows: the sky's colour by the Sun's altitude, where
      * the Moon is up (brighter the fuller) and the selected planet (its colour); no bands on wide
-     * windows or on Mars.
+     * windows or away from the Earth. Beside a planet there is neither day nor night: one quiet colour.
      */
     function fillGradient(obs, from, to, wide, useSeries) {
         const cw = canvas.width;
         const data = lineImg.data;
         const row = cw * 4;
         const lat = obs.latDeg, lon = obs.lonDeg;
-        const mars = obs.mars === true;
+        const mars = obs.mars === true, plain = obs.plain === true;
         const key = ui.observerKey(obs);
-        const bands = !wide && !mars;
+        const bands = !wide && !mars && !plain;
         const body = bands && bodySeries.id ? bodyRgb : null;
         for (let x = from; x < to; x += 1) {
             const tm = grad.start + ((x + 0.5) / cw) * grad.span;
             let r, g, b;
-            if (wide) {
+            if (plain) [r, g, b] = C_SPACE;
+            else if (wide) {
                 const k = smooth(0.22, 0.78, mars ? marsDayFraction(tm, lat) : dayFraction(tm, lat));
                 r = C_NIGHT[0] + (C_DAY[0] - C_NIGHT[0]) * k;
                 g = C_NIGHT[1] + (C_DAY[1] - C_NIGHT[1]) * k;
@@ -834,6 +843,8 @@ export function mountTimebar(root, ctx) {
         }
     }
 
+    /** Beside a planet: no place at all (elevM marks its key apart from every other). */
+    const SPACE_OBS = Object.freeze({ latDeg: 0, lonDeg: 0, elevM: -999998, plain: true });
     let marsObsCache = null;
     /** The Martian site as a gradient 'observer' (never matches an Earth series key). */
     function marsObs(host) {
@@ -1044,7 +1055,7 @@ export function mountTimebar(root, ctx) {
         ensureSeries();
         const host = store.get().host;
         // On Mars the strip shows the Martian site's day and night (elevM marks its key apart).
-        const obs = host?.id === 'mars' ? marsObs(host) : store.get().observer;
+        const obs = standsOn(host, 'mars') ? marsObs(host) : isAway(host) ? SPACE_OBS : store.get().observer;
         g2d.clearRect(0, 0, canvas.width, canvas.height);
         if (obs && lineImg) drawGradient(obs);
         drawGrid();
@@ -1075,12 +1086,20 @@ export function mountTimebar(root, ctx) {
     function continuous() {
         return !!drag || !!recenter || (typeof clock.isAnimating === 'function' ? clock.isAnimating() : (clock.playing && !clock.live));
     }
+    /** Less than this (CSS px) the bar has moved with the clock: the picture that is there will do. */
+    const LEAST_PX = 0.2;
+    let drawnMs = NaN, asked = true;
     function frame() {
         raf = 0;
-        try { draw(); } catch (err) { console.error('[ui] scrubber draw failed', err); return; }
+        stood = true;
+        try {
+            // (At 1× it moves a pixel in a minute and more; while the clock runs only the stamp changes with every frame.)
+            const moved = drag || recenter || !(Math.abs(clock.tMs - drawnMs) / Math.max(1, win.span) * cssW < LEAST_PX);
+            if (asked || moved) { asked = false; drawnMs = clock.tMs; draw(); } else syncStamp(false);
+        } catch (err) { console.error('[ui] scrubber draw failed', err); return; }
         if (continuous() && !document.hidden) raf = requestAnimationFrame(frame);
     }
-    function kick() { if (!raf) raf = requestAnimationFrame(frame); }
+    function kick() { asked = true; if (!raf) raf = requestAnimationFrame(frame); }
 
     // -- interaction ---------------------------------------------------------
     // The scrubber's left edge is read once per gesture (pointerenter / pointerdown), not per move.
@@ -1117,6 +1136,8 @@ export function mountTimebar(root, ctx) {
                 if (clock.playing && !win.range) { clock.pause(); drag.paused = true; }
             }
             setFromX(x);
+            // (The label goes along, and where the drag ends the pointer hovers on.)
+            if (e.pointerType === 'mouse') { hoverX = x; showTip(x); }
             kick();
             return;
         }

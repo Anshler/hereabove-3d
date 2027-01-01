@@ -188,6 +188,36 @@ test('a sky belongs to its place and its moment, however one came there: by a li
     assert.ok(off(link, tap(hour.u)) > 0.02, 'another hour has another sky');
 });
 
+test('time drawn by hand: the map shown is never far from its place, paused or not, and the sky at rest is the moment\'s own', async () => {
+    const S = { ...SAMPLE, low: 0.4, windMs: 5, windDeg: 230 }, tap = (u) => u.uTapO.value.flatMap((v) => [v.x, v.y]);
+    const off = (a, b) => Math.max(...a.map((v, i) => { const d = Math.abs(v - b[i]); return Math.min(d, 1 - d); }));
+    // (A minute a frame, then twelve, as a hand crosses the bar; there and back. Each was wrong in its own way: the map slid into streaks, or every frame had another sky.)
+    for (const [rate, min] of [[0, 1], [0, 12], [1, 1]]) {
+        const { w, u, frame, r, fi } = await layer('high', {}, true);
+        w.setWeather(S);
+        for (let i = 0; i < 400; i++) frame();
+        assert.ok(u.uMapK.value.x === 1 && r.draws.length > 0);
+        let most = 0, leap = 0, t = T0, from = 0, was = null;
+        fi.simRate = rate;
+        for (let i = 0; i < 180; i++) {
+            t += (i < 100 ? 1 : -1) * min * 6e4;
+            frame(1 / 60, t);
+            if (i === 20) from = r.draws.length;
+            if (i > 1) leap = Math.max(leap, off(tap(u), was));
+            was = tap(u);
+            most = Math.max(most, Math.hypot(u.uShiftB.value.x, u.uShiftB.value.y), u.uMapK.value.y < 1 ? Math.hypot(u.uShiftA.value.x, u.uShiftA.value.y) : 0);
+        }
+        assert.ok(most < 1, `${min} min a frame at rate ${rate}: the map lies ${most.toFixed(2)} km off`);
+        assert.ok(leap < 0.01, `${min} min a frame at rate ${rate}: another sky from one frame to the next (${leap})`);
+        assert.ok(r.draws.length - from > 100, 'new maps are made all the while');
+        for (let i = 0; i < 400; i++) frame(1 / 60, rate ? t += 1000 / 60 : t);
+        const link = await layer();
+        link.w.setWeather(S);
+        link.frame(0.03, t);
+        assert.ok(off(tap(u), tap(link.u)) < 2e-3, `${min} min at rate ${rate}: ${off(tap(u), tap(link.u))} from what a link shows`);
+    }
+});
+
 test('a jump in time: the old sky stands still until a quick map takes over, and no map is drawn over one in use', async () => {
     const { w, u, frame, r, fi } = await layer('medium', {}, true);
     w.setWeather({ ...SAMPLE, low: 0.4, windMs: 8 });

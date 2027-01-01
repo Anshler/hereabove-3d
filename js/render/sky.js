@@ -13,6 +13,7 @@
  */
 import * as THREE from 'three';
 import { AE } from '../astro/ae.js';
+import { airBend } from '../astro/bodies.js';
 import { totalityShare } from '../astro/photometry.js';
 import { ZL_S10, ZL_LAT_DEG, ZL_LON_DEG } from '../astro/skyglow.js';
 import { STAR_VERT, STAR_FRAG, MW_VERT, MW_FRAG, LINE_VERT, LINE_FRAG } from './shaders/sky.glsl.js';
@@ -43,6 +44,7 @@ const CONS_ALPHA_ORBIT = 0.17;
 const CONS_ORBIT_REF = 4;
 const CONS_ORBIT_MIN = 0.45;
 const CONS_FLOOR = 0.15;
+const CONS_AFLOAT = 0.5;
 
 // EQJ → galactic rotation (IAU 1958), rows of gal = M·eqj; from astronomy-engine's Rotation_EQJ_GAL.
 const EQJ_TO_GAL = [
@@ -672,7 +674,9 @@ export function createSky(rc, deps = {}) {
             exposure.milkyWay = fi.exposure.milkyWay;
         }
         skyBlend = Number.isFinite(fi.skyBlend) ? fi.skyBlend : 0;
-        refr.uRefrK.value = Math.max(0, Math.min(1, skyBlend));
+        // Another world's sky has its own air or none (rc.world): without any the stars neither dim, redden nor twinkle, down to the nadir.
+        const world = rc?.world ?? null, air = !world || world.ext ? skyBlend : 0;
+        refr.uRefrK.value = airBend(world, skyBlend);
         const cam = fi.camera || (rc && rc.camera);
         const r = rc && rc.renderer;
         let w = 1, h = 1, dpr = 1;
@@ -702,8 +706,8 @@ export function createSky(rc, deps = {}) {
         starUniforms.uExposure.value = starExp;
         starUniforms.uDisplay.value = display;
         mwUniforms.uDisplay.value = display;
-        starUniforms.uSkyBlend.value = skyBlend;
-        const tw = twinkleTier && !reducedMotion ? skyBlend : 0;
+        starUniforms.uSkyBlend.value = air;
+        const tw = twinkleTier && !reducedMotion ? air : 0;
         starUniforms.uTwinkle.value = tw;
         starUniforms.uTime.value = Number.isFinite(fi.timeS) ? fi.timeS % 1000 : 0;
         mwUniforms.uExposure.value = exposure.milkyWay;
@@ -712,17 +716,18 @@ export function createSky(rc, deps = {}) {
         const strobe = streakState.dim;
         const mwOrbit = MW_GAIN_ORBIT * smooth(MW_ORBIT_FOV[0], MW_ORBIT_FOV[1], fov);
         mwUniforms.uGain.value = (mwOrbit + (MW_GAIN_SKY - mwOrbit) * skyBlend) * strobe;
-        mwUniforms.uSkyBlend.value = skyBlend;
+        mwUniforms.uSkyBlend.value = air;
         // Zodiacal light (sky view, medium and up): only under a dark sky, which MW_FRAG checks per
         // direction; skipped outright when even the darkest part of this site's sky is too bright.
-        const zodi = wantDetail() && skyBlend > 0 && sg.uSgDark.value > 0.001;
+        const zodi = wantDetail() && air > 0 && sg.uSgDark.value > 0.001;
         mwUniforms.uZodi.value = zodi ? ZODI_GAIN : 0;
-        if (rc && rc.setVision) rc.setVision(VISION_GAIN * (Number.isFinite(fi.exposure?.vision) ? fi.exposure.vision : 0));
+        // (Floating beside a planet one looks at a picture of it, not with eyes used to the dark.)
+        if (rc && rc.setVision) rc.setVision(world && !world.ground ? 0 : VISION_GAIN * (Number.isFinite(fi.exposure?.vision) ? fi.exposure.vision : 0));
 
         // Through the materials, not `visible` (see the module notes).
         starMaterial.visible = layers.stars && starExp > 0.001 && starGeometry.drawRange.count > 0;
         // In sky view a bright enough sky (a city's) hides the band everywhere.
-        const mwSky = 1 - skyBlend * (1 - sgMilkyWay);
+        const mwSky = 1 - air * (1 - sgMilkyWay);
         mwMaterial.visible = layers.milkyWay && exposure.milkyWay > 0.001
             && ((mwReady && mwSky > 0.001 && mwUniforms.uGain.value > 0) || zodi);
         const e = Math.max(0, Math.min(1, starExp));
@@ -731,8 +736,10 @@ export function createSky(rc, deps = {}) {
         const camDist = cam && cam.position ? cam.position.length() : CONS_ORBIT_REF;
         const orbitA = CONS_ALPHA_ORBIT * Math.min(1, Math.max(CONS_ORBIT_MIN, CONS_ORBIT_REF / Math.max(camDist, 1e-6)));
         const overcast = 1 - 0.92 * skyBlend * (deps.clouds?.()?.veil ?? 0);        // no figures drawn on cloud
-        cons.uniforms.uAlpha.value = (orbitA + (CONS_ALPHA_SKY - orbitA) * skyBlend) * consE * strobe * overcast;
-        cons.uniforms.uHighlightAlpha.value = CONS_ALPHA_SKY * consE * overcast;
+        // (Quieter beside a planet: it is that picture one came for.)
+        const quiet = world && !world.ground ? CONS_AFLOAT : 1;
+        cons.uniforms.uAlpha.value = (orbitA + (CONS_ALPHA_SKY - orbitA) * skyBlend) * consE * strobe * overcast * quiet;
+        cons.uniforms.uHighlightAlpha.value = CONS_ALPHA_SKY * consE * overcast * quiet;
         cons.mesh.visible = layers.constellations && consCount > 0;
         eqGrid.uniforms.uAlpha.value = 0.18 * (0.5 + 0.5 * e);
         eqGrid.mesh.visible = layers.eqGrid;
@@ -740,7 +747,7 @@ export function createSky(rc, deps = {}) {
         ecliptic.mesh.visible = layers.ecliptic;
         // Quiet over the real surroundings, and by day, on the plain blue, hardly there.
         altAz.uniforms.uAlpha.value = 0.16 * skyBlend * (1 - (0.72 + 0.20 * smooth(4, 14, sunAltDeg)) * (rc.mood?.k ?? 0));
-        altAz.mesh.visible = layers.altAzGrid && skyBlend > 0.001;
+        altAz.mesh.visible = layers.altAzGrid && skyBlend > 0.001 && (!world || world.horizon);
     }
 
     function setLayers(l) {

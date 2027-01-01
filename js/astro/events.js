@@ -32,6 +32,7 @@ import { t, N_, dec, locale, tag } from '../core/i18n.js';
 import { fmtInt, fmtMag, compass16 } from '../core/format.js';
 import { showerPeaks, radiantAt, zhrAt, hourlyRate, meteorLimitMag, EVENT_MIN_ZHR } from './meteors.js';
 import { moonSky, NATURAL_NL } from './skyglow.js';
+import { sightOf } from './event-sight.js';
 
 const DAY_MS = 86400000;
 const RAD2DEG = 180 / Math.PI;
@@ -98,11 +99,11 @@ function fmtSep(deg) {
 
 // "21 Oct 2038" in a zone (cached per zone; an unknown zone falls back to UTC).
 const dateFormatters = new Map();
-function dateFormatter(tz) {
-    const key = `${tz}|${locale()}`;
+function dateFormatter(tz, year = true) {
+    const key = `${tz}|${locale()}|${year}`;
     let fn = dateFormatters.get(key);
     if (!fn) {
-        const opts = { day: 'numeric', month: 'short', year: 'numeric' };
+        const opts = { day: 'numeric', month: 'short', year: year ? 'numeric' : undefined };
         const lang = locale() !== 'en' ? tag() : 'en-GB';
         let dtf;
         try {
@@ -912,7 +913,7 @@ function showerEvent(ctx, s, peakMs) {
             : t('Radiant in {con}. The sky does not get dark here around the maximum (the Sun never sinks {deg}° below the horizon), so few if any meteors are seen.',
                 { con: radCon, deg: -SHOWER_SUN_MAX_DEG });
         return {
-            ...base, view: null, visibleHere: false, visibleMs: null,
+            ...base, view: null, visibleHere: false, visibleMs: null, everDark,
             detail: `${why} ${parentText(s.parent)}`,
         };
     }
@@ -956,6 +957,102 @@ const SOURCES = [
     meteorShowers,
 ];
 
+/** Kinds whose `detail` already says when and where to look from here. */
+const SAYS_ITSELF = new Set(['lunar-eclipse', 'local-solar-eclipse', 'transit', 'occultation', 'meteor-shower']);
+const HIDDEN_TEXT = {
+    new: N_('Nothing to see: the Moon stands beside the Sun, its dark side toward us.'),
+    sun: N_('Not visible from anywhere: too close to the Sun.'),
+    down: N_('Not visible from here: it stays below the horizon.'),
+    below: N_('Not visible from here: below the horizon while the sky is dark.'),
+    day: N_('Not visible from here: up only in daylight.'),
+    light: N_('Not visible from here: the sky does not get dark at this time of year.'),
+    elsewhere: N_('Not visible from here: the Moon’s shadow passes elsewhere.'),
+};
+
+/** When and where to look from here, or why not: one sentence ('' where the detail says it). */
+function seeText(ctx, ev) {
+    if (ev.hidden) return SAYS_ITSELF.has(ev.kind) ? '' : t(HIDDEN_TEXT[ev.hidden]);
+    if (!ev.visibleHere || !Number.isFinite(ev.visibleMs) || SAYS_ITSELF.has(ev.kind) || (ev.kind === 'conjunction' && ev.bodyId === 'moon')) return '';
+    const day = dateFormatter(ctx.tz, false);
+    const v = { time: ctx.clock(ev.visibleMs), date: day(ev.visibleMs), alt: Math.round(ev.seeAltDeg), dir: compass16(ev.seeAzDeg) };
+    // Another calendar day than the event's own: the night before it, or after.
+    const same = v.date === day(ev.tMs);
+    switch (ev.seeHow) {
+        case 'binoculars': return same ? t('From here with binoculars: {time}, {alt}° up in the {dir}', v) : t('From here with binoculars: {date} {time}, {alt}° up in the {dir}', v);
+        case 'telescope': return same ? t('From here with a telescope: {time}, {alt}° up in the {dir}', v) : t('From here with a telescope: {date} {time}, {alt}° up in the {dir}', v);
+        case 'day': return same ? t('From here in daylight: {time}, {alt}° up in the {dir}', v) : t('From here in daylight: {date} {time}, {alt}° up in the {dir}', v);
+        default: return same ? t('From here: {time}, {alt}° up in the {dir}', v) : t('From here: {date} {time}, {alt}° up in the {dir}', v);
+    }
+}
+
+/** What decides, for one place, whether and when these are seen: their own source, run for a few days round the event. */
+const LOCAL_SOURCE = { 'lunar-eclipse': lunarEclipses, 'solar-eclipse': localSolarEclipses, transit: transits, 'meteor-shower': meteorShowers };
+const LOCAL_KIND = { 'solar-eclipse': 'local-solar-eclipse' };
+
+/**
+ * An event of upcomingEvents as it is seen from another place (times and words included), or null
+ * when its like does not happen there (a solar eclipse outside the penumbra).
+ * @param {AstroEvent & Record<string, any>} ev
+ * @param {ObserverLike & {tz?:string|null}} place
+ * @param {{hour12?:boolean}} [opts]
+ * @returns {(AstroEvent & Record<string, any>)|null}
+ */
+export function eventAt(ev, place, { hour12 = false } = {}) {
+    const ctx = contextFor(place, ev.tMs - 1.5 * DAY_MS, 3, place.tz || 'UTC', hour12, 0);
+    const source = LOCAL_SOURCE[ev.kind];
+    let here = { ...ev, view: ev.view === 'sky' || ev.view === 'orbit' ? null : ev.view };
+    if (source) {
+        source(ctx);
+        const kind = LOCAL_KIND[ev.kind] ?? ev.kind;
+        here = ctx.events.find((e) => e.kind === kind && e.bodyId === ev.bodyId && (e.showerId ?? null) === (ev.showerId ?? null));
+        if (!here) return null;
+    }
+    Object.assign(here, sightOf(here, ctx.obs, ctx.events));
+    here.see = seeText(ctx, here);
+    here.view ??= here.visibleHere ? 'sky' : 'orbit';
+    return here;
+}
+
+/** High enough to be seen over a town (degrees). */
+const PLACE_ALT_DEG = 20;
+/**
+ * The first of `places` (nearest first) that sees an event well, else the first that sees it at all.
+ * @param {AstroEvent & Record<string, any>} ev
+ * @param {(ObserverLike & {tz?:string|null})[]} places
+ * @param {{hour12?:boolean}} [opts]
+ * @returns {{index:number, event:AstroEvent & Record<string, any>}|null}
+ */
+export function eventPlace(ev, places, opts = {}) {
+    let low = null;
+    for (let i = 0; i < places.length; i++) {
+        let e = null;
+        try { e = eventAt(ev, places[i], opts); } catch { e = null; }
+        if (!e?.visibleHere) continue;
+        if (e.seeAltDeg >= PLACE_ALT_DEG) return { index: i, event: e };
+        low ??= { index: i, event: e };
+    }
+    return low;
+}
+
+/** What the sources share for one observer and span. */
+function contextFor(observer, fromMs, days, tz, hour12, skyLp) {
+    const obs = aeObserverOf(observer);
+    return {
+        obs,
+        latDeg: obs.latitude,
+        fromMs,
+        toMs: fromMs + days * DAY_MS,
+        from: AE.MakeTime(new Date(fromMs)),
+        events: [],
+        daily: null,
+        moonTopo: null,
+        tz,
+        skyLp,
+        clock: clockFormatter(tz, hour12, false),
+        clockS: clockFormatter(tz, hour12, true),
+    };
+}
+
 /**
  * Astronomical events between fromMs and fromMs + days, sorted by time.
  * Every event has a unique `id`, a `title` and a `detail` sentence; `select`
@@ -991,6 +1088,8 @@ const SOURCES = [
  *  - meteor-shower: a shower's maximum (`showerId`, `zhr`, `moonPct`,
  *    `visibleHere`, `visibleMs`: the best hour here, `radiantAltDeg`, `rateDark`
  *    and `rateHere` per hour, `look` {azDeg, altDeg}: where to face); bodyId null.
+ * Every event also carries when and where it is seen from here (event-sight.js: `visibleHere`, `visibleMs`,
+ * `seeAltDeg`, `seeAzDeg`, `seeHow`, `hidden`), and `see`, that in words ('' where `detail` says it).
  * Times in titles and details use `opts.tz`, else `observer.tz`, else UTC.
  * `opts.skyLp` is the site's artificial zenith light in natural-sky units
  * (skyglow `lpZenith`), for the meteor rates "under this sky".
@@ -1002,24 +1101,11 @@ const SOURCES = [
  * @returns {AstroEvent[]}
  */
 export function upcomingEvents(observer, fromMs, days = 365, opts = {}) {
-    const obs = aeObserverOf(observer);
     if (!Number.isFinite(fromMs)) throw new TypeError('fromMs must be a finite number of milliseconds');
     const span = Number.isFinite(days) ? Math.min(3660, Math.max(1, days)) : 365;
     const tz = opts?.tz || observer?.tz || 'UTC';
-    const ctx = {
-        obs,
-        latDeg: obs.latitude,
-        fromMs,
-        toMs: fromMs + span * DAY_MS,
-        from: AE.MakeTime(new Date(fromMs)),
-        events: [],
-        daily: null,
-        moonTopo: null,
-        tz,
-        skyLp: Number.isFinite(opts?.skyLp) ? opts.skyLp : 0,
-        clock: clockFormatter(tz, !!opts?.hour12, false),
-        clockS: clockFormatter(tz, !!opts?.hour12, true),
-    };
+    const ctx = contextFor(observer, fromMs, span, tz, !!opts?.hour12, Number.isFinite(opts?.skyLp) ? opts.skyLp : 0);
+    const obs = ctx.obs;
     for (const source of SOURCES) {
         try {
             source(ctx);
@@ -1028,6 +1114,17 @@ export function upcomingEvents(observer, fromMs, days = 365, opts = {}) {
         }
     }
     ctx.events.sort((a, b) => a.tMs - b.tMs);
+    for (const ev of ctx.events) {
+        try {
+            Object.assign(ev, sightOf(ev, obs, ctx.events));
+            ev.see = seeText(ctx, ev);
+            // (A shower that is not seen from here has no picture from space either.)
+            if (ev.view === null && ev.kind !== 'meteor-shower') ev.view = ev.visibleHere ? 'sky' : 'orbit';
+            else if (ev.view === 'sky' && ev.visibleHere === false) ev.view = 'orbit';
+        } catch {
+            // The event stays, without a place to look.
+        }
+    }
     const seen = new Set();
     return ctx.events.filter((ev) => {
         if (seen.has(ev.id)) return false;

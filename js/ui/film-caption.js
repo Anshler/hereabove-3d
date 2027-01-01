@@ -12,6 +12,7 @@
  *
  * @module ui/film-caption
  */
+import { hostPlace } from './afloat.js';
 import { h, setText } from './dom.js';
 import { t, tn, N_, intl } from '../core/i18n.js';
 import { seeNow } from '../astro/visibility.js';
@@ -119,7 +120,7 @@ export function mountFilmCaption(ctx) {
         void el.offsetWidth;   // start the fade from the hidden state
         el.classList.add('is-on');
     }
-    const place = () => (store.get().host?.id === 'mars' ? t(store.get().host.name || 'Mars') : ui.placeShort(store.get().observer));
+    const place = () => (ui.away() ? hostPlace(store.get().host, !!ui.afloat()) : ui.placeShort(store.get().observer));
 
     /** The day, unless it is today there; its year when it is another. */
     function day(ms, long) {

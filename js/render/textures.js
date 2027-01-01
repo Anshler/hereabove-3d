@@ -21,13 +21,13 @@
 import * as THREE from 'three';
 import {
     ASSETS, INTERIM, PREVIEW, LATE_KEYS, interimKeyFor, previewKeyFor, setMaxTextureSize, dayKeyFor, nightKeyFor, moonKeyFor,
-    maskKeyFor, cloudsKeyFor, keysForTier, greatKeysFor, download,
+    maskKeyFor, cloudsKeyFor, keysForTier, greatKeysFor, worldKeysFor, download,
 } from '../core/texture-plan.js';
 
 // The plan (which keys each tier loads, and their URLs) is pure: js/core/texture-plan.js.
 export {
     ASSETS, INTERIM, PREVIEW, LATE_KEYS, interimKeyFor, previewKeyFor, dayKeyFor, nightKeyFor, moonKeyFor, maskKeyFor, cloudsKeyFor,
-    keysForTier, greatKeysFor,
+    keysForTier, greatKeysFor, worldKeysFor,
 };
 
 /** Placeholder colours (sRGB hex) shown until a key loads; everything else is black. */
@@ -523,6 +523,16 @@ export function createTextureStore(renderer, { onProgress, prefetched = null } =
                 else chain = chain.then(() => reload(e, true));
             }
             return chain;
+        },
+        /** Gives maps back that nobody looks at any more (a world one has left): the next load() fetches them again, out of the browser's cache. @param {string[]} keys */
+        drop(keys) {
+            for (const key of keys) {
+                const e = entries.get(key);
+                if (!e?.tex || e.state !== 'ready' || e.reloading) continue;
+                e.tex.dispose();
+                e.tex.image?.close?.();
+                Object.assign(e, { tex: null, promise: null, state: 'idle' });
+            }
         },
         /** Frees GPU and decoded-image memory. The store is unusable afterwards. */
         dispose() {

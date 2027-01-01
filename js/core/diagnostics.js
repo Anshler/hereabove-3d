@@ -8,7 +8,7 @@
 // queries and loc= pairs are cut out of the error messages.
 
 /** URL-hash keys (core/url-state.js) a report keeps; every other key is dropped. */
-export const DIAG_HASH_KEYS = Object.freeze(['t', 'r', 'p', 'view', 'lock', 'sel', 'ly', 'q', 'sky', 'au', 'trk', 'vt', 'host',
+export const DIAG_HASH_KEYS = Object.freeze(['t', 'r', 'p', 'view', 'lock', 'sel', 'ly', 'q', 'sky', 'au', 'trk', 'vt', 'host', 'hat',
     'intro', 'debug', 'tour', 'lang']);
 /** The newest errors a report carries, and the longest one kept. */
 export const DIAG_MAX_ERRORS = 20;

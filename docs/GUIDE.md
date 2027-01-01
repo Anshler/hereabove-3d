@@ -92,8 +92,8 @@ The short version is the [README](../README.md). This is the long one.
     move through the night.
 - **Details for the selected body.** Its name and tonight's verdict ("Excellent tonight, best
   around 00:34, 54° high in the south"), then at most four buttons: **Look at it**, **Telescope**,
-  **Follow** (Sky view) and **⋯** (turn the globe toward it, view the Earth from it, Earthrise,
-  compare from a second place). Then where it is and how to find it with your hands at arm's
+  **Follow** (Sky view) and **⋯** (see the Earth from it, turn the globe toward it, compare from a
+  second place). Then where it is and how to find it with your hands at arm's
   length, a light-time sentence such as "The light you see from Saturn left 1 h 21 min ago", the
   facts (altitude and azimuth, rise, transit and set, distance, magnitude, phase, angular size),
   More positions (the angle from the Sun, sky coordinates J2000 and of date, the overhead point),
@@ -103,15 +103,31 @@ The short version is the [README](../README.md). This is the long one.
   - Moon phases;
   - oppositions and conjunctions;
   - greatest elongations;
-  - lunar and solar eclipses, including whether one is visible from where you are;
-  - equinoxes and solstices.
+  - lunar and solar eclipses;
+  - equinoxes and solstices;
+  - meteor showers, occultations, the Moon near and far.
+  - Every event says when and where to look **from your place** ("From here: 19:17, 22° up in the ENE"), or
+    why it cannot be seen there. **Seen from here** leaves the others out.
+  - Choosing one always shows it: the clock goes to its best moment, the view turns to it, and a chip
+    says where that is ("Look south-east, 24° up"). If houses stand in the way, the view rises until
+    they do not. **From space** shows the same event from outside: the planets in a line, the Moon
+    between us and the Sun, its shadow on the ground. What is not seen from your place is shown from
+    space at once, and **Go where it can be seen** takes you to the nearest larger city that sees it.
   - Each event's icon shows the event itself: the Moon's real phase, both planets of a pairing,
     the actual overlap of an eclipse.
   - Add to calendar: any event, or every eclipse of the next 12 months, as an .ics file made
     offline, with a reminder 30 minutes before and a link back to that sky.
-  - The next 8 weeks first, then the rest of the year; each row jumps to its event.
+  - The next 8 weeks first, then the rest of the year.
+- **The Earth from every other world.** Tools → **See the Earth from…** (also in Explore, and under ⋯ of each
+  body): from the Sun's side, over the edge of the Moon (Earthrise) or of any planet, where your home is
+  a blue star with its distance and the age of its light beside it; and from there **Down to the ground**, or
+  on the cloud tops of the giants: the black sky of the Moon and Mercury, the orange overcast of Venus, blue
+  dusk on Mars, Saturn's rings from below. There you can turn round and look through the telescope, not walk.
+  Where one comes down the Earth is up at that moment (on Venus nothing in the sky is ever seen). The ground and
+  the clouds are made up, in the way these worlds are known to be; directions, sizes and the air are computed.
 - **Explore.** Guided tours, the sky you were born under, Moments in history and Famous comets
-  (each a link to that sky), a second place to compare with, and standing on Mars.
+  (each a link to that sky), the Earth from other worlds, a second place to compare with, and the landing
+  sites on Mars.
 - **Display.** **Graphics** first: Auto, Low, Medium, High or Max, with what each gives. Then every layer, grouped for the
   view you are in (the other view's layers in a group of their own), Reset layers, the sky's light pollution and aurora, night
   vision and About this app. Each group folds, says how it stands ("Stars · 6 of 6 on") and stays as you left it.

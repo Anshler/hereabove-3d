@@ -291,7 +291,8 @@ export function createYearPlanner(ctx) {
         shownId = id;
         const planet = !!id && PLANNER_BODIES.includes(id);
         const isSun = id === 'sun';
-        el.hidden = !(planet || isSun);
+        // (Away from the Earth the slots hold other bodies, and the year is the Earth observer's.)
+        el.hidden = !(planet || isSun) || !!ui.away?.();
         cv.hidden = summary.hidden = legend.hidden = !planet;
         if (isSun) {
             bestBtn.hidden = true;

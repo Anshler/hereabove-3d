@@ -28,17 +28,13 @@ void main() {
  * uSunDir: the Sun as drawn; uDust: the dust load (1 = a clear-season τ ≈ 0.6); uDisplay: the
  * sky view's display exposure (sky.js skyViewExposure); uFade: the view blend.
  */
-export const MARS_SKY_FRAG = /* glsl */`
-uniform vec3 uUp;
+/** The dome's light toward d (scene axes): what the ground's distance fades into, too (shaders/world-ground.glsl.js). */
+export const MARS_SKY_CHUNK = /* glsl */`
 uniform vec3 uSunDir;
 uniform float uSunAltDeg;
 uniform float uDisplay;
-uniform float uFade;
 uniform float uDust;
-varying vec3 vDir;
-${FINITE_CHUNK}
-void main() {
-    vec3 d = normalize(vDir);
+vec3 marsSky(vec3 d) {
     float h = dot(d, uUp);
     float hv = max(h, 0.0);
     float alt = uSunAltDeg;
@@ -79,7 +75,16 @@ void main() {
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     float k0 = 0.5, kr = 0.4;
     c = l > k0 ? c * ((k0 + (l - k0) / (1.0 + (l - k0) / kr)) / l) : c;
-    gl_FragColor = vec4(pcFinite(c * uDisplay * uFade), 1.0);
+    return c * uDisplay;
+}
+`;
+export const MARS_SKY_FRAG = /* glsl */`
+uniform vec3 uUp;
+uniform float uFade;
+varying vec3 vDir;
+${FINITE_CHUNK}${MARS_SKY_CHUNK}
+void main() {
+    gl_FragColor = vec4(pcFinite(marsSky(normalize(vDir)) * uFade), 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 }

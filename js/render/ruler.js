@@ -16,6 +16,7 @@
  * @module render/ruler
  */
 import * as THREE from 'three';
+import { airBend } from '../astro/bodies.js';
 import { createLineLayer } from './sky.js';
 import { BODY_INDEX } from '../astro/bodies.js';
 import { liftByRefraction } from '../astro/photometry.js';
@@ -101,8 +102,9 @@ export function createRuler(rc, deps = {}) {
         const a = ends[0].dir, b = ends[1].dir;
         mid[0] = a[0] + b[0]; mid[1] = a[1] + b[1]; mid[2] = a[2] + b[2];
         if (Math.hypot(mid[0], mid[1], mid[2]) > 1e-9) norm(mid);
-        liftByRefraction(a, up, 1, P);
-        liftByRefraction(b, up, 1, Q);
+        const k = airBend(rc?.world, 1);
+        liftByRefraction(a, up, k, P);
+        liftByRefraction(b, up, k, Q);
         deg = vectorAngleDeg(P, Q);
         const next = rulerText(deg);
         if (next === text) return false;
@@ -227,7 +229,7 @@ export function createRuler(rc, deps = {}) {
         }
         group.visible = fi.viewMode === 'sky';
         if (!group.visible) return;
-        refr.uRefrK.value = Math.min(1, Math.max(0, fi.skyBlend));
+        refr.uRefrK.value = airBend(rc?.world, fi.skyBlend);
         const r = rc && rc.renderer;
         let w = 1, h = 1, dpr = 1;
         if (r) { r.getDrawingBufferSize(tmpSize); w = tmpSize.x; h = tmpSize.y; dpr = r.getPixelRatio(); }

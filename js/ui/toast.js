@@ -1,5 +1,5 @@
 /**
- * Toasts (`bus 'toast'` → `{message, kind, actionLabel?, actionIcon?, onAction?, timeoutMs?}`). The
+ * Toasts (`bus 'toast'` → `{message, kind, key?, actionLabel?, actionIcon?, onAction?, timeoutMs?}`). The
  * shortcut flash is the status stack's (ui/modes.js). Messages and labels arrive translated; an
  * Undo action (t('Undo'), or `actionIcon: 'undo'`) shows its icon.
  *
@@ -8,6 +8,8 @@
  * - Only one toast per action label (e.g. one "Undo") is kept: a newer one replaces it.
  * - Timers pause while the pointer or focus is on a toast. `timeoutMs: 0` keeps it until it is
  *   dismissed or acted on ("A new version is ready · Reload").
+ * - Of one `key` there is one toast: the next one takes its place, and `{key}` without a message takes
+ *   it away ("On the way to Mars…", once one is there).
  *
  * `mountToasts` is idempotent per bus, so the app may also call it safely.
  *
@@ -31,7 +33,7 @@ export function mountToasts(root, bus) {
     if (instances.has(bus)) return instances.get(bus);
     const stack = h('div', { class: 'toasts', role: 'region', 'aria-label': t('Notifications') });
     root.appendChild(stack);
-    /** @type {{el:HTMLElement, message:string, actionLabel?:string, timer:number, remaining:number, started:number, paused:boolean}[]} */
+    /** @type {{el:HTMLElement, key?:string, message:string, actionLabel?:string, timer:number, remaining:number, started:number, paused:boolean}[]} */
     const live = [];
 
     function dismiss(toast, immediate = false) {
@@ -52,9 +54,11 @@ export function mountToasts(root, bus) {
         toast.timer = setTimeout(() => dismiss(toast), toast.remaining);
     }
 
-    /** @param {{message:string, kind?:'info'|'warn'|'error', actionLabel?:string, actionIcon?:string, onAction?:()=>void, timeoutMs?:number}} p */
+    /** @param {{message?:string, key?:string, kind?:'info'|'warn'|'error', actionLabel?:string, actionIcon?:string, onAction?:()=>void, timeoutMs?:number}} p */
     function show(p) {
-        if (!p || !p.message) return;
+        const old = p?.key ? live.find((x) => x.key === p.key) : null;
+        if (old && old.message !== p.message) dismiss(old, !!p.message);
+        if (!p?.message) return;
         const kind = p.kind === 'warn' || p.kind === 'error' ? p.kind : 'info';
         const timeout = Number.isFinite(p.timeoutMs) ? p.timeoutMs : p.actionLabel ? 8000 : kind === 'error' ? 10000 : 4500;
         const same = live.find((x) => x.message === p.message);
@@ -78,7 +82,7 @@ export function mountToasts(root, bus) {
             h('span', { class: 'toast__icon', 'aria-hidden': 'true' }, icon(kind === 'info' ? 'info' : 'warning', { size: 18 })),
             h('span', { class: 'toast__msg' }, p.message),
             actionBtn, closeBtn);
-        const toast = { el, message: p.message, actionLabel: p.actionLabel, timer: 0, remaining: timeout, started: 0, paused: false };
+        const toast = { el, key: p.key, message: p.message, actionLabel: p.actionLabel, timer: 0, remaining: timeout, started: 0, paused: false };
         if (actionBtn) {
             on(actionBtn, 'click', () => {
                 try { p.onAction?.(); } catch (err) { console.error('[ui] toast action failed', err); }

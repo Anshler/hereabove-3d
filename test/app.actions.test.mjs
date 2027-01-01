@@ -8,6 +8,7 @@ import {
 import { createSnapshot, computeSnapshot } from '../js/astro/snapshot.js';
 import { upcomingEvents } from '../js/astro/events.js';
 import { localSolarEclipseAt } from '../js/astro/local-eclipse.js';
+import * as eventJump from '../js/app/event-jump.js';
 import { createStore, isGuessedPlace } from '../js/core/store.js';
 import { distanceKm } from '../js/geo/coords.js';
 
@@ -96,7 +97,7 @@ function makeActions(extra = {}) {
     const toasts = [];
     const actions = createActions({
         store, clock, bus: { emit: (k, v) => { if (k === 'toast') toasts.push(v); } },
-        prefs: { load: (_k, d) => d, save() {}, remove() {} }, render: {}, ...extra,
+        prefs: { load: (_k, d) => d, save() {}, remove() {} }, render: {}, eventJump, ...extra,
     });
     return { store, clock, calls, actions, toasts };
 }
@@ -423,7 +424,7 @@ test('telescope: ui.scope keeps the way back; leaveTelescope restores the field 
     };
     const store = createStore({ observer: LUXOR, view: { mode: 'sky', earthLock: true, track: 'none' }, status: { reducedMotion: true } });
     const actions = createActions({
-        store, clock: { tMs: s.tMs }, bus: { emit() {}, on: (k, fn) => { on[k] = fn; } },
+        store, clock: { tMs: s.tMs }, bus: { emit() {}, on: (k, fn) => { const was = on[k]; on[k] = (v) => { was?.(v); fn(v); }; } },
         prefs: { load: (_k, d) => d, save() {}, remove() {} }, render: { rig }, getSnap: () => s,
     });
     const scope = () => store.get().ui.scope;

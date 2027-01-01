@@ -22,7 +22,7 @@
  * @module ui/index
  */
 
-import { BODIES, BODY_INDEX, hostBodies } from '../astro/bodies.js';
+import { BODIES, BODY_INDEX, hostBodies, isAway, isOrbit, standsOn } from '../astro/bodies.js';
 import { APP_NAME } from '../version.js';
 import { createEmitter, prefersReducedMotion } from './dom.js';
 import { mountShell } from './shell.js';
@@ -34,6 +34,7 @@ import { mountFilmCaption } from './film-caption.js';
 import { mountWay } from './way.js';
 import { mountStill } from './still.js';
 import { mountCoach } from './coach.js';
+import { worldTitle } from './worlds.js';
 import { toCalendar, fromCalendar } from '../core/tz.js';
 import { isExtraId } from '../core/selection.js';
 import { basePlace } from '../core/store.js';
@@ -364,11 +365,13 @@ export function createUiHub(ctx, rootEl) {
     // -- bodies -------------------------------------------------------------
     // Extra objects (astro/extras.js; ctx.extras, the registry) answer the same three questions.
     const extras = ctx.extras ?? null;
-    // Standing on Mars (store.host, ROADMAP stand-on-mars) slot 4 is the Earth (astro/bodies.js hostBodies).
-    const onMars = () => ctx.store?.get?.().host?.id === 'mars';
+    // Away from the Earth (store.host) that world's slot is the Earth (astro/bodies.js hostBodies): on Mars's ground, at any other world,
+    // or beside a planet, where nothing rises or sets (`afloat`: its id, or '').
+    const host = () => ctx.store?.get?.().host;
+    const onMars = () => standsOn(host(), 'mars'), away = () => isAway(host()), afloat = () => (isOrbit(host()) ? host().id : '');
     /** A body's name in the locale ('Mặt Trăng'); extra objects' names go through t() too. */
     const bodyName = (id) => {
-        const name = hostBodies(onMars() ? 'mars' : 'earth')[BODY_INDEX[id]]?.name ?? (isExtraId(id) ? extras?.meta?.(id)?.name : null);
+        const name = hostBodies(host())[BODY_INDEX[id]]?.name ?? (isExtraId(id) ? extras?.meta?.(id)?.name : null);
         return name ? t(name) : String(id);
     };
     /** "The Sun" / "the Moon" / "Mars". */
@@ -628,8 +631,8 @@ export function createUiHub(ctx, rootEl) {
      * `{riseMs, transitMs, setMs}` from the "day" window.
      */
     function riseSetFor(id, tm) {
-        // The almanac (astro worker) is the Earth observer's: from Mars there is none (phase 1).
-        if (onMars()) return { status: null, nextRiseMs: null, nextSetMs: null, riseMs: null, transitMs: null, setMs: null, transitAltDeg: null, known: false };
+        // The almanac (astro worker) is the Earth observer's: from another world there is none (phase 1).
+        if (away()) return { status: null, nextRiseMs: null, nextSetMs: null, riseMs: null, transitMs: null, setMs: null, transitAltDeg: null, known: false };
         const nx = alm.next?.data?.[id] || null;
         const dy = alm.day?.data?.[id] || null;
         const valid = (v) => Number.isFinite(v) && v >= tm - 60e3;
@@ -647,7 +650,7 @@ export function createUiHub(ctx, rootEl) {
 
     /** Tonight report for a body, if available. */
     function tonightFor(id) {
-        if (onMars()) return null;   // the Earth observer's night (astro worker)
+        if (away()) return null;   // the Earth observer's night (astro worker)
         const reps = alm.night?.tonight?.reports;
         if (!Array.isArray(reps)) return null;
         return reps.find((r) => r && r.id === id) || null;
@@ -669,7 +672,7 @@ export function createUiHub(ctx, rootEl) {
         fmt, act,
         displayTz, observerTz, zoned, toUtc, fmtClock, fmtDate, fmtDay, fmtStamp, fmtSpoken, fmtWhen, offsetText,
         latLonText, placeLabel, placeShort, placeName, nearestCityText, countryText,
-        bodyName, bodySubject, bodyOf, compass, compassWords, altAz, extras, onMars,
+        bodyName, bodySubject, bodyOf, compass, compassWords, altAz, extras, onMars, away, afloat,
         checkAlmanac, ingestAlmanac, ingestEvents, invalidateAlmanac, riseSetFor, tonightFor, observerKey, astroObserver,
         /** True when transitions should be cuts. */
         reducedMotion: () => !!(ctx.store.get().status?.reducedMotion || ctx.env?.reducedMotion || prefersReducedMotion()),
@@ -728,6 +731,15 @@ function startNarrator(ctx) {
     const say = (text) => { if (text && !touring()) bus.emit('announce', text); };
     const offs = [];
     let timeTimer = 0;
+    // An event is told as one sentence, where to look included (ui/event-chip.js): what it selects and the time it lands on are parts of that.
+    let eventAt = -1e9;
+    const byEvent = () => performance.now() - eventAt < 3500;
+    offs.push(store.subscribe((s) => s.ui?.event, (e) => { if (e) { eventAt = performance.now(); clearTimeout(timeTimer); } }));
+    // Another world: where one is now. (Leaving is told by the action.)
+    offs.push(store.subscribe((s) => `${s.host?.id}|${s.host?.at}`, () => {
+        const h = store.get().host;
+        if (h?.id !== 'earth') say(worldTitle(h.id));
+    }));
 
     offs.push(store.subscribe((s) => s.observer, (o, prev, _st, source) => {
         // (app/step.js speaks for a step.)
@@ -744,6 +756,10 @@ function startNarrator(ctx) {
 
     offs.push(store.subscribe((s) => s.selection, (id) => {
         if (!id) { say(t('Selection cleared')); return; }
+        // (What an event selects is told with it, and the event is set a moment after the selection; on arrival at a world the sky is still the old one.)
+        queueMicrotask(() => { if (!byEvent() && store.get().selection === id && !(ui.snap && ui.snap.host !== store.get().host?.id)) tellSelected(id); });
+    }));
+    function tellSelected(id) {
         const body = ui.bodyName(id);
         const b = ui.bodyOf(ui.snap, id);
         const { alt, az } = ui.altAz(b);
@@ -751,7 +767,7 @@ function startNarrator(ctx) {
         say(alt >= 0
             ? t('{body} selected, {deg} degrees up in the {dir}', { body, deg: Math.round(alt), dir: ui.compassWords(az) })
             : t('{body} selected, below the horizon', { body }));
-    }));
+    }
 
     if (clock?.onChange) {
         let once = false;
@@ -775,6 +791,7 @@ function startNarrator(ctx) {
                 // Debounced so a burst of steps reads out once, with the final time.
                 clearTimeout(timeTimer);
                 timeTimer = setTimeout(() => {
+                    if (byEvent()) return;
                     const time = ui.fmtSpoken(clock.tMs);
                     if (!clock.playing) say(t('Time: {time}, paused', { time }));
                     else if (type === 'play') say(clock.live ? t('Playing, live') : t('Playing at {rate}', { rate: ui.fmt('fmtRate', clock.rate) }));

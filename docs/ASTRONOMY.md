@@ -1305,6 +1305,15 @@ and AE's contacts to 0.1 s; the shapes are illustrative.
 
 ## 7b. More events, meteor showers, the year planner and the Sun's paths (Phase 6)
 
+**From here** (`js/astro/event-sight.js`): an event's instant is the same for everybody, the moment to look is not.
+For each event the Sun and its bodies get their RA/Dec of date at a few nodes (the Moon every 2 h), their altitudes follow
+from the sidereal clock every 10 minutes, 13 h either side, and one moment is chosen: 15° up in a dark enough sky if there is
+one (the Sun below −6°, −12° for what is fainter than magnitude 4), else 5° up, else in bright twilight (−3°, magnitude 0.5
+and brighter), else, for the Moon and Venus 20° or more from the Sun, by day. The nearest such moment to the event for the
+Moon and for two planets together, the highest of the night for a planet alone. It is then computed in full (`AE.Horizon`,
+refracted). Inside the glare limits (§7a) nothing is offered, nor for a New Moon. Checked for a year of events at Hanoi and
+Tromsø: every place given agrees with the full snapshot to 0.3°. Two years of events cost 3 ms more in the worker.
+
 **More events** (`js/astro/events.js`, all in the worker, ≈ 7 ms more for 730 days once warm;
 transits and apsides are cached across calls):
 
@@ -1380,7 +1389,10 @@ altitudes 64.6° and 17.7° at the solstices, sunrise azimuths 52° and 126° (w
 altitude crosses −0.833°, as AE.SearchRiseSet does; the apparent one would count refraction twice); the subsolar 8 spans
 ±23.44° and −4.1° … +3.6° of longitude at 12:00 UT (the equation of time).
 
-## 7c. Standing on Mars (`js/astro/host-mars.js`, `js/astro/mars-clock.js`; phase 1, the sky view)
+## 7c. Standing on Mars (`js/astro/host-mars.js`, `host-common.js`, `mars-clock.js`; phase 1, the sky view)
+
+Directions, the local frame, magnitudes and sizes are one function for the ground of every body with an
+IAU rotation (`host-common.js computeGroundSnapshot`); Mars adds its clock, its moons and its sites.
 
 **Directions.** For each of the nine slots (slot 4 is the Earth) the Mars-centred vector is
 `AE.BackdatePosition(t, 'Mars', target, true)`: light time and aberration corrected, the Moon
@@ -1388,8 +1400,7 @@ included. The site's own position on a sphere of Mars's mean radius (3389.5 km, 
 off, which moves the Earth by up to 13″ and Phobos by up to ~20°. The stars, the constellations and the
 Milky Way are the same J2000 sky (the parallax between Earth and Mars is far below a milliarcsecond
 except for a handful of stars, ~1″ for α Centauri). There is no refraction on Mars (~0.01° at the
-horizon), but the sky view's drawing still lifts low objects by the Earth's refraction (≤ 0.6°), a
-known simplification of phase 1.
+horizon), and none is drawn (`worldTraits(host).refracts`).
 
 **The local frame.** `AE.RotationAxis('Mars', t)` (IAU WGCCRE 2015: pole RA/Dec and the prime
 meridian W through Airy-0) → `frames.iauBodyMatrix`; up, north and east at a planetocentric latitude
@@ -1431,8 +1442,117 @@ over three sols is at azimuth 180–360°) and crosses the sky in ~4.5 h, twice 
 brightening toward the horizon and the Sun, a narrow blue forward-scattering lobe around a low Sun,
 and a long blue-then-brown twilight, tuned by eye to rover images, not a radiative-transfer model.
 The dust extinction of the Sun and planets (0.20–0.23 mag per airmass, nearly grey) is chosen so the
-setting Sun stays a disc as in rover sunsets. The landscape is an invented low ridge (at most
-0.5°, periodic value noise seeded by the site) in Mars colours. The light-time beam is a guide, not a ray.
+setting Sun stays a disc as in rover sunsets. The ground is §7d's. The light-time beam is a guide, not a ray.
+
+## 7d. The grounds and skies of the other worlds (`js/astro/world-air.js`, `js/astro/world-site.js`, `js/geo/world-land.js`)
+
+One stands on the Moon, Mercury, Venus and Mars, and hangs over the cloud tops of the giants where the pressure is 1 bar. Directions,
+sizes and magnitudes are those of `astro/host-common.js`, as on Mars. What follows is what one stands on and in.
+
+**Where.** `siteForEarth(id, t)` picks a place from which the Earth is up at that moment: 22° high by day on the Moon, in the dusk
+where there is air. From the giants the Earth never leaves the Sun's neighbourhood, so it gets the larger part (0.62) of what
+there is between the two and the Sun, just set, the rest. Both limbs are searched, down to 0.03°. Saturn is looked at from 27° off
+its equator on the sunlit side, where the rings stand open; on Mars a landing site is taken if it is evening there. For a few days
+about its conjunctions the Earth is lost in the Sun from everywhere.
+
+**The air** is a few layers that thin out as exp(−z/H): gas, which scatters after Rayleigh, hazes (two Henyey–Greenstein lobes) and
+methane, which only absorbs. The vertical optical depths, in red, green and blue (680, 550, 440 nm):
+
+| World | Where one is | Gas: H, τ | Haze: H, τ | Methane τ | Known, and guessed |
+|---|---|---|---|---|---|
+| Venus | 92 bar, 735 K, CO₂ | 15.9 km; 6.7, 15.6, 38 | clouds above, τ 25–35 | – | Measured. The gas alone scatters once a kilometre in the green: the ground fades within a few. |
+| Mars | 6.1 mbar, 210 K, CO₂ | 11.1 km; ≤ 0.005 | 11 km; 0.5, 0.5, 0.48 | – | Dust as the rovers measured it in clear seasons. The dome is still §7c's, tuned by eye. |
+| Jupiter | 1 bar, 165 K | 24 km; 0.035, 0.082, 0.20 | 14 km; 0.11, 0.125, 0.155 | 0.0085, 0.002, 0 | Gas: Galileo probe. Haze: a guess, between the clear hot spots and the zones. |
+| Saturn | 1 bar, 134 K | 50 km; 0.09, 0.21, 0.51 | 38 km; 0.27, 0.31, 0.42 (blue absorbed) | (in the haze) | Gas: Voyager. The real haze is thicker; thinned so that the rings are seen. |
+| Uranus | 1 bar, 76 K | 27 km; 0.08, 0.19, 0.46 | 22 km; 0.16, 0.17, 0.18 | 0.26, 0.10, 0.006 | Gas and methane: Voyager and spectra, put into three numbers. Haze: a guess. |
+| Neptune | 1 bar, 72 K | 20 km; 0.06, 0.15, 0.37 | 16 km; 0.06 | 0.42, 0.17, 0.008 | The same. |
+
+The gas' column is P/(m·g), its scale height RT/(μg), its depth the column times H₂'s (or CO₂'s) Rayleigh cross section. That the air *above* the
+giants' clouds is as clear as this is the largest guess: no camera has ever been there, and haze varies tenfold with latitude.
+
+Light is scattered once, exactly, along the look (`skyAt`; slant paths by Chapman's function through erfcx, within 2 % of the path
+added up, past the horizon too), and again as a fit: from above, where the Sun still shines when it has set below, and in the low air from the mean of
+the whole sky, or the horizon at dusk would be black. Jupiter's trace of methane takes some red out on a twilight's long way, as ozone does on the Earth:
+its dusk turns blue overhead. Exposure follows the sky's light to the power of 0.87 (`exposureAt`), so dusk stays darker than day.
+Extinction for the stars, the planets, the Sun and the Earth is the same table, 1.086 τ magnitudes an airmass (`extinctionOf`,
+held to `astro/bodies.js` by a test).
+
+**The rings** of Saturn and Uranus are the plane through the planet's middle seen from the observer's own place on the spheroid, with the depths of
+`astro/rings.js`: lit or shining through (single scattering on either side), brighter away from the Sun, with the planet's shadow across them, and hiding the stars as far as they are dense.
+By night they are drawn much dimmer than they would be to an eye used to the dark, and light the clouds.
+
+**The Moon and Mercury** have no air, and the sky is black by day. Their dust follows McEwen's (1991) lunar law, between Lommel–Seeliger at full and Lambert at half
+phase, with the opposition surge about one's own shadow; the exposure follows the look, since the ground is some three times brighter down-Sun. Craters take the same share of the ground at every
+size (equilibrium, slope −2), fresh ones a fifth as deep as wide (Pike 1977); stones follow the Surveyors' N ~ D^−2.1. Shadows have the half-shade of the Sun's true width there; by lunar
+night the Earth throws them, as wide as it is. Earthshine is shown brighter than it is.
+
+**Venus** is what Venera 9, 10, 13 and 14 showed: plates of basalt, dark grit, an orange overcast that is only a little brighter on the Sun's side, no shadows. Nothing in the sky is ever
+seen from there (`worldTraits('venus', 'ground').veiled`). The faint drift of the deck is illustrative.
+
+**Mars** has stones by Golombek & Rapp's (1997) exponential law with each site's own share of ground under rock (Ares Vallis 17 %, Chryse 8.5 %, Jezero 6.5 %, Meridiani under 1 %, with its
+spherules). Round the landing sites stands what stands there, as smooth bodies with bearings, distances and heights from the missions' maps: Mount Sharp (37 km at 140°, 5.3 km) and
+Gale's rim, Jezero's delta front, Kodiak and rim, the Twin Peaks (0.9 and 1.0 km, some 35 m). Its slopes, beds and every single stone are made up; elsewhere on Mars so are the hills.
+
+**The giants' clouds** are invented altogether: colours from outside, sizes from the scale heights, methane ice high over Neptune and its shadow on the deck as Voyager 2 saw them. No
+tower stands before the Earth where it was when one came.
+
+---
+
+## 7e. The Earth from beside another planet (`js/astro/host-worlds.js`, `rings.js`, `render/near-world.js`)
+
+Seven worlds (Mercury, Venus, Mars, Jupiter, Saturn, Uranus, Neptune) can be looked past from space, the Earth just
+off their edge. The model is Cassini's mosaic of 19 July 2013, "The Day the Earth Smiled".
+
+**Why the planet must hide the Sun.** Seen from a planet outside its orbit the Earth is never further from the Sun than asin(r⊕/r): at most 47° from
+Mars, 12° from Jupiter, 6° from Saturn, 3° from Uranus, 2° from Neptune. From the giants it can only be seen
+while something covers the Sun.
+
+**The place.** The camera stands D equatorial radii from the planet's centre (Mercury and Venus 3.6, Mars 3.4, Jupiter, Uranus and
+Neptune 4, Saturn 9, so that the whole ring system fits), at centre − c·D·R. Its direction c is found from E and S, the unit vectors
+to the Earth and the Sun (`AE.BackdatePosition(t, planet, target, true)`, then again from the camera's own place: 0.03° for
+Jupiter), and x, the angle between them:
+
+- the sky between the limb and the Earth, g = min(1.4°, 0.55·x) (2.5° at most for the three near planets), and the Sun's depth
+  behind the limb, δ = min(0.8°, 0.25·x). As g + δ < x a place exists where the Earth is free and the Sun is not;
+- the angle A at the Earth between the Sun and the planet's centre from the triangle of the three, with ρ the limb's
+  angular radius: cos(ρ − δ) = cos(ρ + g)·cos x + sin(ρ + g)·sin x·cos A, cos A held in 0.25 … 0.8;
+- the planet stands below the Earth and on the Sun's side. Saturn stands below or above, whichever side its pole leans to: there
+  the Earth is clear of the rings even at their widest (27°); where a dense ring still stands before it, other gaps are
+  tried (0.4 to 1.3 of g);
+- when the Earth passes the Sun the planet swings from one side to the other (tanh of the Sun's angle east of the Earth over 0.2°
+  to 4°), through straight below, and in those days the Sun stands free beside the limb.
+
+ρ is the true limb of the oblate spheroid in the Earth's direction (`limbAngle`: the tangency of c + t·w with the spheroid, stretched
+along its pole to a sphere). Checked every 5 days over 2025–2055: the Sun is behind the limb on 95 to 96 % of days from each giant (the rest are the
+days round its conjunctions, with the Earth within 0.3° of it from Uranus and Neptune, 1.3° from Jupiter, 2.7° from Saturn), the
+Earth is always outside the limb, and it is behind dense rings on 5 of 2192 days, all Saturn's near its solstices of 2032 and 2047. From Mars the Sun is hidden
+on half of the days, from Venus on a fifth, from Mercury on a tenth: there the Earth may stand anywhere up to 180° from it, and the
+planet shows its day side. `near.sunHidden`, `earthHidden`, `earthLost` (within 1.5° of a free Sun) say which it is.
+
+**The frame.** North is the Earth's direction, up is ecliptic north at right angles to it: the Earth stays at altitude and
+azimuth 0 and the planet where it was composed. No refraction, no extinction, no horizon; `above` means not behind the globe or rings
+that let less than a tenth of the light through; the Sun's altitude reads −90° so that the rules of the night hold.
+
+**The globe.** One ray per pixel against the spheroid (IAU 2015 radii and flattenings, the IAU pole and prime meridian of the instant:
+`AE.RotationAxis`), lit from the true Sun. Maps are by Solar System Scope (CC BY 4.0), centred on the prime meridian; Jupiter's is turned so that its
+Great Red Spot stands where `grsLongitudeDeg` has it. Jupiter's moons (`AE.JupiterMoons`) are balls of their true size at their
+true places: from 4 radii out the observer is inside Io's orbit.
+
+**The rings** (`astro/rings.js`). Saturn's optical depth along the radius is read from Solar System Scope's ring map
+(`scripts/build-rings.mjs`): laid on the outer edges of the B ring (117 507 km) and the A ring (136 780 km), its alpha turned into normal
+optical depth so that each ring has the depth stellar occultations give it (C 0.1, B 1 to 4, Cassini Division 0.1 to 0.3, A 0.5 to 0.9). Light comes
+through or off a layer of depth τ by single scattering: with a = τ/μ₀ and b = τ/μ, b·(e⁻ᵃ − e⁻ᵇ)/(b − a) through it and
+b/(a + b)·(1 − e⁻⁽ᵃ⁺ᵇ⁾) off its sunny face; that is why the C ring and the Cassini Division shine from behind and the B ring is dark. The
+globe's shadow falls across them by the same ray test. The faint rings (Jupiter's main ring 122 500 to 129 000 km; Uranus's nine, λ and ε; Neptune's
+Galle, Le Verrier, Adams; Saturn's D, F and G) are dust, which scatters forward: invisible from the sunny side, they
+show against the light. Their radii are measured, their brightness is only put in order.
+
+**What is illustrative.** The air: an exponential layer with the planet's own colours, drawn about four times too tall (scale height
+0.003 to 0.005 radii; Saturn's 60 km would be half a pixel), its extinction along the grazing path reddening what comes through low
+down. That the rim burns where the Sun went down and dies away along the limb follows from the geometry: the light that
+reaches the air there has dipped ever deeper on its way. Its brightness, like that of the night side (starlight, a last dusk, on Saturn the
+light of the rings), is tuned by eye, so that the night side is no hole. The Earth is never drawn fainter than magnitude 0.6
+(it is +3 to +5 from Uranus and Neptune). The Sun's corona beyond Mercury's airless edge falls off as the 2.4th power of the distance.
 
 ---
 
@@ -1516,6 +1636,13 @@ setting Sun stays a disc as in rover sunsets. The landscape is an invented low r
 
 ## 9. Sources
 
+- **The air of the other worlds.** A. Seiff et al. (1998), *J. Geophys. Res.* 103, 22857, and U. von Zahn et al. (1998), *ibid.* 103, 22815 (Galileo probe);
+  G. F. Lindal (1992), *AJ* 103, 967 (Saturn, Uranus, Neptune by radio occultation); A. Dalgarno & D. A. Williams (1962), *ApJ* 136, 690 (Rayleigh scattering of H₂);
+  E. Karkoschka & M. G. Tomasko (2010), *Icarus* 205, 674 (methane); V. I. Moroz (2002), *Planet. Space Sci.* 50, 287, and R. G. Knollenberg & D. M. Hunten (1980), *J. Geophys. Res.* 85,
+  8039 (Venus); M. G. Tomasko et al. (1999), *J. Geophys. Res.* 104, 8987, and M. T. Lemmon et al. (2015), *Icarus* 251, 96 (Mars's dust); C. Ren & A. R. MacKenzie (2007), *Atmos. Sci. Lett.* 8, 70 (erfcx).
+- **The grounds.** A. S. McEwen (1991), *Icarus* 92, 298 (lunar photometry); R. J. Pike (1977) (crater shapes); E. M. Shoemaker & E. C. Morris (1970), *Icarus* 12, 188 (Surveyor's stones);
+  M. Golombek & D. Rapp (1997), *J. Geophys. Res.* 102, 4117, and M. P. Golombek et al. (1997), *Science* 278, 1743 (Mars's stones, Ares Vallis); J. P. Grotzinger et al. (2012), *Space
+  Sci. Rev.* 170, 5 (Gale); N. Mangold et al. (2021), *Science* 374, 711 (Jezero); B. A. Smith et al. (1989), *Science* 246, 1422 (Neptune's clouds).
 - **Mars time.** M. Allison & M. McEwen (2000), "A post-Pathfinder evaluation of areocentric solar
   coordinates with improved timing recipes for Mars seasonal/diurnal climate studies", *Planet. Space
   Sci.* 48, 215; NASA GISS Mars24 Sunclock, "Algorithm and Worked Examples",
@@ -1528,6 +1655,12 @@ setting Sun stays a disc as in rover sunsets. The landscape is an invented low r
   Satellites, Phobos and Deimos", *AJ*); R. A. Jacobson (2010), "The orbits and masses of the Martian
   satellites and the libration of Phobos", *AJ* 139, 668. Perseverance's sol-397 transit: NASA/JPL-Caltech/ASU
   Mastcam-Z release, 20 April 2022.
+- **The Earth from Saturn.** NASA/JPL-Caltech/SSI, PIA17172, "The Day the Earth Smiled" (Cassini, 19 July 2013), for the
+  picture's make-up and the look of rings and limb against the Sun.
+- **Rings.** Saturn's radii and depths: J. N. Cuzzi et al. (1984) in *Planetary Rings*; J. E. Colwell et al. (2009) in *Saturn
+  from Cassini-Huygens*. Jupiter: M. E. Ockert-Bell et al. (1999), *Icarus* 138, 188. Uranus: R. G. French et al. (1991) in
+  *Uranus*. Neptune: C. C. Porco et al. (1995) in *Neptune and Triton*. The dust of Saturn's outer rings: M. Horányi et al. (2009) in
+  *Saturn from Cassini-Huygens*.
 - **The Earth's brightness.** A. Mallama & J. L. Hilton (2018), "Computing apparent planetary
   magnitudes for The Astronomical Almanac", *Astronomy and Computing* 25, 10.
 

@@ -60,9 +60,14 @@ test('a tower that stands in the river is no house: legs beside the lanes and wh
 test('what hangs from two towers has cables and no piers between them', () => {
     const elev = (x) => (Math.abs(x) < 700 ? 0 : 60), sea = [[-690, -900, 690, -900, 690, 900, -690, 900]], map = mapOf([way([-1200, 0, -720, 0]), way([720, 0, 1200, 0]), way([-720, 0, 720, 0], { bridge: true, layer: 1 })], { water: [sea] }), { ways } = liftRoads({ map, elev, st });
     assert.ok(ways.length === 1 && ways[0].high.span);
-    const build = (buildings) => { const boxes = [], m = { at() { return this; }, as() { return this; }, stone() { return this; }, poly(...p) { this.n = (this.n ?? 0) + 1; this.top = Math.max(this.top ?? 0, ...p.map((q) => q[2])); return this; }, box(x) { boxes.push(x); return this; }, drum(x) { boxes.push(x); return this; } }; highways({ map: { ...map, buildings }, plan: { way: () => 0, height: () => 0 }, reach: REACH.max, m, ground: (x) => elev(x), works: { high: ways, elev, z0: 0, drop: 0 } }); return { boxes, m }; };
+    const build = (buildings, at = {}) => { const boxes = [], m = { at() { return this; }, as() { return this; }, stone() { return this; }, poly(...p) { this.n = (this.n ?? 0) + 1; this.thin = Math.min(this.thin ?? 9, Math.hypot(p[3][0] - p[0][0], p[3][1] - p[0][1], p[3][2] - p[0][2])); this.top = Math.max(this.top ?? 0, ...p.map((q) => q[2])); return this; }, box(x) { boxes.push(x); return this; }, drum(x) { boxes.push(x); return this; } }; highways({ map: { ...map, buildings }, plan: { way: () => 0, height: () => 0 }, reach: REACH.max, m, ground: (x) => elev(x), ...at, works: { high: ways, elev, z0: 0, drop: 0 } }); return { boxes, m }; };
     const tower = (x) => ({ rings: [[x - 6, -14, x + 6, -14, x + 6, 14, x - 6, 14]], h: 160, min: 0, top: 160, rgb: [180, 60, 50] }), bare = build([]), hung = build([tower(-350), tower(350)]);
     assert.ok(bare.boxes.filter((x) => Math.abs(x) < 340).length > 8, 'on piers');
     assert.equal(hung.boxes.filter((x) => Math.abs(x) < 340).length, 0, 'none between the towers');
     assert.ok(hung.m.n > bare.m.n + 200 && hung.m.top > 150 && hung.m.top < 161);
+    assert.ok(hung.m.thin > 0.05, `what hangs upright has a thickness too: ${hung.m.thin}`);
+    // In Sydney, and only there, the same towers stand at the ends of an arch: it rises 82 m over the deck, and no cable goes to their tops.
+    const sydney = build([tower(-350), tower(350)], { lat: -33.8523, lon: 151.2108 }), deck = ways[0].high.z(ways[0].segs.at(-1).from / 2);
+    assert.equal(sydney.boxes.filter((x) => Math.abs(x) < 340).length, 0);
+    assert.ok(Math.abs(sydney.m.top - deck - 82) < 3, `${sydney.m.top} over ${deck}`);
 });

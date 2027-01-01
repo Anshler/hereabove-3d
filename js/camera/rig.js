@@ -88,7 +88,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { liftByRefraction } from '../astro/photometry.js';
-import { MOON_RADIUS_ER } from '../astro/bodies.js';
+import { MOON_RADIUS_ER, airBend } from '../astro/bodies.js';
 import { createMapFrame, orientMapFrame, mapFitDistance, mapXY, MAP_HALF_W, MAP_HALF_H, MAP_SCALE } from '../geo/mapview.js';
 import {
     systemPose, createSystemPose, systemBlend as systemBlendAt, liftLat, eclipticOf, eclipticDir,
@@ -121,6 +121,8 @@ const SYS_WHEEL = 0.2;
 const SYS_OUT_MS = 4200;
 const SYS_IN_MS = 1800;
 const SYS_LAT_MAX = 89 * Math.PI / 180;
+/** How far above the planets' plane a line-up is looked at from. */
+const SYS_LOOK_LAT = 48 * Math.PI / 180;
 const MODE_MS = 1800;
 // Globe → sky descent, phase 2 (k = 0 … 1; stepToOrbit mirrors it with 1 − k). The render side
 // replaces the globe with the sky-view ground by skyBlend 0.5 (render/sky.js groundCover) while
@@ -489,6 +491,8 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
     };
     // setMode requests: a newer one stops an older one's second leg (sky → globe → map and back).
     let modeReq = 0;
+    /** The look of a setMode request that waits for a transition or the system zoom: {target, look}, or null. */
+    let waiting = null;
     let vlib = null;
     let vlibP = null;
     let vpose = null;
@@ -1647,6 +1651,9 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         }
     }
 
+    /** Does anything set here? (Not beside a planet: rc.world.) */
+    const sets = () => rc.world?.horizon !== false;
+
     /** Applies a drag or nudge to the tracked aim: dl degrees turning left, du up (screen axes). */
     function trackTurn(dl, du) {
         if (track.kind === 'body') {
@@ -1701,8 +1708,8 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
             const b = b0 && b0.present !== false ? b0 : null;
             if (!b) { endTrack('lost'); return true; }
             const d = b.dirS;
-            if (d[0] * upW.x + d[1] * upW.y + d[2] * upW.z < TRACK_SET_SIN) { endTrack('set'); return true; }
-            liftByRefraction(d, snap.observer.upS, 1, _lift);
+            if (sets() && d[0] * upW.x + d[1] * upW.y + d[2] * upW.z < TRACK_SET_SIN) { endTrack('set'); return true; }
+            liftByRefraction(d, snap.observer.upS, airBend(rc.world, 1), _lift);
             _v3.set(_lift[0], _lift[1], _lift[2]);
             // Screen axes at the body (right, up), then the offset: turn left by ox, up by oy.
             _v2.crossVectors(_v3, upW);
@@ -1715,7 +1722,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
             basisQuat(F, upW, camera.quaternion);
         } else {
             F.copy(track.dirW);
-            if (F.dot(upW) < TRACK_SET_SIN) { endTrack('set'); return true; }
+            if (sets() && F.dot(upW) < TRACK_SET_SIN) { endTrack('set'); return true; }
             // On the pole itself the pole leaves the roll undefined: the last pose's up (fixed in
             // the sky as well) keeps it. Anywhere else the pole: a zenith hint would turn the field.
             _v2.crossVectors(F, Y);
@@ -1865,13 +1872,15 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
     }
 
     /** A log-distance flight of the system zoom to `toR`; resolves true when it lands. */
-    function systemTo(toR, { animate = true, durationMs } = {}) {
+    function systemTo(toR, { animate = true, durationMs, lon, lat } = {}) {
         if (!sys.on) return Promise.resolve(false);
         cancelSysTween();
         const from = sys.dist, to = clamp(toR, MIN_DIST, SYS_MAX);
         const decades = Math.abs(Math.log10(to / from));
         const dur = !animate || reduced ? 0 : Number.isFinite(durationMs) ? Math.max(0, durationMs) : Math.min(4500, 700 + 450 * decades);
-        const t = { from, to, dur, t0: null, resolve: null, done: false };
+        const t = { from, to, dur, t0: null, resolve: null, done: false, lon0: sys.lon, lat0: sys.lat, lon: NaN, lat: NaN };
+        // A turn to go with it: the nearer way round.
+        if (Number.isFinite(lon)) { t.lon = sys.lon + Math.atan2(Math.sin(lon - sys.lon), Math.cos(lon - sys.lon)); t.lat = Number.isFinite(lat) ? lat : sys.lat; }
         const promise = new Promise((resolve) => { t.resolve = resolve; });
         sys.tween = t;
         rc.invalidate?.();
@@ -1917,7 +1926,11 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
             moved = true;
         }
         // Zooming out lifts the view above the ecliptic (zooming in keeps the user's angle).
-        if (sys.dist > prev) sys.lat = liftLat(sys.lat, prev, sys.dist);
+        if (t && t.lon === t.lon) {
+            const k = easeInOutCubic(t.dur > 0 ? clamp((now() - t.t0) / t.dur, 0, 1) : 1);
+            sys.lon = t.lon0 + (t.lon - t.lon0) * k;
+            sys.lat = t.lat0 + (t.lat - t.lat0) * k;
+        } else if (sys.dist > prev) sys.lat = liftLat(sys.lat, prev, sys.dist);
         placeSystem();
         if (t && t.done) sys.tween = null;
         // Zoomed back into the globe's range (not by a flight still running): the orbit controls.
@@ -2721,8 +2734,18 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         setMode(next, opts = {}) {
             const target = next === 'sky' ? 'sky' : next === 'map' ? 'map' : 'orbit';
             if (inTransition() && mode === target && !opts?.look) return tween.promise.then(() => true);
+            // A second call for the same view, without a look of its own, joins one that still waits for its turn
+            // (an event aims the camera, and then the view changes: app/event-jump.js, main.js).
+            const o = !opts?.look && waiting?.target === target ? { ...opts, look: waiting.look } : opts;
             const req = ++modeReq;
-            const run = () => afterTransition(() => (req === modeReq ? setModeNow(target, opts, req) : false));
+            waiting = o?.look ? { target, look: o.look } : null;
+            const run = () => afterTransition(() => {
+                if (req !== modeReq) return false;
+                const p = setModeNow(target, o, req);
+                // (Out of the flat map it goes by way of the globe: until the second leg is under way the look still waits.)
+                if (mode === target) waiting = null; else Promise.resolve(p).then(() => { if (req === modeReq) waiting = null; }, () => {});
+                return p;
+            });
             // Sky view and the map start from the globe's range: the system zoom flies back first.
             if (target !== 'orbit' && sys.on) return viaGlobe(() => (req === modeReq ? run() : false), opts?.animate !== false);
             return run();
@@ -2998,12 +3021,21 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
          * first returns to the globe, from a vantage it cuts home first); false zooms back to the
          * globe and on to its home pose over the observer (with animate: false, both cuts at once).
          * Resolves true when the flight lands, false when input or another move took over.
+         * `distR`: another distance than the default; `acrossLonDeg`: the ecliptic longitude (from the Sun)
+         * that is to lie across the screen, looked at from above (an event's line-up, app/event-jump.js).
          * @param {boolean} on
-         * @param {{animate?:boolean}} [opts]
+         * @param {{animate?:boolean, distR?:number, acrossLonDeg?:number}} [opts]
          * @returns {Promise<boolean>}
          */
         setSystem(on, opts = {}) {
             const animate = opts?.animate !== false;
+            const distR = opts?.distR > 0 ? opts.distR : SYSTEM_VIEW_R;
+            /** The quarter turn from that line which is nearer to where the camera is. */
+            const turn = () => {
+                if (!Number.isFinite(opts?.acrossLonDeg)) return {};
+                const a = opts.acrossLonDeg * DEG + Math.PI / 2;
+                return { lon: Math.cos(a - sys.lon) >= 0 ? a : a + Math.PI, lat: SYS_LOOK_LAT };
+            };
             if (!on) {
                 if (!sys.on) {
                     // The orrery shown by the orbit controls alone (zoomed out into the crossfade,
@@ -3025,9 +3057,9 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
                 if (tween) finishTween(false);
                 enterSystem(camera.position.length());
                 setFov(ORBIT_FOV);
-                return systemTo(SYSTEM_VIEW_R, { animate, durationMs: SYS_OUT_MS });
+                return systemTo(distR, { animate, durationMs: SYS_OUT_MS, ...turn() });
             };
-            if (sys.on) return systemTo(SYSTEM_VIEW_R, { animate });
+            if (sys.on) return systemTo(distR, { animate, ...turn() });
             // From sky view or the flat map: back to the globe first (the map rolls back up), then out.
             return afterTransition(() => {
                 if (mode === 'orbit') return out();

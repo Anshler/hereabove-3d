@@ -12,8 +12,9 @@
 // .git/, .scratch/, _site/ (a staged copy), dotfiles (but .nojekyll), package*.json and CLAUDE.md.
 // scripts/check-size.mjs measures the same list, so the 36 MB staging budget is real.
 //
-// The service worker's version (sw-atomic-updates-offline-ci) is the only deploy-time step; the
-// repo itself stays no-build, and its sw.js runs in dev mode (VERSION = js/version.js, no manifest).
+// Two things are done on the way, and the repo itself stays no-build: our own modules lose their comments and indentation (`shipped`;
+// line for line the same program, test/repo.slim.test.mjs), and the service worker gets its version (sw-atomic-updates-offline-ci); the
+// repo's own sw.js runs in dev mode (VERSION = js/version.js, no manifest).
 // sw-manifest.json is {version, sha256, precache:[path], fresh:[path], files:[[path, sha256]]}:
 //   files     every shipped file and its sha256, except sw.js (stamped; its source is hashed into
 //             the version instead) and `fresh` files;
@@ -31,6 +32,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { slimJs } from './lib/jsscan.mjs';
 import { pageModules, resolveDocumentUrl } from './lib/modgraph.mjs';
 import { ASSETS } from '../js/core/texture-plan.js';
 
@@ -83,6 +85,16 @@ export function siteFiles(root = ROOT) {
     return out.sort();
 }
 
+/**
+ * A file as it is published: our own modules (js/) without their comments and indentation, which are 40 % of what they weigh on the wire; the rest as it is.
+ * @param {string} rel @param {string} [root]
+ * @returns {Buffer}
+ */
+export function shipped(rel, root = ROOT) {
+    const data = fs.readFileSync(path.join(root, rel));
+    return /^js\/.*\.js$/.test(rel) ? Buffer.from(slimJs(data.toString('utf8'))) : data;
+}
+
 /** @param {Buffer|string} data @returns {string} sha256, lower-case hex */
 export function sha256(data) {
     return crypto.createHash('sha256').update(data).digest('hex');
@@ -124,18 +136,18 @@ export function precacheList(root = ROOT) {
 export function buildManifest(root = ROOT) {
     const all = siteFiles(root);
     const files = all.filter((f) => f !== 'sw.js' && f !== SW_MANIFEST && !FRESH_FILES.includes(f))
-        .map((f) => [f, sha256(fs.readFileSync(path.join(root, f)))]);
+        .map((f) => [f, sha256(shipped(f, root))]);
     const lines = files.map(([f, h]) => `${h}  ${f}\n`).join('') + `${sha256(fs.readFileSync(path.join(root, 'sw.js')))}  sw.js\n`;
     const digest = sha256(lines);
     const precache = precacheList(root);
-    const shipped = new Set(all);
-    const unshipped = precache.filter((p) => !shipped.has(p));
+    const site = new Set(all);
+    const unshipped = precache.filter((p) => !site.has(p));
     if (unshipped.length) throw new Error(`precache lists files that do not ship: ${unshipped.join(', ')}`);
     return {
         version: `${appVersion(root)}+${digest.slice(0, 16)}`,
         sha256: digest,
         precache,
-        fresh: FRESH_FILES.filter((f) => shipped.has(f)),
+        fresh: FRESH_FILES.filter((f) => site.has(f)),
         files,
     };
 }
@@ -174,8 +186,9 @@ export function stageSite(outDir, root = ROOT) {
     for (const f of files) {
         const to = path.join(dest, f);
         fs.mkdirSync(path.dirname(to), { recursive: true });
-        fs.copyFileSync(path.join(root, f), to);
-        bytes += fs.statSync(to).size;
+        const data = shipped(f, root);
+        fs.writeFileSync(to, data);
+        bytes += data.length;
     }
     fs.writeFileSync(path.join(dest, SW_MANIFEST), `${JSON.stringify(manifest)}\n`);
     fs.writeFileSync(path.join(dest, 'sw.js'), stampServiceWorker(fs.readFileSync(path.join(root, 'sw.js'), 'utf8'), manifest.version));
@@ -192,14 +205,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (arg === '--list') {
         let total = 0;
         for (const f of siteFiles()) {
-            const size = fs.statSync(path.join(ROOT, f)).size;
+            const size = shipped(f).length;
             total += size;
             console.log(`${String(size).padStart(9)}  ${f}`);
         }
         console.log(`${String(total).padStart(9)}  total`);
     } else if (arg === '--manifest') {
         const m = buildManifest();
-        const bytes = m.precache.reduce((a, f) => a + fs.statSync(path.join(ROOT, f)).size, 0);
+        const bytes = m.precache.reduce((a, f) => a + shipped(f).length, 0);
         console.log(`version ${m.version}\nprecache ${m.precache.length} files, ${(bytes / 1e6).toFixed(2)} MB`
             + ` (of ${m.files.length} hashed; fresh: ${m.fresh.join(', ') || 'none'})`);
     } else {

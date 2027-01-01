@@ -284,7 +284,7 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
     for (const m of [dome, fall]) { m.frustumCulled = false; m.matrixAutoUpdate = false; m.visible = false; group.add(m); }
     group.add(rain.plain);
 
-    let sample = null, layerOn = true, mars = false, blend = 0, shown = 0, veil = 0, lastMs = NaN, nowMs = 0, lastS = 0, landed = 0, place = 0;
+    let sample = null, layerOn = true, away = false, blend = 0, shown = 0, veil = 0, lastMs = NaN, nowMs = 0, lastS = 0, landed = 0, place = 0;
     let trail = null, trailAt = NaN, fitted = NaN, turns = 0;
     let sunAlt = -90, obsc = 0, byMoon = false, steps = null, noise = null, sorted = null;
     const cpu = { noise: null, mats: tapM, offs: tapO, weights: TAPS.map((t) => t[2]), billows: null, billO: scape.billowO };
@@ -369,11 +369,27 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
         }).catch((err) => { stormP = null; console.error('[weather] the lightning could not start', err); });
     }
 
+    /** What the last fit was for: the cover, the heaps' shape, and where the wind had them. */
+    const FOR = ['base', 'depth', 'slope', 'full', 'lump0', 'lump', 'fine', 'even', 'wide', 'leanX', 'leanY', 'edge', 'rough', 'sigma'], fitFor = new Float64Array(FOR.length + 3).fill(NaN);
+    /** So little of a change (a share of each number; km of drift) asks for no new fit: nobody sees it, and it takes some milliseconds. */
+    const FIT_LEAST = 0.006, FIT_KM = 0.6;
+    /** Is this sky, but for that little, the one it was fitted for? If not, it is from now on. */
+    function asFitted(c) {
+        const h = heaps, n = FOR.length, A = fitFor;
+        let same = Math.abs(c - A[n]) < FIT_LEAST && Math.hypot(far.o.x - A[n + 1], far.o.y - A[n + 2]) < FIT_KM;
+        for (let i = 0; i < n && same; i++) same = Math.abs(h[FOR[i]] - A[i]) <= FIT_LEAST * (Math.abs(A[i]) + 0.05);
+        if (same) return true;
+        for (let i = 0; i < n; i++) A[i] = h[FOR[i]];
+        A[n] = c; A[n + 1] = far.o.x; A[n + 2] = far.o.y;
+        return false;
+    }
+
     /** Finds the threshold at which this very sky is as covered as was measured. */
     function fit() {
         const c = cover[0], h = heaps;
         if (!(c > 0.01) || !cpu.billows) { h.thr = 9; return; }
         if (c > 0.985) { fitted = NaN; h.thr = sorted[0][0] - 0.42; return; }
+        if (asFitted(c) && Number.isFinite(fitted) && h.thr < 2) return;
         const near = Math.abs(c - fitted) < 0.04 && h.thr < 2;
         let lo = near ? h.thr - 0.05 : sorted[0][0] - 0.3, hi = near ? h.thr + 0.05 : sorted[0][sorted[0].length - 1];
         for (let i = near ? 4 : 7; i > 0; i--) {
@@ -548,8 +564,8 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
     }
 
     const regionOf = () => Math.round((place - REGION[1]) / REGION[0]) * REGION[0] + REGION[1];
-    /** Which hour's clouds these are, and which region's; whether the clock was moved by hand since, and when (s). */
-    const sky = { hour: NaN, region: NaN, byHand: false, at: 0, x: 0, y: 0 };
+    /** Which hour's clouds these are, and which region's; whether the clock was moved by hand since, and when (s); so far (km) they stayed behind the wind meanwhile. */
+    const sky = { hour: NaN, region: NaN, byHand: false, at: -9, x: 0, y: 0, short: 0 };
     /** The wind has carried them so far (km, by the wind near the ground); `limit`: no layer farther than so many of its heights. */
     function carry(run, wx, wy, limit = Infinity) {
         for (let k = 0; k < 6; k++) {
@@ -559,9 +575,11 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
             if (!k) { far.o.x += wx * way; far.o.y += wy * way; drifted.set(wx * way, wy * way); }
         }
     }
+    /** Are these no longer the clouds of this moment: another hour's, or left behind by the wind? */
+    const astray = () => sky.hour !== Math.floor(nowMs / HOUR) || sky.short > 0.1;
     /** The clouds of this moment (HOUR), wherever they were. */
     function settle(wx, wy, ms) {
-        sky.hour = Math.floor(nowMs / HOUR); sky.region = regionOf(); sky.byHand = false;
+        sky.hour = Math.floor(nowMs / HOUR); sky.region = regionOf(); sky.byHand = false; sky.short = 0;
         const ago = nowMs - sky.hour * HOUR - HELD;
         seed(sky.hour);
         // (Where the Sun stood then: the tallest of the far clouds are put to one side of it.)
@@ -599,7 +617,7 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
     function update(fi) {
         u.uFog.value = skyFog();
         blend = clamp(num(fi?.skyBlend), 0, 1);
-        const on = !!sample && !!noise && layerOn && !mars && blend > 0.01;
+        const on = !!sample && !!noise && layerOn && !away && blend > 0.01;
         // All meshes come with the first weather and hide through their materials: three uploads a mesh the
         // first time it is visible, which would be a hitch in the middle of a time-lapse.
         if (dome.visible !== on) { turns++; rc.invalidate?.(); }          // (the light probe is drawn before this: it sees that in the next frame)
@@ -617,7 +635,7 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
         if (!on) { lastMs = NaN; landed = rain.k = rain.bow.k = 0; rain.update(DRY); scape.update(0, OFF); return; }
         // (Not fi.dtMs: the loop may skip ticks between the frames it draws.)
         nowMs = fi.tMs;
-        const now = num(fi.timeS), dt = clamp(now - lastS, 0, 0.06);
+        const now = num(fi.timeS), gone = now - lastS, dt = clamp(gone, 0, 0.06);
         lastS = now;
         rain.step(now);
         landed = own ? Math.min(1, landed + dt / 0.6) : 0;             // (it sets in: not all of it in the frame that ends the way down)
@@ -626,21 +644,24 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
         u.uFade.value = blend * smooth(0, 1, shown);
         u.uDisplay.value = skyViewExposure(sunAlt, blend, obsc);
         u.uDip.value = rc.dip ?? 0;                          // (ground.js)
-        // The real wind carries the clouds as simulated time runs; running fast, they go no faster than the eye can follow. After a jump they are those of
-        // the moment one lands in; and so they are, a moment later, after the clock was drawn by hand into another hour.
+        // The real wind carries the clouds as simulated time runs; running fast or drawn by hand, they go no faster than the eye can follow (a map shown
+        // tens of kilometres beside its place is nothing but streaks). After a jump they are those of the moment one lands in; and so they are when the
+        // hand that drew the clock has rested a moment.
         const a = num(sample.windDeg) * Math.PI / 180, wx = -Math.sin(a), wy = -Math.cos(a), ms = num(sample.windMs), rate = Math.abs(num(fi.simRate));
+        const hand = rate <= 1 && (rate ? Math.abs(fi.tMs - lastMs) > 2000 + 4000 * Math.max(gone, 0.02) : fi.tMs !== lastMs), drawn = sky.byHand && now - sky.at < 0.4;
         if (!Number.isFinite(lastMs)) { settle(wx, wy, ms); scape.restart(); }
         // (The day's real wind arrives when the first clouds stand already: from one frame to the next no wind turns like that by itself.)
         else if (rate <= 1 && Math.hypot(wx * ms - sky.x, wy * ms - sky.y) > 0.005 + Math.abs(fi.tMs - lastMs) * 1e-5) { settle(wx, wy, ms); scape.cut(); }
-        else if (sky.region !== regionOf() || (sky.byHand && fi.tMs === lastMs && sky.hour !== Math.floor(fi.tMs / HOUR) && now - sky.at > 0.4)) { settle(wx, wy, ms); scape.cut(); }
+        else if (sky.region !== regionOf() || (sky.byHand && !hand && !drawn && astray())) { settle(wx, wy, ms); scape.cut(); }
         else if (fi.tMs !== lastMs) {
-            const run = (fi.tMs - lastMs) / 1e6 * ms, jump = rate <= 1 && (Math.abs(fi.tMs - lastMs) > 6e5 || Math.abs(run) * ALOFT[0] > 0.6);
+            // (A jump is one step by itself: in the middle of a hand's way every frame would have another sky.)
+            const run = (fi.tMs - lastMs) / 1e6 * ms, jump = rate <= 1 && !drawn && (Math.abs(fi.tMs - lastMs) > 6e5 || Math.abs(run) * ALOFT[0] > 0.6);
             if (jump) { settle(wx, wy, ms); scape.cut(); }
-            else { carry(run, wx, wy, rate > 1 ? 0.45 * Math.max(dt, 0.004) : Infinity); scape.drift(drifted.x, drifted.y); }
-            sky.byHand = rate === 0; sky.at = now;
+            else { carry(run, wx, wy, rate > 1 ? 0.45 * Math.max(dt, 0.004) : hand && drawn ? 0.12 * Math.max(dt, 0.004) : Infinity); scape.drift(drifted.x, drifted.y); sky.short += Math.abs(run) * ALOFT[0] - drifted.length(); }
+            if (hand) { sky.byHand = true; sky.at = now; }
         }
         sky.x = wx * ms; sky.y = wy * ms;
-        if (sky.byHand && sky.hour !== Math.floor(fi.tMs / HOUR)) rc.invalidate?.();       // (a frame to see that it rests)
+        if (sky.byHand && astray()) rc.invalidate?.();       // (a frame to see that it rests)
         const slot = Math.floor(fi.tMs / TRAIL_MS);
         if (slot !== trailAt) { trailAt = slot; trail = trailOf(slot, place, [u.uSunL.value, u.uMoonL.value]); }
         const tk = u.uTrailK.value, clearK = trail ? smooth(-4, 1, sunAlt) * (1 - smooth(0.25, 0.5, cover[0])) * (1 - smooth(0.4, 0.7, cover[1])) * (1 - smooth(0.4, 0.75, cover[2])) : 0;
@@ -655,7 +676,7 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
         const air = 5 / (Math.max(sunAlt, 0) + 2);
         bend(dt, sv, Math.abs(fi.tMs - lastMs) > 6e4);
         u.uRayC.value.set(1.35 * sk, 1.35 * sk * Math.exp(-0.62 * air), 1.35 * sk * Math.exp(-1.6 * air), 0.55 * smooth(0.08, 0.3, cover[0]) * (1 - smooth(0.88, 1, cover[0])) * (0.35 + 0.65 * sv) * smooth(-2, 3, sunAlt) * (1 - 0.45 * smooth(25, 60, sunAlt)));
-        scape.update(dt, { on: lows || offing, fast: rate > 90, moon: byMoon });
+        scape.update(dt, { on: lows || offing, fast: rate > 90 || drawn, moon: byMoon });
         lastMs = fi.tMs;
         wind.rate = wetK; wind.x = wx * ms; wind.y = wy * ms; wind.shown = smooth(0.5, 1, blend); wind.snows = n > 0 && !dust;
         rain.update(wind);
@@ -685,13 +706,13 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
             rain.setQuality(tier);
             scape.setQuality(tier);
         },
-        setHost(id) { mars = id === 'mars'; },
+        setHost(id) { away = id !== 'earth'; },
         /** The clouds' material, which the light probe draws too. */
         domeMaterial: cloudMat,
         /** True while rain or snow falls and may move (it needs frames of its own, 30 a second; rain has more: app/loop.js). */
         get animating() { return fall.visible && rain.falls; },
         /** 0…1: how much of the sky the clouds hide on average. */
-        get veil() { return sample && layerOn && !mars ? veil : 0; },
+        get veil() { return sample && layerOn && !away ? veil : 0; },
         /** True under a closed deck: no star comes through it. */
         get shut() { return dome.visible && cover[0] > 0.985; },
         /** 0…1: how much of the Sun's and the Moon's light the clouds in front of them hold back now. */
