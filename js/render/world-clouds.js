@@ -27,10 +27,10 @@ const MOVED = 0.12, JUMPED = 1.0, FADE_S = 0.9;
 
 /** See CLOUD_FRAG's uniforms. */
 const SEAS = {
-    jupiter: { deck: [-3.0, 1.5, 15, 1.9], tower: [0.40, 13, 17, 3.6], form: [0.50, 2.8, 2.3, 3.9], veil: [34, 0.30, 70, 0.55], white: [0.990, 0.962, 0.900], deep: [0.42, 0.24, 0.13] },
-    saturn: { deck: [-3.8, 1.5, 21, 2.0], tower: [0.34, 11, 24, 2.6], form: [0.30, 1.7, 1.5, 5.4], veil: [60, 0.35, 130, 0.60], white: [0.998, 0.945, 0.845], deep: [0.60, 0.36, 0.17] },
-    uranus: { deck: [-3.6, 1.3, 24, 1.8], tower: [0.24, 7, 30, 3.0], form: [0.24, 1.4, 1.1, 6.2], veil: [40, 0.22, 120, 0.50], white: [0.935, 0.990, 0.985], deep: [0.10, 0.34, 0.38] },
-    neptune: { deck: [-4.0, 1.6, 17, 2.0], tower: [0.30, 9, 22, 3.4], form: [0.34, 2.1, 1.8, 4.6], veil: [48, 0.50, 80, 0.54], white: [0.900, 0.975, 0.995], deep: [0.02, 0.09, 0.24] },
+    jupiter: { deck: [-3.0, 1.5, 15, 1.9], tower: [0.40, 13, 17, 3.6], form: [0.50, 0.045, 2.3, 3.9], veil: [34, 0.30, 70, 0.55], white: [0.990, 0.962, 0.900], deep: [0.42, 0.24, 0.13] },
+    saturn: { deck: [-3.8, 1.5, 21, 2.0], tower: [0.34, 11, 24, 2.6], form: [0.30, 0.10, 1.5, 5.4], veil: [60, 0.35, 130, 0.60], white: [0.998, 0.945, 0.845], deep: [0.60, 0.36, 0.17] },
+    uranus: { deck: [-3.6, 1.3, 24, 1.8], tower: [0.24, 7, 30, 3.0], form: [0.24, 0.16, 1.1, 6.2], veil: [40, 0.22, 120, 0.50], white: [0.935, 0.990, 0.985], deep: [0.10, 0.34, 0.38] },
+    neptune: { deck: [-4.0, 1.6, 17, 2.0], tower: [0.30, 9, 22, 3.4], form: [0.34, 0.08, 1.8, 4.6], veil: [48, 0.50, 80, 0.54], white: [0.900, 0.975, 0.995], deep: [0.02, 0.09, 0.24] },
 };
 
 /**
@@ -45,7 +45,7 @@ export function createWorldClouds(rc, id, { axes, film, sky, pass }) {
     let heaps = null, maps = [], front = 0;
     const u = {
         ...sky.layers, ...sky.look, uHeaps: { value: null }, uSun: { value: new THREE.Vector3(0, 0, 1) }, uDeck: v4(S.deck), uTower: v4(S.tower), uForm: v4(S.form), uVeil: v4(S.veil), uWhite: v3(S.white), uDeep: v3(S.deep),
-        uSkyUp: v3([0, 0, 0]), uGlow: v3([0, 0, 0]), uHazeK: v3([0, 1, 2].map((c) => air.layers.reduce((s, l) => s + l.tau[c] / l.H, 0))), uShift: { value: new THREE.Vector2() }, uClear: { value: new THREE.Vector3(1, 0, 1) }, uTile: v4([0, 0, 1, 1]), uLayer: { value: 0 },
+        uSkyUp: v3([0, 0, 0]), uGlow: v3([0, 0, 0]), uHazeK: v3([0, 1, 2].map((c) => air.layers.reduce((s, l) => s + l.tau[c] / l.H, 0))), uShift: { value: new THREE.Vector2() }, uClear: { value: new THREE.Vector3(1, 0, 1) }, uTile: v4([0, 0, 1, 1]), uMany: { value: 99 }, uLayer: { value: 0 },
     };
     const off = (name, vertexShader, fragmentShader, defines = {}) => { const m = new THREE.ShaderMaterial({ name: `place.${name}`, uniforms: u, vertexShader, fragmentShader, defines, depthTest: false, depthWrite: false, toneMapped: false }); m.userData.offscreen = true; return m; };
     const heapMat = off('heaps', QUAD_VERT, HEAPS_FRAG), fineMat = off('clouds', TILE_VERT, CLOUD_FRAG, { STEPS: 90, SUNWARD: 5, COARSE: '1.0' }), quickMat = off('clouds.quick', TILE_VERT, CLOUD_FRAG, { STEPS: 80, SUNWARD: 3, COARSE: '2.6' });
@@ -105,7 +105,7 @@ export function createWorldClouds(rc, id, { axes, film, sky, pass }) {
         skyAt(id, 20, 120, sunAlt, b);
         // (From all the sky above: what comes from the zenith twice as much as from the sides.)
         u.uSkyUp.value.set(a[0] * 0.7 + b[0] * 0.5, a[1] * 0.7 + b[1] * 0.5, a[2] * 0.7 + b[2] * 0.5);
-        for (const c of ['x', 'y', 'z']) u.uSkyUp.value[c] += air.night * (c === 'z' ? 0.8 : 1);
+        for (const c of ['x', 'y', 'z']) u.uSkyUp.value[c] += air.night * (c === 'z' ? 0.45 : 0.55);      // (no brighter than the rings that give it)
         skyAt(id, 7, 8, sunAlt, a);
         u.uGlow.value.fromArray(a).multiplyScalar(0.16);
         asked = sunAlt;

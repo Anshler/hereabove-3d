@@ -1169,7 +1169,9 @@ One turns and never moves, so nearly everything is made once and then looked up.
   small shadows, is added per pixel and fades with the footprint.
 - **Stones** are a few shapes in up to five finenesses, instanced, nearest first; as many as the tier allows, the smallest as wide as can be seen at that distance. Their shadows go into four nested squares, redrawn when the Sun has moved.
 - **The sky** is two small maps (gas, and haze without its phase function, which would need a fine map about the Sun), made when the Sun has gone 0.02° on.
-- **The clouds** are marched into a map round the eye in 256-texel tiles, a quick quarter-size one first, the rows about the horizon first, and again with a crossfade when the Sun has gone 0.12° on. A new map never shows half done.
+- **The clouds** are marched into a map round the eye in 256-texel tiles, a quick quarter-size one first, the rows about the horizon first, and again with a crossfade when the Sun has gone 0.12° on. A new map never shows half done. A look ends at the
+  cloud's surface (real ones are closed within some tens of metres; marched as a mist of 2/km they were glass): found by halving, soft only by a texel or the cloud's own fuzz, and lit by the way it faces, how far it is hemmed in and how
+  much cloud lies toward the Sun (`shine`).
 - **Depth.** `clipOf` is `sceneryClip`'s trick with a near plane of 15 cm: the ground fills the front of the depth range and is drawn first, so the sky behind it costs nothing.
 - **The day the Sun moves.** On Jupiter it goes 0.6° a minute: there the cloud map is under way much of the time, two tiles a frame on max, one on the other tiers.
 - **Cost** at 2560 × 1600 (RTX 4070 Laptop, timer queries, median of 200 frames, against the same frame without the place): max 3.8 ms on the Moon looking at the ground, 1.4 to 2.1 elsewhere, 0.7 over the clouds; high
