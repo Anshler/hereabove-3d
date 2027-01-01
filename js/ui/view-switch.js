@@ -25,7 +25,7 @@ import { solarFilter } from '../astro/photometry.js';
 import { load as loadPref, save as savePref } from '../core/prefs.js';
 import { imaginedWeather } from '../core/store.js';
 import { hidesSky } from './weather.js';
-import { worldChip, worldItems, worldOf, worldTitle } from './worlds.js';
+import { otherSide, worldChip, worldItems, worldOf, worldTitle } from './worlds.js';
 import { t, N_, intl } from '../core/i18n.js';
 
 /** The viewpoints' chips: [title, detail (English; t() where shown), icon]. */
@@ -232,7 +232,7 @@ export function mountViewSwitch(root, ctx) {
         }
         const back = { label: t('Back to the globe'), done: t('Back to the globe'), run: () => (v.system ? leaveSystem() : ui.act('setViewMode', 'orbit')) };
         // (An event on show has a chip of its own, which says what the view from space is.)
-        if (mode === 'orbit' && VANTAGE_CHIP[k] && !s.ui.event) m.set('view', { icon: VANTAGE_CHIP[k][2], title: VANTAGE_CHIP[k][0](), detail: t(VANTAGE_CHIP[k][1]), exit: back });
+        if (mode === 'orbit' && VANTAGE_CHIP[k] && !s.ui.event) m.set('view', { icon: VANTAGE_CHIP[k][2], title: VANTAGE_CHIP[k][0](), detail: t(VANTAGE_CHIP[k][1]), actions: k === 'moon' ? otherSide(ctx, 'moon', false) : [], exit: back });
         else m.clear('view');
         const away = worldChip(ctx);
         if (away) m.set('world', away); else m.clear('world');

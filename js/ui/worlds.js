@@ -7,7 +7,7 @@
  *
  * @module ui/worlds
  */
-import { AU_KM, BODY_INDEX } from '../astro/bodies.js';
+import { AU_KM, BODY_INDEX, hasGround, hostAt, worldTraits } from '../astro/bodies.js';
 import { fmtDistKm, fmtLightTime } from '../core/format.js';
 import { t, N_ } from '../core/i18n.js';
 
@@ -46,6 +46,13 @@ export function worldItems(ctx) {
     }));
 }
 
+/** The other way to look from a world: [{label, run}] down from orbit, or up again; none where there is no ground (yet). */
+export function otherSide(ctx, id, ground) {
+    if (!hasGround({ id, at: 'ground' })) return [];
+    const go = (at) => () => ctx.ui.act('seeEarthFrom', id, { at });
+    return [ground ? { label: t('Up into orbit'), run: go('orbit') } : { label: CLOUDS.has(id) ? t('Down to the clouds') : t('Down to the ground'), run: go('ground') }];
+}
+
 /**
  * The chip of the world one looks from (the planets'; L1 and the Moon's orbit keep the viewpoint's own
  * chip, ui/view-switch.js), or null on the Earth.
@@ -54,14 +61,15 @@ export function worldChip(ctx) {
     const { store, ui } = ctx, s = store.get(), id = s.host?.id;
     if (!id || id === 'earth') return null;
     const b = ui.snap?.host === id ? ui.snap.bodies[BODY_INDEX[id]] : null, near = ui.snap?.host === id ? ui.snap.near : null;
-    const ground = s.host.at === 'ground';
+    const ground = hostAt(s.host) === 'ground', veiled = ground && worldTraits(s.host)?.veiled;
     const words = [];
     if (b && Number.isFinite(b.distAU)) words.push(t('{dist} away · its light takes {time}', { dist: fmtDistKm(b.distAU * AU_KM), time: fmtLightTime(b.lightTimeS) }));
-    if (near?.earthHidden) words.push(t('hidden just now'));
+    if (veiled) words.push(t('never seen from the ground: 60 km of cloud lie over it'));
+    else if (near?.earthHidden) words.push(t('hidden just now'));
+    else if (ground && b && !b.above) words.push(t('below the horizon now'));
     return {
         icon: id === 'moon' ? 'moon' : 'planet', title: worldTitle(id), detail: words.join(' · '),
-        actions: ui.worldSides?.(id) ? [ground ? { label: t('Up into orbit'), run: () => ui.act('seeEarthFrom', id, { at: 'orbit' }) }
-            : { label: CLOUDS.has(id) ? t('Down to the clouds') : t('Down to the ground'), run: () => ui.act('seeEarthFrom', id, { at: 'ground' }) }] : [],
+        actions: otherSide(ctx, id, ground),
         exit: { label: t('Back to the Earth'), done: t('Back to the Earth'), run: () => ui.act('leaveWorld') },
     };
 }
