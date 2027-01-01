@@ -17,11 +17,12 @@ const blank = (ch) => (ch === '\n' || ch === '\r' ? ch : ' ');
 /**
  * Splits a source file into a comment-free view and a code-only view.
  * @param {string} src
- * @returns {{noComments:string, code:string}}
+ * @returns {{noComments:string, code:string, held:Set<number>}} held: where a line begins inside a template's text (its blanks are part of that text)
  */
 export function scanJs(src) {
     const nc = [];      // noComments
     const cd = [];      // code
+    const held = new Set();
     const stack = [];   // template nesting: brace depth at which each ${ … } returns to its template
     let depth = 0;
     let lastSig = '';   // last significant char in code ('w' = identifier/number, ')' = operand)
@@ -69,6 +70,7 @@ export function scanJs(src) {
                 emit(ch, false);
                 emit(src[i + 1], false);
                 i += 2;
+                if (src[i - 1] === '\n') held.add(i);
             } else if (ch === BACKTICK) {
                 emit(ch);
                 i++;
@@ -86,6 +88,7 @@ export function scanJs(src) {
             } else {
                 emit(ch, false);
                 i++;
+                if (ch === '\n') held.add(i);
             }
         }
     };
@@ -163,7 +166,25 @@ export function scanJs(src) {
             readCodeChar(ch);
         }
     }
-    return { noComments: nc.join(''), code: cd.join('') };
+    return { noComments: nc.join(''), code: cd.join(''), held };
+}
+
+/**
+ * The same module without its comments, its indentation and the blanks at the ends of its lines: what the published site sends (scripts/stage-site.mjs).
+ * Every line stays where it is, so that an error there still names the line here. What a template literal holds is left as it is.
+ * @param {string} src
+ * @returns {string}
+ */
+export function slimJs(src) {
+    const { noComments, held } = scanJs(src);
+    let at = 0;
+    return noComments.split('\n').map((line) => {
+        const from = at, to = at + line.length;
+        at = to + 1;
+        // (A line that ends inside a text keeps its end; `to + 1` is where the next begins.)
+        const a = held.has(from) ? line : line.trimStart();
+        return held.has(to + 1) ? a : a.trimEnd();
+    }).join('\n');
 }
 
 /**
