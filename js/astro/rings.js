@@ -10,6 +10,7 @@
  * Saturn's depths come from a map of the real rings (astro/saturn-rings.js). Radii and widths of the others: Jupiter, Ockert-Bell et al.
  * 1999 and Showalter et al. 2008; Uranus, French et al. 1991 (the nine main rings, λ and ε; the dust lanes between them as Voyager 2's one
  * picture against the light shows them, schematic); Neptune, Porco et al. 1995; Saturn's outer rings, Showalter et al. 1991 and Horányi et al. 2009.
+ * Checked against NASA's ring fact sheets (nssdc.gsfc.nasa.gov): Jupiter's main ring, Uranus' rings 6, 5, λ and ε, all of Neptune's; not checked there: Uranus' α to δ.
  *
  * @module astro/rings
  */
