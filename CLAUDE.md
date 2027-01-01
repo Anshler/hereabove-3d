@@ -15,7 +15,7 @@ the ground, and astronomy computed in the browser by Astronomy Engine. It is dep
 npm start                     # node scripts/serve.mjs → http://localhost:8080 (no-store caching)
 npm test                      # node --test "test/**/*.test.mjs" (zero dependencies)
 npm run smoke                 # headless Chrome, every non-local host blocked, SPEC §H assertions
-npm run size                  # transfer budgets per quality tier
+npm run size                  # transfer budgets per quality tier, of what is published (our modules without comments: stage-site.mjs)
 npm run preload               # regenerate index.html's boot modulepreload lists (scripts/lib/modgraph.mjs)
 npm run vendor                # re-fetch pinned vendor files, verify sha256 (vendor/VENDOR.json)
 npm run data                  # rebuild data/sky.json, data/milkyway.png, data/cities.json from data/raw
@@ -63,7 +63,7 @@ js/astro/       ae (astronomy-engine) · bodies (and the worlds one can be at) �
                 rings · almanac · events · paths · shadow · photometry · worker + client                                              [pure]
 js/data/        catalog (sky.json decoder)                                                         [pure]
 js/render/      context · postfx · textures · earth · atmosphere · sky · bodies · ground · beams ·
-                pin · labels · trails · flare · near-world (the planet beside one) · debug        (three.js; loaded with dynamic import)
+                pin · labels · trails · flare · near-world (the planet beside one) · world-* (standing on another world) · debug        (three.js; loaded with dynamic import)
 js/camera/      rig (orbit / sky view / Earth-lock / fly-to) · picking
 js/audio/       soundscape (the place's sound, made in code; loaded when asked for)
 js/ui/          DOM interface; talks to the app only via store, clock, actions. Toolbar
@@ -88,7 +88,9 @@ data/i18n/      locale tables keyed by the English text (vi.json), fetched only 
 - **No per-frame allocation** of geometries, materials, textures or typed arrays. Reuse scratch
   objects.
 - **Shaders.** Every custom `ShaderMaterial` fragment ends with `#include <tonemapping_fragment>`
-  and `#include <colorspace_fragment>`.
+  and `#include <colorspace_fragment>` (one that is blended with light times cover multiplies by its alpha after them:
+  Low mixes what has been through the curve). A first visit waits for Direct3D's compiler, which pastes every call in and
+  unrolls what it can count: call a large function once, in a loop bounded by a uniform, or cut a sum into programs (`LAND_PARTS`).
 - **Vectors and matrices.** Pure code uses `Float64Array(3)` vectors and row-major
   `Float64Array(9)` matrices. three.js gets column-major `Float64Array(16)`.
 - **Clean console.** A healthy boot logs a single `console.info`. The smoke test fails on console

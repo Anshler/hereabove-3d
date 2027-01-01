@@ -120,8 +120,11 @@ The short version is the [README](../README.md). This is the long one.
   - The next 8 weeks first, then the rest of the year.
 - **The Earth from every other world.** Tools → **See the Earth from…** (also in Explore, and under ⋯ of each
   body): from the Sun's side, over the edge of the Moon (Earthrise) or of any planet, where your home is
-  a blue star with its distance and the age of its light beside it; and down on the ground, or on the
-  cloud tops of the giants, under that world's own sky. There you can turn round, not walk.
+  a blue star with its distance and the age of its light beside it; and from there **Down to the ground**, or
+  on the cloud tops of the giants: the black sky of the Moon and Mercury, the orange overcast of Venus, blue
+  dusk on Mars, Saturn's rings from below. There you can turn round and look through the telescope, not walk.
+  Where one comes down the Earth is up at that moment (on Venus nothing in the sky is ever seen). The ground and
+  the clouds are made up, in the way these worlds are known to be; directions, sizes and the air are computed.
 - **Explore.** Guided tours, the sky you were born under, Moments in history and Famous comets
   (each a link to that sky), the Earth from other worlds, a second place to compare with, and the landing
   sites on Mars.

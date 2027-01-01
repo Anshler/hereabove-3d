@@ -2152,11 +2152,10 @@ About's 'Install app' (`ui/install.js`); the browser's own install UI is left al
   `golden-renders` artifact shows what moved) and after raising `CHROME_VERSION`. Locally,
   `--update` (and `--only=a,b`, `--dir=`) writes goldens for your own Chrome, which is useful to
   compare two versions of a change; CI skips such goldens unless they come from the pinned build.
-- **`npm run size`** enforces the per-tier transfer budgets (low 5.2 MB, medium 5.975 MB, high
-  8 MB raw, re-baselined from the spec's estimate to the measured unminified module graph, last
-  when the Phase 7 lanes merged; low and medium stay under 6 MB, high under 8 MB) and the 36 MB
-  deploy limit. Max (≈ 22.3 MB) is reported but has no budget; its 8192 px maps (≈ 15.2 MB) are why
-  the deploy limit went from 12 to 32 MB, with the famous buildings (`data/landmarks/`) to 36 (the staged site is ≈ 31.7 MB; GitHub Pages allows 1 GB).
+- **`npm run size`** enforces the transfer budgets (`scripts/check-size.mjs`, each with its history): what opening the page takes on each
+  tier (low 4.03 MB, medium 4.55, high 8; about 1.7, 2.2 and 3.4 MB on the wire), what the sky view adds, what comes later, and the whole site (60 MB; GitHub Pages allows 1 GB).
+  It measures what is published, not what is written here: `stage-site.mjs shipped` leaves the comments and the indentation of our own modules out (two fifths of their weight),
+  every line where it was; `test/repo.slim.test.mjs` proves with the parser node carries that each is the same program. Max (≈ 21 MB) is reported and has no budget.
 - **`node scripts/build-rings.mjs`** makes `js/astro/saturn-rings.js` from the ring map and prints the mean depth of each ring.
 - **`npm run preload`** (`node scripts/lib/modgraph.mjs --write`, `--check` to verify) regenerates
   index.html's boot modulepreload lists (§3 'Early downloads').
