@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { createSnapshot, computeSnapshot } from '../js/astro/snapshot.js';
 import { computeWorldSnapshot, WORLDS } from '../js/astro/host-worlds.js';
-import { hostAt, worldTraits } from '../js/astro/bodies.js';
+import { BODY_INDEX, hostAt, worldTraits } from '../js/astro/bodies.js';
 
 register('./helpers/three-hooks.mjs', import.meta.url);
 const THREE = await import('three');
@@ -166,6 +166,28 @@ test('world-host: there and back, the camera aimed once, left alone once somebod
     assert.deepEqual(calls.slice(-2), ['home', 'setHost earth ground']);
     assert.equal(R.earthGroups[0].visible, true);
     assert.equal(hostAt(state.host), 'orbit');
+});
+
+test('on the way there: the Earth stands still, the planet comes from behind, past the camera, and hides the Sun at last', () => {
+    const rc = fakeRc(), m = createNearWorld(rc), snap = createSnapshot(), globe = m.object3d.children[0], u = globe.material.uniforms, t = Date.UTC(2027, 2, 1);
+    const ang = (a, b) => Math.acos(Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2])) * 180 / Math.PI;
+    for (const id of Object.keys(WORLDS)) {
+        const D = WORLDS[id].dist, slot = (s) => s.bodies.find((b) => b.id === id) ?? s.bodies[BODY_INDEX[id]];
+        computeWorldSnapshot(t, id, snap);
+        const home = Float64Array.from(slot(snap).dirS), look = { ...snap.near.look };
+        for (const back of [D + 5, D, 0.8 * D, 0.3 * D, 0]) {
+            computeWorldSnapshot(t, id, snap, { detail: 'frame' }, back);
+            const n = snap.near;
+            assert.ok(ang(home, slot(snap).dirS) < 0.02, `${id} ${back}: the Earth stays where it is`);
+            assert.ok(n.distR > 1.01 && Number.isFinite(n.angRadius) && Number.isFinite(n.gapDeg), `${id} ${back}: never in the planet (${n.distR})`);
+            m.apply(snap);
+            m.update({ skyBlend: 1, dtMs: 100, camera: cameraAt(home) });
+            assert.equal(globe.visible, back < D + 5, `${id} ${back}: drawn once it can be seen`);
+            assert.equal(u.uWide.value, back > 0 && n.distR < 0.97 * D ? 1 : 0, `${id} ${back}`);
+        }
+        assert.equal(snap.near.distR.toFixed(9), D.toFixed(9));
+        assert.ok(Math.abs(snap.near.look.azDeg - look.azDeg) < 1e-9);
+    }
 });
 
 test('no per-frame allocation (R5)', () => {

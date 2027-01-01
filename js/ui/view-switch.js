@@ -62,9 +62,9 @@ export function mountViewSwitch(root, ctx) {
     const leaveSystem = () => { ui.modes?.clear('view'); ui.act('setSystem', false); };
     const setMode = (mode) => {
         const v = st().view;
-        // Globe is also the way back from a viewpoint and from the solar system.
+        // Globe is also the way back from a viewpoint, from the solar system, and from half the way to another world.
         if (mode === 'orbit' && v?.mode === 'orbit' && v?.system) leaveSystem();
-        else if (v?.mode !== mode || (v?.vantage ?? 'none') !== 'none') ui.act('setViewMode', mode);
+        else ui.act('setViewMode', mode);
     };
     offs.push(on(seg, 'click', (e) => {
         const b = /** @type {HTMLElement} */ (e.target).closest('[data-mode]');

@@ -28,7 +28,8 @@ function setup(view = {}, more = {}) {
 /** A place that takes as long as the test likes. */
 function slowWorlds() {
     const asked = [];
-    return { asked, warmWorld: (h) => new Promise((ready, fail) => asked.push({ h, ready, fail })) };
+    const ask = (h) => new Promise((ready, fail) => asked.push({ h, ready, fail }));
+    return { asked, warmWorld: ask, depart: ask };
 }
 
 test('beside a planet: there at once, the planet selected, and home in the view one left', async () => {
@@ -64,7 +65,7 @@ test('beside a world its ground is made ready meanwhile, unless one has gone on'
     assert.deepEqual([w.asked.length, w.asked[0].h.id, w.asked[0].h.at], [1, 'moon', 'ground']);
     assert.ok(Number.isFinite(w.asked[0].h.latDeg));
     actions.seeEarthFrom('moon');
-    actions.leaveWorld();
+    actions.setViewMode('orbit');
     ctx.mock.timers.tick(GROUND_AHEAD_MS);
     await settled();
     assert.equal(w.asked.length, 1);

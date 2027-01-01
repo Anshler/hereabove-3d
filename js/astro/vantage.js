@@ -1,6 +1,11 @@
 /**
  * Vantage points (pure): where the camera stands for 'View from L1' and 'Earthrise', recomputed
- * from each snapshot by the camera rig (js/camera/rig.js setVantage), so time-lapse moves them.
+ * from each snapshot by the camera rig (js/camera/rig.js setVantage), so time-lapse moves them. A
+ * stand has a horizon of its own (`north`, `up`) and the look it is composed with; one turns there
+ * as in sky view.
+ *
+ * Away (app/world-host.js): where the globe's picture and another world's meet, out on the line to
+ * that world, where the Earth is a small ball among the stars.
  *
  * L1 (DSCOVR/EPIC): 235 Earth radii (1.5 million km) sunward, looking back at the sunlit disc with
  * celestial north up and a 0.7° field. The camera sits L1_OFFSET_DEG off the Sun–Earth line toward
@@ -12,9 +17,9 @@
  * the Earth direction closest to the ecliptic, rising over the sunlit limb. The plan fixes the orbit
  * in space at the moment of entry, with the phase chosen so that the Earth's centre stands
  * EARTHRISE_DEG above the lunar limb, rising; from there the spacecraft keeps orbiting with sim
- * time (period ≈ 122.6 min), so time-lapse makes the Earth rise and set once per orbit. The camera
- * holds a local-vertical attitude (as orbiters do): it looks along the track at the Earth, pitched
- * down so the limb crosses the frame at LIMB_NDC_Y below the centre, and the Earth climbs through it.
+ * time (period ≈ 122.6 min), so time-lapse makes the Earth rise and set once per orbit. Up is the
+ * local vertical (as orbiters hold it) and north the track: the composed look goes along it at the Earth,
+ * pitched down so the limb crosses the frame at LIMB_NDC_Y below the centre, and the Earth climbs through it.
  *
  * Depth: from 60 or 235 R a near plane of 0.05 leaves a 24-bit depth buffer 0.004–0.07 R of
  * resolution, coarser than the 0.006 R cloud gap. vantageNear() puts the near plane at 0.8 of the
@@ -29,6 +34,9 @@
 import { MOON_RADIUS_ER, EARTH_RADIUS_KM } from './bodies.js';
 
 const DEG = Math.PI / 180;
+
+/** How far out the globe hands over to another world (Earth radii; within the Moon's orbit): the Earth is a ball there as small as the star it is next. */
+export const AWAY_DIST_ER = 45;
 
 /** Vantage kinds, as `view.vantage` and the URL's `vt` carry them ('none' = the ordinary globe). */
 export const VANTAGE_KINDS = Object.freeze(['none', 'l1', 'moon']);
@@ -65,9 +73,9 @@ export function isVantage(k) {
     return k === 'l1' || k === 'moon';
 }
 
-/** A vantage pose: camera position, forward and up (unit) in the scene frame, and the vertical field of view. */
+/** A stand: the camera's position, its horizon's north and up (unit, scene frame), and the composed look: toward north, so high, so wide. */
 export function createPose() {
-    return { pos: new Float64Array(3), fwd: new Float64Array(3), up: new Float64Array(3), fovDeg: 45 };
+    return { pos: new Float64Array(3), north: new Float64Array(3), up: new Float64Array(3), altDeg: 0, fovDeg: 45 };
 }
 
 /**
@@ -133,7 +141,7 @@ export function l1Pose(snap, aspect, out) {
     p[0] = ECL_POLE_S[0] - k * s[0]; p[1] = ECL_POLE_S[1] - k * s[1]; p[2] = ECL_POLE_S[2] - k * s[2];
     if (!(norm3(p) > 1e-9)) { p[0] = 0; p[1] = 1; p[2] = 0; }
     const c = Math.cos(L1_OFFSET_DEG * DEG), sn = Math.sin(L1_OFFSET_DEG * DEG);
-    const d = out.fwd;
+    const d = out.north;
     d[0] = c * s[0] + sn * p[0]; d[1] = c * s[1] + sn * p[1]; d[2] = c * s[2] + sn * p[2];
     norm3(d);
     for (let i = 0; i < 3; i++) {
@@ -144,7 +152,29 @@ export function l1Pose(snap, aspect, out) {
     const y = d[1];
     out.up[0] = -y * d[0]; out.up[1] = 1 - y * d[1]; out.up[2] = -y * d[2];
     if (!(norm3(out.up) > 1e-9)) { out.up[0] = 1; out.up[1] = 0; out.up[2] = 0; }
+    out.altDeg = 0;
     out.fovDeg = vantageFov('l1', aspect);
+    return out;
+}
+
+/**
+ * Out on the line to another world, looking home.
+ * @param {ArrayLike<number>} earthDirS unit, from that world to the Earth
+ * @param {ArrayLike<number>} upS what is up there
+ * @param {number} fovDeg
+ * @param {ReturnType<typeof createPose>} [out]
+ * @returns {ReturnType<typeof createPose>} out
+ */
+export function awayPose(earthDirS, upS, fovDeg, out = createPose()) {
+    const k = upS[0] * earthDirS[0] + upS[1] * earthDirS[1] + upS[2] * earthDirS[2];
+    for (let i = 0; i < 3; i++) {
+        out.pos[i] = -earthDirS[i] * AWAY_DIST_ER;
+        out.north[i] = earthDirS[i];
+        out.up[i] = upS[i] - k * earthDirS[i];
+    }
+    if (!(norm3(out.up) > 1e-6)) { out.up[0] = -earthDirS[1]; out.up[1] = earthDirS[0]; out.up[2] = 0; norm3(out.up); }
+    out.altDeg = 0;
+    out.fovDeg = fovDeg;
     return out;
 }
 
@@ -232,14 +262,12 @@ export function lunarOrbitPose(plan, snap, aspect, out) {
     const c = Math.cos(phi), s = Math.sin(phi);
     const m = snap.moonPosS;
     const fov = vantageFov('moon', aspect);
-    const pitch = -LIMB_DIP_RAD + Math.atan(LIMB_NDC_Y * Math.tan(fov * DEG / 2));
-    const cp = Math.cos(pitch), sp = Math.sin(pitch);
     for (let i = 0; i < 3; i++) {
         out.pos[i] = m[i] + LUNAR_ORBIT_ER * n[i];
-        const v = s * plan.u[i] + c * plan.q[i];   // along the track, toward the rising Earth
-        out.fwd[i] = cp * v + sp * n[i];
-        out.up[i] = -sp * v + cp * n[i];
+        out.north[i] = s * plan.u[i] + c * plan.q[i];   // along the track, toward the rising Earth
+        out.up[i] = n[i];
     }
+    out.altDeg = (Math.atan(LIMB_NDC_Y * Math.tan(fov * DEG / 2)) - LIMB_DIP_RAD) / DEG;
     out.fovDeg = fov;
     return out;
 }

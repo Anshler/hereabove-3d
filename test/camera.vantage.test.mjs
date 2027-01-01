@@ -81,11 +81,13 @@ test('View from L1: a 4 s flight out to 235 R sunward, the field narrowing to 0.
     for (const k of ['latDeg', 'lonDeg', 'distance']) near(kept[k], before[k], 1e-9, k);
     // A held vantage idles while time stands still.
     assert.equal(rig.update(16, snap), false);
-    // Input does nothing in a vantage.
-    rig.zoom(0.5);
+    // One looks about there as in the sky view, and stays where one is.
+    rig.zoom(8);
     rig.nudge(10, 10);
-    run(100, snap);
+    run(1500, snap);
     near(camera.position.length(), L1_DIST_ER, 1e-6, 'still at L1');
+    near(camera.fov, 5.6, 1e-4, 'eight times as wide');
+    assert.ok(new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).dot(fwd) < 1 - 1e-7, 'turned');
     // Back: the same orbit pose and field.
     const back = rig.setVantage('none');
     await settle(rig, 'none');
@@ -125,6 +127,51 @@ test('Earthrise: low lunar orbit, the Moon drawn in front, the Earth climbing wi
     const y1 = earthY();
     const dy = Math.atan(y1 * Math.tan(9 * D)) / D - Math.atan(y0 * Math.tan(9 * D)) / D;
     near(dy, 2.94, 0.15, 'rise per minute');
+});
+
+test('over the Moon one turns and zooms as in the sky view: the horizon level, the composed look until somebody turns, and back to it', async () => {
+    const { rig, camera, run } = makeRig();
+    const snap = snapAt(T_ORDINARY);
+    rig.update(0, snap);
+    rig.setVantage('moon', { animate: false });
+    await settle(rig, 'moon');
+    run(16, snap);
+    const zenith = () => camera.position.clone().sub(new THREE.Vector3(...snap.moonPosS)).normalize(), axis = (x, y, z) => new THREE.Vector3(x, y, z).applyQuaternion(camera.quaternion);
+    const alt = () => Math.asin(axis(0, 0, -1).dot(zenith())) / D, composed = alt(), q0 = camera.quaternion.clone();
+    // Nobody has turned: a window of another shape gets its own composition.
+    camera.aspect = 0.5;
+    run(16, snap);
+    assert.ok(camera.fov > 18.5, `a tall window looks wider (${camera.fov})`);
+    camera.aspect = 1600 / 900;
+    run(16, snap);
+    assert.ok(camera.quaternion.angleTo(q0) < 1e-9 && Math.abs(camera.fov - 18) < 1e-9, 'and back');
+    for (const [dx, dy] of [[15, 0], [15, 5], [-5, 15], [120, 15]]) {
+        rig.nudge(dx, dy);
+        run(1200, snap);
+        near(axis(1, 0, 0).dot(zenith()), 0, 1e-9, 'level');
+    }
+    assert.ok(alt() > composed + 5, 'up');
+    rig.zoom(3);
+    run(1200, snap);
+    near(camera.fov, 54, 1e-3, 'wide');
+    // His look stays while the window changes and time goes on; 'home' is the composed one.
+    const a1 = alt();
+    camera.aspect = 0.7;
+    run(50, snap);
+    near(alt(), a1, 1e-6, 'stays');
+    camera.aspect = 1600 / 900;
+    const earth = rig.lookIn('earth', { durationMs: 400, fovDeg: 32 });
+    run(500, snap);
+    assert.equal(await earth, true);
+    near(axis(0, 0, -1).angleTo(camera.position.clone().negate()) / D, 0, 1e-4, 'at the Earth');
+    near(camera.fov, 32, 1e-9, 'as wide as asked');
+    const home = rig.lookIn('home', { durationMs: 400 });
+    run(500, snap);
+    assert.equal(await home, true);
+    near(camera.quaternion.angleTo(q0) / D, 0, 1e-4, 'composed again');
+    camera.aspect = 0.5;
+    run(16, snap);
+    assert.ok(camera.fov > 18.5, 'and it follows the window again');
 });
 
 test('a flight out to the Moon never enters the Earth or the Moon, from behind the Earth too', async () => {

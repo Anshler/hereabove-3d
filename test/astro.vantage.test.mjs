@@ -37,8 +37,9 @@ test('L1: 1.5 million km out, 4° off the Sun toward ecliptic north, north up, t
     const eps = 23.4392911 * D;
     assert.ok(dot(dir, [0, Math.cos(eps), Math.sin(eps)]) > 0.06, 'north of the Sun–Earth line');
     // Looking at the Earth's centre, up square to it and on the J2000 pole's side.
-    near(dot(p.fwd, dir), -1, 1e-12, 'looks at the centre');
-    near(dot(p.up, p.fwd), 0, 1e-12, 'up ⟂ forward');
+    near(dot(p.north, dir), -1, 1e-12, 'looks at the centre');
+    near(p.altDeg, 0, 0, 'level');
+    near(dot(p.up, p.north), 0, 1e-12, 'up ⟂ north');
     near(len(p.up), 1, 1e-12, 'unit up');
     assert.ok(p.up[1] > 0.9, 'north up');
     near(p.fovDeg, 0.7, 1e-12, 'landscape field');
@@ -53,7 +54,7 @@ test('L1: the eclipse-day Moon stands clear of its own shadow, outside the frame
     const p = l1Pose(s, 16 / 9, createPose());
     const m = s.moonPosS;
     const toMoon = [m[0] - p.pos[0], m[1] - p.pos[1], m[2] - p.pos[2]];
-    const sep = Math.acos(dot(toMoon, p.fwd) / len(toMoon)) / D;
+    const sep = Math.acos(dot(toMoon, p.north) / len(toMoon)) / D;
     // The frame's half-diagonal at 16:9 and 0.7° is ~0.4°.
     assert.ok(sep > 1, `the Moon is ${sep.toFixed(2)}° from the view centre`);
 });
@@ -100,15 +101,17 @@ for (const iso of ['2027-08-02T10:07:00Z', '2026-11-04T12:00:00Z', '2026-11-20T0
         const m = s.moonPosS;
         const rel = [p.pos[0] - m[0], p.pos[1] - m[1], p.pos[2] - m[2]];
         near(len(rel) - MOON_RADIUS_ER, LUNAR_ALT_KM / EARTH_RADIUS_KM, 1e-9, 'orbit height');
-        // Orthonormal camera basis; up is the local vertical tilted by the pitch.
-        near(len(p.fwd), 1, 1e-12, 'unit forward');
-        near(dot(p.fwd, p.up), 0, 1e-12, 'up ⟂ forward');
+        // Its horizon: up is the local vertical, north the track; the look goes along it, pitched down.
+        near(len(p.north), 1, 1e-12, 'unit north');
+        near(dot(p.north, p.up), 0, 1e-12, 'up ⟂ north');
+        near(dot(p.up, rel) / len(rel), 1, 1e-12, 'up is the local vertical');
+        const c = Math.cos(p.altDeg * D), q = Math.sin(p.altDeg * D), fwd = p.north.map((x, i) => x * c + p.up[i] * q), top = p.up.map((x, i) => x * c - p.north[i] * q);
         // The Earth: centred left–right, in the lower half above the limb.
         const e = [-p.pos[0], -p.pos[1], -p.pos[2]];
         const el = len(e);
-        const right = [p.fwd[1] * p.up[2] - p.fwd[2] * p.up[1], p.fwd[2] * p.up[0] - p.fwd[0] * p.up[2], p.fwd[0] * p.up[1] - p.fwd[1] * p.up[0]];
+        const right = [fwd[1] * top[2] - fwd[2] * top[1], fwd[2] * top[0] - fwd[0] * top[2], fwd[0] * top[1] - fwd[1] * top[0]];
         const t = Math.tan(p.fovDeg * D / 2);
-        const ex = dot(e, right) / dot(e, p.fwd) / t, ey = dot(e, p.up) / dot(e, p.fwd) / t;
+        const ex = dot(e, right) / dot(e, fwd) / t, ey = dot(e, top) / dot(e, fwd) / t;
         assert.ok(Math.abs(ex) < 0.02, `Earth x ${ex}`);
         assert.ok(ey > -LIMB_NDC_Y && ey < 0, `Earth y ${ey} between the limb and the centre`);
         assert.ok(el > 55 && el < 65, 'Earth distance');

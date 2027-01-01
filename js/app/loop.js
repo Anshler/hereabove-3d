@@ -564,7 +564,7 @@ export function createLoop(deps) {
         // an 18° view) recompute it whenever sim time moved.
         const fine = rendering && rig !== null && !!rig.camera
             && ((rig.mode === 'sky' && rig.camera.fov < FINE_FOV_DEG) || rig.vantage === 'moon');
-        if (rendering && (observerDirty || jumped || !snapValid
+        if (rendering && (observerDirty || jumped || !snapValid || host?.moving
             || (fine ? simMs !== snap.tMs : Math.abs(simMs - snap.tMs) >= SNAP_STALE_MS))) {
             try {
                 const opt = clock.playing && Math.abs(clock.rate) >= GLIDE_RATE ? OPT_GLIDE : OPT_FRAME;
@@ -664,7 +664,7 @@ export function createLoop(deps) {
             updateExposure(snap.observer.sunAltDeg, skyBlend, snap.eclipse.obscurationAtObserver,
                 cfg && Number.isFinite(cfg.starMagLimit) ? cfg.starMagLimit : 6, snap.skyglow);
             const running = clock.playing && clock.rate !== 0;
-            const motion = moving || !!(rig && rig.tweening) || clock.isAnimating() || introPlaying
+            const motion = moving || !!host?.moving || !!(rig && rig.tweening) || clock.isAnimating() || introPlaying
                 || pointers.size > 0 || (fine && running) || (running && liveNow(skyBlend));
             // Idle supersampling: once motion stops, one more full frame starts the history.
             const ss = supersampling(cfg);
@@ -1182,14 +1182,16 @@ export function createLoop(deps) {
             soil();
         },
         /**
-         * The world the observer is at: null for the Earth, or `{compute(t, out, opt)}` (astro/host-mars.js, host-worlds.js).
+         * The world the observer is at: null for the Earth, or `{compute(t, out, opt), moving}` (astro/host-mars.js, host-worlds.js);
+         * `moving`: one is on the way there, every frame has a snapshot of its own.
          * Both snapshots are recomputed on the next frame.
-         * @param {{compute:(t:number, out:Snapshot, opt:object)=>void}|null} h
+         * @param {{compute:(t:number, out:Snapshot, opt:object)=>void, moving?:boolean}|null} h
          */
         setHost(h) {
             host = h && typeof h.compute === 'function' ? h : null;
             observerDirty = true;
             fullStale = true;
+            lastFull = -Infinity;      // (what is written there is another sky's: not for a moment longer)
             soil();
         },
         get host() { return host; },
