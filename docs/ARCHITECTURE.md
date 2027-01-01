@@ -56,7 +56,8 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | Entry | `index.html` | Import map (`three`, `three/addons/`). `modulepreload` for the whole boot graph (generated; §3 'Early downloads'). Preload for `data/cities.json` (an inline script, skipped when a service worker controls the page: it serves the file from its cache, and a preload there is a second request the browser warns about). Inline loader. Classic scripts for error capture (`window.__pcLoader`) and feature detection (`window.__pcEnv`), which also preloads three.js, the render stack and the Earth previews when the 3D view can run. |
 | | `js/main.js` | Boot sequence, service wiring, store-to-module subscriptions, click picking, tier switching, the intro runner, the guided-tour loader (`startTour`), `window.__app`. |
 | | `sw.js` | The service worker (classic script; §9 'The service worker'). In the repo it is the dev worker (network first); the deploy stamps a content-hashed `VERSION` into its staged copy, which installs each version atomically from `sw-manifest.json`. |
-| App glue | `js/app/actions.js` | `createActions(deps)`: the only API the UI calls besides `store` and `clock` (read-only queries too, such as `getView()`, the camera's field for the Sky dome, and `shareUrl({event})`, a link to an event's sky). Also `normalizeObserver`, `eventFraming` (how a jump frames its event), `eclipseFocusExpired`, `eclipsePlayRange` and `lookSpanning`. |
+| App glue | `js/app/actions.js` | `createActions(deps)`: the only API the UI calls besides `store` and `clock` (read-only queries too, such as `getView()`, the camera's field for the Sky dome, and `shareUrl({event})`, a link to an event's sky). Also `normalizeObserver`, `eclipseFocusExpired`, `eclipsePlayRange` and `lookSpanning`. |
+| | `js/app/event-framing.js`, `event-jump.js` | `eventFraming` and `seenHere` (pure: how an event looks from the ground; links use them too); what shows an event, from the ground or from space (`createEventJump`, loaded with the Events tab or the first event chosen). |
 | | `js/app/mars-host.js` | `createMarsHost(deps)`: standing on Mars (loaded by `main.js bindHost` the first time `store.host` is Mars). `enter()` hands the loop a Mars snapshot source (`loop.setHost`), broadcasts `setHost('mars')`, hides the Earth-only groups (`R.earthGroups`), registers the `sat:` provider and adds `render/mars-sky.js` once a renderer exists; `leave()` undoes it. No three.js. |
 | | `js/app/eclipse-chase.js` | `ribbonPlan` (which eclipse the globe's path ribbon shows), `chaseLegs`/`chaseTarget` and `createEclipseChase` (the shadow chase behind `actions.chaseEclipse`). No three.js. |
 | | `js/app/loop.js` | `createLoop(deps)`: the frame loop with render-on-demand, guarded module calls and strikes, governor sampling, the 4 Hz readout and idle supersampling (extra jittered frames once nothing moves, `core/sampling.js`). `redraw()` draws one frame on demand (captures); `step(now, dt, io)` runs one whole frame on a caller's time base (video sessions). |
@@ -424,14 +425,29 @@ critical CSS read them.
   (normalised, with timezone and name from the nearest city), selection, view changes, share,
   fullscreen, quality, intro replay, event jumps. The UI's narrator announces state changes, so
   actions only report what the UI cannot infer, such as geolocation errors.
-- **Event jumps** (`jumpToEvent`, framed by the pure `eventFraming`). A local total or annular
+- **Event jumps** (`jumpToEvent`, `app/event-jump.js`). Every jump ends on a picture of the event, wherever
+  the camera was: on another world it comes home first, and in the solar system a planets' event stays there.
+  Every event says when and where it is seen from here (`astro/event-sight.js`, in the worker). If it is, the
+  jump shows the sky over the observer at that moment; else the view from space (`spaceOf`): the line-up in
+  the solar system (`rig.setSystem(true, {distR, acrossLonDeg})`: the line from the Sun to the Earth lies
+  across the screen), the Moon over the Earth's edge, the shadow on the ground, the Moon's side of the
+  Earth, the Earth's axis from the side. `ui.event` holds what is shown, `ui/event-chip.js` says it ("Look
+  south-east, 24° up", kept right as time runs) and offers the other picture (`otherView`), a place that
+  sees the event (`goWhereSeen`: the worker's `eventPlace` asks the larger cities, nearest first; undoable)
+  and a clear sky when clouds hide it. It ends with its premise: another selection, view, place or world, or
+  12 h of simulated time. From the ground the eye stands at 24 m, over most roofs, and for 25 s after the
+  landing it rises while the skyline still hides the event. An eclipse seen from here has the Eclipse
+  Companion instead of the chip.
+- **How it is framed from the ground** (the pure `eventFraming`). A local total or annular
   solar eclipse lands 20 s before second contact with the clock playing at 1×, in sky view on the
   Sun at a 5° field; a partial one paused on its `visibleMs` at 10°; a lunar eclipse seen from
   here on the Moon at 5°. The field rides on the rig's look (`setMode('sky', {look: {azDeg,
   altDeg, fovDeg}})`): one look tween in sky view; from the globe a zoom chained after the descent,
   which lands at 56° as before. A transit seen from here lands on its `visibleMs` at 2°, a star
   occultation on the Moon at 5°, and a meteor shower paused on its best hour here facing `ev.look`
-  (the radiant; events without a body carry `look`), on the meteor composite.
+  (the radiant; events without a body carry `look`), on the meteor composite. The Moon's phases and
+  distances land on `visibleMs` at 5°, two planets together with eight times their distance in view, a planet
+  at 45°, at 9° when it takes binoculars, and through the telescope when it takes that.
 - **Entering Sky view** (`viewModeLook`): the selected body, else where the user last turned to from
   this place, else with the Sun above 12° down the street one stands at, else `openingLook` (the Sun
   by day, else the Moon, else the brightest planet that is easy to see, the look held 15–20° up so the
@@ -691,8 +707,8 @@ critical CSS read them.
     stored `skyDome` and migrates `tonightOpen`.
   - Details (`body-card.js`) puts the verdict and the action row first: Look at it (sky view and a
     flight, or `select` + Sky view), Telescope (`aria-pressed` while `ui.scope` is this body; a
-    second press is `leaveTelescope`), Follow (Sky view) and a `menu()` More (Turn the globe toward
-    it, View the Earth from {name}, Earthrise, Compare from a second place…; items hide by view,
+    second press is `leaveTelescope`), Follow (Sky view) and a `menu()` More (See the Earth from
+    {name}, Turn the globe toward it, Compare from a second place…; items hide by view,
     host and kind, and the button with them when nothing is left). Text mode shows Compare alone,
     as a button. Path ±6 months, Where it's up on Earth and Sun paths are `switchRow`s that write
     the same layers as Display (labels from `LAYER_GROUPS`). The fact grid keeps the everyday
@@ -839,8 +855,8 @@ critical CSS read them.
   observer (keys the tour added are cleared), selection, view, layers, cinema, sheet, the eclipse
   in focus, the clock and, unless input ended it, the camera. Text mode plays captions and time
   jumps; reduced motion lands sweeps on their last day. A link opened during a tour ends it first.
-- **Vantage points** (`view.vantage`: `'none' | 'l1' | 'moon'`, url `vt=l1|moon`; Tools › Look from
-  on the globe, 'Earthrise' on the Moon's card). `actions.setVantage(kind)` sets the globe view
+- **Vantage points** (`view.vantage`: `'none' | 'l1' | 'moon'`, url `vt=l1|moon`; the first two of
+  'See the Earth from…', `ui/worlds.js`: the Sun's side and the Moon). `actions.setVantage(kind)` sets the globe view
   with it; 'Globe', 'Sky', the `view` chip and Esc clear it. `main.js` hands it to `rig.setVantage`, which loads
   `astro/vantage.js` and flies there in 4 s (a cut with reduced motion or from a link), the pose
   then recomputed from every frame snapshot: L1 looks back from 235 R sunward at 0.7°; the
@@ -852,7 +868,12 @@ critical CSS read them.
   sub-points: `drawnLayers`) go when the flight starts and come back when the flight home has
   landed; the store keeps the user's layers. Any other camera move (a fly-to, sky view, the intro,
   the chase, a sky-view event) ends the vantage, and `rig.onVantageEnd` clears the store. A
-  globe-view event jump keeps it: from L1 the eclipse shadow crosses the disc.
+  solar eclipse's jump keeps it: from L1 its shadow crosses the disc.
+- **See the Earth from…** (`ui/worlds.js`): one list of worlds for Tools (a second page of its menu), a body's
+  card and Explore, all calling `actions.seeEarthFrom(id, {at})`. The Sun and the Moon's orbit are the vantage
+  points above; a planet, and any ground, is the store's `host`. A chip says where one is, how far the Earth
+  is and how old its light, goes from orbit to the ground and back, and leads home (`leaveWorld`: to the view one
+  left from). `astro/world-site.js` finds the place on the ground from which the Earth is up at that moment.
 - **Finding it in the real sky** (sky view; none of it is in the URL).
   - *Off-screen pointers* (`render/edge-chips.js`, a module for its per-frame hook): each body above
     the horizon that the eye can find now (`chipMagLimit` against the Sun's altitude; the selection

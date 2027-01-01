@@ -1305,6 +1305,15 @@ and AE's contacts to 0.1 s; the shapes are illustrative.
 
 ## 7b. More events, meteor showers, the year planner and the Sun's paths (Phase 6)
 
+**From here** (`js/astro/event-sight.js`): an event's instant is the same for everybody, the moment to look is not.
+For each event the Sun and its bodies get their RA/Dec of date at a few nodes (the Moon every 2 h), their altitudes follow
+from the sidereal clock every 10 minutes, 13 h either side, and one moment is chosen: 15° up in a dark enough sky if there is
+one (the Sun below −6°, −12° for what is fainter than magnitude 4), else 5° up, else in bright twilight (−3°, magnitude 0.5
+and brighter), else, for the Moon and Venus 20° or more from the Sun, by day. The nearest such moment to the event for the
+Moon and for two planets together, the highest of the night for a planet alone. It is then computed in full (`AE.Horizon`,
+refracted). Inside the glare limits (§7a) nothing is offered, nor for a New Moon. Checked for a year of events at Hanoi and
+Tromsø: every place given agrees with the full snapshot to 0.3°. Two years of events cost 3 ms more in the worker.
+
 **More events** (`js/astro/events.js`, all in the worker, ≈ 7 ms more for 730 days once warm;
 transits and apsides are cached across calls):
 
