@@ -429,7 +429,13 @@ export function createBodies(rc, deps = {}) {
             });
         } catch { /* keep the 1024 map */ }
     }
-    bindMoon(moonKeyFor(cfg));
+    /** The Moon's map for the tier and for how near one is to it. */
+    function moonKey0() {
+        const key = moonKeyFor(moonFront && cfg?.name !== 'low' ? { moonTex: 'moon4k' } : cfg);
+        if (moonFront && key === 'moon4k') textures?.load?.([key])?.catch?.(() => {});
+        return key;
+    }
+    bindMoon(moonKey0());
 
     // --- picking -------------------------------------------------------------------------------------
     // Pick targets at their drawn (lifted) directions, refreshed by pickCandidates().
@@ -747,6 +753,8 @@ export function createBodies(rc, deps = {}) {
         const front = !!fi.moonFront;
         if (front !== moonFront) {
             moonFront = front;
+            // (Its ground fills the picture there: the great map, whatever the tier but low.)
+            bindMoon(moonKey0());
             moonNearZ.value = front ? MOON_FRONT_Z : 0;
             moonDepthMaterial.colorWrite = front;
             if (front && !moonHiGeometry) moonHiGeometry = new THREE.SphereGeometry(MOON_RADIUS_ER, 384, 192);
@@ -838,7 +846,7 @@ export function createBodies(rc, deps = {}) {
     function setQuality(c) {
         if (!c) return;
         cfg = c;
-        bindMoon(moonKeyFor(cfg));
+        bindMoon(moonKey0());
         if (haveSnap) writeGlyphParams();
     }
 

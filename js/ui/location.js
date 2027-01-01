@@ -273,14 +273,14 @@ export function mountLocation(root, ctx) {
 
     /** The sky index, rebuilt when the registry changes or the star names arrive. */
     function buildSky() {
-        const mars = store.get().host?.id === 'mars';
+        const host = store.get().host, mars = ui.onMars();
         // The locale's name first ('Sao Mộc'); the English one ('Jupiter') still finds it.
-        const out = hostBodies(mars ? 'mars' : 'earth').map((b) => ({ id: b.id, name: t(b.name), also: t(b.name) !== b.name ? b.name : '', body: true, kind: b.id,
+        const out = hostBodies(host).map((b) => ({ id: b.id, name: t(b.name), also: t(b.name) !== b.name ? b.name : '', body: true, kind: b.id,
             label: KIND_WORD[b.kind] ? t(KIND_WORD[b.kind]) : '' }));
         const ex = ctx.extras;
         for (const id of ex?.ids?.() ?? []) {
             const m = ex.meta(id);
-            if (!m || m.kind === 'star' || (m.kind === 'moon' && !mars) || (m.kind === 'sat' && mars)) continue;
+            if (!m || m.kind === 'star' || (m.kind === 'moon' && !mars) || (m.kind === 'sat' && ui.away())) continue;
             out.push({ id, name: t(m.name), also: m.short && m.short !== m.name ? m.short : t(m.name) !== m.name ? m.name : '', kind: m.kind, label: t(m.kindLabel || '') });
         }
         for (const st of starNames ?? []) out.push({ id: `star:${st.hip}`, name: st.name, kind: 'star', label: t('Star'), dir: st.dirS });
@@ -763,7 +763,7 @@ export function mountLocation(root, ctx) {
         for (const el of [locateBtn, pickBtn]) el.hidden = on || comparing;
         if (on) {
             const host = store.get().host;
-            homeBtn.hidden = host?.id !== 'mars';
+            homeBtn.hidden = !ui.onMars();
             marsLat.value = String(Math.round(host.latDeg * 1e4) / 1e4);
             marsLon.value = String(Math.round(host.lonDeg * 1e4) / 1e4);
             marsErr.hidden = true;
@@ -773,7 +773,7 @@ export function mountLocation(root, ctx) {
     offs.push(store.subscribe((s) => s.ui?.palette, (v) => {
         const was = comparing;
         setCompare(v === 'compare');
-        const mars = v === 'mars' || (v === true && store.get().host?.id === 'mars');
+        const mars = v === 'mars' || (v === true && ui.onMars());
         showDenied(v === 'denied');
         show(!!v, v === 'denied' ? locateBtn : input);
         setMars(mars);

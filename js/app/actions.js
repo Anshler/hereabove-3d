@@ -11,7 +11,7 @@
 // geolocation errors, Undo for non-click moves, failures).
 
 import { APP_NAME } from '../version.js';
-import { BODIES, BODY_INDEX, isBodyId } from '../astro/bodies.js';
+import { BODIES, BODY_INDEX, bodyById, hostAt, isAway, isBodyId } from '../astro/bodies.js';
 import { isSelectionId, isExtraId } from '../core/selection.js';
 import { createSnapshot, computeSnapshot } from '../astro/snapshot.js';
 import { seeNow } from '../astro/visibility.js';
@@ -1147,7 +1147,8 @@ export function createActions(deps) {
 
     /** The words that go with the link: from a street the place and its moment, from space where the planets are. */
     function shareText() {
-        const s = store.get(), o = s.observer, mars = s.host?.id === 'mars', app = APP_NAME;
+        const s = store.get(), o = s.observer, mars = s.host?.id === 'mars' && hostAt(s.host) === 'ground', app = APP_NAME;
+        if (isAway(s.host) && !mars) return t('The Earth from {world} — {app}', { world: t(bodyById(s.host.id).name), app });
         const place = mars ? t(s.host.name || 'Mars') : o.name ? placeName(o.name.replace(/^near /, '')) : '';
         if (!place) return t('Where the planets are from here — {app}', { app });
         if (mars || s.view.mode !== 'sky') return t('Where the planets are from {place} — {app}', { place, app });

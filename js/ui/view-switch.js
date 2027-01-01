@@ -20,6 +20,7 @@ import { mountExpose, EXPOSE_PRESETS } from './expose.js';
 import { mountSkyTools, canPointAtSky, isDarkSite, toggleDarkSky } from './sky-tools.js';
 import { offerNow, install } from './install.js';
 import { TIER_NAME } from './layer-list.js';
+import { isAway } from '../astro/bodies.js';
 import { solarFilter } from '../astro/photometry.js';
 import { load as loadPref, save as savePref } from '../core/prefs.js';
 import { imaginedWeather } from '../core/store.js';
@@ -113,9 +114,9 @@ export function mountViewSwitch(root, ctx) {
             const x = st().ui.expose;
             const lx = t('A long photograph');
             return [
-                { group: t('Sky and weather'), icon: 'cloud', name: t('Weather…'), detail: t('The real one, or rain, snow or fog to taste'), hidden: () => st().host?.id === 'mars', run: () => ui.openWeather?.() },
+                { group: t('Sky and weather'), icon: 'cloud', name: t('Weather…'), detail: t('The real one, or rain, snow or fog to taste'), hidden: () => isAway(st().host), run: () => ui.openWeather?.() },
                 { kind: 'check', group: t('Sky and weather'), icon: 'star', name: t('See a dark sky'), detail: t('The stars as from a place without city lights'),
-                    hidden: () => st().host?.id === 'mars' || (!isDarkSite(st()) && ui.snap?.skyglow?.bortle < 4), checked: () => isDarkSite(st()), run: () => toggleDarkSky(ctx) },
+                    hidden: () => isAway(st().host) || (!isDarkSite(st()) && ui.snap?.skyglow?.bortle < 4), checked: () => isDarkSite(st()), run: () => toggleDarkSky(ctx) },
                 follow('none', t('Nothing: look around freely'), t('The view stays where you point it')),
                 follow('body', () => (sel() ? t('Follow {body}', { body: selName() }) : t('The world you chose')), t('It stays in the middle as time runs')),
                 follow('stars', t('The stars'), t('The view turns with the sky, and the ground moves past')),
@@ -211,7 +212,7 @@ export function mountViewSwitch(root, ctx) {
             b.classList.toggle('is-on', on_);
         }
         setAttr(toolsBtn, 'aria-label', t(TOOLS_NAME[mode]));
-        soundBtn.hidden = mode !== 'sky' || s.host?.id === 'mars' || !(globalThis.AudioContext ?? globalThis.webkitAudioContext);
+        soundBtn.hidden = mode !== 'sky' || isAway(s.host) || !(globalThis.AudioContext ?? globalThis.webkitAudioContext);
         const heard = !!s.display?.sound;
         if (soundBtn.getAttribute('aria-pressed') !== String(heard)) {
             soundBtn.setAttribute('aria-pressed', String(heard));
@@ -242,7 +243,7 @@ export function mountViewSwitch(root, ctx) {
         const sc = s.ui.scope;
         if (sc) {
             const f = intl(Intl.NumberFormat, { maximumSignificantDigits: 2 }).format(sc.fovDeg);
-            const sun = sunFilter(), clouds = s.host?.id !== 'mars' && hidesSky(ui.weather);
+            const sun = sunFilter(), clouds = !isAway(s.host) && hidesSky(ui.weather);
             m.set('scope', { icon: 'eye', title: t('Telescope on {body}', { body: ui.bodyName(sc.id) }),
                 detail: clouds ? t('{f}° field, behind clouds', { f }) : sun === 'on' ? t('{f}° field, through a solar filter', { f }) : sun ? t('{f}° field, the filter off for totality', { f })
                     : trk === 'body' ? t('{f}° field, followed', { f }) : t('{f}° field', { f }),
