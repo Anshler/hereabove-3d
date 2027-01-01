@@ -526,10 +526,11 @@ export function mountSkyNow(root, ctx) {
         setText(sun, l2);
         setHidden(sun, !l2);
         setText(skyEl, l3);
-        const clouds = mars || near ? '' : cloudNote(ui.weather, sunAlt);
+        // (The weather and the town's light are one's own place's, on the Earth.)
+        const away = (snap.host ?? 'earth') !== 'earth', clouds = away ? '' : cloudNote(ui.weather, sunAlt);
         setText(cloudEl, clouds);
         setHidden(cloudEl, !clouds);
-        setHidden(change, !!mars || !!near || !snap.skyglow);
+        setHidden(change, away || !snap.skyglow);
         const dk = skyDarkState(store.get(), snap);
         setText(change, dk === 'city' ? t('See a dark sky') : dk ? t('Back to my sky') : t('Change'));
         setAttr(change, 'aria-label', dk ? null : t('Change the light pollution'));

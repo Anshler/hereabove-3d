@@ -11,13 +11,13 @@
 // geolocation errors, Undo for non-click moves, failures).
 
 import { APP_NAME } from '../version.js';
-import { BODIES, BODY_INDEX, bodyById, hasGround, hostAt, isAway, isBodyId } from '../astro/bodies.js';
+import { BODIES, BODY_INDEX, bodyById, hasGround, hostAt, hostBodies, isAway, isBodyId } from '../astro/bodies.js';
 import { isSelectionId, isExtraId } from '../core/selection.js';
 import { createSnapshot, computeSnapshot } from '../astro/snapshot.js';
 import { seeNow } from '../astro/visibility.js';
 import { eclipsePath, citiesInPath, nearestCentrePoint, shadowPoint } from '../astro/eclipse-path.js';
 import { createEclipseChase } from './eclipse-chase.js';
-import { eventFraming, ECLIPSE_FOV_DEG } from './event-framing.js';
+import { eventFraming, ECLIPSE_FOV_DEG, JUMP_ANIMATE_MS } from './event-framing.js';
 import { localSolarEclipseAt } from '../astro/local-eclipse.js';
 import { homeNear, serializeHash } from '../core/url-state.js';
 import { LOCALES, locale, t, N_ } from '../core/i18n.js';
@@ -431,7 +431,8 @@ export function createActions(deps) {
     const getSnap = deps.getSnap ?? (() => null);
     // The extras registry (astro/extras.js): names of selectable objects beyond the nine.
     const extras = deps.extras ?? null;
-    const nameOf = (id) => t(isBodyId(id) ? BODIES[BODY_INDEX[id]].name : extras?.meta?.(id)?.name ?? String(id));
+    // (Away from home the world's own slot holds the Earth.)
+    const nameOf = (id) => t(isBodyId(id) ? hostBodies(store.get().host)[BODY_INDEX[id]].name : extras?.meta?.(id)?.name ?? String(id));
 
     /** @type {Observer[]} */
     const undoStack = [];
@@ -493,6 +494,7 @@ export function createActions(deps) {
             return null;
         }
         const prev = store.get().observer;
+        stay();
         // Choosing the very place the app guessed settles it.
         if (sameSpot(prev, next) && !(isGuessedPlace(prev) && USER_SOURCES.includes(next.source))) return prev;
         if (undoable && prev) {
@@ -527,7 +529,7 @@ export function createActions(deps) {
      */
     function lift(dir) {
         const ok = !!dir && canLift(store.get());
-        if (ok) deps.lift?.press(dir);
+        if (ok) { show?.ownHeight?.(); deps.lift?.press(dir); }
         else deps.lift?.release();
         return ok;
     }
@@ -627,6 +629,7 @@ export function createActions(deps) {
      */
     function setViewMode(mode) {
         if (!VIEW_MODES.has(mode)) return;
+        stay();
         const view = store.get().view;
         const vt = view.vantage ?? 'none';
         if (view.mode === mode && vt === 'none') return;
@@ -651,6 +654,7 @@ export function createActions(deps) {
      * @returns {boolean} standing on Mars now
      */
     function standOnMars(site) {
+        stay();
         if (!has3d()) {
             toast(t('Standing on Mars needs the 3D view.'), 'info');
             return false;
@@ -680,8 +684,15 @@ export function createActions(deps) {
 
     /** The view one had on the Earth before one left for another world: leaving gives it back. */
     let leftFrom = null;
-    /** Counts the departures: only the last one chosen arrives. */
-    let bound = 0;
+    /** Counts the departures: only the last one chosen arrives. `trip`: the one still on its way, or 0. */
+    let bound = 0, trip = 0;
+    /** Somebody has chosen something else meanwhile (a place, a view, an event): nobody is carried off any more. */
+    function stay() {
+        if (!trip) return;
+        bound++;
+        trip = 0;
+        bus.emit('toast', { key: 'trip' });
+    }
 
     /**
      * 'See the Earth from <body>' (ui/worlds.js): the Sun's side is L1, the Moon's is Earthrise (the
@@ -706,9 +717,10 @@ export function createActions(deps) {
         const st = store.get();
         if (st.status.introPlaying) return false;
         if (st.host.id === id && st.host.at === at) return true;
-        const my = ++bound, arrive = (site) => {
+        const my = trip = ++bound, arrive = (site) => {
             const s = store.get();
             if (my !== bound) return;              // (somewhere else was chosen meanwhile, or nowhere)
+            trip = 0;
             chase.stop();
             if (s.host.id === 'earth') leftFrom = s.view.mode;
             store.set({ host: { ...s.host, id, at, ...site }, view: { ...s.view, mode: 'sky', vantage: 'none', track: 'none' }, selection: id }, 'actions');
@@ -716,12 +728,13 @@ export function createActions(deps) {
         };
         // One leaves when the place is ready; what takes longer says so.
         const go = (site) => {
+            if (my !== bound) return null;
             if (!deps.warmWorld) { arrive(site); return null; }
             const say1 = setTimeout(() => { if (my === bound) toast(t('On the way to {place}…', { place: id === 'moon' ? t('the Moon') : t(bodyById(id).name) }), 'info', { key: 'trip', timeoutMs: 0 }); }, LEAVE_SAY_MS);
             return deps.warmWorld({ id, at, ...site }).then(() => arrive(site))
                 .finally(() => { clearTimeout(say1); if (my === bound) bus.emit('toast', { key: 'trip' }); });
         };
-        const failed = (err) => { console.error('[actions] another world could not be reached', err); if (my === bound) toast(t("The view from there couldn't load."), 'warn'); };
+        const failed = (err) => { console.error('[actions] another world could not be reached', err); if (my !== bound) return; trip = 0; toast(t("The view from there couldn't load."), 'warn'); };
         if (at !== 'ground') { go(null)?.catch(failed); return true; }
         // A place on that world from which the Earth is to be seen now.
         siteOn(id).then(go).catch(failed);
@@ -731,13 +744,14 @@ export function createActions(deps) {
     /** Beside a world the next step is down to it: made ready meanwhile, that takes no time at all. */
     function groundAhead(id) {
         const my = bound;
-        if (deps.warmWorld && hasGround({ id, at: 'ground' })) setTimeout(() => { if (my === bound) siteOn(id).then((site) => deps.warmWorld({ id, at: 'ground', ...site })).catch(() => {}); }, GROUND_AHEAD_MS);
+        if (deps.warmWorld && hasGround({ id, at: 'ground' })) setTimeout(() => { if (my === bound) siteOn(id).then((site) => deps.warmWorld({ id, at: 'ground', ...site }, { whole: false })).catch(() => {}); }, GROUND_AHEAD_MS);
     }
 
     /** Back to the Earth: one's own place, in the view one left it from. */
     function leaveWorld() {
         const st = store.get();
         bound++;
+        trip = 0;
         bus.emit('toast', { key: 'trip' });      // (on the way somewhere? No longer)
         if (st.host.id === 'earth') return;
         const mode = leftFrom ?? 'sky';
@@ -817,6 +831,7 @@ export function createActions(deps) {
      */
     function setVantage(kind) {
         if (!VANTAGE_KINDS.has(kind)) return false;
+        stay();
         const st = store.get();
         if ((st.view.vantage ?? 'none') === kind) return true;
         if (kind !== 'none') {
@@ -849,6 +864,7 @@ export function createActions(deps) {
         }
         const st = store.get();
         if (st.status.introPlaying) return false;
+        stay();
         if (on) {
             chase.stop();
             if (st.view.mode !== 'orbit' || (st.view.vantage ?? 'none') !== 'none') {
@@ -1271,6 +1287,8 @@ export function createActions(deps) {
     function resetCamera() {
         const r = rig();
         if (!r) return;
+        // (Another world is come to with a look of its own: the planet and the Earth beside it, or the Earth over the ground.)
+        if (isAway(store.get().host) && deps.worldLook) { settle(deps.worldLook()); return; }
         settle(r.home?.());
     }
 
@@ -1300,13 +1318,14 @@ export function createActions(deps) {
     let show = null, showP = null, asked = 0;
     const makeShow = (m) => (show ??= m.createEventJump({
         store, clock, bus, rig, has3d, reducedMotion, settle, select, toast, setObserver, standInPath, setEclipseFocus, telescopeFov, cities,
-        stopChase: () => chase.stop(), leaveWorld, astro: () => deps.astro ?? null, lift: () => deps.lift ?? null, skylineAt: deps.skylineAt ?? (() => 0),
+        stopChase: () => chase.stop(), leaveWorld, size: () => deps.size?.() ?? null, astro: () => deps.astro ?? null, lift: () => deps.lift ?? null, skylineAt: deps.skylineAt ?? (() => 0),
     }));
     if (deps.eventJump) makeShow(deps.eventJump);
     const warmEvents = () => (showP ??= import('./event-jump.js').then(makeShow, (err) => { showP = null; throw err; }));
     /** @param {AstroEvent} ev @param {{side?:'sky'|'space'}} [o] */
     function jumpToEvent(ev, o) {
         const my = ++asked;
+        stay();
         if (show) { show.jump(ev, o); return; }
         warmEvents().then((s) => { if (my === asked) s.jump(ev, o); }, () => toast(t("This part of the app couldn't load."), 'warn'));
     }
@@ -1758,6 +1777,7 @@ export function createActions(deps) {
     function startTour(id) {
         const tours = deps.tours;
         if (typeof tours?.start !== 'function') return Promise.resolve(false);
+        stay();
         return Promise.resolve(tours.start(id)).catch(() => false);
     }
     const tourCall = (name) => () => {
@@ -1784,6 +1804,8 @@ export function createActions(deps) {
         toggleFullscreen, toggleCinema, resetCamera, replayIntro, jumpToEvent,
         // The event on show (ui.event): its other picture, a place that sees it, and done with it.
         otherView: () => show?.other(), goWhereSeen: async (ev) => (await warmEvents()).go(ev), endEvent: () => show?.end(), warmEvents,
+        /** The list of worlds is open: their code comes while one reads it. */
+        warmWorlds: () => { deps.warmWorlds?.(); import('../astro/world-site.js').catch(() => {}); },
         // Extensions beyond SPEC §C.9 (used by shortcuts / the shell when present).
         toggleDebug, openPalette, shareUrl, getView,
         // Phase 7: the diagnostics report (About → Copy diagnostics).

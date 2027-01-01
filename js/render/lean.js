@@ -155,9 +155,10 @@ export function createLean(rc, uniforms, { materials, standIns, later, troupe = 
             const last = shown;
             shown = null;
             if (!able()) { wish = -1; return null; }
-            // (The surfaces are in: a first set knows nothing of them.)
-            if (full && !bare()) for (const t of sets.filter((q) => q.open)) { sets.splice(sets.indexOf(t), 1); drop(t); }
-            const key = keyNow(far, flash);
+            const key = keyNow(far, flash), firsts = full ? sets.filter((q) => q.open) : [];
+            // (The full programs are here: a first set knows nothing of the surfaces, the writing and the walls' relief. Its leaner successor is made at once.)
+            for (const t of firsts) { sets.splice(sets.indexOf(t), 1); drop(t); }
+            if (firsts.length && stands) { wish = key; since = s - 2 * STEADY_S; }
             // (The leanest of those that leave out nothing that is there; a first set only where there is no other.)
             let best = null, here = false;
             const worth = (t) => (t.open ? 0 : 100) + count(t.key);

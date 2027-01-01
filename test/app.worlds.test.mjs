@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createActions, GROUND_AHEAD_MS } from '../js/app/actions.js';
+import * as eventJump from '../js/app/event-jump.js';
 import { createStore } from '../js/core/store.js';
 import { siteForEarth } from '../js/astro/world-site.js';
 import { computeGroundSnapshot } from '../js/astro/host-common.js';
@@ -67,6 +68,22 @@ test('beside a world its ground is made ready meanwhile, unless one has gone on'
     ctx.mock.timers.tick(GROUND_AHEAD_MS);
     await settled();
     assert.equal(w.asked.length, 1);
+});
+
+test('whatever else one chooses meanwhile calls the trip off: a place, a view, a site on Mars, an event', async () => {
+    const acts = {
+        setObserver: (a) => a.setObserver({ latDeg: 35.7, lonDeg: 139.7, name: 'Tokyo', source: 'city' }), map: (a) => a.setViewMode('map'), sky: (a) => a.setViewMode('sky'), l1: (a) => a.setVantage('l1'),
+        mars: (a) => a.standOnMars({ latDeg: 1, lonDeg: 2, name: '' }), event: (a) => a.jumpToEvent({ id: 'x', kind: 'equinox', title: 'Equinox', tMs: T0, view: 'orbit' }),
+    };
+    for (const [name, act] of Object.entries(acts)) {
+        const w = slowWorlds(), { actions, host, toasts } = setup({}, { ...w, eventJump });
+        actions.seeEarthFrom('saturn');
+        act(actions);
+        w.asked[0].ready();
+        await tick();
+        assert.notEqual(host().id, 'saturn', name);
+        assert.ok(toasts.some((t) => t.key === 'trip' && !t.message), `${name}: the message goes`);
+    }
 });
 
 test('a later choice wins over one still on its way; home too', async () => {

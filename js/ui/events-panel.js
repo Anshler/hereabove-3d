@@ -201,7 +201,7 @@ export function mountEventsPanel(root, ctx) {
         }, icon('calendar', { size: 16 }), text);
         const sat = (ev) => ev.kind === 'sat-pass';
         // When and where it is seen from here, or why not (where the detail does not say it).
-        const see = (ev) => (ev.see ? h('span', { class: 'ev__see' }, icon(ev.visibleHere ? 'eye' : 'eye-off', { size: 14 }), h('span', null, ev.see)) : null);
+        const see = (ev, id = null) => (ev.see ? h('span', { class: 'ev__see', id }, icon(ev.visibleHere ? 'eye' : 'eye-off', { size: 14 }), h('span', null, ev.see)) : null);
         const away = (ev) => (ev.visibleHere === false ? ' is-away' : '');
 
         // "Next up" hero card.
@@ -241,7 +241,7 @@ export function mountEventsPanel(root, ctx) {
             // The row is the Jump (Watch) button; its detail is its description.
             items.push(h('li', { class: 'ev-item' },
                 h('button', {
-                    class: `ev${away(ev)}`, type: 'button', 'data-ev': String(i), 'aria-describedby': ev.detail ? `ev-d${i}` : null,
+                    class: `ev${away(ev)}`, type: 'button', 'data-ev': String(i), 'aria-describedby': [ev.see ? `ev-s${i}` : '', ev.detail ? `ev-d${i}` : ''].filter(Boolean).join(' ') || null,
                     'aria-label': sat(ev) ? t('Watch {event}, {when}', { event: ev.title, when: ui.fmtSpoken(ev.tMs) })
                         : t('Jump to {event}, {when}', { event: ev.title, when: ui.fmtSpoken(ev.tMs) }),
                 },
@@ -249,7 +249,7 @@ export function mountEventsPanel(root, ctx) {
                 h('span', { class: 'ev__main' },
                     h('span', { class: 'ev__title' }, ev.title),
                     meta,
-                    see(ev),
+                    see(ev, `ev-s${i}`),
                     ev.detail ? h('span', { class: 'ev__detail', id: `ev-d${i}` }, ev.detail) : null),
                 icon('chevron-right', { size: 16 })),
                 calBtn(ev, i)));
@@ -299,6 +299,6 @@ export function mountEventsPanel(root, ctx) {
     return {
         update() { render(false); },
         shown() { render(true); },
-        destroy() { bornWait?.(); offs.forEach((off) => off()); root.textContent = ''; },
+        destroy() { offs.forEach((off) => off()); root.textContent = ''; },
     };
 }

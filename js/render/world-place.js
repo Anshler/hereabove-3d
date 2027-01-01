@@ -90,7 +90,7 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
     if (glare) { glare.frustumCulled = false; glare.matrixAutoUpdate = false; glare.renderOrder = -40; group.add(glare); }
 
     const G = GRADE[id], mood = { k: 0, opaque: false, shadow: new THREE.Vector3(...G.shade), light: new THREE.Vector3(...G.light), lift: new THREE.Vector3(...G.lift), sat: G.sat, expo: G.expo, bite: G.bite, rim: G.rim, noon: 0, glow: G.glow, film: G.film, lens: 0.5, eyed: 0 };
-    let cfg = null, sunAU = 1, here = false, graded = false, sunAlt = -90, phase = 1, homeAlt = -90, ground = null, spot = '', line = null, lineAt = -1;
+    let settling = null, cfg = null, sunAU = 1, here = false, graded = false, sunAlt = -90, phase = 1, homeAlt = -90, ground = null, spot = '', line = null, lineAt = -1;
     const airless = solid && !hasAir(id), sunS = new THREE.Vector3(), pole = new THREE.Vector3(), ext = [1, 1, 1], sunT = [1, 1, 1];
     const local = (d, out) => { const v = (a) => d[0] * a.x + d[1] * a.y + d[2] * a.z; return out.set(v(axes.uEast.value), v(axes.uNorth.value), v(axes.uUp.value)).normalize(); };
 
@@ -182,7 +182,7 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
         clouds?.apply(snap, light.uHome.value);
         earth.apply(snap);
         if (hasAir(id)) through(id, 0, Math.max(Math.sin(homeAlt * DEG), 0.002), ext);
-        settleGround(o);
+        settling = settleGround(o);
         setLight();
         // (render/ground.js makes the plain profile of a new place first; then ours takes its place.)
         if (horizon && line && horizon.version !== lineAt) { setSkyline(horizon, line); lineAt = horizon.version; }
@@ -209,7 +209,7 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
         if (ground?.update(cam, blend, fi.dtMs, now)) more = true;
         // (Home is as bright as the ground it stands over is to the eye; by night it dazzles.)
         const night = 1 - smooth(-6, 2, sunAlt);
-        earth.update(cam, blend, id === 'moon' ? 1.15 + 0.75 * night : 1.0, 0.10 + 0.5 * night, hasAir(id) ? ext : ONE);
+        earth.update(cam, blend, id === 'moon' ? 1.15 + 0.75 * night : 1.0, 0.10 + 0.5 * night, hasAir(id) ? ext : ONE, hasAir(id) ? smooth(10, 18, -sunAlt) : 1);
         if (glare) {
             // (It sets behind the hills, and is the redder the more air it comes through.)
             const a = Math.atan2(axes.uSun.value.x, axes.uSun.value.y) / DEG, up = horizon && line ? line[Math.round(((a + 360) % 360) / 360 * line.length) % line.length] : 0, r = sunAngularRadius(sunAU) / DEG, seen = smooth(-r, r, sunAlt - up) * blend;
@@ -239,6 +239,17 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
 
     return {
         object3d: group, apply, update,
+        /**
+         * What takes its time here (the land, its light, the clouds) made before anybody comes, a few ms in each task.
+         * @param {import('../core/types.js').Snapshot} snap the sky as it will be there
+         */
+        async ahead(snap) {
+            apply(snap);
+            await settling;
+            apply(snap);
+            for (const p of [ground, clouds]) while (p?.ahead(5)) await new Promise((r) => setTimeout(r, 4));
+            here = false;
+        },
         setViewMode(mode, blend) { mars?.setViewMode(mode, blend); },
         setLayers(l) { mars?.setLayers(l); },
         setReducedMotion(on) { reducedMotion = !!on; mars?.setReducedMotion(on); },

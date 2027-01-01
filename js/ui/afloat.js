@@ -12,6 +12,9 @@ const STANDING = { moon: N_('On the Moon'), mercury: N_('On Mercury'), venus: N_
     uranus: N_('In Uranus’ clouds'), neptune: N_('In Neptune’s clouds') };
 export const standingText = (id) => (STANDING[id] ? t(STANDING[id]) : worldName(id));
 
+/** Where one is away from home: a named site on Mars, else the world ('On the Moon', 'Above Saturn'). @param {{id:string, at?:string, name?:string}} host @param {boolean} [orbit] */
+export const hostPlace = (host, orbit = false) => (orbit ? t('Above {body}', { body: worldName(host.id) }) : host.id === 'mars' && host.name ? t('{site}, Mars', { site: t(host.name) }) : standingText(host.id));
+
 /** The worlds whose ground can be seen from above; of the others it is the clouds. */
 const WITH_GROUND = ['mercury', 'mars'];
 

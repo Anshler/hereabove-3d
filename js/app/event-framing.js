@@ -7,6 +7,8 @@
 
 /** @typedef {import('../core/types.js').AstroEvent} AstroEvent */
 
+/** The sweep of the clock to an event, or to the dark an exposure waits for (ms). */
+export const JUMP_ANIMATE_MS = 1400;
 /** A total or annular eclipse jump lands this long before second contact, playing at 1×. */
 export const ECLIPSE_LEAD_MS = 20e3;
 /** Sky-view fields of view of eclipse framings: the central phase and lunar eclipses fill 5°. */

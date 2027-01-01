@@ -16,6 +16,7 @@
 import { APP_NAME } from '../version.js';
 import { h, on, setText, trapFocus, segmented } from './dom.js';
 import { icon } from './icons.js';
+import { hostPlace } from './afloat.js';
 import { drawMark, fileStem } from './postcard.js';
 import { t, N_, dec } from '../core/i18n.js';
 
@@ -187,7 +188,7 @@ export function mountVideo(host, ctx) {
             const day = ui.fmtDate(ms, { day: 'numeric', month: 'long', year: 'numeric' }, 'UTC');
             return { stamp: `${day} · ${ui.fmtClock(ms, { tzName: 'UTC' })} UTC`, place: t('Total solar eclipse') };
         }
-        return { stamp: `${ui.fmtDay(ms)} · ${ui.fmtClock(ms)} ${ui.offsetText(ms)}`, place: ui.placeLabel(store.get().observer) };
+        return { stamp: `${ui.fmtDay(ms)} · ${ui.fmtClock(ms)} ${ui.offsetText(ms)}`, place: ui.away() ? hostPlace(store.get().host, !!ui.afloat()) : ui.placeLabel(store.get().observer) };
     }
 
     async function record() {

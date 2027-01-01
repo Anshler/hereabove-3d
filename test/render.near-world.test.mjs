@@ -17,7 +17,7 @@ const { worldKeysFor, ASSETS, setMaxTextureSize } = await import('../js/core/tex
 
 const fakeRc = (w = 1600, h = 900) => ({
     tier: { name: 'high', finalPass: true, bloom: {} }, size: { w, h, insets: {} }, invalidate() { this.asked = (this.asked ?? 0) + 1; },
-    renderer: { getDrawingBufferSize: (v) => v.set(w, h), getPixelRatio: () => 1 }, scene: new THREE.Scene(),
+    renderer: { getDrawingBufferSize: (v) => v.set(w, h), getPixelRatio: () => 1, domElement: { width: w, height: h } }, scene: new THREE.Scene(),
 });
 /** A camera looking along the scene direction `d`. */
 function cameraAt(d, fov = 34, aspect = 16 / 9) {
@@ -39,8 +39,8 @@ test('both fragments end with the tonemapping and colorspace includes, and scrub
 });
 
 test('every world dresses the quad: finite uniforms, its rings, its map asked for, a fade out of the dark', async () => {
-    const asked = [], ready = new Map();
-    const textures = { onReady: (k, cb) => { ready.set(k, cb); return () => ready.delete(k); }, load: async (keys) => { asked.push(...keys); } };
+    const asked = [], ready = new Map(), dropped = [];
+    const textures = { drop: (keys) => { dropped.push(...keys); }, onReady: (k, cb) => { ready.set(k, cb); return () => ready.delete(k); }, load: async (keys) => { asked.push(...keys); } };
     const rc = fakeRc(), m = createNearWorld(rc, { textures }), snap = createSnapshot(), globe = m.object3d.children[0], u = globe.material.uniforms;
     for (const id of Object.keys(WORLDS)) {
         computeWorldSnapshot(Date.UTC(2028, 6, 10), id, snap);

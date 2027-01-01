@@ -34,6 +34,7 @@ uniform float uEdge;          // a pixel, in its radii
 uniform float uGain;
 uniform float uLamps;
 uniform vec3 uThrough;        // what the air over the viewer lets by
+uniform float uSolid;         // 0: the lit air before it outshines its dark side: it only adds to the sky
 uniform float uFade;
 ${COMMON}${SURFACE_FRAG}${FINITE_CHUNK}
 void main() {
@@ -56,7 +57,7 @@ void main() {
     if (uHas.x > 0.0) c += texture2D(uNight, uv).rgb * vec3(1.0, 0.80, 0.52) * (uLamps * (1.0 - smoothstep(-0.16, -0.02, l)) * (1.0 - 0.8 * cloud));
     float disc = 1.0 - smoothstep(1.0 - 0.5 * uEdge, 1.0 + 0.5 * uEdge, b);
     vec3 rim = vec3(0.22, 0.48, 1.0) * (exp(-max(b - 1.0, 0.0) / max(0.006, 0.45 * uEdge)) * air * 0.55 * (1.0 - disc));
-    gl_FragColor = vec4(pcFinite((c * disc + rim) * uGain * uThrough * uFade), disc * uFade);
+    gl_FragColor = vec4(pcFinite((c * disc + rim) * uGain * uThrough * uFade), disc * uSolid * uFade);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
 }

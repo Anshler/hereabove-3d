@@ -565,6 +565,7 @@ export function mountTimebar(root, ctx) {
         // (Measured once the bar stands: while the interface is being put together every question for a size lays it all out.)
         if (stood) fitZone(); else refit();
     }
+    let solKey = '', solLong = false;
     function syncStamp(force) {
         const now = performance.now();
         if (!force && now - lastStampAt < 90) return;
@@ -592,8 +593,12 @@ export function mountTimebar(root, ctx) {
         let sol = '';
         if (mars) {
             const site = marsSiteNear(host.latDeg, host.lonDeg, 0.5);
-            sol = marsClockText(marsTimeTT(ttDaysApprox(tm), host.lonDeg, MT), site ? { ...site, lonDeg: host.lonDeg } : { lonDeg: host.lonDeg }).text;
-            setText(stampMars, sol);
+            const c = marsClockText(marsTimeTT(ttDaysApprox(tm), host.lonDeg, MT), site ? { ...site, lonDeg: host.lonDeg } : { lonDeg: host.lonDeg });
+            sol = c.text;
+            // (Days are counted where somebody has landed; and where the bar is too narrow for them there is the time alone.)
+            const key = `${!!site}|${c.text.length}|${window.innerWidth}|${ui.layout}|${dateBtn.parentElement?.clientWidth ?? 0}`;
+            if (key !== solKey) { solKey = key; setText(stampMars, c.text); solLong = !!site && dateBtn.scrollWidth <= dateBtn.clientWidth; }
+            setText(stampMars, solLong ? c.text : c.time);
         }
         const v = { stamp, zone: zoneText, sol };
         setAttr(dateBtn, 'aria-label', mars ? t('Earth date and time: {stamp}, {zone}. On Mars: {sol}. Open the time panel', v)

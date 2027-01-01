@@ -70,7 +70,8 @@ const finite = (x) => typeof x === 'number' && Number.isFinite(x);
 /**
  * When an event happens, for a calendar: its start and, when it lasts, its end (ms).
  * A local solar eclipse runs C1–C4; a lunar eclipse U1–U4 (P1–P4 when penumbral); a transit and
- * a satellite pass start to finish; a meteor shower its best hour here; anything else is an instant.
+ * a satellite pass start to finish; a meteor shower its best hour here; anything else is an instant:
+ * the one at which it is seen best from here (`visibleMs`), if it is, or the reminder would ring hours too late.
  * @param {any} ev
  * @returns {{startMs:number, endMs:number|null}}
  */
@@ -83,7 +84,7 @@ export function eventSpan(ev) {
     else if (ev?.kind === 'transit') s = span(ev.startMs, ev.finishMs);
     else if (ev?.kind === 'sat-pass') s = span(ev.pass?.startMs, ev.pass?.endMs);
     else if (ev?.kind === 'meteor-shower' && finite(ev.visibleMs)) s = { startMs: ev.visibleMs - HOUR / 2, endMs: ev.visibleMs + HOUR / 2 };
-    return s || { startMs: at, endMs: null };
+    return s || { startMs: ev?.visibleHere && finite(ev.visibleMs) ? ev.visibleMs : at, endMs: null };
 }
 
 /** 'mars-jupiter-conjunction': the title before any ' — ' and without parentheses, ASCII ('đ' → 'd'). */
@@ -118,6 +119,7 @@ export function veventLines(ev, { nowMs, url = '', place = '', placeKey = '', al
     const parts = [];
     if (ev?.detail) parts.push(String(ev.detail));
     if (ev?.see) parts.push(String(ev.see));
+    if (endMs === null && finite(ev?.tMs) && Math.abs(startMs - ev.tMs) > 60e3) parts.push(t('The moment itself: {time} UTC', { time: new Date(ev.tMs).toISOString().slice(0, 16).replace('T', ' ') }));
     if (place) parts.push(t('Times and visibility for {place}.', { place }));
     if (url) parts.push(t('See this sky: {url}', { url }));
     const lines = [

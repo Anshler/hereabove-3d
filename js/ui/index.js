@@ -34,6 +34,7 @@ import { mountFilmCaption } from './film-caption.js';
 import { mountWay } from './way.js';
 import { mountStill } from './still.js';
 import { mountCoach } from './coach.js';
+import { worldTitle } from './worlds.js';
 import { toCalendar, fromCalendar } from '../core/tz.js';
 import { isExtraId } from '../core/selection.js';
 import { basePlace } from '../core/store.js';
@@ -730,6 +731,15 @@ function startNarrator(ctx) {
     const say = (text) => { if (text && !touring()) bus.emit('announce', text); };
     const offs = [];
     let timeTimer = 0;
+    // An event is told as one sentence, where to look included (ui/event-chip.js): what it selects and the time it lands on are parts of that.
+    let eventAt = -1e9;
+    const byEvent = () => performance.now() - eventAt < 3500;
+    offs.push(store.subscribe((s) => s.ui?.event, (e) => { if (e) { eventAt = performance.now(); clearTimeout(timeTimer); } }));
+    // Another world: where one is now. (Leaving is told by the action.)
+    offs.push(store.subscribe((s) => `${s.host?.id}|${s.host?.at}`, () => {
+        const h = store.get().host;
+        if (h?.id !== 'earth') say(worldTitle(h.id));
+    }));
 
     offs.push(store.subscribe((s) => s.observer, (o, prev, _st, source) => {
         // (app/step.js speaks for a step.)
@@ -746,6 +756,10 @@ function startNarrator(ctx) {
 
     offs.push(store.subscribe((s) => s.selection, (id) => {
         if (!id) { say(t('Selection cleared')); return; }
+        // (What an event selects is told with it, and the event is set a moment after the selection; on arrival at a world the sky is still the old one.)
+        queueMicrotask(() => { if (!byEvent() && store.get().selection === id && !(ui.snap && ui.snap.host !== store.get().host?.id)) tellSelected(id); });
+    }));
+    function tellSelected(id) {
         const body = ui.bodyName(id);
         const b = ui.bodyOf(ui.snap, id);
         const { alt, az } = ui.altAz(b);
@@ -753,7 +767,7 @@ function startNarrator(ctx) {
         say(alt >= 0
             ? t('{body} selected, {deg} degrees up in the {dir}', { body, deg: Math.round(alt), dir: ui.compassWords(az) })
             : t('{body} selected, below the horizon', { body }));
-    }));
+    }
 
     if (clock?.onChange) {
         let once = false;
@@ -777,6 +791,7 @@ function startNarrator(ctx) {
                 // Debounced so a burst of steps reads out once, with the final time.
                 clearTimeout(timeTimer);
                 timeTimer = setTimeout(() => {
+                    if (byEvent()) return;
                     const time = ui.fmtSpoken(clock.tMs);
                     if (!clock.playing) say(t('Time: {time}, paused', { time }));
                     else if (type === 'play') say(clock.live ? t('Playing, live') : t('Playing at {rate}', { rate: ui.fmt('fmtRate', clock.rate) }));

@@ -130,8 +130,24 @@ export function createWorldClouds(rc, id, { axes, film, sky, pass }) {
         });
     }
 
+    /**
+     * The quick map in one frame (a few ms of the card): while hours run by, one made tile by tile belongs to as many Suns as it has tiles, and is shown with the
+     * brightness of another: black clouds at noon, white ones by night, and a seam between them.
+     */
+    function atOnce() { bake(true); while (jobs.length) jobs.shift()(); }
+
     return {
         object3d: group,
+        /** Made before anybody comes: some pieces at a time, for so many ms. @returns {boolean} true while there is more to do */
+        ahead(ms) {
+            if (!awake) wake();
+            for (const t0 = performance.now(); performance.now() - t0 < ms;) {
+                if (!jobs.length) { if (Number.isNaN(litFor)) bake(true); else if (front === 0) bake(false); else { shown = 1; sea.uMix.value.x = 1; return false; } }
+                for (let n = T.tiles[0]; n > 0 && jobs.length; n--) jobs.shift()();
+                if (jobs.length > 0) return true;
+            }
+            return true;
+        },
         /** @param {import('../core/types.js').Snapshot} snap @param {THREE.Vector3} home toward the Earth, local */
         apply(snap, home) {
             const o = snap.observer;
@@ -152,10 +168,10 @@ export function createWorldClouds(rc, id, { axes, film, sky, pass }) {
             sea.uFade.value = blend;
             const now = performance.now(), rest = now - last > 140;
             if (jobs.length) {
-                // (The Sun has run away from the map in the making: another quick one.)
-                if (!Number.isNaN(asked) && Math.abs(sunAlt - asked) > JUMPED) bake(true);
+                // (The Sun has run away from the map in the making: another quick one, whole.)
+                if (!Number.isNaN(asked) && Math.abs(sunAlt - asked) > JUMPED) atOnce();
                 for (let n = sea.uMix.value.y < 1 || first ? T.tiles[0] : T.tiles[1]; n > 0 && jobs.length; n--) jobs.shift()();
-            } else if (Number.isNaN(litFor) || Math.abs(sunAlt - litFor) > JUMPED) { last = now; bake(true); } else if (front === 0 ? rest : Math.abs(sunAlt - litFor) > MOVED) bake(false);
+            } else if (Number.isNaN(litFor)) { last = now; bake(true); } else if (Math.abs(sunAlt - litFor) > JUMPED) { last = now; atOnce(); } else if (front === 0 ? rest : Math.abs(sunAlt - litFor) > MOVED) bake(false);
             if (shown < 1) { shown = Math.min(1, shown + Math.min(fi.dtMs || 16, 50) / 1000 / FADE_S); sea.uMix.value.x = shown * shown * (3 - 2 * shown); }
             return jobs.length > 0 || shown < 1 || front === 0;
         },

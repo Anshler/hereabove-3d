@@ -428,7 +428,9 @@ export function createLoop(deps) {
      * fi.exposure from the Sun's altitude, the view blend, (totality's stars) the eclipse and the
      * night sky's own brightness (snap.skyglow: the Moon and light pollution).
      */
-    function updateExposure(sunAlt, skyBlend, obscuration, tierMagLimit, sky) {
+    function updateExposure(alt, skyBlend, obscuration, tierMagLimit, sky) {
+        // (Without air there is no twilight: once the Sun's disc has gone it is night.)
+        const w = rc?.world, sunAlt = w && w.ground && !w.dome && alt < -0.3 ? Math.max(-90, -0.3 + (alt + 0.3) * 50) : alt;
         const skyLim = sky ? sky.limitMag : NaN, skyNl = sky ? sky.zenithNl : NaN;
         if (sunAlt === expSunAlt && skyBlend === expBlend && obscuration === expObsc && tierMagLimit === expLimit
             && Object.is(skyLim, expSkyLim) && Object.is(skyNl, expSkyNl)) return;

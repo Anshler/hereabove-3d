@@ -6,6 +6,7 @@
  *
  * @module astro/visibility
  */
+import { worldTraits } from './bodies.js';
 import { angleBetween3 } from './frames.js';
 import { SUNRISE_ALT_DEG, extinctionMag, eclipseStarLimitMag } from './photometry.js';
 
@@ -90,6 +91,8 @@ export function seeNow(b, snap) {
     // No air and no horizon there: what is not hidden and not in the Sun's glare is as easy as it is bright.
     if (snap?.near) return !b.above ? 'hidden' : !sunGone(snap) && sep < glareLimitDeg(b.id) ? 'glare' : equipmentFor('', b.mag) === 'naked-eye' ? 'eye' : equipmentFor('', b.mag);
     if ((sunIsRisk(snap) && !(sep >= NEAR_SUN_DEG)) || sep < glareLimitDeg(b.id)) return 'glare';
+    // (On the Moon and Mercury the sky is black by day: no daylight hides anything, no haze dims it.)
+    if ((snap?.host ?? 'earth') !== 'earth' && !worldTraits(snap.host, snap.hostAt).dome) return equipmentFor('', b.mag) === 'naked-eye' ? 'eye' : equipmentFor('', b.mag);
     // From another world the Earth's Moon is a point like any other.
     const moon = b.id === 'moon' && (snap?.host ?? 'earth') === 'earth';
     if (moon && sunAlt < SUNRISE_ALT_DEG) return sep < 12 ? 'binoculars' : 'eye';

@@ -524,6 +524,16 @@ export function createTextureStore(renderer, { onProgress, prefetched = null } =
             }
             return chain;
         },
+        /** Gives maps back that nobody looks at any more (a world one has left): the next load() fetches them again, out of the browser's cache. @param {string[]} keys */
+        drop(keys) {
+            for (const key of keys) {
+                const e = entries.get(key);
+                if (!e?.tex || e.state !== 'ready' || e.reloading) continue;
+                e.tex.dispose();
+                e.tex.image?.close?.();
+                Object.assign(e, { tex: null, promise: null, state: 'idle' });
+            }
+        },
         /** Frees GPU and decoded-image memory. The store is unusable afterwards. */
         dispose() {
             disposed = true;

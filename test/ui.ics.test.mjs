@@ -50,6 +50,10 @@ test('eventSpan: eclipse contacts, transits and passes last; a shower its best h
     assert.deepEqual(eventSpan({ kind: 'sat-pass', tMs: 2, pass: { startMs: 2, endMs: 300 } }), { startMs: 2, endMs: 300 });
     assert.deepEqual(eventSpan({ kind: 'meteor-shower', tMs: 0, visibleMs: 7200e3 }), { startMs: 5400e3, endMs: 9000e3 });
     assert.deepEqual(eventSpan({ kind: 'moon-phase', tMs: 42 }), { startMs: 42, endMs: null });
+    // The reminder rings before the moment to look, not before one nobody here sees.
+    assert.deepEqual(eventSpan({ kind: 'opposition', tMs: 42, visibleHere: true, visibleMs: 7 }), { startMs: 7, endMs: null });
+    assert.deepEqual(eventSpan({ kind: 'opposition', tMs: 42, visibleHere: false, visibleMs: 7 }), { startMs: 42, endMs: null });
+    assert.match(veventLines({ kind: 'opposition', title: 'x', tMs: Date.UTC(2027, 1, 11, 0, 17), visibleHere: true, visibleMs: Date.UTC(2027, 1, 10, 17, 17) }, { nowMs: 0 }).join('\n'), /DTSTART:20270210T171700Z[\s\S]*2027-02-11 00:17 UTC/);
 });
 
 test('slug and file names: the title before any dash clause, without parentheses, ASCII', () => {

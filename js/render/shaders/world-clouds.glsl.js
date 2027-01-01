@@ -143,12 +143,12 @@ vec3 shine(vec3 p, float k, float least, vec3 P) {
         if (hem) shut += clamp(1.0 + b / far, 0.0, 1.5) * (i == 0 ? 0.20 : 0.27);
         else { depth += clamp(b * 2.5, 0.0, 1.0) * uForm.z * l; l *= 1.85; }
     }
-    float open = exp(-1.15 * shut);
+    float open = exp(-1.35 * shut);
     vec3 T = sunAt(p);
     if (uVeil.y > 0.0 && uSun.z > 0.04) T *= exp(-1.1 * veilAt(p.xy + uSun.xy * (uVeil.x - p.z) / uSun.z, 2.0));
     vec3 many = uWhite * (P.x * exp(-depth) + uWhite * (P.y * exp(-0.40 * depth) + uWhite * uWhite * (P.z * exp(-0.13 * depth))));
     float to = dot(n, uSun), side = 0.5 + 0.5 * dot(n.xy, normalize(uSun.xy + 1e-5));
-    return T * many * 0.62 * (0.30 + 0.70 * smoothstep(-0.35, 0.65, to)) * (0.45 + 0.55 * open)
+    return T * many * 0.40 * (0.22 + 0.78 * smoothstep(-0.35, 0.75, to)) * (0.35 + 0.65 * open)
         + uSkyUp * uWhite * (0.34 + 0.66 * (0.5 + 0.5 * n.z)) * 1.16 * open + uGlow * uWhite * (0.20 + 0.80 * exp(-0.55 * depth)) * (0.12 + 2.3 * side * side) * (0.35 + 0.65 * open);
 }
 void main() {

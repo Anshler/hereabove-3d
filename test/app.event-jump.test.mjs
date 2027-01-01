@@ -9,7 +9,7 @@ import { createSnapshot, computeSnapshot } from '../js/astro/snapshot.js';
 import { BODY_INDEX } from '../js/astro/bodies.js';
 import { createStore } from '../js/core/store.js';
 
-const { spaceOf, systemDistAU, spaceCamera, EVENT_LAPSE_MS } = eventJump;
+const { spaceOf, systemDistAU, spaceCamera, moonFrame, EVENT_LAPSE_MS } = eventJump;
 const HANOI = { latDeg: 21.0285, lonDeg: 105.8542, elevM: 0, tz: 'Asia/Ho_Chi_Minh', name: 'Hanoi', country: 'Vietnam', source: 'url' };
 const list = upcomingEvents(HANOI, Date.parse('2027-01-02T00:00:00Z'), 365);
 const find = (f) => list.find(f);
@@ -135,4 +135,56 @@ test('the pictures from space: the Moon stands above the Earth, a solstice is se
     assert.ok(Math.abs(dot(side, snap.sunDirS)) < 1e-9 && Math.abs(Math.hypot(...side) - 1) < 1e-9);
     assert.ok(dot(side, snap.observer.upS) >= 0, 'on one’s own side');
     for (const aspect of [0.46, 1.6]) assert.ok(systemDistAU(['neptune'], aspect) <= 78 && systemDistAU(['mars'], aspect) < systemDistAU(['jupiter'], aspect));
+});
+
+test('the Moon of a picture from space stands below the chip, and clear of the Earth, on every screen', () => {
+    const big = moonFrame({ w: 1920, h: 1080, insets: { bottom: 150, right: 400 } });
+    for (const size of [null, { w: 1920, h: 1080, insets: { bottom: 150 } }, { w: 1160, h: 800, insets: { bottom: 130, right: 370 } }, { w: 390, h: 844, insets: { bottom: 130 } }]) {
+        const f = moonFrame(size), limb = Math.asin(1 / f.distance) * 180 / Math.PI;
+        assert.ok(f.above >= 7 && f.above <= 15 && limb < f.above - 0.9, JSON.stringify([size, f, limb]));
+        if (!size) continue;
+        const y = (size.h - size.insets.bottom) / 2 - size.h / 2 / Math.tan(22.5 * Math.PI / 180) * Math.tan(f.above * Math.PI / 180);
+        assert.ok(y > (size.w < 700 ? 173 : 106) + 15 || f.above === 7, `${JSON.stringify(size)}: ${y} px from the top`);
+    }
+    assert.ok(big.above > 12);
+});
+
+test('from L1 the way in crosses the solar system’s range: the chip stays; seen from elsewhere in the system later, it goes', () => {
+    const ev = find((e) => e.kind === 'moon-phase' && !seenHere(e)), { store, actions } = setup({ vantage: 'l1' });
+    store.set({ status: { ...store.get().status, reducedMotion: false } });
+    actions.jumpToEvent(ev);
+    assert.ok(store.get().ui.event);
+    store.set({ view: { ...store.get().view, system: true } });
+    assert.ok(store.get().ui.event, 'on the way');
+    store.set({ view: { ...store.get().view, system: false } });
+    assert.ok(store.get().ui.event);
+});
+
+test('after an event one comes back to the street, unless one rose oneself', () => {
+    const ev = find((e) => e.kind === 'opposition' && e.visibleHere);
+    for (const own of [false, true]) {
+        const { store, actions } = setup({ mode: 'sky', eyeM: 1.7 });
+        store.set({ status: { ...store.get().status, scenery: 'ready' } });
+        actions.jumpToEvent(ev);
+        assert.equal(store.get().view.eyeM, 24);
+        if (own) actions.lift(1);
+        actions.endEvent();
+        assert.equal(store.get().view.eyeM, 24, 'the view stays as it is');
+        actions.setViewMode('orbit');
+        assert.equal(store.get().view.eyeM, own ? 24 : 1.7);
+    }
+});
+
+test('a place that sees it is looked for all over the Earth', async () => {
+    const { loadCities } = await import('../js/geo/cities.js'), fs = await import('node:fs');
+    const cities = loadCities(JSON.parse(fs.readFileSync(new URL('../data/cities.json', import.meta.url), 'utf8')));
+    const call = async (op, a) => eventPlace(a.ev, a.places, {});
+    for (const [kind, day] of [['lunar-eclipse', '2027-08-17'], ['lunar-eclipse', '2028-01-12']]) {
+        const ev = upcomingEvents(HANOI, Date.parse(day + 'T00:00:00Z') - 864e5, 3).find((e) => e.kind === kind), { store, actions } = setup({}, { cities, astro: { call } });
+        actions.jumpToEvent(ev);
+        assert.equal(await actions.goWhereSeen(ev), true, day);
+        // (Well up, not just setting: over the Americas the first, the second in Europe, too.)
+        const o = store.get().observer, moon = computeSnapshot(ev.tMs, o, createSnapshot(), { detail: 'full' }).bodies[BODY_INDEX.moon];
+        assert.ok(moon.altDeg > 15, `${day}: ${o.name}, ${moon.altDeg}° up`);
+    }
 });

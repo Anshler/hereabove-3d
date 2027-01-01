@@ -20,7 +20,7 @@
  */
 
 import { earthSlot, isAway } from '../astro/bodies.js';
-import { earthText, placeText, worldName } from './afloat.js';
+import { earthText, hostPlace, placeText, worldName } from './afloat.js';
 import { APP_NAME } from '../version.js';
 import { h, on, setText, trapFocus, segmented, clamp } from './dom.js';
 import { icon } from './icons.js';
@@ -116,7 +116,7 @@ export function cardWords(ctx) {
     const at = Number.isFinite(snap?.tMs) ? snap.tMs : ctx.clock?.tMs;
     const stamp = `${ui.fmtDay(at)} · ${ui.fmtClock(at)} ${ui.offsetText(at)}`;
     const near = snap?.near ?? null, away = isAway(st.host);
-    const place = near ? t('Above {body}', { body: worldName(near.id) }) : away ? t('{site}, Mars', { site: t(st.host.name || 'Mars') }) : ui.placeLabel(st.observer);
+    const place = away ? hostPlace(st.host, !!near) : ui.placeLabel(st.observer);
     const up = [];
     for (const b of near ? [] : snap?.bodies ?? []) {
         const { alt, az } = ui.altAz(b);

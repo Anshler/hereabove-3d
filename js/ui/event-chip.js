@@ -11,6 +11,8 @@ import { t, N_ } from '../core/i18n.js';
 
 /** Overhead enough to say so (degrees). */
 const OVERHEAD_DEG = 75;
+/** Where to look is told when the clock has landed, after so long (ms) at the latest. */
+const TELL_MS = 2600;
 const SPACE = {
     new: N_('The Moon stands between the Earth and the Sun: its dark side faces us'),
     full: N_('The Earth stands between the Sun and the Moon: its lit side faces us'),
@@ -66,7 +68,8 @@ export function mountEventChip(ctx) {
         const parts = [];
         if (e.hidden === 'sun') parts.push(t('Not visible from anywhere: too close to the Sun'));
         else if (e.hidden && e.hidden !== 'new') parts.push(t('Not visible from {place}', { place: ui.placeShort(store.get().observer) }));
-        if (e.side === 'space') parts.push(t(spaceWords(e), { body: e.body ? ui.bodyName(e.body) : '', deg: Math.round(e.elongDeg ?? 0) }));
+        // (Without the 3D view an event that is not in the sky here is told as from space: where it stands is beside the Sun, or below.)
+        if (e.side === 'space' || (!e.here && e.space)) parts.push(t(spaceWords(e), { body: e.body ? ui.bodyName(e.body) : '', deg: Math.round(e.elongDeg ?? 0) }));
         else parts.push(skyWords(e));
         if (clouds) parts.push(t('behind clouds'));
         return parts.filter(Boolean).join(' · ');
@@ -89,10 +92,27 @@ export function mountEventChip(ctx) {
         return detail;
     }
 
-    offs.push(store.subscribe((s) => s.ui.event, (e) => {
+    /** Told once the clock is there: on the way the sky still is the old one. */
+    let untold = null, timer = 0;
+    function tell() {
+        const e = untold;
+        clearTimeout(timer);
+        untold = null;
+        if (!e || store.get().ui.event !== e) return;
         const detail = sync();
-        if (e) bus?.emit?.('announce', detail ? `${e.title}: ${detail}` : e.title);
+        bus?.emit?.('announce', detail ? `${e.title}: ${detail}` : e.title);
+    }
+    offs.push(store.subscribe((s) => s.ui.event, (e) => {
+        sync();
+        untold = e;
+        clearTimeout(timer);
+        if (e) timer = setTimeout(tell, TELL_MS);
     }, { immediate: true }));
-    offs.push(ui.on('snap', () => { if (store.get().ui.event) sync(); }));
-    return { destroy() { offs.forEach((off) => off()); ui.modes?.clear('event'); } };
+    offs.push(ui.on('snap', () => {
+        if (!store.get().ui.event) return;
+        sync();
+        if (untold && Math.abs((ui.snap?.tMs ?? NaN) - untold.atMs) < 2 * 60e3) tell();
+    }));
+    offs.push(ui.on('weather', () => { if (store.get().ui.event) sync(); }));
+    return { destroy() { offs.forEach((off) => off()); clearTimeout(timer); ui.modes?.clear('event'); } };
 }

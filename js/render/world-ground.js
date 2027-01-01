@@ -264,21 +264,22 @@ export function createWorldGround(rc, land, { axes, film, light, air = {}, pass 
         if (moving) movedAt = now;
         was.copy(sunNow);
         if (off_ < MOVED && fine && !relight.length) return false;
-        // (So far down that nothing of it is left.)
         if (relight.length && asked.angleTo(sunNow) / DEG < 0.3) { relight.shift()(); return true; }
-        if (off_ > 0.5 || !litFor || (moving && off_ > MOVED)) {
+        // (The coarse one only where the fine one is far off: a Sun that goes its own slow way is followed from fine map to fine map, and nothing shimmers.)
+        if (off_ > 0.5 || !litFor) {
             make_.uSun.value.copy(sunNow);
             strip(quickMat, lights[2], 0, 1, false);
             own.uLit.value = lights[2].texture;
             litFor = sunNow.clone();
             fine = false;
+            coarseAt = now;
         }
         relight = [];
-        if (now - movedAt < REST_MS) return true;
+        if (!fine && now - coarseAt < REST_MS) return true;
         startFine();
         return true;
     }
-    let fine = false;
+    let fine = false, coarseAt = -1e9;
     function startFine() {
         asked.copy(sunNow);
         const at = asked.clone(), to = own.uLit.value === lights[0].texture ? lights[1] : lights[0], n = T.strips;
@@ -314,6 +315,24 @@ export function createWorldGround(rc, land, { axes, film, light, air = {}, pass 
     return {
         object3d: group,
         /** @returns {boolean} true while there is more to do */
+        /**
+         * Made before anybody comes, for the Sun as it stands there: some pieces at a time, for so many ms. Who then arrives finds it finished.
+         * @returns {boolean} true while there is more to do
+         */
+        ahead(ms) {
+            if (!awake) wake();
+            for (const t0 = performance.now(); performance.now() - t0 < ms;) {
+                if (jobs.length) { jobs.shift()(); continue; }
+                coarseAt = -1e9;
+                if (follow(performance.now()) || !fine) continue;
+                castStones();
+                castFor = (castFor ?? new THREE.Vector3()).copy(sunNow);
+                ready = true;
+                own.uShow.value = 1;
+                return false;
+            }
+            return true;
+        },
         update(cam, blend, dtMs, now) {
             if (!awake) wake();
             light.uPx.value = 2 * Math.tan(cam.fov * DEG / 2) / Math.max(rc.renderer.domElement.height, 1);

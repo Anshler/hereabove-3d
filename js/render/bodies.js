@@ -757,8 +757,9 @@ export function createBodies(rc, deps = {}) {
         const front = !!fi.moonFront;
         if (front !== moonFront) {
             moonFront = front;
-            // (Its ground fills the picture there: the great map, whatever the tier but low.)
+            // (Its ground fills the picture there: the great map, whatever the tier but low; on a tier of smaller maps it goes again.)
             bindMoon(moonKey0());
+            if (!front && moonKey !== 'moon4k') textures?.drop?.(['moon4k']);
             moonNearZ.value = front ? MOON_FRONT_Z : 0;
             moonDepthMaterial.colorWrite = front;
             if (front && !moonHiGeometry) moonHiGeometry = new THREE.SphereGeometry(MOON_RADIUS_ER, 384, 192);

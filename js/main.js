@@ -32,7 +32,7 @@ import { loadCities, placeToObserver } from './geo/cities.js';
 import { createGeocoder, createLruCache } from './geo/geocode.js';
 import { createHorizon, openAzimuth, goldenAzimuth, horizonAltDeg } from './geo/horizon.js';
 import { mapPointOfDir } from './geo/mapview.js';
-import { BODIES, isBodyId, bodyById, hostBodies, hostAt, isAway, isOrbit, isHostBuilt, airBend } from './astro/bodies.js';
+import { BODIES, isBodyId, bodyById, hostBodies, hostAt, isAway, isOrbit, isHostBuilt, airBend, BODY_INDEX } from './astro/bodies.js';
 import { createSnapshot, computeSnapshot } from './astro/snapshot.js';
 import { createExtras } from './astro/extras.js';
 import { isSelectionId, isExtraId } from './core/selection.js';
@@ -790,9 +790,12 @@ async function boot() {
         runIntro: (opts) => runIntro(opts),
         toggleDebug: () => toggleDebug(),
         lookNext: (look) => { R.nextLook = look; },
+        size: () => R.rc?.size ?? null,
+        worldLook: () => R.hostP?.then((w) => w.lookAgain()),
         skylineAt: (azDeg) => (R.horizon?.enabled ? horizonAltDeg(R.horizon, azDeg) : 0),
         arriving: (on) => { R.landing = on; },
-        warmWorld: (h) => (R.rc ? R.worldHost().then((w) => w.warm(h)) : Promise.resolve()),
+        warmWorld: (h, o) => (R.rc ? R.worldHost().then((w) => w.warm(h, o)) : Promise.resolve()),
+        warmWorlds: () => { if (R.rc) R.worldHost().then((w) => w.code()).catch(noop); },
         descend: (start) => playDescent({ rig: R.rig, pace: R.pace, start, ms: DESCENT.tripMs, ready: placeSettled }),
         sound: (on) => sound.ask(on),
         walk: { ahead: (m) => R.walk?.ahead(m) ?? null, off: () => R.walk?.off() ?? false, after: (fn) => R.walk?.after(fn) ?? false },
@@ -877,7 +880,7 @@ async function boot() {
     bindLaunchQueue(bootHref);
     interfaceUp();
     // A link to another world without the 3D view opens on the Earth: say why (as actions.standOnMars does).
-    if (isAway(hash.host) && !env.can3d) bus.emit('toast', { message: isOrbit(hash.host) ? t('Seeing the Earth from another planet needs the 3D view.') : t('Standing on Mars needs the 3D view.'), kind: 'info' });
+    if (isAway(hash.host) && !env.can3d) bus.emit('toast', { message: hash.host.id === 'mars' && !isOrbit(hash.host) ? t('Standing on Mars needs the 3D view.') : t('Other worlds need the 3D view.'), kind: 'info' });
 
     // Late city data: complete a provisional observer (default before cities.json, or a deep
     // link without a timezone) once the index is in.
@@ -929,7 +932,9 @@ async function boot() {
  * view, the map, or choosing an Earth place returns to the Earth.
  */
 function bindHost({ store, bus, clock, loop, extras, cam }) {
-    const toEarth = () => { if (isAway(store.get().host)) store.set({ host: { id: 'earth' } }, 'host'); };
+    // (The Earth stood in that world's slot: selected on, it would be the planet.)
+    const toEarth = () => { const { host, selection } = store.get(); if (isAway(host)) store.set({ host: { id: 'earth' }, ...(selection === host.id && { selection: null }) }, 'host'); };
+    store.subscribe((s) => s.host.id, (id, was) => { if (isAway(was) && isAway(id) && store.get().selection === was) store.set({ selection: id }, 'host'); });
     const worldHost = R.worldHost = () => (R.hostP ??= import('./app/world-host.js').then((m) => m.createWorldHost({
         store, bus, clock, loop, extras, R, cam, getLayers: () => drawnLayers(store.get()), getTierCfg: () => currentCfg,
     })));
@@ -948,7 +953,7 @@ function bindHost({ store, bus, clock, loop, extras, cam }) {
         if (!isHostBuilt(h)) { toEarth(); return; }
         worldHost().then((w) => (isAway(store.get().host) ? w.enter() : undefined)).catch((err) => {
             console.error('[main] leaving the Earth failed', err);
-            bus.emit('toast', { message: isOrbit(h) ? t("The view from there couldn't load.") : t("The view from Mars couldn't load."), kind: 'warn' });
+            bus.emit('toast', { message: h.id === 'mars' && !isOrbit(h) ? t("The view from Mars couldn't load.") : t("The view from there couldn't load."), kind: 'warn' });
             R.hostP = null;
             toEarth();
             if (store.get().view.mode === 'sky') settle(R.rig?.setMode?.('sky', { animate: false }));
@@ -2239,7 +2244,7 @@ function bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, lab
     rig.onTrackEnd?.(({ reason, kind, id }) => {
         const st = store.get();
         if ((st.view.track ?? 'none') !== 'none') store.set({ view: { ...st.view, track: 'none' } }, 'rig');
-        const name = kind === 'body' && isBodyId(id) ? bodyById(id).name : kind === 'body' && isExtraId(id) ? R.extras?.meta(id)?.name : null;
+        const name = kind === 'body' && isBodyId(id) ? hostBodies(st.host)[BODY_INDEX[id]].name : kind === 'body' && isExtraId(id) ? R.extras?.meta(id)?.name : null;
         if (reason === 'set') {
             bus.emit('toast', {
                 message: name ? t('Stopped following: {body} set below the horizon.', { body: t(name) })
@@ -2613,6 +2618,7 @@ function bindViewInsets(rig, store) {
                 console.error('[main] view insets failed', err);
                 clearInterval(glide);
             }
+            R.hostP?.then((w) => w.reshaped());
         };
         if (!filmEnded) { put(1); return; }
         // The opening was centred on the whole screen: the picture glides to its place beside the interface.
@@ -2777,7 +2783,7 @@ function rulerTap({ rc, camera, snap, pick, ndc }) {
         const id = pick?.pickDir?.(ndc, camera, cands, rc.size, 18) ?? null;
         if (id && isBodyId(id)) {
             const b = snap.bodies.find((x) => x.id === id);
-            if (b) end = { kind: 'body', id, name: id === 'moon' ? N_('the Moon') : id === 'sun' ? N_('the Sun') : bodyById(id).name, dir: b.dirS };
+            if (b) end = { kind: 'body', id, name: id === 'moon' ? N_('the Moon') : id === 'sun' ? N_('the Sun') : hostBodies(store0().host)[BODY_INDEX[id]].name, dir: b.dirS };
         }
         if (!end && R.catalog?.starNames?.length && store0().layers.stars !== false) {
             const stars = R.catalog.starNames.filter((s) => s.mag <= RULER_STAR_MAG);

@@ -2741,8 +2741,10 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
             waiting = o?.look ? { target, look: o.look } : null;
             const run = () => afterTransition(() => {
                 if (req !== modeReq) return false;
-                waiting = null;
-                return setModeNow(target, o, req);
+                const p = setModeNow(target, o, req);
+                // (Out of the flat map it goes by way of the globe: until the second leg is under way the look still waits.)
+                if (mode === target) waiting = null; else Promise.resolve(p).then(() => { if (req === modeReq) waiting = null; }, () => {});
+                return p;
             });
             // Sky view and the map start from the globe's range: the system zoom flies back first.
             if (target !== 'orbit' && sys.on) return viaGlobe(() => (req === modeReq ? run() : false), opts?.animate !== false);

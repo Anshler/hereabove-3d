@@ -102,7 +102,7 @@ export function mountViewSwitch(root, ctx) {
     });
     /** The menu's other page, 'worlds', for the one opening that asks for it. */
     let page = '';
-    const turnTo = (p) => { page = p; requestAnimationFrame(() => tools.open()); };
+    const turnTo = (p) => { if (p === 'worlds') ui.act('warmWorlds'); page = p; requestAnimationFrame(() => tools.open()); };
     /** See the Earth from…: the list of worlds, one step on. */
     const worlds = (group) => ({ group, icon: 'vantage', name: t('See the Earth from…'), detail: t('The Moon, Mars, Saturn and every other planet'), run: () => turnTo('worlds') });
     const toolsItems = () => {

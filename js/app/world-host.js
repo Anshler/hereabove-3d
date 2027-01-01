@@ -56,6 +56,8 @@ const PLACES = {
         name: 'nearWorld',
     },
 };
+/** What was made ahead for somebody who then did not come is let go after so long (ms). */
+const UNUSED_MS = 8000;
 const placeOf = (host) => (hostAt(host) === 'orbit' ? 'orbit' : host.id);
 
 /**
@@ -139,9 +141,11 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
             if (now && now !== cfg) loop.callModule(mod, 'setQuality', now);
             loop.callModule(mod, 'setLayers', getLayers());
             loop.invalidate();
+            return mod;
         }).catch((err) => {
             L.moduleP = null;      // the next visit tries again
             console.error(`[host] ${P.name} could not be loaded`, err);
+            throw err;
         });
         return L.moduleP;
     }
@@ -151,14 +155,25 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
          * Makes a place ready before anybody goes there: its code, its programs. (The first time that is a second or more, in
          * which one would otherwise look into the dark.) Rejects when it cannot be had.
          * @param {{id:string, at?:string, latDeg?:number, lonDeg?:number}} h
+         * @param {{whole?:boolean}} [o] `whole`: what is under one's feet there, too (it takes the card's memory: only when somebody is about to go)
          */
-        async warm(h) {
+        async warm(h, { whole = true } = {}) {
             const key = placeOf(h);
             if (!PLACES[key]) throw new Error(`no such place: ${key}`);
             const L = loaded[key] ??= {};
-            L.astro ??= await PLACES[key].astro();
-            await loadModule(key, h);
+            // (Side by side: on a slow line one after the other is a second more.)
+            const astro = L.astro ? null : PLACES[key].astro(), module = loadModule(key, h);
+            module?.catch?.(() => {});
+            if (astro) L.astro ??= await astro;
+            const mod = await module;
+            if (!whole || !mod?.ahead || active === key) return;
+            L.astro.compute(clock?.tMs ?? loop.snap.tMs, h, L.soon ??= createSnapshot(), { detail: 'full' });
+            await mod.ahead(L.soon);
+            // (Nobody came after all: the card gets its memory back.)
+            setTimeout(() => { if (active !== key) loop.callModule(mod, 'setHost', 'earth', 'ground'); }, UNUSED_MS);
         },
+        /** The code of the worlds seen from beside them, before one is chosen (the list of them is open). */
+        code() { PLACES.orbit.astro().catch(() => {}); import('../render/near-world.js').catch(() => {}); },
         /** Goes to the store's host. Resolves once it can be seen (its module drawn), or as far as that is possible yet. */
         async enter() {
             await null;      // (keepLook first, where a link brings both)
@@ -192,6 +207,10 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
             if (active) loop.setHost(loop.host);
         },
         /** A link's own look is on its way to the camera: this world is not aimed at. */
+        /** 'Reset the view': the look of the arrival again. */
+        lookAgain() { if (!active) return; aimedAt = ''; own = false; aim(); loop.invalidate(); },
+        /** The window or what of it is free has changed: the composed picture follows, also while time rests. */
+        reshaped() { if (active === 'orbit') aim(); },
         keepLook() { if (aimedAt.split('@')[0] === host().id) aimed = null; else own = true; },
         get active() { return active !== ''; },
     };

@@ -19,6 +19,7 @@ import * as THREE from 'three';
 import { NEAR_VERT, NEAR_FRAG, NEAR_MOON_VERT, NEAR_MOON_FRAG } from './shaders/near.glsl.js';
 import { PLANET_KIND, planetUniforms, grsLongitudeDeg } from './shaders/planets.glsl.js';
 import { worldKeysFor } from './textures.js';
+import { createWorldEarth } from './world-earth.js';
 import { limbAngle } from '../astro/host-worlds.js';
 import { RING_SYSTEMS, ringProfile } from '../astro/rings.js';
 
@@ -49,6 +50,7 @@ const PAINT = {
     uranus: { ext: 1.1, sat: 0.9, tint: [0.92, 1.0, 1.02], gain: 1.0, night: [0.050, 0.060, 0.066], term: 0.07, h: 0.0044, tau: [26, 14, 12], air: [0.60, 0.96, 1.0], far: [0.66, 0.94, 1.0], rim: 1.0, corona: 0.05, spill: [0.72, 0.96, 1.0], rings: [0.5, 0.085], dust: [0.86, 0.95, 1.0], ring: [0.8, 0.86, 0.9] },
     neptune: { ext: 1.5, sat: 0.48, tint: [1.0, 1.28, 1.16], gain: 1.0, night: [0.085, 0.092, 0.110], term: 0.07, h: 0.0040, tau: [30, 16, 11], air: [0.42, 0.72, 1.0], far: [0.50, 0.76, 1.0], rim: 1.05, corona: 0.03, spill: [0.60, 0.82, 1.0], rings: [0, 0.10], dust: [0.84, 0.92, 1.0], ring: [1, 1, 1] },
 };
+const ONE = [1, 1, 1];
 const MOON_COLORS = { io: [0.95, 0.84, 0.50], europa: [0.90, 0.86, 0.78], ganymede: [0.62, 0.57, 0.51], callisto: [0.42, 0.38, 0.34] };
 /** Where the map of Jupiter shows the Great Red Spot (east longitude; maps are centred on the prime meridian). */
 const GRS_ON_MAP = -48;
@@ -125,6 +127,10 @@ export function createNearWorld(rc, deps = {}) {
         return { mesh, mat, u: mu };
     });
 
+    // Home as the ball it is, in the telescope; a glyph till then (render/bodies.js).
+    const earth = createWorldEarth(rc, 'saturn', { textures, ground: false });
+    earth.setQuality(cfg);
+    group.add(earth.object3d);
     const ringLines = new Map();
     const right = new Float64Array(3), up = new Float64Array(3), W = new Float64Array(3), A = new Float64Array(3), B = new Float64Array(3);
     const size = new THREE.Vector2();
@@ -194,10 +200,22 @@ export function createNearWorld(rc, deps = {}) {
     }
     detail();
 
+    /** Its maps go back to the card: six worlds' are 70 MB, on max 290. */
+    function leave() {
+        offMap?.();
+        offMap = null;
+        u.uMap.value = blank;
+        textures?.drop?.(worldKeysFor(id, cfg));
+        earth.rest();
+        id = '';
+    }
+
     function apply(snap) {
         near = snap?.hostAt === 'orbit' ? snap.near : null;
-        if (!near) { id = ''; return; }
-        if (near.id !== id) { id = near.id; dress(); }
+        if (!near) { if (id) leave(); return; }
+        if (near.id !== id) { if (id) leave(); id = near.id; dress(); }
+        earth.setWorld(id);
+        earth.apply(snap);
         // The frame: up is the sky view's, right × up = ahead (so that cross products hold: "right" points to the picture's left).
         const c = near.dirS, z = snap.observer.upS, k = dot(z, c);
         let l = 0;
@@ -236,6 +254,7 @@ export function createNearWorld(rc, deps = {}) {
         globe.visible = on;
         for (const m of moons) m.mesh.visible = false;
         if (!on || !cam) { shownMs = 0; return; }
+        earth.update(cam, near.earthHidden ? 0 : skyBlend, 1.0, 0.35, ONE);
         const dt = Number.isFinite(fi.dtMs) ? fi.dtMs : 16;
         shownMs = reducedMotion ? COME_MS : Math.min(COME_MS, shownMs + dt);
         if (mapIn) mapMs = reducedMotion ? MAP_MS : Math.min(MAP_MS, mapMs + dt);
@@ -288,12 +307,14 @@ export function createNearWorld(rc, deps = {}) {
             if (!c) return;
             cfg = c;
             detail();
+            earth.setQuality(c);
             if (id) askMap();
         },
         /** What is drawn now (tests, the smoke run). */
         stats: () => ({ id, map: mapKeyNow, fade: u.uFade.value, mapK: u.uMapK.value }),
         dispose() {
             offMap?.();
+            earth.dispose();
             quad.dispose();
             material.dispose();
             for (const m of moons) m.mat.dispose();

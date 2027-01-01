@@ -21,15 +21,14 @@ import { createSnapshot, computeSnapshot } from '../astro/snapshot.js';
 import { shadowPoint } from '../astro/eclipse-path.js';
 import { m4MulDirT, localToLatLon, eclipticLonDeg } from '../astro/frames.js';
 import { distanceKm } from '../geo/coords.js';
-import { canLift } from '../core/store.js';
-import { eventFraming, seenHere } from './event-framing.js';
+import { EYE_M, canLift } from '../core/store.js';
+import { JUMP_ANIMATE_MS, eventFraming, seenHere } from './event-framing.js';
 import { t } from '../core/i18n.js';
 
 /** @typedef {import('../core/types.js').AstroEvent} AstroEvent */
 
 const DEG = Math.PI / 180;
 const VIEW_MODES = new Set(['orbit', 'sky', 'map']);
-export const JUMP_ANIMATE_MS = 1400;
 /** An event flight lasts the time sweep plus this (the globe ↔ sky transitions take 1.8 s). */
 const EVENT_FLY_EXTRA_MS = 400;
 /** A meteor shower is looked at with half the sky in view. */
@@ -40,8 +39,8 @@ export const EVENT_LAPSE_MS = 12 * 3600e3;
 const EYE_M_LEAST = 24, CLEAR_DEG = 1.5;
 /** … for so long after the landing (the place may still be coming), ms. */
 const RISE_FOR_MS = 25e3;
-/** A city worth travelling to, and the spacing of those that are asked. */
-const CITY_POP = 300e3, CITY_KM = 250, CITY_MAX = 160;
+/** A city worth travelling to, and the spacing of those that are asked: so many of the nearest, and beyond them some of every part of the Earth. */
+const CITY_POP = 300e3, CITY_KM = 250, CITY_MAX = 120, FAR_KM = 1100;
 
 /**
  * The picture of an event from space: 'system' (the planets' line-up), 'moon' (the Moon beyond the
@@ -76,14 +75,26 @@ export function systemDistAU(ids, aspect) {
     return Math.min(78, Math.max(4.2, (1.25 * a) / (0.414 * Math.min(1.15, 0.68 * (aspect > 0 ? aspect : 1.6)))));
 }
 
+const MOON_ABOVE_DEG = 15;
+/**
+ * How far above the Earth's centre the Moon may stand in the picture (degrees) so that the chip at the top does not lie over it, and how far off one then
+ * is (Earth radii), the Moon clear of the Earth's edge.
+ * @param {{w:number, h:number, insets?:{top?:number, bottom?:number}}|null|undefined} size the canvas, and what of it the interface covers
+ */
+export function moonFrame(size) {
+    const h = size?.h > 0 ? size.h : 900, i = size?.insets ?? {}, middle = ((i.top || 0) + h - (i.bottom || 0)) / 2;
+    const free = (size?.w ?? 1600) < 700 ? 205 : 145, perTan = h / 2 / Math.tan(22.5 * DEG);
+    const above = Math.min(MOON_ABOVE_DEG, Math.max(7, Math.atan((middle - free) / perTan) / DEG));
+    return { above, distance: 1 / Math.sin(above * 0.84 * DEG) };
+}
+
 /**
  * The world direction (unit, from the Earth's centre) the camera stands in for an event seen from near the Earth.
- * 'moon': behind the Earth, so that the Moon stands above it, MOON_ABOVE_DEG off the centre; 'side': on
+ * 'moon': behind the Earth, so that the Moon stands above it, `above` degrees off the centre; 'side': on
  * the Moon's own side; 'axis': square to the Sun and the axis, day on one hand and night on the
  * other, on the half where one's own place is.
  */
-const MOON_ABOVE_DEG = 15;
-export function spaceCamera(kind, snap, out = [0, 0, 0]) {
+export function spaceCamera(kind, snap, out = [0, 0, 0], above = MOON_ABOVE_DEG) {
     const m = snap.bodies[BODY_INDEX.moon].geoDirS, s = snap.sunDirS;
     if (kind === 'side') { out[0] = m[0]; out[1] = m[1]; out[2] = m[2]; return out; }
     if (kind === 'axis') {
@@ -96,7 +107,7 @@ export function spaceCamera(kind, snap, out = [0, 0, 0]) {
     }
     // The view axis: the Moon's direction tilted down (south on the screen), and the camera against it.
     const k = m[1], ux = -k * m[0], uy = 1 - k * m[1], uz = -k * m[2], ul = Math.hypot(ux, uy, uz) || 1;
-    const c = Math.cos(MOON_ABOVE_DEG * DEG), d = Math.sin(MOON_ABOVE_DEG * DEG) / ul;
+    const c = Math.cos(above * DEG), d = Math.sin(above * DEG) / ul;
     out[0] = -(c * m[0] - d * ux); out[1] = -(c * m[1] - d * uy); out[2] = -(c * m[2] - d * uz);
     return out;
 }
@@ -105,13 +116,15 @@ export function spaceCamera(kind, snap, out = [0, 0, 0]) {
  * @param {{store:any, clock:any, bus:any, rig:()=>any, has3d:()=>boolean, reducedMotion:()=>boolean, settle:(p:any)=>any,
  *   select:(id:string|null)=>void, stopChase:()=>void, leaveWorld:()=>void, setEclipseFocus:(ev:any)=>void, toast:(m:string, k?:string)=>void,
  *   setObserver:(o:any, opts?:any)=>any, standInPath:(ev:any, opts?:any)=>Promise<any>, cities:any, astro:()=>any,
- *   lift:()=>any, skylineAt:(azDeg:number)=>number, telescopeFov:(id:string, snap:any, aspect:number)=>number|null}} d
+ *   size?:()=>any, lift:()=>any, skylineAt:(azDeg:number)=>number, telescopeFov:(id:string, snap:any, aspect:number)=>number|null}} d
  */
 export function createEventJump(d) {
     const { store, clock, bus } = d;
     let scratch = null, cam = null;
     /** What ui.event shows: the event, the side it is shown from, and how long the eye may still rise. */
     let now = null;
+    /** How high the eye stood (m) before the first event lifted it; null: it is where somebody put it. */
+    let street = null;
     const snapAt = (ms) => computeSnapshot(ms, store.get().observer, scratch ??= createSnapshot(), { detail: 'frame' });
 
     /**
@@ -161,7 +174,7 @@ export function createEventJump(d) {
             // Nothing else may turn the view away from the event.
             patch.track = 'none';
             // (A tour stands where it says.)
-            if (store.get().layers.landscape !== false && !store.get().ui.tour && !(patch.eyeM >= EYE_M_LEAST)) patch.eyeM = EYE_M_LEAST;
+            if (store.get().layers.landscape !== false && !store.get().ui.tour && !(patch.eyeM >= EYE_M_LEAST)) { street ??= patch.eyeM || EYE_M.min; patch.eyeM = EYE_M_LEAST; }
         }
         if (view.mode !== mode || view.vantage !== 'none' || mode === 'sky') store.set({ view: patch }, 'event');
     }
@@ -217,8 +230,9 @@ export function createEventJump(d) {
                 const g = ev.geo;
                 p = g && Number.isFinite(g.latDeg) && Number.isFinite(g.lonDeg) ? g : shadowPoint(snap);
             } else {
-                p = localToLatLon(m4MulDirT(snap.earthMatrix, spaceCamera(space, snap, cam ??= [0, 0, 0])));
-                distance = space === 'moon' ? 4.6 : 3.1;
+                const f = space === 'moon' ? moonFrame(d.size?.()) : null;
+                p = localToLatLon(m4MulDirT(snap.earthMatrix, spaceCamera(space, snap, cam ??= [0, 0, 0], f?.above)));
+                distance = f?.distance ?? 3.1;
             }
             d.settle(r.flyToLatLon?.(p.latDeg, p.lonDeg, { distance, animate, durationMs }));
         } catch { /* the jump itself still happens */ }
@@ -229,10 +243,10 @@ export function createEventJump(d) {
     function describe(ev, { from, space, here, landMs }) {
         const companion = space === 'shadow' || (ev.kind === 'lunar-eclipse' && from === 'sky' && here);
         const elsewhere = ['down', 'below', 'day', 'light', 'elsewhere'].includes(ev.hidden) && !!d.astro() && (d.cities?.list?.length ?? 0) > 0;
-        now = companion || !ev.title ? null : { ev, landMs, untilMs: performance.now() + RISE_FOR_MS, rising: false, system: false };
+        now = companion || !ev.title ? null : { ev, landMs, untilMs: performance.now() + RISE_FOR_MS, rising: false, system: false, flying: performance.now() + (d.reducedMotion() ? 0 : JUMP_ANIMATE_MS + EVENT_FLY_EXTRA_MS + 400) };
         set(now && {
             id: ev.id ?? '', kind: ev.kind, title: ev.title, side: from, space, select: ev.select ?? null, tMs: ev.tMs,
-            other: !!space && d.has3d() && here, go: elsewhere, hidden: ev.hidden ?? null, here,
+            atMs: landMs, other: !!space && d.has3d() && here, go: elsewhere, hidden: ev.hidden ?? null, here,
             look: from === 'sky' && !ev.select && ev.look ? { azDeg: ev.look.azDeg, altDeg: ev.look.altDeg } : null,
             conj: ev.conj ?? null, quarter: ev.quarter ?? null, season: ev.season ?? null, body: ev.bodyId ?? null, pair: ev.bodyIds ?? null,
             how: ev.seeHow ?? null, elongDeg: ev.elongDeg ?? null,
@@ -270,9 +284,9 @@ export function createEventJump(d) {
         const near = [];
         for (const c of (d.cities?.list ?? []).filter((x) => x.pop >= CITY_POP)
             .map((x) => ({ x, km: distanceKm(o.latDeg, o.lonDeg, x.lat, x.lon) })).sort((a, b) => a.km - b.km)) {
-            if (c.km < 50 || near.some((n) => distanceKm(n.lat, n.lon, c.x.lat, c.x.lon) < CITY_KM)) continue;
+            const apart = near.length < CITY_MAX ? CITY_KM : FAR_KM;
+            if (c.km < 50 || near.some((n) => distanceKm(n.lat, n.lon, c.x.lat, c.x.lon) < apart)) continue;
             near.push(c.x);
-            if (near.length >= CITY_MAX) break;
         }
         let hit = null;
         try {
@@ -297,12 +311,14 @@ export function createEventJump(d) {
         if (!e || !now) return;
         if (st.view.system) now.system = true;
         const gone = (e.select && st.selection !== e.select) || st.host?.id !== 'earth' || st.view.mode !== (e.side === 'sky' ? 'sky' : 'orbit')
-            || (e.side === 'space' && (e.space === 'system' ? now.system && !st.view.system : st.view.system));
+            || (e.side === 'space' && (e.space === 'system' ? now.system && !st.view.system : st.view.system && performance.now() > now.flying));      // (the way in from L1 crosses the system's range)
         if (gone) end();
     });
     store.subscribe?.((s) => s.observer, (_o, _p, _s, source) => { if (source !== 'step' && now) end(); });
     bus.on?.('readout', (snap) => {
         if (!now || clock.tweening) return;
+        const st = store.get(), e = st.ui.event;
+        if (e?.side === 'space' && e.space !== 'system' && st.view.system && performance.now() > now.flying) { end(); return; }
         if (Number.isFinite(snap?.tMs) && Math.abs(snap.tMs - now.landMs) > EVENT_LAPSE_MS) { end(); return; }
         rise(snap);
     });
@@ -315,8 +331,16 @@ export function createEventJump(d) {
         const over = performance.now() > now.untilMs || !canLift(st);
         const wants = !over && st.status.scenery === 'ready' && b && b.altDeg > 2
             && d.skylineAt(b.azDeg) > b.altDeg - CLEAR_DEG && lift.eyeM < lift.maxEyeM - 1;
-        if (wants && !now.rising) { now.rising = true; lift.press(1); } else if (!wants && now.rising) { now.rising = false; lift.release(); }
+        if (wants && !now.rising) { street ??= st.view.eyeM || EYE_M.min; now.rising = true; lift.press(1); } else if (!wants && now.rising) { now.rising = false; lift.release(); }
     }
 
-    return { jump, other, go, end };
+    // Once one has left the sky for the globe one comes back to the street, not to the height an event was looked at from.
+    store.subscribe?.((s) => s.view.mode, (mode, was) => {
+        if (street === null || was !== 'sky' || mode === 'sky') return;
+        const eyeM = street;
+        street = null;
+        store.set({ view: { ...store.get().view, eyeM } }, 'event');
+    });
+
+    return { jump, other, go, end, /** Somebody raises or lowers the eye himself: that is where it stays. */ ownHeight() { street = null; } };
 }

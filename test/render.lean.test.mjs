@@ -130,12 +130,11 @@ test('until the full programs are linked nothing is drawn with them: what does n
     assert.ok(night && night !== day);
     u.uNightK.value = 0;
     assert.ok(lean.pick(true, FAR, false, 10, false), 'one that knows more than it needs still serves');
-    // The full ones are here: a first set serves on, until the surfaces come, of which it knows nothing.
-    assert.ok(lean.pick(true, FAR, false, 11, true));
-    u.uMatterK.value = 0.1;
-    assert.equal(lean.pick(true, FAR, false, 12, true), null);
-    u.uMatterK.value = 0;
-    assert.equal(lean.pick(false, FAR, false, 13, true), null, 'and is let go of');
+    // The full ones are here: a first set, with its blank signs, is let go of, whether there are photographed surfaces or not, and its leaner successor begun at once.
+    const before = links.length;
+    assert.equal(lean.pick(true, FAR, false, 11, true), null);
+    lean.pick(true, FAR, false, 11.02, true);
+    assert.ok(links.length > before, 'not after a while of steady light');
 });
 
 test('the weather comes after the first set is made and before anything is drawn: even then not with the full programs', async () => {
