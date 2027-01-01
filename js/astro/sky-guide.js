@@ -18,7 +18,7 @@
  * @module astro/sky-guide
  */
 
-import { hostBodies } from './bodies.js';
+import { hostBodies, isAway } from './bodies.js';
 import { seeNow, NEAR_SUN_DEG } from './visibility.js';
 import { t, N_, dec } from '../core/i18n.js';
 
@@ -266,21 +266,21 @@ export function guideRefs(snap, targetId = null) {
     const o = snap.observer;
     const sunAlt = Number.isFinite(o.sunAltDeg) ? o.sunAltDeg : snap.bodies[0]?.altGeomDeg;
     const lim = refMagLimit(sunAlt);
-    // Standing on Mars slot 4 is the Earth, and the Earth's Moon is a faint point, not a day landmark.
-    const mars = snap.host === 'mars';
-    const names = hostBodies(mars ? 'mars' : 'earth');
+    // Away from the Earth that world's slot is the Earth, and the Earth's Moon is a faint point, not a day landmark.
+    const away = isAway(snap.host);
+    const names = hostBodies(snap.host);
     for (let i = 0; i < names.length && i < snap.bodies.length; i++) {
         const id = names[i].id;
         if (id === 'sun' || id === targetId) continue;
         const b = snap.bodies[i];
         const full = Number.isFinite(b.altDeg) && Number.isFinite(b.azDeg) && !(b.altDeg === 0 && b.azDeg === 0 && b.altGeomDeg !== 0);
         const alt = full ? b.altDeg : b.altGeomDeg, az = full ? b.azDeg : b.azGeomDeg;
-        const mag = id === 'moon' && !mars ? -10 : Number.isFinite(b.mag) ? b.mag : 99;
+        const mag = id === 'moon' && !away ? -10 : Number.isFinite(b.mag) ? b.mag : 99;
         if (!(alt >= REF_MIN_ALT_DEG) || mag > lim) continue;
         const see = seeNow(b, snap);
         // By day only the Moon is a signpost: hunting for Venus first would sweep the eye past the Sun.
         if (see === 'glare' || see === 'daylight' || (see === 'day' && id !== 'moon')) continue;
-        const name = id === 'moon' ? N_('the Moon') : mars && id === 'mars' ? N_('the Earth') : names[i].name;
+        const name = names[i].target === 'earth' ? N_('the Earth') : id === 'moon' ? N_('the Moon') : names[i].name;
         out.push({ id, name, azDeg: az, altDeg: alt, mag });
     }
     if (o.upS && o.northS && o.eastS && sunAlt < -8) {

@@ -309,7 +309,7 @@ export function mountTonight(ctx) {
     }
 
     function update(snap) {
-        const r = ui.onMars() ? null : ui.almanac.night?.tonight ?? null;
+        const r = ui.away() ? null : ui.almanac.night?.tonight ?? null;
         if (r !== src) {
             src = r;
             res = r?.series && Array.isArray(r.reports) ? r : null;

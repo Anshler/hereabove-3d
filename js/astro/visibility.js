@@ -44,8 +44,12 @@ function sunAltOf(snap) {
     return Number.isFinite(a) ? a : Number(snap?.bodies?.[0]?.altGeomDeg);
 }
 
+/** Beside a planet the Sun is out of the way while the planet hides it (snap.near, astro/host-worlds.js). */
+const sunGone = (snap) => snap?.near?.sunHidden > 0.9;
+
 /** The Sun is up, or could show itself while someone is looking (unknown counts as up). */
 export function sunIsRisk(snap) {
+    if (snap?.near) return !sunGone(snap);
     const a = sunAltOf(snap);
     if (a < DAWN_ALT_DEG) return false;
     // West of the meridian it is going down.
@@ -75,17 +79,19 @@ export function eyeLimitMag(snap) {
 /**
  * How a body above the horizon can be seen now: 'eye' easily; 'day' by eye, but hard to pick out of
  * the daylight (Venus, a thin Moon); 'binoculars' | 'telescope' needed; 'daylight' hides it; 'glare'
- * lost beside the Sun, where nobody should look. Null for the Sun itself (never by eye).
+ * lost beside the Sun, where nobody should look; 'hidden' behind the planet one floats beside. Null for the Sun itself (never by eye).
  * @param {any} b BodyState or ExtraState
  * @param {any} snap
- * @returns {'eye'|'day'|'binoculars'|'telescope'|'daylight'|'glare'|null}
+ * @returns {'eye'|'day'|'binoculars'|'telescope'|'daylight'|'glare'|'hidden'|null}
  */
 export function seeNow(b, snap) {
     if (!b || b.id === 'sun') return null;
     const sep = sunSepDeg(b, snap), sunAlt = sunAltOf(snap);
+    // No air and no horizon there: what is not hidden and not in the Sun's glare is as easy as it is bright.
+    if (snap?.near) return !b.above ? 'hidden' : !sunGone(snap) && sep < glareLimitDeg(b.id) ? 'glare' : equipmentFor('', b.mag) === 'naked-eye' ? 'eye' : equipmentFor('', b.mag);
     if ((sunIsRisk(snap) && !(sep >= NEAR_SUN_DEG)) || sep < glareLimitDeg(b.id)) return 'glare';
-    // From Mars the Earth's Moon is a point like any other.
-    const moon = b.id === 'moon' && snap?.host !== 'mars';
+    // From another world the Earth's Moon is a point like any other.
+    const moon = b.id === 'moon' && (snap?.host ?? 'earth') === 'earth';
     if (moon && sunAlt < SUNRISE_ALT_DEG) return sep < 12 ? 'binoculars' : 'eye';
     const gear = equipmentFor(b.id, b.mag), alt = b.altDeg ?? b.altGeomDeg;
     const haze = Number.isFinite(alt) ? extinctionMag(alt) - extinctionMag(90) : 0;

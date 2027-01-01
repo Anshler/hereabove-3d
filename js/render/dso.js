@@ -22,6 +22,7 @@
  * @module render/dso
  */
 import * as THREE from 'three';
+import { airBend } from '../astro/bodies.js';
 import { INFINITY_VERT_CHUNK, EXTINCTION_CHUNK, SMOOTH_FALL_CHUNK } from './shaders/sky.glsl.js';
 import { SKYGLOW_CHUNK } from './shaders/skyglow.glsl.js';
 import { createSkyglowUniforms, applySkyglow } from './skyglow.js';
@@ -300,8 +301,8 @@ export function createDsoLayer(rc, deps = {}) {
             const boost = fov > 0 ? Math.min(3.5, Math.max(0, 2 * Math.log10(25 / fov))) * Math.max(0, Math.min(1, skyBlend)) : 0;
             uniforms.uBoost.value = boost;
             uniforms.uExposure.value = exposure;
-            uniforms.uSkyBlend.value = skyBlend;
-            uniforms.uRefrK.value = Math.max(0, Math.min(1, skyBlend));
+            uniforms.uSkyBlend.value = !rc?.world || rc.world.ext ? skyBlend : 0;
+            uniforms.uRefrK.value = airBend(rc?.world, skyBlend);
             uniforms.uDisplay.value = skyViewExposure(sunAltDeg, skyBlend, obscuration);
             uniforms.uMagLimit.value = magLimit;
             material.visible = layers.deepSky === true && layers.stars !== false && geom.instanceCount > 0 && exposure > 0.01;

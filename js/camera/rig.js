@@ -88,7 +88,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { liftByRefraction } from '../astro/photometry.js';
-import { MOON_RADIUS_ER } from '../astro/bodies.js';
+import { MOON_RADIUS_ER, airBend } from '../astro/bodies.js';
 import { createMapFrame, orientMapFrame, mapFitDistance, mapXY, MAP_HALF_W, MAP_HALF_H, MAP_SCALE } from '../geo/mapview.js';
 import {
     systemPose, createSystemPose, systemBlend as systemBlendAt, liftLat, eclipticOf, eclipticDir,
@@ -1647,6 +1647,9 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         }
     }
 
+    /** Does anything set here? (Not beside a planet: rc.world.) */
+    const sets = () => rc.world?.horizon !== false;
+
     /** Applies a drag or nudge to the tracked aim: dl degrees turning left, du up (screen axes). */
     function trackTurn(dl, du) {
         if (track.kind === 'body') {
@@ -1701,8 +1704,8 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
             const b = b0 && b0.present !== false ? b0 : null;
             if (!b) { endTrack('lost'); return true; }
             const d = b.dirS;
-            if (d[0] * upW.x + d[1] * upW.y + d[2] * upW.z < TRACK_SET_SIN) { endTrack('set'); return true; }
-            liftByRefraction(d, snap.observer.upS, 1, _lift);
+            if (sets() && d[0] * upW.x + d[1] * upW.y + d[2] * upW.z < TRACK_SET_SIN) { endTrack('set'); return true; }
+            liftByRefraction(d, snap.observer.upS, airBend(rc.world, 1), _lift);
             _v3.set(_lift[0], _lift[1], _lift[2]);
             // Screen axes at the body (right, up), then the offset: turn left by ox, up by oy.
             _v2.crossVectors(_v3, upW);
@@ -1715,7 +1718,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
             basisQuat(F, upW, camera.quaternion);
         } else {
             F.copy(track.dirW);
-            if (F.dot(upW) < TRACK_SET_SIN) { endTrack('set'); return true; }
+            if (sets() && F.dot(upW) < TRACK_SET_SIN) { endTrack('set'); return true; }
             // On the pole itself the pole leaves the roll undefined: the last pose's up (fixed in
             // the sky as well) keeps it. Anywhere else the pole: a zenith hint would turn the field.
             _v2.crossVectors(F, Y);

@@ -519,7 +519,7 @@ export function mountSkyDome(ctx) {
                 g.beginPath(); g.arc(it.x, it.y, it.r * 3.4, 0, TAU); g.fill();
                 g.fillStyle = '#ffe9a8';
                 g.beginPath(); g.arc(it.x, it.y, it.r, 0, TAU); g.fill();
-            } else if (it.id === 'moon' && snap.host !== 'mars') {
+            } else if (it.id === 'moon' && snap.host === 'earth') {
                 const lit = snap.eclipse?.lunar ? snap.eclipse.moonLitFraction : 1;
                 drawMoon(g, it.x, it.y, it.r, b.phaseFrac, limbAngle(b.dirS, sunB.dirS, snap.observer, flip), Number.isFinite(lit) ? 1 - lit : 0);
             } else {

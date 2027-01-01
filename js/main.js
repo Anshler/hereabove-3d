@@ -32,7 +32,7 @@ import { loadCities, placeToObserver } from './geo/cities.js';
 import { createGeocoder, createLruCache } from './geo/geocode.js';
 import { createHorizon, openAzimuth, goldenAzimuth } from './geo/horizon.js';
 import { mapPointOfDir } from './geo/mapview.js';
-import { BODIES, isBodyId, bodyById } from './astro/bodies.js';
+import { BODIES, isBodyId, bodyById, hostBodies, hostAt, isAway, isOrbit, isHostBuilt, airBend } from './astro/bodies.js';
 import { createSnapshot, computeSnapshot } from './astro/snapshot.js';
 import { createExtras } from './astro/extras.js';
 import { isSelectionId, isExtraId } from './core/selection.js';
@@ -667,17 +667,17 @@ async function boot() {
     const layers = { ...DEFAULT_STATE.layers, ...(loadSavedLayers() ?? {}), ...(hash.layers ?? {}), ...((hash.wx ?? 'real') !== 'real' && { weather: true }) };
     // A vantage point (vt=) is a globe-view pose, and needs the 3D view.
     const vantage = env.can3d && (hash.vantage === 'l1' || hash.vantage === 'moon') ? hash.vantage : 'none';
-    // Standing on Mars (host=mars): the sky view from an areographic site; it needs the 3D view.
-    const marsLink = env.can3d && hash.host?.id === 'mars' && vantage === 'none';
+    // Standing on Mars or floating beside another planet (host=): a sky view; it needs the 3D view.
+    const awayLink = env.can3d && isAway(hash.host) && vantage === 'none';
     const opens = hash.view ?? last?.mode;
     const view = {
-        mode: marsLink ? 'sky' : env.can3d && (opens === 'sky' || opens === 'map') && vantage === 'none' ? opens : 'orbit', earthLock: hash.earthLock ?? true,
+        mode: awayLink ? 'sky' : env.can3d && (opens === 'sky' || opens === 'map') && vantage === 'none' ? opens : 'orbit', earthLock: hash.earthLock ?? true,
         // Body tracking needs the body: trk=b without sel= tracks nothing.
         track: hash.track === 'stars' || (hash.track === 'body' && isSelectionId(hash.selection)) ? hash.track : 'none',
         vantage, eyeM: (hash.view === 'sky' && hash.eyeM) || (last?.mode === 'sky' && last.eyeM) || EYE_M.min, wx: hash.wx ?? 'real',
     };
     // Whoever comes to stand on the ground finds the place on its way: asked for now, and the code that draws it fetched beside the engine.
-    if (view.mode === 'sky' && !marsLink && layers.landscape !== false && !env.saveData) {
+    if (view.mode === 'sky' && !awayLink && layers.landscape !== false && !env.saveData) {
         headFor(observer);
         const exact = observer.spot === true;
         R.early = askEarly({ lat: observer.latDeg, lon: observer.lonDeg, tier: governor.config().name, exact, home: exact ? observer.home ?? null : null });
@@ -697,9 +697,9 @@ async function boot() {
     const store = createStore({
         observer,
         observer2,
-        host: marsLink ? { ...DEFAULT_STATE.host, ...hash.host } : DEFAULT_STATE.host,
+        host: awayLink ? { ...DEFAULT_STATE.host, ...hash.host } : DEFAULT_STATE.host,
         // Phobos and Deimos ('moon:') exist only standing on Mars: off Mars their provider is not loaded.
-        selection: isSelectionId(hash.selection) && !(String(hash.selection).startsWith('moon:') && !marsLink) ? hash.selection : null,
+        selection: isSelectionId(hash.selection) && !(String(hash.selection).startsWith('moon:') && !awayLink) ? hash.selection : null,
         view,
         layers,
         display: {
@@ -830,7 +830,7 @@ async function boot() {
     });
     R.loop = loop;
     bindSkySite(store, loop, cities, cityIndexP, bus);
-    bindHost({ store, bus, loop, extras });
+    bindHost({ store, bus, clock, loop, extras, cam: isOrbit(hash.host) ? hash.cam ?? null : null });
     loop.setAuroraActivity(store.get().display?.aurora ?? 'typical');
     store.subscribe((s) => s.display?.aurora, (a) => loop.setAuroraActivity(a ?? 'typical'));
 
@@ -874,8 +874,8 @@ async function boot() {
     if (locale() !== lang) bus.emit('toast', { message: `${LOCALES[lang]} could not be loaded, so the interface is in English.`, kind: 'warn' });
     bindLaunchQueue(bootHref);
     interfaceUp();
-    // A Mars link without the 3D view opens on the Earth: say why (as actions.standOnMars does).
-    if (hash.host?.id === 'mars' && !env.can3d) bus.emit('toast', { message: t('Standing on Mars needs the 3D view.'), kind: 'info' });
+    // A link to another world without the 3D view opens on the Earth: say why (as actions.standOnMars does).
+    if (isAway(hash.host) && !env.can3d) bus.emit('toast', { message: isOrbit(hash.host) ? t('Seeing the Earth from another planet needs the 3D view.') : t('Standing on Mars needs the 3D view.'), kind: 'info' });
 
     // Late city data: complete a provisional observer (default before cities.json, or a deep
     // link without a timezone) once the index is in.
@@ -923,33 +923,37 @@ async function boot() {
 }
 
 /**
- * Standing on Mars (ROADMAP stand-on-mars, phase 1): store.host → app/mars-host.js (loaded the first
- * time the host is Mars). Leaving the sky view or choosing an Earth place returns to the Earth.
+ * Away from the Earth (ROADMAP stand-on-mars): store.host → app/world-host.js, loaded the first time somebody leaves. Leaving the sky
+ * view, the map, or choosing an Earth place returns to the Earth.
  */
-function bindHost({ store, bus, loop, extras }) {
-    const toEarth = () => {
-        const h = store.get().host;
-        if (h.id === 'mars') store.set({ host: { ...h, id: 'earth' } }, 'host');
-    };
-    store.subscribe((s) => s.host.id, (id) => {
-        document.body.classList.toggle('is-mars', id === 'mars');
-        if (id !== 'mars') {
-            R.marsHostP?.then((h) => { if (store.get().host.id !== 'mars') h.leave(); });
+function bindHost({ store, bus, clock, loop, extras, cam }) {
+    const toEarth = () => { if (isAway(store.get().host)) store.set({ host: { id: 'earth' } }, 'host'); };
+    store.subscribe((s) => `${s.host.id}@${hostAt(s.host)}`, () => {
+        const h = store.get().host, away = isAway(h), cl = document.body.classList;
+        cl.toggle('is-mars', h.id === 'mars' && !isOrbit(h));
+        // That world's own colour is the Earth's while its slot holds it (astro/bodies.js hostBodies).
+        const home = away ? hostBodies(h).find((b) => b.target) : null, css = document.body.style;
+        if (R.homeVar) css.removeProperty(R.homeVar);
+        R.homeVar = home ? `--body-${home.id}` : '';
+        if (home) css.setProperty(R.homeVar, home.color);
+        if (!away) {
+            R.hostP?.then((w) => { if (!isAway(store.get().host)) w.leave(); });
             return;
         }
-        R.marsHostP ??= import('./app/mars-host.js').then((m) => m.createMarsHost({
-            store, loop, extras, R, getLayers: () => drawnLayers(store.get()),
+        if (!isHostBuilt(h)) { toEarth(); return; }
+        R.hostP ??= import('./app/world-host.js').then((m) => m.createWorldHost({
+            store, bus, clock, loop, extras, R, cam, getLayers: () => drawnLayers(store.get()), getTierCfg: () => currentCfg,
         }));
-        R.marsHostP.then((h) => { if (store.get().host.id === 'mars') h.enter(); }).catch((err) => {
-            console.error('[main] standing on Mars failed', err);
-            bus.emit('toast', { message: t("The view from Mars couldn't load."), kind: 'warn' });
+        R.hostP.then((w) => (isAway(store.get().host) ? w.enter() : undefined)).catch((err) => {
+            console.error('[main] leaving the Earth failed', err);
+            bus.emit('toast', { message: isOrbit(h) ? t("The view from there couldn't load.") : t("The view from Mars couldn't load."), kind: 'warn' });
+            R.hostP = null;
             toEarth();
+            if (store.get().view.mode === 'sky') settle(R.rig?.setMode?.('sky', { animate: false }));
         });
     }, { immediate: true });
-    store.subscribe((s) => s.host, (h, prev) => {
-        if (h.id === 'mars' && prev?.id === 'mars') R.marsHostP?.then((x) => x.siteChanged());
-    });
-    // The globe and the map are the Earth's (phase 1); so is any Earth place chosen while on Mars.
+    store.subscribe((s) => s.host, (h, prev) => { if (isAway(h) && prev?.id === h.id) R.hostP?.then((w) => w.siteChanged()); });
+    // The globe and the map are the Earth's; so is any Earth place chosen while away.
     store.subscribe((s) => s.view.mode, (mode) => { if (mode !== 'sky') toEarth(); });
     store.subscribe((s) => s.observer, (_o, _prev, _st, source) => { if (source !== 'boot' && source !== 'step') toEarth(); });
 }
@@ -1283,7 +1287,7 @@ function createLaterModules(d) {
         if (cfg !== currentCfg) loop.callModule(mod, 'setQuality', currentCfg);
         loop.callModule(mod, 'setLayers', drawnLayers(s));
         loop.callModule(mod, 'setSelection', s.ui.expose ? null : s.selection);
-        loop.callModule(mod, 'setHost', s.host.id);
+        loop.callModule(mod, 'setHost', s.host.id, hostAt(s.host));
         then?.(mod);
         loop.invalidate();
     }, need, load);
@@ -1423,7 +1427,7 @@ async function bootRender(ctx) {
     const furnitureSpace = new rc.THREE.Group();
     furnitureSpace.name = 'furniture.space';
     furniture.add(furnitureSpace);
-    // What only the Earth has: hidden while the observer stands on Mars (app/mars-host.js), one
+    // What only the Earth has: hidden while the observer is at another world (app/world-host.js), one
     // group inside each parent so the map and vantage rules above keep applying.
     R.earthGroups = [];
     const earthOnly = (parent) => {
@@ -1537,8 +1541,8 @@ async function bootRender(ctx) {
     const labelsFeed = labels ? createLabelsFeed({
         labels, store, snap,
         getCatalog: () => R.catalog,
-        // The trails and meteor showers are the Earth's: nothing to label from Mars.
-        getTrails: () => (snap.host === 'mars' ? null : R.mods.trails ?? null),
+        // The trails and meteor showers are the Earth's: nothing to label from elsewhere.
+        getTrails: () => (isAway(snap.host) ? null : R.mods.trails ?? null),
         getBeams: () => R.mods.beams ?? null,
         getPin: () => R.mods.pin ?? null,
         getPlanets: () => (R.mods.planets && !R.loop?.isDisabled?.(R.mods.planets) ? R.mods.planets : null),
@@ -1547,7 +1551,7 @@ async function bootRender(ctx) {
         // Sky-view guide labels with their own anchors (render/precession.js: years, pole stars, equinoxes).
         getSkyMarks: () => (R.mods.precession && !R.loop?.isDisabled?.(R.mods.precession) ? [R.mods.precession] : []),
         extras: R.extras,
-        getSkyExtras: () => (R.mods.meteors && snap.host !== 'mars' && !R.loop?.isDisabled?.(R.mods.meteors) ? [R.mods.meteors] : []),
+        getSkyExtras: () => (R.mods.meteors && !isAway(snap.host) && !R.loop?.isDisabled?.(R.mods.meteors) ? [R.mods.meteors] : []),
     }) : null;
     R.labelsFeed = labelsFeed;
     loader.progress(0.45, 'Lighting the cities');
@@ -1648,7 +1652,7 @@ async function bootRender(ctx) {
         R.actions?.scopeFromLink?.(hash.cam);
         rig.update?.(0, snap);
         if (!hash.cam && st0.view.mode === 'sky') {
-            // (A Mars link's snapshot can still be the Earth's here: the rig's own look then.)
+            // (A link from another world: its snapshot can still be the Earth's here, the rig's own look then; beside a planet app/world-host.js aims.)
             const now = snap.host === store.get().host.id ? snap : null;
             R.skyAim = viewModeLook('sky', 'boot', store.get().selection, now);
             settle(rig.setMode?.('sky', { animate: false, look: R.skyAim }));
@@ -1677,6 +1681,8 @@ async function bootRender(ctx) {
     });
     attached = true;
     R.lift.sync();
+    // A link to another world left the Earth before the renderer existed: tell the render stack now, and wait a little for what is to be seen there.
+    const awayP = isAway(store.get().host) ? Promise.resolve(R.hostP).then((w) => (isAway(store.get().host) ? w?.enter() : undefined)).catch(noop) : null;
     bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, labels, labelsFeed, textures });
     bindWeather({ store, bus, clock, loop, online: !env.saveData });
     bindAurora({ store, bus, loop, snap });
@@ -1691,6 +1697,7 @@ async function bootRender(ctx) {
         governor.pin('low');
         store.set({ quality: { ...store.get().quality, active: 'low' } }, 'boot');
     }
+    if (awayP) await withTimeout(awayP, AWAY_WAIT_MS);
     // The loader leaves over a drawn globe: without KHR_parallel_shader_compile, compile() returns
     // at once and the first frame is where the shaders link.
     await drawnFrame(loop, 4000);
@@ -1737,8 +1744,6 @@ async function bootRender(ctx) {
     // Somebody looking at the globe may well step down into the sky view next: its code and shaders by then.
     settle(Promise.resolve(filmP).then(() => Promise.all([later.open(), warmInterface()])).then(() => idle(() => { if (!env.webdriver) R.mods.ground?.prepare?.(); }, 6000)));
     if (hash.debug) settle(setDebug(true));
-    // A host=mars link entered Mars before the renderer existed: tell the render stack now.
-    if (store.get().host.id === 'mars') R.marsHostP?.then((h) => { if (store.get().host.id === 'mars') h.enter(); });
 }
 
 let compiled = false;
@@ -1885,7 +1890,7 @@ function loadWeather() {
         loop.callModule(mod, 'setQuality', currentCfg);
         loop.callModule(mod, 'setLayers', drawnLayers(st));
         loop.callModule(mod, 'setSelection', st.selection);
-        loop.callModule(mod, 'setHost', st.host.id);
+        loop.callModule(mod, 'setHost', st.host.id, hostAt(st.host));
         if (R.weatherNow) loop.callModule(mod, 'setWeather', R.weatherNow);
         loop.invalidate();
     }).catch((err) => { weatherP = null; weatherOff = true; mod?.object3d?.removeFromParent(); console.error('[main] the clouds could not start', err); });
@@ -1908,7 +1913,7 @@ function bindAurora({ store, bus, loop, snap }) {
             loop.replaceModule(null, mod, 'aurora');
             loop.callModule(mod, 'setQuality', currentCfg);
             loop.callModule(mod, 'setLayers', drawnLayers(store.get()));
-            loop.callModule(mod, 'setHost', store.get().host.id);
+            loop.callModule(mod, 'setHost', store.get().host.id, hostAt(store.get().host));
             loop.callModule(mod, 'setWeather', R.weatherNow ?? null);
             loop.invalidate();
         }).catch((err) => { p = null; off = true; mod?.object3d?.removeFromParent(); console.error('[main] the aurora could not start', err); });
@@ -1954,6 +1959,10 @@ const NEARLY = 0.6;
 const WEATHER_WAIT_MS = 2800;
 /** The longest the loader stays for the street a visit opens on (ms): on a first visit the graphics driver alone needs some five seconds, on a slow line the map many more. */
 const STREET_WAIT_MS = 25000;
+/** … and who follows a link to another planet, for that. */
+const AWAY_WAIT_MS = 6000;
+/** The sky view's own field (camera/rig.js SKY_FOV), degrees. */
+const GROUND_FOV = 56;
 /** … for one behind a telescope's picture, in which nothing of it is to be seen. */
 const GLANCE_WAIT_MS = 3000;
 /** Resolves once a dozen frames have come evenly, or after `maxMs`. */
@@ -2091,9 +2100,10 @@ const TAP_DIR = new Float64Array(3);
 function pickSkyObject({ store, rc, rig, snap, pick, ndc, camera }) {
     if (!pick?.skyTapDir || !camera) return null;
     const sky = store.get().view.mode === 'sky';
-    const k = sky ? Math.max(0, Math.min(1, rig.skyBlend ?? 1)) : 0;
+    const k = sky ? airBend(rc.world, rig.skyBlend ?? 1) : 0;
     if (!sky && (rig.skyBlend ?? 0) < 0.5 && pick.pickEarth?.(ndc, camera, snap.earthMatrix)) return null;
     if (!pick.skyTapDir(ndc, camera, sky ? snap.observer.upS : null, k, TAP_DIR)) return null;
+    if (sky && snap.near?.gapOf(TAP_DIR) < 0) return null;       // (on the planet beside one: nothing behind it is meant)
     const h = rc.size?.h || 800;
     const radPerPx = ((camera.fov || 45) * Math.PI / 180) / h;
     let id = null;
@@ -2143,7 +2153,7 @@ function wantIntro(env, hash, store) {
 /** Nobody has been here before, and the address asks for no view of its own. */
 function firstVisit(hash, store) {
     const s = store.get();
-    return !prefs.load('introSeen', false) && hash.intro !== false && !hash.tour && !hash.cam && s.view.mode === 'orbit' && s.view.vantage === 'none' && s.host.id !== 'mars';
+    return !prefs.load('introSeen', false) && hash.intro !== false && !hash.tour && !hash.cam && s.view.mode === 'orbit' && s.view.vantage === 'none' && !isAway(s.host);
 }
 
 /**
@@ -2253,6 +2263,8 @@ function bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, lab
         if (mode !== 'sky') R.aim?.stop('view');
         // The map draws its own layers (drawnLayers: sub-points on, no star chart).
         if (mode === 'map' || prev === 'map') loop.broadcast('setLayers', drawnLayers(store.get()));
+        // Beside a planet the camera is cut to its place once that world is there (bindWorldAim).
+        if (mode === 'sky' && isOrbit(store.get().host)) return;
         try {
             const from = prev === 'sky' && snap.host === 'earth' ? rig.getView?.() : null;
             if (from?.mode === 'sky') {
@@ -2270,6 +2282,12 @@ function bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, lab
         } catch (err) {
             console.error('[main] view change failed', err);
         }
+    });
+    // Back on a ground from beside a planet: that look means nothing here.
+    store.subscribe((s) => s.host, (h, prev) => {
+        if (!isOrbit(prev) || isOrbit(h) || store.get().view.mode !== 'sky') return;
+        const look = isAway(h) ? null : viewModeLook('sky', 'host', store.get().selection, skyNow(), lastLook?.key === placeKey() ? lastLook : null, streetLook());
+        rig.setView?.({ mode: 'sky', ...(look ?? rig.homeLook), fovDeg: GROUND_FOV });
     });
     /** Above the roofs (a chase after the light always is) the street's walls no longer say where the light is best. */
     const aloft = () => { const st = store.get(); return !!st.ui.chase || st.view.eyeM > ALOFT_M; };
@@ -2491,6 +2509,8 @@ function restoreKeys() {
         const unused = new Set(all.filter((key) => R.textures?.isReady?.(key))
             .map((key) => mod.interimKeyFor?.(key)).filter((key) => key && key !== mask));
         for (const key of all) if (!unused.has(key)) keep.add(key);
+        // (And the map of the world one is beside.)
+        if (isOrbit(R.store?.get().host)) for (const key of mod.worldKeysFor?.(R.store.get().host.id, cfg) ?? []) keep.add(key);
     }
     return keep.size ? keep : null;
 }
@@ -2758,7 +2778,7 @@ function rulerTap({ rc, camera, snap, pick, ndc }) {
         }
         if (!end && R.catalog?.starNames?.length && store0().layers.stars !== false) {
             const stars = R.catalog.starNames.filter((s) => s.mag <= RULER_STAR_MAG);
-            const sc = stars.map((s, i) => ({ id: String(i), dirS: liftByRefraction(s.dirS, up, 1, new Float64Array(3)) }));
+            const sc = stars.map((s, i) => ({ id: String(i), dirS: liftByRefraction(s.dirS, up, airBend(rc.world, 1), new Float64Array(3)) }));
             const k = pick?.pickDir?.(ndc, camera, sc, rc.size, 14) ?? null;
             if (k !== null) {
                 const s = stars[Number(k)];
@@ -2771,7 +2791,7 @@ function rulerTap({ rc, camera, snap, pick, ndc }) {
             // Undo the drawn lift: the true direction whose lifted place is the tapped one.
             const dir = Float64Array.from(app), l = new Float64Array(3);
             for (let k = 0; k < 4; k++) {
-                liftByRefraction(dir, up, 1, l);
+                liftByRefraction(dir, up, airBend(rc.world, 1), l);
                 for (let c = 0; c < 3; c++) dir[c] += app[c] - l[c];
                 const n = Math.hypot(dir[0], dir[1], dir[2]) || 1;
                 dir[0] /= n; dir[1] /= n; dir[2] /= n;
@@ -3148,8 +3168,12 @@ function applyHash(p) {
     if (p.view) actions.setViewMode(p.view);
     // (After the place and the view: a new place starts on the ground.)
     store.set({ view: { eyeM: (store.get().view.mode === 'sky' && p.eyeM) || EYE_M.min } }, 'url');
-    if (p.host?.id === 'mars') actions.standOnMars?.(p.host);
-    else if (store.get().host.id === 'mars') actions.leaveMars?.();
+    if (p.host?.id === 'mars' && !isOrbit(p.host)) actions.standOnMars?.(p.host);
+    else if (isAway(p.host)) {
+        store.set({ host: { ...p.host, at: hostAt(p.host) }, view: { mode: 'sky', vantage: 'none', track: 'none' } }, 'url');
+        // (A look of the link's own, set below, is to stay; without one the view is composed.)
+        if (p.cam) R.hostP?.then((w) => w.keepLook());
+    } else if (isAway(store.get().host)) store.set({ host: { id: 'earth' } }, 'url');
     if (typeof p.earthLock === 'boolean') actions.setEarthLock(p.earthLock);
     if (p.selection !== undefined) actions.select(p.selection);
     actions.setTracking?.(p.track ?? 'none');

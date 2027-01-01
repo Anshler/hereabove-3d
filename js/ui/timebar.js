@@ -27,7 +27,7 @@
  * @module ui/timebar
  */
 
-import { BODIES, BODY_INDEX } from '../astro/bodies.js';
+import { BODIES, BODY_INDEX, isAway, isOrbit } from '../astro/bodies.js';
 import { h, on, setText, setAttr, clamp, openPopover, segmented, switchRow, tpl, setHidden, setTip } from './dom.js';
 import { icon, swapIcon } from './icons.js';
 import { parseCalendarInput, toCalendar, fromCalendar } from '../core/tz.js';
@@ -136,6 +136,8 @@ export function eclipseSpan(ev, out) {
     return true;
 }
 
+/** The strip beside a planet: the colour of no hour. */
+const C_SPACE = [34, 41, 60];
 // Standing on Mars (store.host): the scrubber's day/night strip and the stamp follow the Martian
 // site's Sun and clock (astro/mars-clock.js). TT ≈ UT + 69.2 s is plenty for a colour strip.
 const MT = createMarsTime();
@@ -584,7 +586,7 @@ export function mountTimebar(root, ctx) {
         syncZone(tm, st.display?.tzMode || 'observer');
         const stamp = ui.fmtSpoken(tm);
         const host = st.host;
-        const mars = host?.id === 'mars';
+        const mars = ui.onMars();
         if (stampMars.hidden === mars) stampMars.hidden = !mars;
         let sol = '';
         if (mars) {
@@ -708,7 +710,7 @@ export function mountTimebar(root, ctx) {
             seriesRev += 1;
         }
         ensureOne(series, key);
-        if (store.get().host?.id === 'mars') return;   // the bands are the Earth observer's
+        if (isAway(store.get().host)) return;   // the bands are the Earth observer's
         ensureOne(moonSeries, key);
         const id = bandBody();
         if (id !== bodySeries.id) {
@@ -796,21 +798,22 @@ export function mountTimebar(root, ctx) {
     /**
      * Computes columns [from, to) of the cached rows: the sky's colour by the Sun's altitude, where
      * the Moon is up (brighter the fuller) and the selected planet (its colour); no bands on wide
-     * windows or on Mars.
+     * windows or away from the Earth. Beside a planet there is neither day nor night: one quiet colour.
      */
     function fillGradient(obs, from, to, wide, useSeries) {
         const cw = canvas.width;
         const data = lineImg.data;
         const row = cw * 4;
         const lat = obs.latDeg, lon = obs.lonDeg;
-        const mars = obs.mars === true;
+        const mars = obs.mars === true, plain = obs.plain === true;
         const key = ui.observerKey(obs);
-        const bands = !wide && !mars;
+        const bands = !wide && !mars && !plain;
         const body = bands && bodySeries.id ? bodyRgb : null;
         for (let x = from; x < to; x += 1) {
             const tm = grad.start + ((x + 0.5) / cw) * grad.span;
             let r, g, b;
-            if (wide) {
+            if (plain) [r, g, b] = C_SPACE;
+            else if (wide) {
                 const k = smooth(0.22, 0.78, mars ? marsDayFraction(tm, lat) : dayFraction(tm, lat));
                 r = C_NIGHT[0] + (C_DAY[0] - C_NIGHT[0]) * k;
                 g = C_NIGHT[1] + (C_DAY[1] - C_NIGHT[1]) * k;
@@ -834,6 +837,8 @@ export function mountTimebar(root, ctx) {
         }
     }
 
+    /** Beside a planet: no place at all (elevM marks its key apart from every other). */
+    const SPACE_OBS = Object.freeze({ latDeg: 0, lonDeg: 0, elevM: -999998, plain: true });
     let marsObsCache = null;
     /** The Martian site as a gradient 'observer' (never matches an Earth series key). */
     function marsObs(host) {
@@ -1044,7 +1049,7 @@ export function mountTimebar(root, ctx) {
         ensureSeries();
         const host = store.get().host;
         // On Mars the strip shows the Martian site's day and night (elevM marks its key apart).
-        const obs = host?.id === 'mars' ? marsObs(host) : store.get().observer;
+        const obs = isOrbit(host) ? SPACE_OBS : isAway(host) ? marsObs(host) : store.get().observer;
         g2d.clearRect(0, 0, canvas.width, canvas.height);
         if (obs && lineImg) drawGradient(obs);
         drawGrid();

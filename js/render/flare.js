@@ -4,8 +4,9 @@
  * are procedural (bodies.glsl.js FLARE_FRAG): a fine six-spike starburst with a faint spectral
  * ring, and hexagonal aperture ghosts with chromatic rims. No textures.
  *
- * From space only. On the ground nothing is laid over the Sun: one looks with one's eyes there, and
- * a warm overlay on the white glare read as a dark spot in it. The one exception is the diamond ring.
+ * From space only, beside another planet included, as far as that does not hide the Sun (snap.near). On the ground nothing is laid
+ * over the Sun: one looks with one's eyes there, and a warm overlay on the white glare read as a dark spot in it. The one exception
+ * is the diamond ring.
  *
  * Occlusion is analytic: the visible fraction of the Sun's disc past the Earth's limb and the
  * Moon (so it fades smoothly as the Sun rises over the limb from orbit, and dims through a solar
@@ -17,7 +18,7 @@
 import * as THREE from 'three';
 import { liftByRefraction } from '../astro/photometry.js';
 import { clearanceDeg } from '../geo/horizon.js';
-import { MOON_RADIUS_ER, SUN_ANG_RADIUS_1AU_RAD, sunAngularRadius } from '../astro/bodies.js';
+import { MOON_RADIUS_ER, SUN_ANG_RADIUS_1AU_RAD, sunAngularRadius, airBend } from '../astro/bodies.js';
 import { FLARE_VERT, FLARE_FRAG } from './shaders/bodies.glsl.js';
 import { extinctionRGB, limbTransmittance } from './bodies.js';
 import { sunHandover } from '../astro/orrery.js';
@@ -43,6 +44,8 @@ const FLARE_DAY_GAIN = 3;
 const LOW_SUN_FLARE_RG = 8;
 /** Beads' solar-flux share at which the diamond ring's starburst is at full strength. */
 const RING_FLUX = 3e-5;
+/** Beside a planet the picture is a quiet one: the flare at this strength. */
+const AFLOAT_FLARE = 0.5;
 /** The diamond ring's starburst strength (of the full Sun's): the halo otherwise floods the Moon. */
 const RING_FLARE = 0.45;
 const DEG = Math.PI / 180;
@@ -138,6 +141,8 @@ export function createFlare(rc, deps = {}) {
     const beadDir = new THREE.Vector3(1, 0, 0);
     let beadTotal = 0;
     let beadGap = Infinity;
+    /** Beside a planet: the share of the Sun it leaves free; −1 elsewhere. */
+    let free = -1;
     const invalidateSoon = () => { if (rc && rc.invalidate) rc.invalidate(); };
 
     function apply(snap) {
@@ -145,6 +150,7 @@ export function createFlare(rc, deps = {}) {
         const s = snap.bodies[0];
         sunDir.set(s.dirS[0], s.dirS[1], s.dirS[2]);
         sunR = sunAngularRadius(s.distAU);
+        free = snap.near ? 1 - snap.near.sunHidden : -1;
         if (snap.moonPosS) moonPos.set(snap.moonPosS[0], snap.moonPosS[1], snap.moonPosS[2]);
         if (snap.observer) {
             const o = snap.observer;
@@ -173,7 +179,7 @@ export function createFlare(rc, deps = {}) {
 
         // Sun's NDC position at infinity: rotation-only view, as the sky shaders do, at the
         // refracted direction the sky view draws it (REFRACT_CHUNK).
-        liftByRefraction(sunA, upA, skyBlend, sunLift);
+        liftByRefraction(sunA, upA, airBend(rc?.world, skyBlend), sunLift);
         sunDrawn.set(sunLift[0], sunLift[1], sunLift[2]);
         rot.extractRotation(cam.matrixWorldInverse);
         tmp.copy(sunDrawn).applyMatrix4(rot);
@@ -184,6 +190,9 @@ export function createFlare(rc, deps = {}) {
             nx = clip.x / clip.w; ny = clip.y / clip.w;
             const edge = Math.max(Math.abs(nx), Math.abs(ny));
             target = smooth(1.15, 0.95, edge);
+            if (free >= 0) { target *= AFLOAT_FLARE * free * skyBlend; limb[0] = limb[1] = limb[2] = tint[0] = tint[1] = tint[2] = 1; }
+        }
+        if (free < 0 && clip.w > 1e-6) {
             const c = cam.position;
             const dc = c.length();
             // Earth's limb (from orbit, and the dip of the horizon from the ground).

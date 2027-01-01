@@ -21,7 +21,7 @@
  * @module render/edge-chips
  */
 import * as THREE from 'three';
-import { BODIES, hostBodies } from '../astro/bodies.js';
+import { BODIES, hostBodies, earthSlot, airBend } from '../astro/bodies.js';
 import { liftByRefraction } from '../astro/photometry.js';
 import { edgeHit } from '../astro/sky-guide.js';
 import { uiOccluders } from './labels.js';
@@ -162,7 +162,7 @@ export function createEdgeChips(rc, deps = {}) {
         const pcx = (-PM[8] / -PM[11] * 0.5 + 0.5) * w;
         const pcy = (0.5 - -PM[9] / -PM[11] * 0.5) * h;
         const up = snap.observer.upS, no = snap.observer.northS, ea = snap.observer.eastS;
-        const k = Math.min(1, Math.max(0, fi.skyBlend));
+        const k = airBend(rc.world, fi.skyBlend);
         const lim = chipMagLimit(snap.observer.sunAltDeg);
         // The look in horizon terms (the camera's forward is its view matrix's third row, negated),
         // and the zenith's direction on screen: far bodies are pointed to by the turn that reaches
@@ -175,9 +175,9 @@ export function createEdgeChips(rc, deps = {}) {
         const turnOk = zl > 0.05;
         if (turnOk) { zx /= zl; zy /= zl; }
         let n = 0;
-        // Always findable whatever its brightness: the Moon from the Earth; from Mars the Earth (slot 4)
+        // Always findable whatever its brightness: the Moon from the Earth; from another world the Earth (in that world's slot)
         // is what people look for, and the Earth's Moon is a faint point.
-        const always = snap.host === 'mars' ? 'mars' : 'moon';
+        const always = BODIES[earthSlot(snap.host)]?.id ?? 'moon';
         for (let i = 0; i < slots.length; i++) {
             const s = slots[i];
             const b = snap.bodies[i];
@@ -345,7 +345,7 @@ export function createEdgeChips(rc, deps = {}) {
         },
         setSelection(id) { selection = id ?? null; },
         setViewMode(mode) { if (mode !== 'sky') hideAll(); },
-        /** The world the observer stands on: on Mars slot 4 is the Earth (astro/bodies.js hostBodies). */
+        /** Where the observer is: that world's slot is the Earth (astro/bodies.js hostBodies). */
         setHost(id) {
             const table = hostBodies(id);
             for (const s of slots) {

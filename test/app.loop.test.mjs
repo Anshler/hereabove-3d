@@ -242,7 +242,7 @@ test('the solar filter comes off for totality, is lighter without bloom, and onl
     wide.dispose();
 });
 
-// A host=mars link: app/mars-host.js adds the Mars sky as soon as a renderer exists, often before
+// A host=mars link: app/world-host.js adds the Mars sky as soon as a renderer exists, often before
 // main.js attaches the stack. Dropped there, the dome kept uFade 0: a black sky over a lit desert.
 test('a module added before the first stack is attached joins it and is drawn', () => {
     let queue = [];

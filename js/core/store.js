@@ -99,10 +99,11 @@ export const PANELS = Object.freeze(['sky', 'details', 'events', 'explore', 'dis
 export const PANEL_ALIASES = Object.freeze({ layers: ['display'], settings: ['display', 'conditions'], about: ['display', 'about'] });
 
 /**
- * host: the world the observer stands on (ROADMAP stand-on-mars, `host=mars` + `hloc=` in the URL).
- * 'earth' is the observer's place; 'mars' is the sky view from an areographic site (planetocentric
- * °N/°E; astro/host-mars.js), Jezero Crater by default. The site is kept while on Earth, so 'Stand on
- * Mars' returns to the last one. Leaving the sky view or choosing an Earth place returns to Earth.
+ * host: the world the observer is at (ROADMAP stand-on-mars; `host=`, `hat=` and `hloc=` in the URL): {id, at, latDeg, lonDeg, name}.
+ * 'earth' is the observer's place. `at` is 'ground' (the sky view from a site there, `latDeg`/`lonDeg` planetocentric °N/°E: on Mars
+ * astro/host-mars.js, Jezero Crater by default) or 'orbit' (floating beside the planet with the Earth over its edge:
+ * astro/host-worlds.js, where there is no site); left out, each world has its own (astro/bodies.js HOST_AT_DEFAULT, hostAt). The site is
+ * kept while on Earth, so 'Stand on Mars' returns to the last one. Leaving the sky view or choosing an Earth place returns to Earth.
  */
 export const HOST_DEFAULT = Object.freeze({ id: 'earth', latDeg: 18.4447, lonDeg: 77.4508, name: 'Jezero Crater' });
 

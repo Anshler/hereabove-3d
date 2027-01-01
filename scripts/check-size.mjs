@@ -8,7 +8,7 @@
 // Raw bytes on disk are budgeted (1 MB = 10⁶ B); gzip "wire" sizes are informational
 // (GitHub Pages compresses JS/CSS/JSON/SVG/HTML).
 //
-//   low ≤ 4.93 MB · medium ≤ 5.45 MB · high ≤ 8 MB · staged site ≤ 36 MB
+//   low ≤ 4.98 MB · medium ≤ 5.50 MB · high ≤ 8 MB · staged site ≤ 60 MB
 //   (Phase 6 historic-skies, Halley and the spacecraft add ≈ 140 KB of shared JS: the extras
 //   selection model, Julian calendar, guest stars, comets and craft, raised by that plus 5 %.)
 //   SPEC §E.6 set 3.0 / 3.6 / 4.8 MB from an estimate of ≈ 1.35 MB of JavaScript. The shipped,
@@ -114,7 +114,10 @@ const MB = 1e6, KB = 1e3;
 // The rules of a step (app/step.js: when one goes, the pointer, the words, who one is afterwards) add 18 KB, 7 of them gzipped: measured 1077 KB, budget 1100.
 // 2026-12-28, more variety: raised streets and quays (geo/sunk.js), quarters and how fifty peoples build in them (quarters.js, life.js), fields, shores, boats and graves (land.js, sown.js, things.js),
 // with their share of the shaders: + 192 KB, measured 1269 KB, budget + ~2 %.
-export const TIER_BUDGETS = { low: 4930 * KB, medium: 5450 * KB, high: 8 * MB };
+// 2027-01-02, the Earth from beside every other planet, asked for by the owner: where one can be and what each place has (astro/bodies.js), its words, labels and links are on the
+// page from the start: + 25 KB (low 4.95, medium 5.46 MB), budgets + 50, half of it for the grounds still to come. All that draws and computes those worlds (astro/host-worlds.js,
+// host-common.js, rings.js, render/near-world.js and its GLSL, app/world-host.js: 84 KB, some 30 gzipped) comes with the first visit and is counted below.
+export const TIER_BUDGETS = { low: 4980 * KB, medium: 5500 * KB, high: 8 * MB };
 export const SKY_ENTRIES = ['js/render/scenery.js', 'js/render/weather.js', 'js/render/aurora-sky.js', 'js/geo/weather.js', 'js/audio/soundscape.js',
     'js/render/sky-cube.js', 'js/geo/scenery-source.js', 'js/geo/scenery-worker.js', 'js/render/steps.js', 'js/app/step.js'];
 // 2026-12-28, an empty world: its music in pieces and what is heard from afar (audio/music.js, afar.js) + 17 KB, and the coarser ground before them (geo/ground-lod.js) + 9: measured 1299 KB.
@@ -132,7 +135,9 @@ export const SKY_BUDGET = 2050 * KB;
 /** What a visit fetches by itself soon after the start, besides the boot's own lists. */
 export const SOON_ENTRIES = ['js/app/sw-client.js', 'js/astro/satellites.js'];
 /** What comes later, all of it together. */
-export const LATER_BUDGET = 650 * KB;
+// 650 → 720 KB (2027-01-02): the worlds seen from beside them (above), measured 692 KB. Their maps (assets/textures/mercury … neptune, 3.7 MB in all, 7 to 1367 KB each) count for the
+// staged site only: each is fetched when somebody goes there.
+export const LATER_BUDGET = 720 * KB;
 /** Tiers that are measured and printed but have no budget (max: a deliberate, manual choice). */
 export const INFO_TIERS = ['max'];
 // The max tier's 8192 px maps (≈ 15.2 MB) ship with the site; 32 MB keeps headroom (Pages allows 1 GB).

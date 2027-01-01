@@ -9,6 +9,9 @@
  * drawn; its state is the `skyDome` preference (`chartsPref`). The list is the text alternative
  * to the 3D view, so every row has a full spoken label.
  *
+ * Beside a planet (snap.near) nothing rises and nothing sets: the summary says how high one floats, how long the light from home takes and
+ * how the Earth stands; a row has its distance, its brightness and its angle from the Sun; no compass, no groups, no charts.
+ *
  * Two places (store.observer2): a card above the list shows the selected body (else the Moon)
  * from both and the angle between the two directions; for the Moon, its parallax and the distance
  * it implies (astro/parallax.js, `snap.second`).
@@ -16,7 +19,7 @@
  * @module ui/sky-now
  */
 
-import { BODIES, BODY_INDEX, hostBodies } from '../astro/bodies.js';
+import { BODIES, BODY_INDEX, hostBodies, earthSlot, isAway } from '../astro/bodies.js';
 import { marsClockText, marsSeason, marsSiteNear } from '../astro/mars-clock.js';
 import { auroraText } from '../astro/geomag.js';
 import { compareSight } from '../astro/parallax.js';
@@ -29,6 +32,7 @@ import { mountSkyDome } from './sky-dome.js';
 import { BORTLE_NAMES } from './layer-list.js';
 import { skyDarkState, toggleDarkSky } from './sky-tools.js';
 import { cloudNote } from './weather.js';
+import { earthText, floatingText, whyTexts, worldName } from './afloat.js';
 import { t, N_, dec } from '../core/i18n.js';
 
 /** The summary's badge, and the twilight's name in its ⓘ. */
@@ -235,9 +239,10 @@ export function mountSkyNow(root, ctx) {
     function setCharts(o, save) {
         if (save) { chosen = true; savePref('skyDome', { ...chartsPref(loadPref('skyDome', null), null), open: o, chart }); }
         open = o;
-        const mars = !!ui.onMars?.();
-        const which = mars ? 'dome' : chart;
-        chartSeg.el.hidden = mars;
+        const away = !!ui.away?.(), afloat = !!ui.afloat?.();
+        const which = afloat ? '' : away ? 'dome' : chart;
+        setHidden(charts, afloat);
+        chartSeg.el.hidden = away;
         chartsBody.hidden = !open;
         charts.classList.toggle('is-open', open);
         setAttr(chartsToggle, 'aria-expanded', String(open));
@@ -251,7 +256,7 @@ export function mountSkyNow(root, ctx) {
     // Until the user chooses: open on a tall desktop and in text mode.
     const byLayout = () => { if (!chosen) setCharts(ui.layout === 'text' || (ui.layout === 'desktop' && window.innerHeight >= 800), false); };
     offs.push(ui.on('layout', byLayout));
-    offs.push(store.subscribe((st) => st.host?.id, () => setCharts(open, false)));
+    offs.push(store.subscribe((st) => `${st.host?.id}@${ui.afloat?.()}`, () => { setCharts(open, false); setAttr(list, 'aria-label', ui.afloat?.() ? t('Bodies, the Earth first') : t('Bodies, above the horizon first')); }));
 
     const coarseTip = t('Tip: tap a row, or a world at the end of its beam, to meet it. Sky view stands you on the ground to look up.');
     const keys = () => h('span', null, h('kbd', { class: 'kbd' }, '1'), '–', h('kbd', { class: 'kbd' }, '9'));
@@ -297,10 +302,12 @@ export function mountSkyNow(root, ctx) {
         const now = snap.tMs;
         const sel = store.get().selection;
         const items = [];
-        // Standing on Mars, slot 4 is the Earth (astro/bodies.js hostBodies).
+        // Away from the Earth that world's slot is the Earth (astro/bodies.js hostBodies).
         const table = hostBodies(snap.host);
+        list.classList.toggle('is-afloat', !!snap.near);
+        if (snap.near) { updateAfloat(snap, table, sel); return; }
         // Tonight's noon-to-noon altitudes (the Earth observer's) feed the sparklines.
-        const series = snap.host === 'mars' ? null : ui.almanac.night?.tonight?.series ?? null;
+        const series = isAway(snap.host) ? null : ui.almanac.night?.tonight?.series ?? null;
         for (const b of snap.bodies) {
             const r = rows[b.id];
             if (!r) continue;
@@ -356,6 +363,35 @@ export function mountSkyNow(root, ctx) {
         updateCompare(snap);
         dome.update(snap);
         tonightCard.update(snap);
+    }
+
+    /** The rows beside a planet: the Earth, its Moon, the Sun, then the others from the nearest out. */
+    function updateAfloat(snap, table, sel) {
+        const home = BODIES[earthSlot(snap.host)].id, planet = worldName(snap.near.id);
+        const first = (b) => (b.id === home ? 0 : b.id === 'moon' ? 1 : b.id === 'sun' ? 2 : 3);
+        const items = [...snap.bodies].sort((a, b) => first(a) - first(b) || a.distAU - b.distAU);
+        for (const b of items) {
+            const r = rows[b.id];
+            if (!r) continue;
+            const nm = t(table[BODY_INDEX[b.id]].name), hidden = !b.above;
+            if (r.nameText.data !== nm) r.nameText.data = nm;
+            r.button.classList.toggle('is-down', hidden);
+            r.button.classList.remove('is-dim');
+            r.button.classList.toggle('is-selected', sel === b.id);
+            setAttr(r.button, 'aria-current', sel === b.id ? 'true' : null);
+            const dist = `${dec(b.distAU, b.distAU >= 9.95 ? 1 : 2)} AU`, sep = `${dec(b.elongDeg, b.elongDeg < 10 ? 1 : 0)}°`;
+            setText(r.alt, dist);
+            setText(r.dir, '');
+            const note = [hidden ? t('behind {planet}', { planet }) : shownMag(b) !== null ? t('mag {m}', { m: ui.fmt('fmtMag', b.mag) }) : '', b.id === 'sun' ? '' : t('{deg} from the Sun', { deg: sep })];
+            setText(r.sub, note.filter(Boolean).join(' · '));
+            setAttr(r.button, 'aria-label', `${t('{body}: {dist} away.', { body: ui.bodyName(b.id), dist })} ${note.filter(Boolean).join(', ')}.`);
+            r.up = !hidden;
+            updateSpark(r, b.id, snap.tMs, null);
+        }
+        const order = `afloat|${items.map((i) => i.id).join(',')}`;
+        if (order !== lastOrder) { lastOrder = order; list.replaceChildren(...items.map((i) => rows[i.id].li)); }
+        updateSummary(snap);
+        updateCompare(snap);
     }
 
     /** A row's 24-h sparkline, redrawn when the series changes or the now dot moves a pixel. */
@@ -422,17 +458,26 @@ export function mountSkyNow(root, ctx) {
         const tw = snap.observer?.twilight;
         const sunAlt = snap.observer?.sunAltDeg;
         const sol = solarEclipseState(snap);
+        const near = snap.near;
+        setHidden(badge, !!near);
         setText(badge, sol ? (sol.kind === 'total' ? t('Total solar eclipse') : t('Solar eclipse')) : t(TW_BADGE[tw] || 'Sky'));
         setAttr(badge, 'class', `badge${sol || tw === 'day' ? ' badge--warn' : TW_BADGE[tw] === 'Twilight' ? ' badge--accent' : ''}`);
+        setAttr(summary, 'aria-label', near ? t('The view from here') : t('Tonight’s sky'));
         const why = [];
-        if (Number.isFinite(sunAlt)) {
+        if (!near && Number.isFinite(sunAlt)) {
             const a = ui.fmt('fmtAlt', Math.abs(sunAlt));
             why.push(sunAlt >= 0 ? t('The Sun is {alt} above the horizon.', { alt: a })
                 : TW_NAME[tw] ? t('The Sun is {alt} below the horizon: {phase}.', { alt: a, phase: t(TW_NAME[tw]) }) : t('The Sun is {alt} below the horizon.', { alt: a }));
         }
         let l1 = '', l2 = '', l3 = '';
-        const mars = snap.host === 'mars' && snap.mars;
-        if (mars) {
+        const mars = snap.mars;
+        if (near) {
+            l1 = floatingText(near, ui);
+            const e = snap.bodies[earthSlot(snap.host)];
+            l2 = t('The light from home takes {time}', { time: ui.fmt('fmtLightTime', Math.round(e.lightTimeS / 60) * 60) });
+            l3 = earthText(near);
+            why.push(...whyTexts(near));
+        } else if (mars) {
             // Standing on Mars: the site and its clock, its season, and the light from home.
             const m = snap.mars;
             const site = marsSiteNear(m.site.latDeg, m.site.lonDeg, 0.5);
@@ -474,10 +519,10 @@ export function mountSkyNow(root, ctx) {
         setText(sun, l2);
         setHidden(sun, !l2);
         setText(skyEl, l3);
-        const clouds = mars ? '' : cloudNote(ui.weather, sunAlt);
+        const clouds = mars || near ? '' : cloudNote(ui.weather, sunAlt);
         setText(cloudEl, clouds);
         setHidden(cloudEl, !clouds);
-        setHidden(change, !!mars || !snap.skyglow);
+        setHidden(change, !!mars || !!near || !snap.skyglow);
         const dk = skyDarkState(store.get(), snap);
         setText(change, dk === 'city' ? t('See a dark sky') : dk ? t('Back to my sky') : t('Change'));
         setAttr(change, 'aria-label', dk ? null : t('Change the light pollution'));

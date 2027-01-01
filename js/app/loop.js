@@ -46,6 +46,7 @@
 
 import { createSnapshot, computeSnapshot } from '../astro/snapshot.js';
 import { exposureFor, skyBrightness, solarFilter, SOLAR_FILTER, SOLAR_FILTER_PLAIN } from '../astro/photometry.js';
+import { airBend, worldTraits } from '../astro/bodies.js';
 import { computeSkyglow } from '../astro/skyglow.js';
 import { computeAurora } from '../astro/geomag.js';
 import { createSupersampler, viewMotionPx } from '../core/sampling.js';
@@ -199,7 +200,7 @@ export function createLoop(deps) {
     // Extra objects beyond the nine bodies (astro/extras.js): snap.extras, filled per snapshot.
     const extras = deps.extras ?? null;
     // The world the observer stands on (setHost): null = the Earth (computeSnapshot), else an object
-    // whose compute(t, out, opt) fills the snapshots instead (astro/host-mars.js, via app/mars-host.js).
+    // whose compute(t, out, opt) fills the snapshots instead (astro/host-mars.js, host-worlds.js, via app/world-host.js).
     let host = null;
 
     // Render stack (attached later in the normal boot).
@@ -212,6 +213,8 @@ export function createLoop(deps) {
     let labels = null;
     let labelsFeed = null;
     // Given up front, the governor already learns the display cadence from the headless boot ticks.
+    /** The landscape's profile (attach): what names and bodies are tested against where there is a horizon. */
+    let landscape = null;
     let governor = deps.governor ?? null;
     let getTierCfg = () => null;
     // True while something drawn moves at 1× by itself (render/satellites.js: a satellite up in sky view).
@@ -332,10 +335,10 @@ export function createLoop(deps) {
     // and in sky view (horizon) hides star and constellation names that the ground covers — the
     // illustrative landscape's silhouette when that layer is on (landscape, with the observer's
     // north/east for its azimuths). refrK lifts direction labels by refraction as the sky view draws
-    // them. skyLum is the brightness of the sky behind the labels (their halo style).
+    // them. near is the planet one floats beside (snap.near): names behind it go. skyLum is the brightness of the sky behind the labels (their halo style).
     const labelOpts = {
         cap: 24, upS: snap.observer.upS, northS: snap.observer.northS, eastS: snap.observer.eastS,
-        horizon: false, skyLum: 0, refrK: 0, landscape: null,
+        horizon: false, skyLum: 0, refrK: 0, landscape: null, near: null,
     };
     // The label feed's per-frame inputs (labels-feed LabelView): star and constellation names follow
     // the drawn star field; body label offsets scale with the viewport; sky-view `below` flags follow
@@ -462,13 +465,14 @@ export function createLoop(deps) {
         rc.setExposure?.(Math.pow(cfg && !cfg.bloom ? SOLAR_FILTER_PLAIN : SOLAR_FILTER, filterK));
     }
 
-    /** A snapshot for the observer's host world: the Earth's place, or the host's own (setHost). */
+    /** A snapshot for the observer's host world: the Earth's place, or the host's own (setHost). What is drawn from it asks `rc.world` what air and ground there are. */
     function snapAt(simMs, obs, out, opt) {
         if (host) host.compute(simMs, out, opt);
         else computeSnapshot(simMs, obs, out, opt);
+        if (out === snap && rc) rc.world = worldTraits(out.host, out.hostAt);
     }
 
-    /** The second place's snapshot (into `out`), or null when there is no second place (or on Mars). */
+    /** The second place's snapshot (into `out`), or null when there is no second place (or away from the Earth). */
     function computeSecond(simMs, obs2, out, opt) {
         if (host || !obs2 || !Number.isFinite(obs2.latDeg) || !Number.isFinite(obs2.lonDeg)) return null;
         try {
@@ -806,6 +810,8 @@ export function createLoop(deps) {
 
     /** The label feed's live points and the label pool's options for this frame's camera and view. */
     function syncLabels(camera, cfg, skyBlend, mapK = 0, map = null, systemBlend = 0) {
+        const world = rc.world ?? worldTraits('earth');
+        labelOpts.landscape = labelView.horizon = world.horizon ? landscape : null;
         if (labelsFeed) {
             // Star names go with their stars behind the cloud.
             labelView.starExposure = exposure.stars * (1 - 0.95 * skyBlend * (overcast ? overcast() : 0));
@@ -818,8 +824,9 @@ export function createLoop(deps) {
         const obsc = snap.eclipse ? snap.eclipse.obscurationAtObserver : 0;
         const tierCap = cfg && Number.isFinite(cfg.labelCap) ? cfg.labelCap : 24;
         labelOpts.cap = skyBlend >= 0.5 || mapK > 0 ? tierCap : Math.min(tierCap, ORBIT_LABEL_CAP);
-        labelOpts.horizon = skyBlend >= 0.5;
-        labelOpts.refrK = skyBlend;
+        labelOpts.horizon = skyBlend >= 0.5 && world.horizon;
+        labelOpts.near = skyBlend >= 0.5 ? snap.near : null;
+        labelOpts.refrK = airBend(world, skyBlend);
         labelOpts.skyLum = skyBrightness(snap.observer.sunAltDeg, obsc, skyBlend) * (1 - filterK);
     }
 
@@ -996,6 +1003,7 @@ export function createLoop(deps) {
     function twinkling(cfg, skyBlend) {
         if (skyBlend <= 0.5 || reducedMotion) return false;
         if (falling !== null && falling() === true) return true;      // rain or snow, on every tier
+        if (rc.world && !rc.world.ext) return false;                   // (no air, no twinkling)
         if (!(cfg && cfg.twinkle)) return false;
         if (!store.get().layers?.stars) return false;
         return exposure.stars * (1 - (overcast ? overcast() : 0)) > TWINKLE_MIN_STARS;       // (none is seen through a closed deck)
@@ -1060,7 +1068,7 @@ export function createLoop(deps) {
      *          while the globe is (being) unrolled into the flat map (rig.mapK); `lift`, app/lift.js
      */
     function attach(r) {
-        labelOpts.landscape = labelView.horizon = r.horizon ?? null;
+        landscape = labelOpts.landscape = labelView.horizon = r.horizon ?? null;
         // Modules added before the first stack (a host=mars link loads its sky while the globe is
         // still booting) join it.
         const early = rc ? [] : modules;
@@ -1171,8 +1179,8 @@ export function createLoop(deps) {
             soil();
         },
         /**
-         * The world the observer stands on: null for the Earth, or `{compute(t, out, opt)}` (the Mars
-         * sky, astro/host-mars.js). Both snapshots are recomputed on the next frame.
+         * The world the observer is at: null for the Earth, or `{compute(t, out, opt)}` (astro/host-mars.js, host-worlds.js).
+         * Both snapshots are recomputed on the next frame.
          * @param {{compute:(t:number, out:Snapshot, opt:object)=>void}|null} h
          */
         setHost(h) {

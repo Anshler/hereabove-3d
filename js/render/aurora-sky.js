@@ -66,7 +66,7 @@ export function createAuroraSky(rc, { reducedMotion = false, horizon = null } = 
     const life = createLife(), here = stand({ posS: [0, 1, 0], northS: [0, 0, 1], eastS: [1, 0, 0] }, { poleS: [0, 1, 0], noonS: [1, 0, 0], ovals: new Float32Array(48) });
     const light = new THREE.Vector3(), aim = [0, 0, 0], told = new THREE.Vector3(), now = new THREE.Vector3();
     let G = GROUND.typical, footT = null, skyT = null, ready = false, linkId = 0, dead = false;
-    let snap = null, seen = 0, layerOn = true, mars = false, shut = false, blend = 0, lastS = 0, drawnS = -1e9, landS = -1e9, probeS = -1e9, run = 0, strip = 0, whole = true, fresh = true, serial = 0, rise = 0;
+    let snap = null, seen = 0, layerOn = true, away = false, shut = false, blend = 0, lastS = 0, drawnS = -1e9, landS = -1e9, probeS = -1e9, run = 0, strip = 0, whole = true, fresh = true, serial = 0, rise = 0;
     /** Is a curtain to be seen? Asked once a second, and soon after the view has turned; nextS: when it needs a frame next. */
     let moves = true, askedS = -1e9, nextS = 0;
     const asked = new THREE.Vector4(9, 9, 9, 9);
@@ -163,7 +163,7 @@ export function createAuroraSky(rc, { reducedMotion = false, horizon = null } = 
         const o = s?.observer, a = s?.aurora;
         if (!o || !a || !Number.isFinite(a.kp)) return;
         snap = s;
-        seen = mars ? 0 : auroraSeen(s);
+        seen = away ? 0 : auroraSeen(s);
         if (!seen) return;
         E.fromArray(o.eastS); N.fromArray(o.northS); U.fromArray(o.upS);
         dome.matrix.copy(m4.makeBasis(E, N, U));
@@ -202,7 +202,7 @@ export function createAuroraSky(rc, { reducedMotion = false, horizon = null } = 
         const s = Number.isFinite(fi?.timeS) ? fi.timeS : 0, dt = clamp(s - lastS, 0, REST_S + 1);
         lastS = s;
         blend = clamp(Number.isFinite(fi?.skyBlend) ? fi.skyBlend : 0, 0, 1);
-        const on = ready && !rc.lost && layerOn && !mars && !shut && seen !== 0 && blend > 0.3;
+        const on = ready && !rc.lost && layerOn && !away && !shut && seen !== 0 && blend > 0.3;
         // (Its mirror image goes and comes with it, and that is drawn before this: with the next frame.)
         if (dome.visible !== on) { dome.visible = on; serial++; askedS = -1e9; rc.invalidate?.(); }
         if (!on) { shine(s, dt); drawnS = -1e9; rise = 0; return; }
@@ -253,7 +253,7 @@ export function createAuroraSky(rc, { reducedMotion = false, horizon = null } = 
         setLayers(l) { if (l && 'atmosphere' in l) { layerOn = !!l.atmosphere; rc.invalidate?.(); } },
         /** A closed deck lies under all of it: nothing is worked out above one. */
         setWeather(w) { shut = !!w && closed(w, w.low ?? 0, w.mid ?? 0) > 0.985; },
-        setHost(id) { mars = id === 'mars'; if (mars) seen = 0; },
+        setHost(id) { away = id !== 'earth'; if (away) seen = 0; },
         setQuality(c) {
             const t = TIERS[c?.name] ? c.name : 'medium';
             if (t === tier) return;

@@ -28,7 +28,7 @@
  * @module render/planets
  */
 import * as THREE from 'three';
-import { BODIES } from '../astro/bodies.js';
+import { BODIES, earthSlot, airBend } from '../astro/bodies.js';
 import {
     SHAPES, createDiscFrame, createDiscView, discFrame, discView, toFrame, compressRadius, RING_OUTER, scopeBlend, eqAngRadius,
 } from '../astro/disc.js';
@@ -287,7 +287,7 @@ export function createPlanets(rc, deps = {}) {
         const up = snap.observer.upS;
         const k = Math.min(1, skyBlend);
         sUniforms.uRefrUp.value.set(up[0], up[1], up[2]);
-        sUniforms.uRefrK.value = k;
+        sUniforms.uRefrK.value = airBend(rc?.world, k);
         sUniforms.uViewport.value.copy(size);
         sUniforms.uPlDotPx.value = 3.2 * dpr;
         const display = skyViewExposure(snap.observer.sunAltDeg, skyBlend, snap.eclipse ? snap.eclipse.obscurationAtObserver : 0);
@@ -295,10 +295,11 @@ export function createPlanets(rc, deps = {}) {
         const expP = (ex && Number.isFinite(ex.planets) ? ex.planets : 1) * display * GAIN;
         const d = sDir.array, sh = sShape.array, t = sTint.array;
         let any = false, jupOn = false;
+        // Away from the Earth that world's own slot holds the Earth (astro/bodies.js hostBodies): no disc of its there.
+        const home = earthSlot(snap.host) - FIRST_PLANET;
         for (let i = 0; i < NS; i++) t[i * 4 + 3] = 0;
         for (let i = 0; i < N; i++) {
-            // From Mars, Mars's slot holds the Earth (astro/bodies.js EARTH_TARGET): no Mars disc there.
-            if (snap.host === 'mars' && ids[i] === 'mars') continue;
+            if (i === home) continue;
             const st = snap.bodies[FIRST_PLANET + i];
             const rpx = eqAngRadius(ids[i], st.distAU) * pxPerRad;
             const w = scopeBlend(rpx) * k;
@@ -325,7 +326,7 @@ export function createPlanets(rc, deps = {}) {
                 if (!(mk > 0.5 && g && (g.state[m] & MOON_TRANSIT))) sUniforms.uPlMoon.value[m].z = 0;
             }
         }
-        if (mk > 0.002 && g) {
+        if (mk > 0.002 && g && home !== JUP) {
             const jst = snap.bodies[FIRST_PLANET + JUP];
             const rJ = eqAngRadius('jupiter', jst.distAU);
             const jd = jst.dirS;
@@ -354,8 +355,8 @@ export function createPlanets(rc, deps = {}) {
 
     /** tint = gain x the atmosphere's transmission toward dir (the glyphs' extinction, by the view blend). */
     function tintFor(dir, up, gain) {
+        const ext = rc?.world ? rc.world.ext : undefined, k = ext === null ? 0 : Math.min(1, skyBlend);
         extinctionRGB(dir[0] * up[0] + dir[1] * up[1] + dir[2] * up[2], tint);
-        const k = Math.min(1, skyBlend);
         for (let c = 0; c < 3; c++) tint[c] = gain * (1 + (tint[c] - 1) * k);
     }
 
