@@ -196,7 +196,7 @@ function nearMoonAnchors(out, snap) {
 }
 
 /** The second line of the Earth's label stands this far under the first, CSS px. */
-const HOME_LINE_PX = 26;
+const HOME_LINE_PX = 27;
 
 /** live.homeLight: on the Earth's vertical circle, at half its altitude (no allocation). */
 function syncHomeLight(live, snap) {

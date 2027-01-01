@@ -61,6 +61,7 @@ import { azimuthDeg, horizonAltDeg } from '../geo/horizon.js';
 const DECLUTTER_MS = 100;
 const NEW_MS = 600;
 const PAD = 3;            // px of breathing room between labels
+const HOLD = 4;           // … and so much closer two that are shown may come before the lesser one goes: at the limit itself every frame would decide anew
 const EDGE = 4;           // label boxes keep this far inside the free area
 const NUDGE_MAX = 12;     // px a label may be shifted to stay inside it; beyond that it hides
 const NUDGE_SEL = 72;     // the same for the selected body
@@ -546,10 +547,11 @@ export function createLabels(rootEl, { cap = 24, now = nowMs } = {}) {
             if (!it.ok || n >= capNow || (!it.measured && !it.tried && !it.shown)) continue;
             const x0 = it.sx + (it.leftNow ? -it.rx1 : it.rx0) - PAD, y0 = it.sy + it.ry0 - PAD;
             const x1 = it.sx + (it.leftNow ? -it.rx0 : it.rx1) + PAD, y1 = it.sy + it.ry1 + PAD;
+            const s = it.shown ? HOLD : 0;
             let free = true;
             for (let k = 0; k < n; k++) {
                 const o = k * 4;
-                if (x0 < rects[o + 2] && x1 > rects[o] && y0 < rects[o + 3] && y1 > rects[o + 1]) { free = false; break; }
+                if (x0 + s < rects[o + 2] && x1 - s > rects[o] && y0 + s < rects[o + 3] && y1 - s > rects[o + 1]) { free = false; break; }
             }
             if (!free) continue;
             const o = n * 4;

@@ -96,3 +96,27 @@ test('under the floating UI the selected name steps aside; a marker off the free
     assert.equal(place([200, 700], { insets: { bottom: 200 } }).shown, false, 'under the sheet');
     assert.equal(place([380, 400], { kind: 'star' }).shown, false, 'only bodies');
 });
+
+test('two labels at the very distance at which the lesser one goes: it does not come and go with every rounding, and goes once it is covered', () => {
+    let t = 1000;
+    const root = fakeDom(), L = createLabels(root, { now: () => (t += 200) }), real = globalThis.setTimeout;
+    globalThis.setTimeout = (fn, ms) => (ms === 0 ? (fn(), 0) : 1);
+    /** The second label `gap` px under the first (boxes 20 px high, 3 px of room round each). */
+    const turn = (gap) => {
+        L.setAnchors([{ id: 'mars', text: 'Mars', kind: 'body', priority: 80, posS: at(200, 400) }, { id: 'home-light', text: 'the light from home', kind: 'body', priority: 40, posS: at(200, 420 + gap) }]);
+        for (let i = 0; i < 2; i++) L.update(camera(), { w: W, h: H, insets: null }, {});
+        return L.isShown('home-light');
+    };
+    try {
+        assert.deepEqual([turn(5), turn(5.5)], [false, false], 'too near to come');
+        assert.equal(turn(7), true);
+        const seen = [];
+        for (let i = 0; i < 40; i++) seen.push(turn(6 + 0.9 * Math.sin(i * 2.3)));
+        assert.ok(seen.every(Boolean), 'about the limit it stays');
+        assert.equal(turn(0), false, 'on top of each other the lesser one goes');
+        assert.equal(turn(5.5), false, 'and does not come back before there is room');
+    } finally {
+        globalThis.setTimeout = real;
+        L.dispose();
+    }
+});
