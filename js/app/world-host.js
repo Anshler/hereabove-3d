@@ -71,7 +71,7 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
     let own = !!cam;
     /** What is loaded: {astro, provider's off, module} by place. */
     const loaded = {};
-    let scratch = null;
+    let scratch = null, reshape = 0;
     const host = () => store.get().host;
 
     /** The composed look for the free part of the picture, as a view of the whole of it; null on a ground. */
@@ -210,7 +210,12 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
         /** 'Reset the view': the look of the arrival again. */
         lookAgain() { if (!active) return; aimedAt = ''; own = false; aim(); loop.invalidate(); },
         /** The window or what of it is free has changed: the composed picture follows, also while time rests. */
-        reshaped() { if (active === 'orbit') aim(); },
+        reshaped() {
+            clearTimeout(reshape);
+            if (active !== 'orbit') return;
+            // (Still on the way to the last shape: after that.)
+            if (R.rig?.tweening) reshape = setTimeout(() => this.reshaped(), 250); else aim();
+        },
         keepLook() { if (aimedAt.split('@')[0] === host().id) aimed = null; else own = true; },
         get active() { return active !== ''; },
     };
