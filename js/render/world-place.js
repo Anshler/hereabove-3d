@@ -16,7 +16,7 @@
 import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { LANDS, landAt, skylineOf } from '../geo/world-land.js';
-import { AIR, hasAir, through } from '../astro/world-air.js';
+import { AIR, exposureAt, hasAir, through } from '../astro/world-air.js';
 import { sunAngularRadius, earthSlot } from '../astro/bodies.js';
 import { HORIZON_SAMPLES, setSkyline } from '../geo/horizon.js';
 import { skyViewExposure } from './sky.js';
@@ -78,6 +78,8 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
         r.setRenderTarget(prev);
         r.autoClear = auto;
     }
+    // How bright the day is at every height of the Sun, a few degrees in each task while the programs are linked: asked for all at once by the first picture it took a tenth of a second.
+    if (giant) { let s = -20; const more = () => { for (const end = s + 5; s < end && s < 91; s++) exposureAt(id, s); if (s < 91) setTimeout(more, 0); }; setTimeout(more, 0); }
     const sky = skyCode?.createWorldSky(rc, id, { axes, film: FILM, pass }) ?? null;
     const clouds = cloudCode?.createWorldClouds(rc, id, { axes, film: FILM, sky, pass }) ?? null;
     const earth = createWorldEarth(rc, id, { textures });

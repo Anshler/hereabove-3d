@@ -1498,7 +1498,7 @@ tower stands before the Earth where it was when one came.
 
 ---
 
-## 7d. The Earth from beside another planet (`js/astro/host-worlds.js`, `rings.js`, `render/near-world.js`)
+## 7e. The Earth from beside another planet (`js/astro/host-worlds.js`, `rings.js`, `render/near-world.js`)
 
 Seven worlds (Mercury, Venus, Mars, Jupiter, Saturn, Uranus, Neptune) can be looked past from space, the Earth just
 off their edge. The model is Cassini's mosaic of 19 July 2013, "The Day the Earth Smiled".

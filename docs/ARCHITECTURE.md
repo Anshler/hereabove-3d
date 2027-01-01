@@ -1118,7 +1118,7 @@ an **extra object** with a namespaced id (`core/selection.js`): `<kind>:<key>`, 
   and `worldTraits(host)`: what a place has (ground, dome, refraction, extinction, a horizon). Nothing else compares a
   host with 'mars' to find out. The loop puts the traits of the drawn snapshot on `rc.world`; render modules read them
   there (`airBend(rc.world, k)` is the refraction to draw) or in `setHost(id, at)`. A new ground is a line in `GROUND_TRAITS`, an entry in `app/world-host.js PLACES` and a
-  render module for its sky; until it is there `hostAt` answers 'orbit' for it, and the Moon (`isHostBuilt` false) leads back to the Earth.
+  render module for its sky; until it is there `hostAt` answers 'orbit' for it. The Moon has a ground and no orbit of its own (that is the vantage point `vt=moon`).
 - **Snapshots.** The loop's `setHost({compute})` replaces `computeSnapshot` for both the frame and the
   full snapshot with `astro/host-mars.js computeMarsSnapshot(t, store.host, out, opt)`: the same
   Snapshot, with `snap.host = 'mars'`, `snap.hostAt = 'ground'` and `snap.mars` (clock, site, moons, light time; null anywhere else);
@@ -1162,7 +1162,8 @@ One turns and never moves, so nearly everything is made once and then looked up.
 
 - **The land** is a map that goes round the eye as the picture does (`geo/world-land.js` `LAY`: u the direction, v the distance, by the angle one looks down under and by its logarithm), so a
   texel is about as large in the picture near and far. The card draws it strip by strip, one a frame: heights and slopes from the land's laws (`LAND_FRAG`), every crater added to it as a quad, then how open
-  each spot is to the sky. `MARCH_FRAG` walks from each texel toward the Sun and writes how much of its disc is free. That is done again only when the Sun has gone 0.035° on; while time runs
+  each spot is to the sky. The land is a sum, and each `PART` of it (far hills, soil, rock, sand) a program and a pass of its own: Direct3D's compiler unrolls and pastes in all it can, and over Mars in one
+  piece that took it 4 s, the only reason a first visit had to wait. In parts, side by side, and with a loop whose length it cannot know round the three heights a slope takes: 0.4 s. `MARCH_FRAG` walks from each texel toward the Sun and writes how much of its disc is free. That is done again only when the Sun has gone 0.035° on; while time runs
   fast a coarse one is made in one go each frame, and the fine one follows when it rests.
 - **The mesh** is one sector, drawn as often as sectors are in view, its heights from the map's second level (it is coarser than the map: finer heights gave ledges teeth). What is finer than the map, grain and crumbs with their own
   small shadows, is added per pixel and fades with the footprint.
@@ -1172,7 +1173,7 @@ One turns and never moves, so nearly everything is made once and then looked up.
 - **Depth.** `clipOf` is `sceneryClip`'s trick with a near plane of 15 cm: the ground fills the front of the depth range and is drawn first, so the sky behind it costs nothing.
 - **The day the Sun moves.** On Jupiter it goes 0.6° a minute: there the cloud map is under way much of the time, two tiles a frame on max, one on the other tiers.
 - **Cost** at 2560 × 1600 (RTX 4070 Laptop, timer queries, median of 200 frames, against the same frame without the place): max 3.8 ms on the Moon looking at the ground, 1.4 to 2.1 elsewhere, 0.7 over the clouds; high
-  about 1.5, medium 1 to 2, low about 0.5. Arriving takes 1 to 2 s after the programs are linked; no step of it holds the main thread for much more than 10 ms, nor the card for more than a few (the first
+  about 1.5, medium 1 to 2, low about 0.5. Arriving on a first visit took 0.6 s from the click to the ground on Mars (one leaves when the place is ready: `world-host.js warm`, `actions.seeEarthFrom`), and less than a tenth from beside the planet, where the ground is made ready meanwhile (`groundAhead`); the finest maps stand 1 to 2 s later; no step of it holds the main thread for much more than 10 ms, nor the card for more than a few (the first
   cloud tiles on max: about 10). Memory, by the formats: on max about 230 MB on a ground and 170 over clouds, on low 13.
 
 ### History: the Julian calendar, Moments and 'born under'
