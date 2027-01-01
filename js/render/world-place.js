@@ -79,7 +79,7 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
         r.autoClear = auto;
     }
     const sky = skyCode?.createWorldSky(rc, id, { axes, film: FILM, pass }) ?? null;
-    const clouds = cloudCode?.createWorldClouds(rc, id, { axes, film: FILM, sky, pass, reducedMotion, lively }) ?? null;
+    const clouds = cloudCode?.createWorldClouds(rc, id, { axes, film: FILM, sky, pass }) ?? null;
     const earth = createWorldEarth(rc, id, { textures });
     for (const p of [sky, clouds, earth, mars]) if (p) group.add(p.object3d);
     // The Sun's own dazzle, in the eye or the lens and not in any air: over everything, as long as the Sun itself is to be seen.
@@ -188,7 +188,9 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
 
     function update(fi) {
         mars?.update(fi);
-        const cam = fi?.camera ?? rc.camera, blend = Number.isFinite(fi?.skyBlend) ? clamp(fi.skyBlend, 0, 1) : 0, on = here && blend > 0.0005 && !linking;
+        const cam = fi?.camera ?? rc.camera, blend = Number.isFinite(fi?.skyBlend) ? clamp(fi.skyBlend, 0, 1) : 0, seen = here && blend > 0.0005;
+        if (seen && unlinked && !linking) { linking = true; relink(); }
+        const on = seen && !linking;
         group.visible = on;
         if (!on) { if (graded) { graded = false; rc.setMood?.(null); } return; }
         const now = performance.now();
@@ -224,16 +226,20 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
     const ONE = [1, 1, 1];
     /** The card gets its memory back; on coming back all is made anew. (So it is after a lost context, whose targets must go while it is gone.) */
     function rest() { for (const p of [sky, ground, clouds, earth]) p?.rest(); }
-    const offLost = rc.onContextLost?.(rest);
-    // (… and its programs with it: linked again before anything is drawn with them.)
-    let linking = false;
-    const offBack = rc.onContextRestored?.(() => { if (!here) return; linking = true; rc.compile?.({ paced: true, quiet: true, only: { root: group } }).finally(() => { linking = false; rc.invalidate?.(); }); });
+    const offLost = rc.onContextLost?.(() => { rest(); unlinked = true; });
+    // (… and the programs with it: linked again beside the picture before anything is drawn with them, now or when one next comes here.)
+    let unlinked = false, linking = false;
+    function relink() {
+        if (rc.lost) { setTimeout(relink, 40); return; }
+        unlinked = false;
+        Promise.resolve(rc.compile?.({ paced: true, quiet: true, only: { root: group } })).finally(() => { linking = false; rc.invalidate?.(); });
+    }
 
     return {
         object3d: group, apply, update,
         setViewMode(mode, blend) { mars?.setViewMode(mode, blend); },
         setLayers(l) { mars?.setLayers(l); },
-        setReducedMotion(on) { reducedMotion = !!on; mars?.setReducedMotion(on); clouds?.setReducedMotion(on); },
+        setReducedMotion(on) { reducedMotion = !!on; mars?.setReducedMotion(on); },
         setQuality(c) { if (!c) return; cfg = c; for (const p of [sky, ground, clouds]) p?.setQuality(c.name); earth.setQuality(c); },
         setHost(host, at) {
             if (host === id && at !== 'orbit') return;
@@ -244,9 +250,9 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
         },
         /** Everything stands that there is to see here. */
         get ready() { return here && (!ground || ground.ready) && (!clouds || clouds.ready); },
-        /** Does anything move by itself (the clouds)? */
-        get alive() { return here && !reducedMotion && (clouds?.alive ?? id === 'venus'); },
+        /** Does anything move by itself? (Only the overcast of Venus.) */
+        get alive() { return here && !reducedMotion && id === 'venus'; },
         animating() { return !!mars?.animating?.(); },
-        dispose() { offLost?.(); offBack?.(); for (const p of [sky, ground, clouds, earth, mars]) p?.dispose(); glare?.geometry.dispose(); glare?.material.dispose(); quad.dispose(); },
+        dispose() { offLost?.(); for (const p of [sky, ground, clouds, earth, mars]) p?.dispose(); glare?.geometry.dispose(); glare?.material.dispose(); quad.dispose(); },
     };
 }

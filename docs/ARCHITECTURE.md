@@ -141,6 +141,8 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/astro/orrery.js` | The solar-system zoom, pure: the crossfade (`systemBlend`, 80 → 150 R), the camera's pose (`systemPose`: pivot sliding from the Earth to the Sun, ecliptic direction, `liftLat`), the orbit polylines (`orbitPolylines`, the worker's `orbits`), the retrograde figure's sight lines (`sightAt`, `sightLines`, `sightStepMs`) and the edge arrows' place (`edgeExit`). |
 | | `js/astro/vantage.js` | Vantage points (loaded by the rig on first use): the L1 pose (235 R sunward, 4° toward ecliptic north, north up, 0.7°), the Earthrise orbit (`planLunarOrbit`: 150 km up, in the plane through the Earth direction nearest the ecliptic, rising over the sunlit limb; `lunarOrbitPose`: the orbiter's place at any time, looking along its track), `vantageFov`, `vantageNear`, `moonInFront`. |
 | | `js/astro/extras.js` | The extra-object registry (`createExtras`): providers per kind, `fill(snap)` → `snap.extras`, `state`, `meta`, `card`, `onChange`; `topocentricScene`, `extraAltAz`, `extraSky` (§4, Extra objects). |
+| | `js/astro/world-air.js`, `world-site.js` | The air of the other worlds (`AIR`, `through`, `skyAt`, `extinctionOf`, `exposureAt`), and where to stand so that the Earth is up (`siteForEarth`). ASTRONOMY §7d. |
+| | `js/geo/world-land.js` | Their ground: `landAt(id, lat, lon, site)`, the map's own way of counting (`layV`), craters, stones and stone shapes as lists and meshes, `skylineOf`. |
 | | `js/astro/host-common.js` | The sky of any other world: `computeGroundSnapshot(t, {id, latDeg, lonDeg}, out, opts)` for a place on the ground of any body with an IAU rotation, and what it shares with the views from beside one (`beginSky`, `fillBodies`: the nine slots from an observer's offset, magnitudes, phases, poles). Loaded on demand. |
 | | `js/astro/host-mars.js` | Standing on Mars: `computeMarsSnapshot(t, site, out, opts)`, the ground snapshot with the Mars clock, its moons and site names (`snap.mars`), `marsMoonPosition` (Phobos and Deimos from mean elements), `createMarsMoonsProvider` (`moon:` extras). Loaded on demand (app/world-host.js). |
 | | `js/astro/host-worlds.js` | Beside a planet, the Earth over its edge: `computeWorldSnapshot(t, id, out, opts)` fills a Snapshot and `snap.near` (where the globe stands, what it hides, its moons), `worldLook(snap, aspect)` composes the picture, `limbAngle`, `limbGap`, `throughRings`; `WORLDS` says from how far each is looked at. Loaded on demand. |
@@ -200,6 +202,7 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `js/render/trails.js`, `flare.js`, `debug.js` | Retrograde paths, procedural lens flare, from space only (six-spike starburst, hexagonal aperture ghosts; no textures; on the ground just the diamond ring's starburst), `?debug=1` overlay. |
 | | `js/render/eclipse-path.js` | The path of a central solar eclipse on the globe: ribbon, centre line, 30-min ticks, the live umbra marker; reveal modes for the chase. |
 | | `js/render/extras.js` | Extra objects at infinity: guest stars as points of the star field's own material (`sky.starMaterial`), hollow-diamond markers (spacecraft), the selected extra's ring; `pickCandidates()`. |
+| | `js/render/world-place.js` | Standing on another world (loaded by `app/world-host.js`): `createWorldPlace(rc, {id, site, …})` puts together what that world has, each part its own import: `world-ground.js` (the land), `world-sky.js` (the air, the rings, Venus' overcast), `world-clouds.js` (the giants), `world-earth.js` (home as a ball, or a spark in the dusk), `mars-sky.js`. Keeps the local axes, the light an adapted eye sees by and the grade (`rc.setMood`). Frees all targets when one leaves, and on a lost context. |
 | | `js/render/mars-sky.js` | Standing on Mars (added by app/world-host.js, loaded on demand): the Mars dome (`shaders/mars.glsl.js`: butterscotch day, blue aureole and twilight), Phobos and Deimos as true-size depth-writing discs, and the light-from-home beam to the Earth. |
 | | `js/render/near-world.js` | The planet one floats beside (added by app/world-host.js, loaded on demand; `shaders/near.glsl.js`): one quad that stands in the sky at the planet and traces a ray per pixel for the globe and its map, its air, its rings (a half-float line with mip levels of its own) and the last of the Sun's light over the limb; Jupiter's moons as small lit balls. Drawn over the sky (`renderOrder` −50), premultiplied, without depth. `PAINT` holds each world's looks. |
 | | `js/render/dso.js` | Deep-sky objects as faint, true-size procedural sprites (one instanced quad each, per-type profiles, structure only at zoom; `deepSky` layer) and `pick(tapDir, radPerPx)` inside an object's outline. |
@@ -337,7 +340,7 @@ An address that opens on the ground (`view=sky`, or where the last visit ended) 
 1. `boot()` asks for the place as soon as the address and the tier are known (`app/early.js askEarly`: the scenery worker, long before three.js is there) and for the weather (`firstWeather`,
    as one stands there). `render/scenery.js` takes over the worker and all it has said (`want` → `early.take`); another place or tier by then, and it starts anew.
 2. `bootRender()` tells the ground the hour, then the place (`ground.arrive`), and lets its programs begin before anything else is made. On a browser that has never linked them the full ones take Direct3D
-   seven to eight seconds. So the place is first seen with a set that knows only this hour and weather and none of the photographed surfaces (`lean.open`, three to five seconds), beside it what is not the
+   seven to eight seconds. So the place is first seen with a set that knows only this hour and weather and none of the photographed surfaces, the walls' fine relief and the writing on signs (`lean.js BARE`; `lean.open`, two to four seconds), beside it what is not the
    place's own (`besideP`), and the full programs come after both. Until they are here (`full`) **nothing may be drawn with them**: whatever asks for a program that is still being linked stands still until it
    is (the geometry on its way to the card, `send`, did, for 2.6 s). A set made for the wrong weather costs all of it once more, which is why the weather is waited for (`WEATHER_WAIT_MS`) and winter stays in
    unless the snow line is far up (`HILLS_M`). A browser that has linked the full ones before (`pref linked`, by version, graphics card and tier) has kept them, and gets them at once.
@@ -1152,6 +1155,25 @@ an **extra object** with a namespaced id (`core/selection.js`): `<kind>:<key>`, 
   are for the place on Earth, and the date button's zone gives way to the Mars stamp
   'Sol N · hh:mm LMST' (its name says Earth time and the sol) while the scrubber strip shows the
   Martian site's day and night.
+
+### Standing on other worlds (`render/world-place.js`)
+
+One turns and never moves, so nearly everything is made once and then looked up.
+
+- **The land** is a map that goes round the eye as the picture does (`geo/world-land.js` `LAY`: u the direction, v the distance, by the angle one looks down under and by its logarithm), so a
+  texel is about as large in the picture near and far. The card draws it strip by strip, one a frame: heights and slopes from the land's laws (`LAND_FRAG`), every crater added to it as a quad, then how open
+  each spot is to the sky. `MARCH_FRAG` walks from each texel toward the Sun and writes how much of its disc is free. That is done again only when the Sun has gone 0.035° on; while time runs
+  fast a coarse one is made in one go each frame, and the fine one follows when it rests.
+- **The mesh** is one sector, drawn as often as sectors are in view, its heights from the map's second level (it is coarser than the map: finer heights gave ledges teeth). What is finer than the map, grain and crumbs with their own
+  small shadows, is added per pixel and fades with the footprint.
+- **Stones** are a few shapes in up to five finenesses, instanced, nearest first; as many as the tier allows, the smallest as wide as can be seen at that distance. Their shadows go into four nested squares, redrawn when the Sun has moved.
+- **The sky** is two small maps (gas, and haze without its phase function, which would need a fine map about the Sun), made when the Sun has gone 0.02° on.
+- **The clouds** are marched into a map round the eye in 256-texel tiles, a quick quarter-size one first, the rows about the horizon first, and again with a crossfade when the Sun has gone 0.12° on. A new map never shows half done.
+- **Depth.** `clipOf` is `sceneryClip`'s trick with a near plane of 15 cm: the ground fills the front of the depth range and is drawn first, so the sky behind it costs nothing.
+- **The day the Sun moves.** On Jupiter it goes 0.6° a minute: there the cloud map is under way much of the time, two tiles a frame on max, one on the other tiers.
+- **Cost** at 2560 × 1600 (RTX 4070 Laptop, timer queries, median of 200 frames, against the same frame without the place): max 3.8 ms on the Moon looking at the ground, 1.4 to 2.1 elsewhere, 0.7 over the clouds; high
+  about 1.5, medium 1 to 2, low about 0.5. Arriving takes 1 to 2 s after the programs are linked; no step of it holds the main thread for much more than 10 ms, nor the card for more than a few (the first
+  cloud tiles on max: about 10). Memory, by the formats: on max about 230 MB on a ground and 170 over clouds, on low 13.
 
 ### History: the Julian calendar, Moments and 'born under'
 

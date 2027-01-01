@@ -306,7 +306,9 @@ test('signs: every region writes in a script the shader knows, both kinds of sig
     const chunk = /export const SCRIPT_CHUNK = [\s\S]*?\n`;/.exec(src('shaders/scenery.glsl.js'))[0];
     assert.match(chunk, /uniform vec2 uScript;/);
     // (Direct3D warns of a function with several ways out, and a healthy console is empty.)
-    assert.equal(chunk.split('float letter(')[1].split('\n}\n')[0].match(/return/g).length, 1);
+    // (One way out of it, and the blank one of a place's first programs.)
+    assert.match(chunk.split('float letter(')[1], /^[^}]*?#ifdef UNREAD\n {4}return 9\.0;/);
+    assert.equal(chunk.split('float letter(')[1].split('#else\n')[1].split('\n}\n')[0].match(/return/g).length, 1);
     assert.match(src('shaders/scenery.glsl.js'), /mark = nameAt\(/);
     assert.match(src('shaders/town.glsl.js'), /\$\{SCRIPT_CHUNK\}[\s\S]*letter\(vec2\(f\.x/);
     assert.match(src('scenery.js'), /uScript: new THREE\.Vector2\(site\.script \?\? 0, 0\)/);

@@ -98,7 +98,7 @@ function openable({ matter = 0, khr = true } = {}) {
     return { u, links, roots, soon, full, lean, rest: async () => { for (let i = 0; i < 12; i++) await null; } };
 }
 
-test('a place\'s first set: all at once, for the hour and weather it is, without the photographed surfaces and with nothing taken for granted of the mist', async () => {
+test('a place\'s first set: all at once, for the hour and weather it is, without the photographed surfaces, the walls\' relief and the signs\' writing, and with nothing taken for granted of the mist', async () => {
     const { links, roots, soon, full, lean, rest } = openable();
     const p = lean.open(FAR, false);
     assert.ok(p && roots.length === 1 && roots[0].children.length === 2, 'one link for all of them');
@@ -111,8 +111,8 @@ test('a place\'s first set: all at once, for the hour and weather it is, without
     await p; await rest();
     assert.ok(lean.opens(FAR, false) && soon.length === 1);
     const twins = lean.pick(false, FAR, false, 0, false), t = twins.get(full[0]);
-    assert.ok(t.fragmentShader === 'uniform float uReveal; const float uWet = 0.0;' && !('MATTER' in t.defines) && t.defines.WALLS === 1, JSON.stringify([t.fragmentShader, t.defines]));
-    assert.ok(full[0].defines.MATTER === 2 && lean.twin(full[0]) === t);
+    assert.ok(t.fragmentShader === 'uniform float uReveal; const float uWet = 0.0;' && !('MATTER' in t.defines) && t.defines.WALLS === 0 && 'UNREAD' in t.defines, JSON.stringify([t.fragmentShader, t.defines]));
+    assert.ok(full[0].defines.MATTER === 2 && full[0].defines.WALLS === 1 && !('UNREAD' in full[0].defines) && lean.twin(full[0]) === t);
 });
 
 test('until the full programs are linked nothing is drawn with them: what does not fit any more goes on for a moment', async () => {

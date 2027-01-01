@@ -1442,8 +1442,59 @@ over three sols is at azimuth 180–360°) and crosses the sky in ~4.5 h, twice 
 brightening toward the horizon and the Sun, a narrow blue forward-scattering lobe around a low Sun,
 and a long blue-then-brown twilight, tuned by eye to rover images, not a radiative-transfer model.
 The dust extinction of the Sun and planets (0.20–0.23 mag per airmass, nearly grey) is chosen so the
-setting Sun stays a disc as in rover sunsets. The landscape is an invented low ridge (at most
-0.5°, periodic value noise seeded by the site) in Mars colours. The light-time beam is a guide, not a ray.
+setting Sun stays a disc as in rover sunsets. The ground is §7d's. The light-time beam is a guide, not a ray.
+
+## 7d. The grounds and skies of the other worlds (`js/astro/world-air.js`, `js/astro/world-site.js`, `js/geo/world-land.js`)
+
+One stands on the Moon, Mercury, Venus and Mars, and hangs over the cloud tops of the giants where the pressure is 1 bar. Directions,
+sizes and magnitudes are those of `astro/host-common.js`, as on Mars. What follows is what one stands on and in.
+
+**Where.** `siteForEarth(id, t)` picks a place from which the Earth is up at that moment: 22° high by day on the Moon, in the dusk
+where there is air. From the giants the Earth never leaves the Sun's neighbourhood, so it gets the larger part (0.62) of what
+there is between the two and the Sun, just set, the rest. Both limbs are searched, down to 0.03°. Saturn is looked at from 27° off
+its equator on the sunlit side, where the rings stand open; on Mars a landing site is taken if it is evening there. For a few days
+about its conjunctions the Earth is lost in the Sun from everywhere.
+
+**The air** is a few layers that thin out as exp(−z/H): gas, which scatters after Rayleigh, hazes (two Henyey–Greenstein lobes) and
+methane, which only absorbs. The vertical optical depths, in red, green and blue (680, 550, 440 nm):
+
+| World | Where one is | Gas: H, τ | Haze: H, τ | Methane τ | Known, and guessed |
+|---|---|---|---|---|---|
+| Venus | 92 bar, 735 K, CO₂ | 15.9 km; 6.7, 15.6, 38 | clouds above, τ 25–35 | – | Measured. The gas alone scatters once a kilometre in the green: the ground fades within a few. |
+| Mars | 6.1 mbar, 210 K, CO₂ | 11.1 km; ≤ 0.005 | 11 km; 0.5, 0.5, 0.48 | – | Dust as the rovers measured it in clear seasons. The dome is still §7c's, tuned by eye. |
+| Jupiter | 1 bar, 165 K | 24 km; 0.035, 0.082, 0.20 | 14 km; 0.11, 0.125, 0.155 | 0.0085, 0.002, 0 | Gas: Galileo probe. Haze: a guess, between the clear hot spots and the zones. |
+| Saturn | 1 bar, 134 K | 50 km; 0.09, 0.21, 0.51 | 38 km; 0.27, 0.31, 0.42 (blue absorbed) | (in the haze) | Gas: Voyager. The real haze is thicker; thinned so that the rings are seen. |
+| Uranus | 1 bar, 76 K | 27 km; 0.08, 0.19, 0.46 | 22 km; 0.16, 0.17, 0.18 | 0.26, 0.10, 0.006 | Gas and methane: Voyager and spectra, put into three numbers. Haze: a guess. |
+| Neptune | 1 bar, 72 K | 20 km; 0.06, 0.15, 0.37 | 16 km; 0.06 | 0.42, 0.17, 0.008 | The same. |
+
+The gas' column is P/(m·g), its scale height RT/(μg), its depth the column times H₂'s (or CO₂'s) Rayleigh cross section. That the air *above* the
+giants' clouds is as clear as this is the largest guess: no camera has ever been there, and haze varies tenfold with latitude.
+
+Light is scattered once, exactly, along the look (`skyAt`; slant paths by Chapman's function through erfcx, within 2 % of the path
+added up, past the horizon too), and again as a fit: from above, where the Sun still shines when it has set below, and in the low air from the mean of
+the whole sky, or the horizon at dusk would be black. Jupiter's trace of methane takes some red out on a twilight's long way, as ozone does on the Earth:
+its dusk turns blue overhead. Exposure follows the sky's light to the power of 0.87 (`exposureAt`), so dusk stays darker than day.
+Extinction for the stars, the planets, the Sun and the Earth is the same table, 1.086 τ magnitudes an airmass (`extinctionOf`,
+held to `astro/bodies.js` by a test).
+
+**The rings** of Saturn and Uranus are the plane through the planet's middle seen from the observer's own place on the spheroid, with the depths of
+`astro/rings.js`: lit or shining through (single scattering on either side), brighter away from the Sun, with the planet's shadow across them, and hiding the stars as far as they are dense.
+By night they are drawn much dimmer than they would be to an eye used to the dark, and light the clouds.
+
+**The Moon and Mercury** have no air, and the sky is black by day. Their dust follows McEwen's (1991) lunar law, between Lommel–Seeliger at full and Lambert at half
+phase, with the opposition surge about one's own shadow; the exposure follows the look, since the ground is some three times brighter down-Sun. Craters take the same share of the ground at every
+size (equilibrium, slope −2), fresh ones a fifth as deep as wide (Pike 1977); stones follow the Surveyors' N ~ D^−2.1. Shadows have the half-shade of the Sun's true width there; by lunar
+night the Earth throws them, as wide as it is. Earthshine is shown brighter than it is.
+
+**Venus** is what Venera 9, 10, 13 and 14 showed: plates of basalt, dark grit, an orange overcast that is only a little brighter on the Sun's side, no shadows. Nothing in the sky is ever
+seen from there (`worldTraits('venus', 'ground').veiled`). The faint drift of the deck is illustrative.
+
+**Mars** has stones by Golombek & Rapp's (1997) exponential law with each site's own share of ground under rock (Ares Vallis 17 %, Chryse 8.5 %, Jezero 6.5 %, Meridiani under 1 %, with its
+spherules). Round the landing sites stands what stands there, as smooth bodies with bearings, distances and heights from the missions' maps: Mount Sharp (37 km at 140°, 5.3 km) and
+Gale's rim, Jezero's delta front, Kodiak and rim, the Twin Peaks (0.9 and 1.0 km, some 35 m). Its slopes, beds and every single stone are made up; elsewhere on Mars so are the hills.
+
+**The giants' clouds** are invented altogether: colours from outside, sizes from the scale heights, methane ice high over Neptune and its shadow on the deck as Voyager 2 saw them. No
+tower stands before the Earth where it was when one came.
 
 ---
 
@@ -1585,6 +1636,13 @@ light of the rings), is tuned by eye, so that the night side is no hole. The Ear
 
 ## 9. Sources
 
+- **The air of the other worlds.** A. Seiff et al. (1998), *J. Geophys. Res.* 103, 22857, and U. von Zahn et al. (1998), *ibid.* 103, 22815 (Galileo probe);
+  G. F. Lindal (1992), *AJ* 103, 967 (Saturn, Uranus, Neptune by radio occultation); A. Dalgarno & D. A. Williams (1962), *ApJ* 136, 690 (Rayleigh scattering of H₂);
+  E. Karkoschka & M. G. Tomasko (2010), *Icarus* 205, 674 (methane); V. I. Moroz (2002), *Planet. Space Sci.* 50, 287, and R. G. Knollenberg & D. M. Hunten (1980), *J. Geophys. Res.* 85,
+  8039 (Venus); M. G. Tomasko et al. (1999), *J. Geophys. Res.* 104, 8987, and M. T. Lemmon et al. (2015), *Icarus* 251, 96 (Mars's dust); C. Ren & A. R. MacKenzie (2007), *Atmos. Sci. Lett.* 8, 70 (erfcx).
+- **The grounds.** A. S. McEwen (1991), *Icarus* 92, 298 (lunar photometry); R. J. Pike (1977) (crater shapes); E. M. Shoemaker & E. C. Morris (1970), *Icarus* 12, 188 (Surveyor's stones);
+  M. Golombek & D. Rapp (1997), *J. Geophys. Res.* 102, 4117, and M. P. Golombek et al. (1997), *Science* 278, 1743 (Mars's stones, Ares Vallis); J. P. Grotzinger et al. (2012), *Space
+  Sci. Rev.* 170, 5 (Gale); N. Mangold et al. (2021), *Science* 374, 711 (Jezero); B. A. Smith et al. (1989), *Science* 246, 1422 (Neptune's clouds).
 - **Mars time.** M. Allison & M. McEwen (2000), "A post-Pathfinder evaluation of areocentric solar
   coordinates with improved timing recipes for Mars seasonal/diurnal climate studies", *Planet. Space
   Sci.* 48, 215; NASA GISS Mars24 Sunclock, "Algorithm and Worked Examples",

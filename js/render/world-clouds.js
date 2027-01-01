@@ -19,7 +19,7 @@ const DEG = Math.PI / 180;
 /** `size`: the map's; `tiles` of it a frame at first, and later; `steps`: along a look and on to the Sun; `heaps`: the noise cube's side. */
 const TIERS = {
     low: { size: [1536, 448], tiles: [2, 1], steps: [90, 3], heaps: 64 }, medium: { size: [2048, 640], tiles: [3, 1], steps: [130, 4], heaps: 64 },
-    high: { size: [4096, 1152], tiles: [4, 1], steps: [210, 5], heaps: 128 }, max: { size: [6144, 1664], tiles: [6, 2], steps: [320, 6], heaps: 128 },
+    high: { size: [4096, 1152], tiles: [3, 1], steps: [210, 5], heaps: 128 }, max: { size: [6144, 1664], tiles: [4, 2], steps: [320, 6], heaps: 128 },
 };
 const TILE = 256;
 /** The Sun may go so far (degrees) before the clouds are lit anew; so far at once that the quick map has to do. */
@@ -160,7 +160,6 @@ export function createWorldClouds(rc, id, { axes, film, sky, pass }) {
             return jobs.length > 0 || shown < 1 || front === 0;
         },
         get ready() { return front > 0 && !jobs.length && shown >= 1; },
-        setReducedMotion() {},
         setQuality(name) {
             const next = TIERS[name] ? name : 'medium';
             if (next === tier) return;
