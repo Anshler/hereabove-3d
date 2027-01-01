@@ -12,9 +12,7 @@
 
 [Any place](#-any-place-at-any-moment) · [Any weather](#-any-weather) · [Solar system](#-and-above-it-the-solar-system) · [Under the hood](#-under-the-hood) · [Run it](#-run-it-yourself) · [Guide](docs/GUIDE.md)
 
-[![The app in Sky view: an October evening over Onomichi, Japan, with the place at the top, the time bar with the weather below and the list of planets on the right](docs/images/hero.jpg "34.4105, 133.2030")](https://anshler.github.io/hereabove-3d/#loc=34.4105,133.2030&n=Onomichi&cc=JP&tz=Asia/Tokyo&t=2026-10-22T08:09:00Z&view=sky&cam=s:236.5,9,74&up=45)
-
-*Onomichi, Japan, a quarter of an hour before sunset. The hours and the weather sit in the bar below; the Sun, the Moon and every planet are on the right.*
+[![Introduction video](docs/images/hero.jpg "34.4105, 133.2030")](https://github.com/user-attachments/assets/d48139ef-4fd7-4591-b2ff-dc9644f17106)
 
 </div>
 
