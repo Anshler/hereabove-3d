@@ -22,6 +22,7 @@ import { shadowPoint } from '../astro/eclipse-path.js';
 import { m4MulDirT, localToLatLon, eclipticLonDeg } from '../astro/frames.js';
 import { distanceKm } from '../geo/coords.js';
 import { canLift } from '../core/store.js';
+import { eventFraming, seenHere } from './event-framing.js';
 import { t } from '../core/i18n.js';
 
 /** @typedef {import('../core/types.js').AstroEvent} AstroEvent */
@@ -31,17 +32,8 @@ const VIEW_MODES = new Set(['orbit', 'sky', 'map']);
 export const JUMP_ANIMATE_MS = 1400;
 /** An event flight lasts the time sweep plus this (the globe ↔ sky transitions take 1.8 s). */
 const EVENT_FLY_EXTRA_MS = 400;
-/** A total or annular eclipse jump lands this long before second contact, playing at 1×. */
-export const ECLIPSE_LEAD_MS = 20e3;
-/** Sky-view fields of view of eclipse framings: the central phase and lunar eclipses fill 5°. */
-export const ECLIPSE_FOV_DEG = 5;
-export const PARTIAL_ECLIPSE_FOV_DEG = 10;
-/** A transit of Mercury or Venus: the Sun's disc with room around it. */
-export const TRANSIT_FOV_DEG = 2;
-/** AE eclipse altitudes are the refracted centre; the Sun's upper limb is this much higher. */
-const SUN_LIMB_DEG = 0.27;
-/** The Moon's own events: a Moon one can see the phase of, with sky around it. A planet's: the sky it stands in. */
-const MOON_FOV_DEG = 5, PLANET_FOV_DEG = 45, BINOCULAR_FOV_DEG = 9, SHOWER_FOV_DEG = 75;
+/** A meteor shower is looked at with half the sky in view. */
+const SHOWER_FOV_DEG = 75;
 /** The chip's time is over this long after (or before) the moment shown. */
 export const EVENT_LAPSE_MS = 12 * 3600e3;
 /** An event in the sky is looked at from above most roofs (as app/trips.js chases the light), and higher while the skyline is within this of it. */
@@ -50,51 +42,6 @@ const EYE_M_LEAST = 24, CLEAR_DEG = 1.5;
 const RISE_FOR_MS = 25e3;
 /** A city worth travelling to, and the spacing of those that are asked. */
 const CITY_POP = 300e3, CITY_KM = 250, CITY_MAX = 160;
-
-/**
- * How an event jump frames its event from the ground (pure):
- * - a local total or annular solar eclipse whose central phase is (partly) above the horizon
- *   lands 20 s before second contact (before third when only C3 is up: totality at sunrise) and
- *   plays at 1×, looking at the Sun mid-way through what follows at a 5° field;
- * - any other local solar eclipse lands paused on its `visibleMs` (maximum, or the visible part
- *   nearest it) at 10°; a lunar eclipse seen from here on its `visibleMs` at 5° on the Moon;
- * - a transit seen from here on its `visibleMs` at 2°, a star occultation at 5° on the Moon, and a
- *   meteor shower on its best hour here (`visibleMs`), facing `ev.look` (the radiant);
- * - anything else seen from here on its `visibleMs`, at the field its kind asks for;
- * - everything else lands paused on its instant with the current field.
- * `aimMs` is the instant whose sky the look is aimed at (equal to `tMs` unless playing).
- * @param {AstroEvent & Record<string, any>} ev
- * @returns {{tMs:number, aimMs:number, play:boolean, fovDeg:number|undefined}|null}
- */
-export function eventFraming(ev) {
-    const at = Number(ev?.tMs);
-    if (!Number.isFinite(at)) return null;
-    const vis = Number.isFinite(ev.visibleMs) ? ev.visibleMs : at;
-    const still = (ms, fovDeg) => ({ tMs: ms, aimMs: ms, play: false, fovDeg });
-    if (ev.kind === 'local-solar-eclipse') {
-        const c2 = ev.c2Ms, c3 = ev.c3Ms, alt = ev.sunAltDeg ?? {};
-        const up = (a) => Number.isFinite(a) && a + SUN_LIMB_DEG > 0;
-        if (ev.eclipseKind !== 'partial' && Number.isFinite(c2) && Number.isFinite(c3) && (up(alt.c2) || up(alt.c3))) {
-            const land = (up(alt.c2) ? c2 : c3) - ECLIPSE_LEAD_MS;
-            return { tMs: land, aimMs: (land + c3) / 2, play: true, fovDeg: ECLIPSE_FOV_DEG };
-        }
-        return still(vis, PARTIAL_ECLIPSE_FOV_DEG);
-    }
-    if (ev.kind === 'lunar-eclipse' && ev.view === 'sky') return still(vis, ECLIPSE_FOV_DEG);
-    if (ev.kind === 'transit' && ev.view === 'sky') return still(vis, TRANSIT_FOV_DEG);
-    if (ev.kind === 'occultation') return still(at, ECLIPSE_FOV_DEG);
-    if (ev.kind === 'meteor-shower' && Number.isFinite(ev.visibleMs)) return still(vis, undefined);
-    if (!seenHere(ev) || !Number.isFinite(ev.visibleMs)) return still(at, undefined);
-    if (ev.kind === 'moon-phase' || ev.kind === 'lunar-apsis') return still(vis, MOON_FOV_DEG);
-    // Two that stand together: both, with room around them.
-    if (Number.isFinite(ev.sepDeg)) return still(vis, Math.min(30, Math.max(5, ev.sepDeg * 8)));
-    return still(vis, ev.seeHow === 'eye' || ev.seeHow === 'day' ? PLANET_FOV_DEG : BINOCULAR_FOV_DEG);
-}
-
-/** Is it a thing to see in the sky over this place? (A global solar eclipse is the shadow on the Earth; the local one is the sight.) */
-export function seenHere(ev) {
-    return ev?.kind !== 'solar-eclipse' && (ev?.visibleHere === true || (ev?.visibleHere == null && ev?.view === 'sky'));
-}
 
 /**
  * The picture of an event from space: 'system' (the planets' line-up), 'moon' (the Moon beyond the
@@ -156,7 +103,7 @@ export function spaceCamera(kind, snap, out = [0, 0, 0]) {
 
 /**
  * @param {{store:any, clock:any, bus:any, rig:()=>any, has3d:()=>boolean, reducedMotion:()=>boolean, settle:(p:any)=>any,
- *   select:(id:string|null)=>void, stopChase:()=>void, leaveWorld:()=>void, toast:(m:string, k?:string)=>void, say:(m:string)=>void,
+ *   select:(id:string|null)=>void, stopChase:()=>void, leaveWorld:()=>void, setEclipseFocus:(ev:any)=>void, toast:(m:string, k?:string)=>void, say:(m:string)=>void,
  *   setObserver:(o:any, opts?:any)=>any, standInPath:(ev:any, opts?:any)=>Promise<any>, cities:any, astro:()=>any,
  *   lift:()=>any, skylineAt:(azDeg:number)=>number, telescopeFov:(id:string, snap:any, aspect:number)=>number|null}} d
  */
@@ -166,17 +113,6 @@ export function createEventJump(d) {
     /** What ui.event shows: the event, the side it is shown from, and how long the eye may still rise. */
     let now = null;
     const snapAt = (ms) => computeSnapshot(ms, store.get().observer, scratch ??= createSnapshot(), { detail: 'frame' });
-
-    /** ui.eclipse = {peakMs, kind, local, eventId} for a solar eclipse event, else null. */
-    function setEclipseFocus(ev) {
-        const solar = ev.kind === 'solar-eclipse' || ev.kind === 'local-solar-eclipse';
-        const ui = store.get().ui;
-        const eclipse = solar
-            ? { peakMs: Number(ev.tMs), kind: ev.eclipseKind ?? null, local: ev.kind === 'local-solar-eclipse', eventId: ev.id ?? null }
-            : null;
-        if (!eclipse && !ui.eclipse) return;
-        store.set({ ui: { ...ui, eclipse } }, 'actions');
-    }
 
     /**
      * Shows an event (see the module docs): sweeps the clock to the moment eventFraming picks (or,
@@ -203,7 +139,7 @@ export function createEventJump(d) {
             clock.play?.();
         }
         if (ev.select && isBodyId(ev.select)) d.select(ev.select);
-        setEclipseFocus(ev);
+        d.setEclipseFocus(ev);
         if (inSpace) showSpace(ev, space, plan, animateMs);
         else showSky(ev, plan, animateMs);
         describe(ev, { from: inSpace ? 'space' : 'sky', space, here, landMs });
@@ -380,5 +316,5 @@ export function createEventJump(d) {
         if (wants && !now.rising) { now.rising = true; lift.press(1); } else if (!wants && now.rising) { now.rising = false; lift.release(); }
     }
 
-    return { jump, other, go, end, setEclipseFocus };
+    return { jump, other, go, end };
 }

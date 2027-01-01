@@ -61,6 +61,8 @@ function eventColor(ev) {
 export function mountEventsPanel(root, ctx) {
     const { ui, clock, store } = ctx;
     const offs = [];
+    // (What shows an event comes along with the list of them.)
+    ctx.actions?.warmEvents?.()?.catch?.(() => {});
     let filter = 'all';
 
     const chips = FILTERS.map((f) => h('button', {

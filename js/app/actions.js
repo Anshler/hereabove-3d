@@ -17,19 +17,18 @@ import { createSnapshot, computeSnapshot } from '../astro/snapshot.js';
 import { seeNow } from '../astro/visibility.js';
 import { eclipsePath, citiesInPath, nearestCentrePoint, shadowPoint } from '../astro/eclipse-path.js';
 import { createEclipseChase } from './eclipse-chase.js';
-import { createEventJump, eventFraming, ECLIPSE_FOV_DEG } from './event-jump.js';
+import { eventFraming, ECLIPSE_FOV_DEG } from './event-framing.js';
 import { localSolarEclipseAt } from '../astro/local-eclipse.js';
 import { homeNear, serializeHash } from '../core/url-state.js';
 import { LOCALES, locale, t, N_ } from '../core/i18n.js';
 import { placeName, compassWord, fmtDate, fmtTime } from '../core/format.js';
 import { SKY_DARK_SETTINGS, AURORA_SETTINGS, canLift, isGuessedPlace, imaginedWeather } from '../core/store.js';
 import { clocksOf } from '../geo/coords.js';
-import { siteForEarth } from '../astro/world-site.js';
 import { createTrips } from './trips.js';
 import { EXPOSE_KINDS, TRAILS_RATE, trailsLook, nextDarkMs, analemmaPlan } from './expose.js';
 
 export { shadowPoint, eventFraming };
-export { ECLIPSE_LEAD_MS, ECLIPSE_FOV_DEG, PARTIAL_ECLIPSE_FOV_DEG, TRANSIT_FOV_DEG } from './event-jump.js';
+export { ECLIPSE_LEAD_MS, ECLIPSE_FOV_DEG, PARTIAL_ECLIPSE_FOV_DEG, TRANSIT_FOV_DEG } from './event-framing.js';
 
 /** @typedef {import('../core/types.js').Observer} Observer */
 /** @typedef {import('../core/types.js').AstroEvent} AstroEvent */
@@ -675,12 +674,6 @@ export function createActions(deps) {
         return true;
     }
 
-    /** A place on that world from which the Earth is to be seen now. */
-    const siteOn = (id) => {
-        const { latDeg, lonDeg, name } = siteForEarth(id, clock.tMs);
-        return { latDeg, lonDeg, name };
-    };
-
     /** The view one had on the Earth before one left for another world: leaving gives it back. */
     let leftFrom = null;
 
@@ -707,8 +700,15 @@ export function createActions(deps) {
         if (st.status.introPlaying) return false;
         if (st.host.id === id && st.host.at === at) return true;
         chase.stop();
-        if (st.host.id === 'earth') leftFrom = st.view.mode;
-        store.set({ host: { ...st.host, id, at, ...(at === 'ground' ? siteOn(id) : null) }, view: { ...st.view, mode: 'sky', vantage: 'none', track: 'none' }, selection: id }, 'actions');
+        const arrive = (site) => {
+            const s = store.get();
+            if (s.host.id === 'earth') leftFrom = s.view.mode;
+            store.set({ host: { ...s.host, id, at, ...site }, view: { ...s.view, mode: 'sky', vantage: 'none', track: 'none' }, selection: id }, 'actions');
+        };
+        if (at !== 'ground') { arrive(null); return true; }
+        // A place on that world from which the Earth is to be seen now.
+        import('../astro/world-site.js').then((m) => { const { latDeg, lonDeg, name } = m.siteForEarth(id, clock.tMs); arrive({ latDeg, lonDeg, name }); })
+            .catch(() => toast(t("This part of the app couldn't load."), 'warn'));
         return true;
     }
 
@@ -1257,12 +1257,34 @@ export function createActions(deps) {
         settle(deps.runIntro({ force: true }));
     }
 
-    /** Showing an event, from one's place or from space (app/event-jump.js). */
-    const show = createEventJump({
-        store, clock, bus, rig, has3d, reducedMotion, settle, select, toast, say, setObserver, standInPath, telescopeFov, cities,
+    /** ui.eclipse = {peakMs, kind, local, eventId} for a solar eclipse event, else null. */
+    function setEclipseFocus(ev) {
+        const solar = ev.kind === 'solar-eclipse' || ev.kind === 'local-solar-eclipse';
+        const ui = store.get().ui;
+        const eclipse = solar
+            ? { peakMs: Number(ev.tMs), kind: ev.eclipseKind ?? null, local: ev.kind === 'local-solar-eclipse', eventId: ev.id ?? null }
+            : null;
+        if (!eclipse && !ui.eclipse) return;
+        store.set({ ui: { ...ui, eclipse } }, 'actions');
+    }
+
+    /**
+     * Showing an event, from one's place or from space (app/event-jump.js): loaded after the start, or by the first one
+     * chosen (`deps.eventJump`: there already, in tests). Of several asked for meanwhile the last is shown.
+     */
+    let show = null, showP = null, asked = 0;
+    const makeShow = (m) => (show ??= m.createEventJump({
+        store, clock, bus, rig, has3d, reducedMotion, settle, select, toast, say, setObserver, standInPath, setEclipseFocus, telescopeFov, cities,
         stopChase: () => chase.stop(), leaveWorld, astro: () => deps.astro ?? null, lift: () => deps.lift ?? null, skylineAt: deps.skylineAt ?? (() => 0),
-    });
-    const { jump: jumpToEvent, setEclipseFocus } = show;
+    }));
+    if (deps.eventJump) makeShow(deps.eventJump);
+    const warmEvents = () => (showP ??= import('./event-jump.js').then(makeShow, (err) => { showP = null; throw err; }));
+    /** @param {AstroEvent} ev @param {{side?:'sky'|'space'}} [o] */
+    function jumpToEvent(ev, o) {
+        const my = ++asked;
+        if (show) { show.jump(ev, o); return; }
+        warmEvents().then((s) => { if (my === asked) s.jump(ev, o); }, () => toast(t("This part of the app couldn't load."), 'warn'));
+    }
 
     /**
      * 'Play the eclipse' (the Eclipse Companion): runs eclipsePlayRange(ev) as a once-through
@@ -1736,7 +1758,7 @@ export function createActions(deps) {
         ...trips,
         toggleFullscreen, toggleCinema, resetCamera, replayIntro, jumpToEvent,
         // The event on show (ui.event): its other picture, a place that sees it, and done with it.
-        otherView: show.other, goWhereSeen: show.go, endEvent: show.end,
+        otherView: () => show?.other(), goWhereSeen: async (ev) => (await warmEvents()).go(ev), endEvent: () => show?.end(), warmEvents,
         // Extensions beyond SPEC §C.9 (used by shortcuts / the shell when present).
         toggleDebug, openPalette, shareUrl, getView,
         // Phase 7: the diagnostics report (About → Copy diagnostics).

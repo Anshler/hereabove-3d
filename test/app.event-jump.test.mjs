@@ -2,12 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createActions } from '../js/app/actions.js';
-import { spaceOf, seenHere, systemDistAU, spaceCamera, EVENT_LAPSE_MS } from '../js/app/event-jump.js';
+import * as eventJump from '../js/app/event-jump.js';
+import { seenHere } from '../js/app/event-framing.js';
 import { upcomingEvents, eventPlace } from '../js/astro/events.js';
 import { createSnapshot, computeSnapshot } from '../js/astro/snapshot.js';
 import { BODY_INDEX } from '../js/astro/bodies.js';
 import { createStore } from '../js/core/store.js';
 
+const { spaceOf, systemDistAU, spaceCamera, EVENT_LAPSE_MS } = eventJump;
 const HANOI = { latDeg: 21.0285, lonDeg: 105.8542, elevM: 0, tz: 'Asia/Ho_Chi_Minh', name: 'Hanoi', country: 'Vietnam', source: 'url' };
 const list = upcomingEvents(HANOI, Date.parse('2027-01-02T00:00:00Z'), 365);
 const find = (f) => list.find(f);
@@ -22,7 +24,7 @@ function setup(view = {}, more = {}) {
     const lift = { eyeM: 24, maxEyeM: 200, held: 0, press(d) { this.held = d; }, release() { this.held = 0; } };
     const actions = createActions({
         store, clock, bus: { emit: (k, v) => { if (k === 'toast') toasts.push(v.message); }, on: (k, fn) => { if (k === 'readout') on.push(fn); } },
-        prefs: { load: (_k, d) => d, save() {}, remove() {} }, render: { rig }, lift, ...more,
+        prefs: { load: (_k, d) => d, save() {}, remove() {} }, render: { rig }, lift, eventJump, ...more,
     });
     return { store, clock, calls, actions, lift, toasts, readout: (s) => on.forEach((fn) => fn(s)), last: (n) => calls.filter((c) => c[0] === n).at(-1) };
 }

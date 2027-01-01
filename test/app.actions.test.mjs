@@ -8,6 +8,7 @@ import {
 import { createSnapshot, computeSnapshot } from '../js/astro/snapshot.js';
 import { upcomingEvents } from '../js/astro/events.js';
 import { localSolarEclipseAt } from '../js/astro/local-eclipse.js';
+import * as eventJump from '../js/app/event-jump.js';
 import { createStore, isGuessedPlace } from '../js/core/store.js';
 import { distanceKm } from '../js/geo/coords.js';
 
@@ -96,7 +97,7 @@ function makeActions(extra = {}) {
     const toasts = [];
     const actions = createActions({
         store, clock, bus: { emit: (k, v) => { if (k === 'toast') toasts.push(v); } },
-        prefs: { load: (_k, d) => d, save() {}, remove() {} }, render: {}, ...extra,
+        prefs: { load: (_k, d) => d, save() {}, remove() {} }, render: {}, eventJump, ...extra,
     });
     return { store, clock, calls, actions, toasts };
 }
