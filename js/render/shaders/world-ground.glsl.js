@@ -14,7 +14,9 @@ const f = (x) => (Number.isInteger(x) ? `${x}.0` : String(x));
 /** The map's own way of counting: u turns from east through north, v the distance. */
 const LAY_CHUNK = /* glsl */`
 const float TURN = 6.28318531, EYE = ${f(EYE_M)};
-float layV(float r) { return ${f(LAY.near)} * atan(r / EYE) + ${f(LAY.far)} * log(1.0 + max(r, 0.0) / ${f(LAY.b)}); }
+// The mesh is three or four times as coarse as the map: what it takes its heights from is as smooth as it can follow, or every ledge would have teeth.
+const float SMOOTH = 1.7;
+float layV(float r) { return ${f(LAY.near)} * atan(r / EYE) + ${f(LAY.far)} * log(max(1.0 + r / ${f(LAY.b)}, 1.0)); }
 // How much v changes over a metre there.
 float layDv(float r) { return ${f(LAY.near)} * EYE / (EYE * EYE + r * r) + ${f(LAY.far)} / (r + ${f(LAY.b)}); }
 vec2 layOf(vec2 p) { return vec2(dot(p, p) > 0.0 ? atan(p.y, p.x) / TURN : 0.0, layV(length(p))); }
@@ -83,9 +85,9 @@ float octaves(vec2 p, float lam, float least, float k, float pow_, uint s) {
     float h = 0.0;
     vec2 q = p;
     for (int i = 0; i < 20; i++) {
-        float w = smoothstep(1.6 * gPx, 3.6 * gPx, lam);
+        float w = smoothstep(2.2 * gPx, 5.5 * gPx, lam);
         if (w <= 0.0 || lam < least) break;
-        h += w * k * pow(lam, pow_) * wave(q / lam, s + uint(i)).x;
+        h += w * k * pow(max(lam, 1e-6), pow_) * wave(q / lam, s + uint(i)).x;
         lam *= 0.5;
         q = SPIN * q + 17.0;
     }
@@ -113,7 +115,7 @@ float farLand(vec2 p) {
         if (abs(q) > 2.0) continue;
         // Worn outlines; spurs and valleys the deeper the steeper it is; beds of harder rock that stand out as steps.
         float n = octaves(p, wide * 1.2, wide * 0.012, 0.34 / wide, 1.0, uSeed + 31u + uint(i) * 7u);
-        q = sqrt(q * q + 0.03) - 0.12 + n * (0.5 + 0.7 * b.z);
+        q = sqrt(max(q * q + 0.03, 0.03)) - 0.12 + n * (0.5 + 0.7 * b.z);
         float k = max(1.0 - q * q * 0.42, 0.0), slope_ = smoothstep(0.0, 0.5, q) * smoothstep(0.0, 0.25, k), cut = 0.0, a_ = 1.0, l = wide * 0.42;
         vec2 g = p + wide * 0.10 * vec2(wave(p / (wide * 0.3), uSeed + 75u).x, wave(p / (wide * 0.3), uSeed + 76u).x);
         for (int j = 0; j < 5; j++) { float w = smoothstep(1.6 * gPx, 3.6 * gPx, l); if (w <= 0.0) break; cut += a_ * w * (1.0 - min(abs(wave(g / l, uSeed + 77u + uint(j)).x) * 2.2, 1.0)); a_ *= 0.55; l *= 0.47; }
@@ -132,6 +134,8 @@ float land(vec2 p) {
     // The Moon, Mercury: gardened by impacts for four billion years, soft at every size.
     h = uRough * octaves(p, 1500.0, 0.0, 0.0078, 0.94, uSeed);
     float clod = octaves(p, 0.42, 0.0, 0.024, 1.0, uSeed + 90u), lump = wave(p / 0.9, uSeed + 95u).x;
+    // (A coarse map holds only their largest, which alone would look like leather.)
+    clod *= mix(0.4, 1.0, 1.0 - smoothstep(0.007, 0.022, gPx));
     h += uRough * clod * (0.55 + 0.75 * smoothstep(-0.5, 0.6, lump));
     gStuff = 0.10 * wave(p / 61.0, uSeed + 80u).x + 0.09 * wave(p / 7.3, uSeed + 81u).x + 0.06 * wave(p / 830.0, uSeed + 82u).x;
 #elif WORLD == 1
@@ -146,7 +150,7 @@ float land(vec2 p) {
         // (Cracks open and closed again, plates sunk here and there; where one lies low the dust has it.)
         vec2 q = p + 0.55 * vec2(wave(p / 1.9, uSeed + 44u).x, wave(p / 1.9, uSeed + 45u).x) + 0.10 * vec2(wave(p / 0.33, uSeed + 56u).x, wave(p / 0.33, uSeed + 57u).x);
         vec3 c = cells(q / vec2(2.6, 1.5), uSeed + 46u), c2 = cells(q / 0.61 + 9.0, uSeed + 47u);
-        float gap = 0.004 + 0.030 * smoothstep(-0.2, 0.6, wave(p / 1.1, uSeed + 58u).x), wide = max(0.020, 2.6 * gPx), plate = smoothstep(gap, gap + wide, c.x) * (1.0 - 0.45 * (1.0 - smoothstep(0.004, 0.010 + wide, c2.x)) * step(c.y, 0.55) * smoothstep(0.016, 0.007, gPx));
+        float gap = 0.004 + 0.030 * smoothstep(-0.2, 0.6, wave(p / 1.1, uSeed + 58u).x), wide = max(0.020, 2.6 * gPx), plate = smoothstep(gap - 0.55 * (wide - 0.020), gap + 0.45 * wide + 0.011, c.x) * (1.0 - 0.45 * (1.0 - smoothstep(0.004, 0.010 + wide, c2.x)) * step(c.y, 0.55) * (1.0 - smoothstep(0.007, 0.016, gPx)));
         float top = 0.012 + 0.085 * c.y * c.y + 0.040 * dot(c.yz - 0.5, fract(q / vec2(2.6, 1.5)) - 0.5) + 0.014 * wave(p / 0.45, uSeed + 48u).x + 0.006 * wave(p / 0.13, uSeed + 49u).x + 0.0025 * wave(p / 0.05, uSeed + 59u).x;
         float soil = 0.030 + 0.045 * wave(p / 2.3, uSeed + 60u).x + 0.016 * wave(p / 0.7, uSeed + 61u).x, up = plate * top * 1.4 - soil;
         h = rock * max(up, 0.0);
@@ -177,11 +181,11 @@ float land(vec2 p) {
         vec3 c = cells(z, uSeed + 60u + uint(i));
         float e = c.x * (i == 0 ? 0.9 : 0.5), lift = (i == 0 ? 0.052 : 0.020) + (i == 0 ? 0.060 : 0.045) * (c.y - 0.5) + 0.05 * dot(c.yz - 0.5, fract(z) - 0.5);
         // Its edge: the beds lie back one behind the other, a finger thick each.
-        float wide = max(0.016, 2.4 * gPx), edge = smoothstep(0.004, 0.004 + wide, e), back = smoothstep(0.03, 0.030 + wide, e + 0.02 * wave(p / 0.17, uSeed + 64u).x) * step(0.35, c.z);
+        float wide = max(0.016, 2.4 * gPx), edge = smoothstep(0.004 - 0.55 * (wide - 0.016), 0.012 + 0.45 * wide, e), back = smoothstep(0.03, 0.030 + wide, e + 0.02 * wave(p / 0.17, uSeed + 64u).x) * step(0.35, c.z);
         plates = max(plates, mix(-0.05, lift - 0.016 + 0.016 * back, edge));
     }
     plates += 0.0045 * wave(p / 0.23, uSeed + 70u).x + octaves(p, 0.07, 0.0, 0.035, 1.0, uSeed + 71u);
-    gStuff = smoothstep(-0.004, 0.006 + 0.25 * gPx, plates - soil);
+    gStuff = smoothstep(-0.004 - 0.12 * gPx, 0.006 + 0.12 * gPx, plates - soil);
     h = mix(soil, plates, gStuff);
 #endif
 #endif
@@ -284,7 +288,7 @@ void main() {
         float b = (float(k) + 0.5) * 0.785398, most = 0.0, t = px * 2.0;
         vec2 d = vec2(cos(b), sin(b));
         for (int i = 0; i < 7; i++) { most = max(most, (heightAt(p + d * t, t) - h) / t); t *= 2.1; }
-        open += 1.0 - most / sqrt(1.0 + most * most);
+        open += 1.0 - most / sqrt(max(1.0 + most * most, 1.0));
     }
     gl_FragColor = vec4(vec3(clamp(open / 8.0, 0.0, 1.0)), 1.0);
 #else
@@ -334,7 +338,7 @@ void main() {
     // (position.x: across the sector 0…1; y: the distance; z: its v.)
     vLay = vec2((aSector + position.x) / uSectors, position.z);
     float a = vLay.x * TURN;
-    float h = textureLod(uMap, vLay, 0.0).r - textureLod(uMap, vec2(0.5, 0.0), 0.0).r * exp(-position.y * 0.5);
+    float h = textureLod(uMap, vLay, SMOOTH).r - textureLod(uMap, vec2(0.5, 0.0), SMOOTH).r * exp(-position.y * 0.5);
     vP = vec3(cos(a) * position.y, sin(a) * position.y, h);
     gl_Position = clipOf(vP);
 }
@@ -372,10 +376,10 @@ float stoneShade(vec3 p, vec3 n) {
     float z = dot(p, uCastS) + tx * (0.8 + 1.2 * clamp(1.0 - dot(n, uCastS), 0.0, 1.0)), h = z + 400.0;
     // Who stands in the way, and how far off: that far the Sun's width has blurred the edge.
     float s = 0.5 / uCastPx, wide = 0.0, hit = 0.0, turn = ign(gl_FragCoord.xy) * 6.2831853;
-    for (int k = 0; k < 6; k++) { float a = turn + float(k) * 2.39996, r = sqrt((float(k) + 0.5) / 6.0) * 3.0; float c = textureLod(uCastH, at + vec2(cos(a), sin(a)) * r * s, 0.0).r; if (c > h + tx) { wide += c - h; hit += 1.0; } }
+    for (int k = 0; k < 6; k++) { float a = turn + float(k) * 2.39996, r = sqrt(max((float(k) + 0.5) / 6.0, 0.0)) * 3.0; float c = textureLod(uCastH, at + vec2(cos(a), sin(a)) * r * s, 0.0).r; if (c > h + tx) { wide += c - h; hit += 1.0; } }
     if (hit > 0.0) wide /= hit;
     float blur = clamp(wide * uSunR * 2.0 / tx, 0.75, 7.0) * s, lit = 0.0, ref = 0.5 - z / 800.0;
-    for (int k = 0; k < SUN_TAPS; k++) { float a = turn + float(k) * 2.39996, r = sqrt((float(k) + 0.5) / float(SUN_TAPS)); lit += textureGrad(uCastMap, vec3(at + vec2(cos(a), sin(a)) * r * blur, ref), vec2(0.0), vec2(0.0)); }
+    for (int k = 0; k < SUN_TAPS; k++) { float a = turn + float(k) * 2.39996, r = sqrt(max((float(k) + 0.5) / float(SUN_TAPS), 0.0)); lit += textureGrad(uCastMap, vec3(at + vec2(cos(a), sin(a)) * r * blur, ref), vec2(0.0), vec2(0.0)); }
     return mix(lit / float(SUN_TAPS), 1.0, smoothstep(0.85, 0.96, far / uCastE.w));
 }
 #else
@@ -387,8 +391,9 @@ float stoneShade(vec3 p, vec3 n) { return 1.0; }
 float dust(float m0, float m, float c) {
     if (m0 <= 0.0) return 0.0;
     float g = degrees(acos(clamp(c, -1.0, 1.0))), L = clamp(1.0 - g * (0.019 - g * (0.242e-3 - g * 1.46e-6)), 0.05, 1.0);
-    float B = 1.0 / (1.0 + tan(min(radians(0.5 * g), 1.5)) / 0.055), p = mix(1.25, 0.72, smoothstep(0.0, 110.0, g));
-    return (L * 2.0 * m0 / (m0 + max(m, 0.04)) + (1.0 - L) * m0) * p * (1.0 + 0.75 * B);
+    float B = 1.0 / (1.0 + tan(min(radians(0.5 * g), 1.5)) / 0.055), p = mix(1.1, 0.72, smoothstep(0.0, 110.0, g));
+    // (So rough a ground is never seen quite along itself: m has a floor.)
+    return (L * 2.0 * m0 / (m0 + max(m, 0.10)) + (1.0 - L) * m0) * p * (1.0 + 0.55 * B);
 }
 vec3 lightOn(vec3 n, vec3 v, vec3 tone, float lit, float open) {
     float m = dot(n, v);
@@ -452,7 +457,7 @@ vec4 lump(vec2 x, float share, uint s) {
 }
 // The same with its shadow: how much of the Sun is left there (z).
 vec4 crumbs(vec2 p, float lam, float share, float foot, uint s) {
-    float w = smoothstep(0.34, 0.10, foot / lam);
+    float w = 1.0 - smoothstep(0.10, 0.34, foot / lam);
     if (w <= 0.0) return vec4(0.0, 0.0, 1.0, 0.0);
     vec2 x = p / lam;
     x += 0.11 * vec2(sin(x.y * 5.1 + 1.7 * sin(x.x * 3.3)), sin(x.x * 4.7 + 1.9 * sin(x.y * 3.9)));
@@ -468,7 +473,7 @@ vec4 crumbs(vec2 p, float lam, float share, float foot, uint s) {
 }
 vec3 finer(vec2 p, float cell, float foot, float steep, uint s) {
     vec3 sum = vec3(0.0);
-    float k0 = floor(log2(cell * 3.6));
+    float k0 = floor(log2(max(cell * 3.6, 1e-6)));
     for (int i = 0; i < GRAINS; i++) {
         float lam = exp2(k0 - float(i)), w = (1.0 - smoothstep(1.6 * cell, 3.6 * cell, lam)) * smoothstep(1.6 * foot, 3.6 * foot, lam);
         if (lam < 1.6 * foot) break;
@@ -507,7 +512,7 @@ void main() {
     float lit = texture2D(uLit, vLay).r, open = texture2D(uOpen, vLay).r;
     vec3 tone;
 #if WORLD == 0
-    vec3 g = finer(vP.xy, cell, foot, mix(0.20, 0.16, smoothstep(3.0, 60.0, r)), uSeed);
+    vec3 g = finer(vP.xy, cell, foot, mix(0.20, 0.10, smoothstep(3.0, 600.0, r)), uSeed);
     float swarm = wave(vP.xy / 0.43, 3u).x + 0.5 * wave(vP.xy / 1.7, 4u).x;
     vec4 k1 = crumbs(vP.xy, 0.052, 0.34 + 0.40 * swarm, foot, 21u), k2 = crumbs(vP.xy * SPIN + 3.7, 0.019, 0.55 + 0.35 * swarm, foot, 22u), k3 = crumbs(vP.xy + 9.1, 0.0078, 0.7, foot, 23u);
     n = normalize(vec3(-m.yz - g.yz - k1.xy - k2.xy - 0.8 * k3.xy, 1.0));
@@ -557,8 +562,8 @@ flat varying vec3 vOwn;       // its width, its tone, a number of its own
 varying vec2 vGround;         // how high over the ground (widths), how much Sun there is at its foot
 ${LAY_CHUNK}${CLIP_CHUNK}
 void main() {
-    vec4 m = textureLod(uMap, layOf(aAt.xy), 0.0);
-    float h = m.r - textureLod(uMap, vec2(0.5, 0.0), 0.0).r * exp(-length(aAt.xy) * 0.5), c = cos(aAt.w), s = sin(aAt.w), cl = cos(aHow.z), sl = sin(aHow.z);
+    vec4 m = textureLod(uMap, layOf(aAt.xy), SMOOTH);
+    float h = m.r - textureLod(uMap, vec2(0.5, 0.0), SMOOTH).r * exp(-length(aAt.xy) * 0.5), c = cos(aAt.w), s = sin(aAt.w), cl = cos(aHow.z), sl = sin(aHow.z);
     vec3 q = position, n = normal;
     q = vec3(q.x * cl + q.z * sl, q.y, q.z * cl - q.x * sl);
     n = vec3(n.x * cl + n.z * sl, n.y, n.z * cl - n.x * sl);
@@ -639,7 +644,7 @@ void main() {
     vec2 p = aAt.xy + position.xy * aAt.z * 0.95, l = layOf(p);
     vUv = position.xy;
     vFar = length(aAt.xy) / aAt.z;
-    float h = textureLod(uMap, l, 0.0).r - textureLod(uMap, vec2(0.5, 0.0), 0.0).r * exp(-length(p) * 0.5);
+    float h = textureLod(uMap, l, SMOOTH).r - textureLod(uMap, vec2(0.5, 0.0), SMOOTH).r * exp(-length(p) * 0.5);
     gl_Position = clipOf(vec3(p, h + 0.004 + 0.0006 * length(p)));
 }
 `;

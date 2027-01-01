@@ -38,8 +38,8 @@ uniform float uFade;
 ${COMMON}${SURFACE_FRAG}${FINITE_CHUNK}
 void main() {
     float b = length(vAt);
-    vec3 o = uSide * vAt.x + uTop * vAt.y, n = normalize(b < 1.0 ? o - uDir * sqrt(1.0 - b * b) : o);
-    float l = dot(n, uLight), v = b < 1.0 ? sqrt(1.0 - b * b) : 0.0;
+    vec3 o = uSide * vAt.x + uTop * vAt.y, n = normalize(b < 1.0 ? o - uDir * sqrt(max(1.0 - b * b, 0.0)) : o);
+    float l = dot(n, uLight), v = b < 1.0 ? sqrt(max(1.0 - b * b, 0.0)) : 0.0;
     vec2 uv = seamlessUv(vec2(atan(dot(n, cross(uPole, uPrime)), dot(n, uPrime)) / (2.0 * PI) + 0.5, asin(clamp(dot(n, uPole), -1.0, 1.0)) / PI + 0.5));
     vec3 ground = texture2D(uDay, uv).rgb;
     float cloud = uHas.y > 0.0 ? smoothstep(0.06, 0.92, texture2D(uClouds, uv).b) : 0.0, sea = smoothstep(0.0, 0.05, ground.b - ground.r);

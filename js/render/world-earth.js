@@ -33,9 +33,9 @@ export function createWorldEarth(rc, id, { textures }) {
     mesh.matrixAutoUpdate = false;
     mesh.renderOrder = -57.5;                                // over the stars and the glyphs, under the ground and the clouds
     mesh.visible = false;
-    // (Over the giants the glyph alone is lost in the dusk the Earth never leaves.)
+    // (Over the giants the glyph alone is lost in the dusk the Earth never leaves; on Mercury, whose sky is black by day, it is dimmed for a day it does not have.)
     const sparkU = { uDir: u.uDir, uSpan: { value: new THREE.Vector2(0.01, 0.01) }, uSpark: v3() };
-    const spark = worldTraits(id, 'ground').ground === 'clouds' ? new THREE.Mesh(geometry, new THREE.ShaderMaterial({ name: 'place.spark', uniforms: sparkU, vertexShader: SPARK_VERT, fragmentShader: SPARK_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })) : null;
+    const bright = id === 'mercury' ? 1.5 : 1, spark = id === 'mercury' || worldTraits(id, 'ground').ground === 'clouds' ? new THREE.Mesh(geometry, new THREE.ShaderMaterial({ name: 'place.spark', uniforms: sparkU, vertexShader: SPARK_VERT, fragmentShader: SPARK_FRAG, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })) : null;
     const group = new THREE.Group();
     group.add(mesh);
     if (spark) { spark.frustumCulled = false; spark.matrixAutoUpdate = false; spark.renderOrder = -57.4; group.add(spark); }
@@ -64,10 +64,10 @@ export function createWorldEarth(rc, id, { textures }) {
             mesh.visible = k > 0.002;
             if (spark) {
                 // (Redder and dimmer the lower it stands, but never gone.)
-                const r = 15 * rc.renderer.getPixelRatio(), w = rc.renderer.domElement.width, s = blend * (1 - k);
+                const r = 15 * bright * rc.renderer.getPixelRatio(), w = rc.renderer.domElement.width, s = blend * (1 - k);
                 spark.visible = above && s > 0.01;
                 sparkU.uSpan.value.set(2 * r / w, 2 * r / h);
-                sparkU.uSpark.value.set(0.80 * (0.35 + 0.65 * air[0] ** 0.3), 0.92 * (0.35 + 0.65 * air[1] ** 0.3), 0.35 + 0.65 * air[2] ** 0.3).multiplyScalar(s);
+                sparkU.uSpark.value.set(0.80 * (0.35 + 0.65 * air[0] ** 0.3), 0.92 * (0.35 + 0.65 * air[1] ** 0.3), 0.35 + 0.65 * air[2] ** 0.3).multiplyScalar(s * bright);
             }
             if (!mesh.visible) return;
             const e = cam.matrixWorld.elements, d = u.uDir.value;

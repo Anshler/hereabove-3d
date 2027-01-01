@@ -24,11 +24,12 @@ uniform vec3 uW[3];
 uniform vec4 uP[3];           // g, back, mix, is it a gas
 uniform vec3 uAgain;          // how much light is scattered more than once
 const float AGAIN_K = ${AGAIN.k.toFixed(3)}, AGAIN_UP = ${AGAIN.up.toFixed(3)};
+float outward(float X, float mu) { float c = sqrt(max(1.5707963 * X, 0.0)), x = mu * c; return c * 2.7889 / (1.7889 * x + sqrt(max(x * x + 7.77796, 0.0))); }
 float slant(float H, float z, float mu) {
-    float X = uR / H, h = z / H, c = sqrt(max(X + h, 1.0));
-    if (mu >= 0.0) return c / (c * mu + 1.0) * exp(-h);
-    float x0 = sqrt(max(1.0 - mu * mu, 0.0)) * (X + h);
-    return max(2.0 * sqrt(max(x0, 0.0)) * exp(min(X - x0, 30.0)) - c / (1.0 - c * mu) * exp(-h), 0.0);
+    float X = (uR + z) / H, here = exp(-z / H);
+    if (mu >= 0.0) return outward(X, mu) * here;
+    float low = sqrt(max(1.0 - mu * mu, 0.0)) * X;
+    return max(2.0 * outward(low, 0.0) * exp(min(uR / H - low, 30.0)) - outward(X, -mu) * here, 0.0);
 }
 vec3 depthTo(float z, float mu) {
     vec3 d = vec3(0.0);
@@ -69,7 +70,7 @@ void main() {
     float mu = sin(alt), ch = cos(alt), cs = sqrt(max(1.0 - uSunMu * uSunMu, 0.0)), cosS = mu * uSunMu + ch * cs * cos(az);
     float b = uR * mu, far = -b + sqrt(max(b * b + 2.0 * uR * uReach + uReach * uReach, 0.0));
     float down = b * b + 2.0 * uR * uFloor + uFloor * uFloor;
-    if (mu < 0.0 && down > 0.0) far = min(far, -b - sqrt(down));
+    if (mu < 0.0 && down > 0.0) far = min(far, -b - sqrt(max(down, 0.0)));
     vec3 sum = vec3(0.0), dep = vec3(0.0);
     float t0 = 0.0;
     for (int i = 0; i < STEPS; i++) {

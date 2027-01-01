@@ -12,7 +12,7 @@
  */
 import * as THREE from 'three';
 import { LAY_VERT, LAND_FRAG, LAND_PARTS, CRATER_VERT, CRATER_FRAG, MARCH_FRAG, GROUND_VERT, GROUND_FRAG, STONE_VERT, STONE_FRAG, CAST_FRAG, FOOT_VERT, FOOT_FRAG } from './shaders/world-ground.glsl.js';
-import { LAY, REACH_M, EYE_M, FAR_MOST, CRATER_N, layR, cratersOf, stoneSteps, stoneMesh } from '../geo/world-land.js';
+import { REACH_M, EYE_M, FAR_MOST, CRATER_N, STONE_N, layR, ball, craterSteps, stoneSteps, stoneMesh } from '../geo/world-land.js';
 import { floatTargets } from './sunshadow.js';
 
 const WORLD = { moon: 0, mercury: 0, mars: 1, venus: 2 };
@@ -21,13 +21,13 @@ const TIERS = {
     low: { map: [1024, 512], strips: 4, mesh: [16, 176], march: [32, 1.40], stones: 900, cast: 512, taps: 1, grains: 1, aniso: 1, bits: 3, feet: 200 },
     medium: { map: [2048, 768], strips: 8, mesh: [28, 300], march: [44, 1.28], stones: 3200, cast: 1024, taps: 5, grains: 3, aniso: 2, bits: 4, feet: 600 },
     high: { map: [4096, 1024], strips: 16, mesh: [48, 460], march: [56, 1.21], stones: 9000, cast: 1536, taps: 9, grains: 4, aniso: 4, bits: 4, feet: 1500 },
-    max: { map: [6144, 1536], strips: 24, mesh: [64, 640], march: [76, 1.155], stones: 22000, cast: 2048, taps: 14, grains: 5, aniso: 8, bits: 5, feet: 3000 },
+    max: { map: [6144, 1536], strips: 24, mesh: [64, 640], march: [76, 1.155], stones: 22000, cast: 2048, taps: 14, grains: 5, aniso: 8, bits: 4, feet: 3000 },
 };
 const SECTORS = 24, SECTOR = 360 / SECTORS;
 /** Half widths of the shadows' squares (m). */
 const SQUARES = [5.5, 24, 105, 460];
 /** From how wide (rad) a stone is cut how finely: 20·4^n triangles. */
-const CUTS = [[0.20, 5], [0.085, 4], [0.028, 3], [0.0095, 2], [0.004, 1], [0, 0]];
+const CUTS = [[0.085, 4], [0.028, 3], [0.0095, 2], [0.004, 1], [0, 0]];
 const SHAPES = 4;
 /** The Sun may go so far (degrees) before its light is worked out again; the map then comes strip by strip. */
 const MOVED = 0.035, REST_MS = 140;
@@ -130,17 +130,17 @@ export function createWorldGround(rc, land, { axes, film, light, air = {}, pass 
         top = 20 + land.far.reduce((a, f) => Math.max(a, f.h), 30) * 1.15;
         make_.uTop.value = top;
         makeMesh();
-        craterMesh();
         castStones();                                        // (none yet: a program that reads no shadows at all would draw an error)
-        jobs = [];
+        const steps = stoneSteps(land, T.stones), pits = craterSteps(land);
+        /** As many steps of a list in the making as fit into a frame, then what becomes of it. */
+        const grow = (it, then) => { const job = () => { const t0 = performance.now(); let s; do s = it.next(); while (!s.done && performance.now() - t0 < 3); if (s.done) then(s.value); else jobs.unshift(job); }; return job; };
+        jobs = [grow(pits, craterMesh)];
         for (let i = 0; i < n; i++) jobs.push(() => { landMats.forEach((m, k) => strip(m, map, i / n, 1 / n, !nCraters && i === n - 1 && k === landMats.length - 1)); if (nCraters) strip(null, map, i / n, 1 / n, i === n - 1, makeScene); });
         for (let i = 0; i < n / 2; i++) jobs.push(() => strip(openMat, open, 2 * i / n, 2 / n, i === n / 2 - 1));
-        const steps = stoneSteps(land, T.stones);
-        const grow = () => { const t0 = performance.now(); let s; do s = steps.next(); while (!s.done && performance.now() - t0 < 3); if (s.done) jobs.push(...stoneJobs(s.value)); else jobs.unshift(grow); };
-        jobs.push(grow);
+        jobs.push(grow(steps, (list) => jobs.push(...stoneJobs(list))));
     }
-    function craterMesh() {
-        const list = cratersOf(land), n = nCraters = list.length / CRATER_N;
+    function craterMesh(list) {
+        const n = nCraters = list.length / CRATER_N;
         if (!n) return;
         const g = craters = new THREE.InstancedBufferGeometry(), b = new THREE.InstancedInterleavedBuffer(list, CRATER_N);
         g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
@@ -177,15 +177,17 @@ export function createWorldGround(rc, land, { axes, film, light, air = {}, pass 
     function stoneJobs(list) {
         const out = [], bins = new Map();
         for (const s of list) {
-            const wide = s[2] / Math.hypot(s[0], s[1], EYE_M), cut = Math.min(CUTS.find((c) => wide >= c[0])[1], T.bits), v = Math.floor(s[4] * (cut > 1 ? SHAPES : 2)), key = cut * 10 + v;
+            const wide = s[2] / Math.hypot(s[STONE_N], EYE_M), cut = Math.min(CUTS.find((c) => wide >= c[0])[1], T.bits), v = Math.floor(s[4] * (cut > 1 ? SHAPES : 2)), key = cut * 10 + v;
             if (!bins.has(key)) bins.set(key, []);
             bins.get(key).push(s);
         }
         stones = [];
+        // (The finest balls take a few milliseconds each: a frame of their own.)
+        for (const cut of new Set([...bins.keys()].map((k) => Math.floor(k / 10)))) if (cut > 2) out.push(() => ball(cut));
         for (const [key, all] of [...bins].sort((a, b) => b[0] - a[0])) {
             out.push(() => {
                 const cut = Math.floor(key / 10), m = stoneMesh(land.shape, land.seed + 101 * (key % 10), cut), g = new THREE.InstancedBufferGeometry(), at = new Float32Array(4 * all.length), how = new Float32Array(3 * all.length);
-                all.forEach((s, i) => { at.set([s[0], s[1], s[2], s[3]], 4 * i); how.set([s[5], s[6], s[7]], 3 * i); });
+                for (let i = 0; i < all.length; i++) { const s = all[i]; for (let c = 0; c < 4; c++) at[4 * i + c] = s[c]; for (let c = 0; c < 3; c++) how[3 * i + c] = s[5 + c]; }
                 g.setAttribute('position', new THREE.BufferAttribute(m.position, 3));
                 g.setAttribute('normal', new THREE.BufferAttribute(m.normal, 3));
                 g.setIndex(new THREE.BufferAttribute(m.index, 1));
@@ -197,14 +199,14 @@ export function createWorldGround(rc, land, { axes, film, light, air = {}, pass 
                 mesh.renderOrder = -201 - cut;
                 for (const o of [mesh, cast]) { o.frustumCulled = false; o.matrixAutoUpdate = false; }
                 // (Nearest first: how many of them each square of the shadows has to do with.)
-                const reach = SQUARES.map((e) => { let n = 0; while (n < all.length && Math.hypot(all[n][0], all[n][1]) < e * 1.9 + 4) n++; return n; });
+                const reach = SQUARES.map((e) => { let n = 0; while (n < all.length && all[n][STONE_N] < e * 1.9 + 4) n++; return n; });
                 stones.push({ mesh, cast, reach, n: all.length });
                 group.add(mesh);
                 castScene.add(cast);
                 castFor = null;
             });
         }
-        const dark = list.filter((s) => s[2] > 0.012 && s[2] * 130 > Math.hypot(s[0], s[1])).slice(0, T.feet);
+        const dark = list.filter((s) => s[2] > 0.012 && s[2] * 130 > s[STONE_N]).slice(0, T.feet);
         if (dark.length) out.push(() => {
             const g = new THREE.InstancedBufferGeometry();
             g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));

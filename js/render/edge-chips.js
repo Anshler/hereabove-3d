@@ -147,7 +147,7 @@ export function createEdgeChips(rc, deps = {}) {
         if (!layer) return;
         const snap = fi && fi.snap;
         const cam = fi && fi.camera;
-        if (!enabled || !snap || !cam || fi.viewMode !== 'sky' || !(fi.skyBlend >= 0.999)) {
+        if (!enabled || !snap || !cam || fi.viewMode !== 'sky' || !(fi.skyBlend >= 0.999) || rc.world?.veiled) {
             hideAll();
             return;
         }

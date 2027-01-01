@@ -21,7 +21,7 @@ float heap(vec3 x, int n, int s) {
     vec3 f = x - vec3(i);
     float d = 9.0;
     for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int l = -1; l <= 1; l++) { ivec3 o = ivec3(l, j, k); vec3 r = vec3(o) + r3(i + o, n, s) - f; d = min(d, dot(r, r)); }
-    return 1.0 - min(sqrt(d), 1.0);
+    return 1.0 - min(sqrt(max(d, 0.0)), 1.0);
 }
 float soft(vec3 x, int n, int s) {
     x *= float(n);
@@ -43,7 +43,7 @@ void main() {
 export const BAND_CHUNK = /* glsl */`
 const float AT = 0.60, LOW = 90.0, HIGH = 50.0;
 float bend(float x) { return x * (0.34 + 0.66 * x); }
-float unbend(float y) { return (-0.34 + sqrt(0.1156 + 2.64 * max(y, 0.0))) / 1.32; }
+float unbend(float y) { return (-0.34 + sqrt(max(0.1156 + 2.64 * y, 0.1156))) / 1.32; }
 float altOf(float v) { return v < AT ? -LOW * bend((AT - v) / AT) : HIGH * bend((v - AT) / (1.0 - AT)); }
 float bandOf(float alt) { return alt < 0.0 ? AT - AT * unbend(-alt / LOW) : AT + (1.0 - AT) * unbend(alt / HIGH); }
 `;
@@ -82,7 +82,7 @@ float topAt(vec2 q) {
     vec2 p = q + uShift, w = vec2(p.x * uForm.x, p.y);
     vec4 a = heaps(vec3(w / 74.0, 0.17)), b = heaps(vec3(w.yx / 27.0 + 0.31, 0.63)), c = heaps(vec3(w / 190.0 + 0.57, 0.41));
     float n = 0.46 * a.r + 0.30 * b.r + 0.24 * c.a, near = length(q);
-    float gap = smoothstep(0.50, 0.30, 0.55 * c.r + 0.45 * b.a) * smoothstep(2.0, 9.0, near);
+    float gap = (1.0 - smoothstep(0.30, 0.50, 0.55 * c.r + 0.45 * b.a)) * smoothstep(2.0, 9.0, near);
     float tower = smoothstep(1.0 - uTower.x, 1.12 - uTower.x, 0.62 * a.g + 0.50 * c.a + 0.10 * b.g) * smoothstep(uTower.z, uTower.z * 2.4, near);
     float h = uDeck.x + uDeck.y * (n - 0.5) * 2.0 * mix(0.45, 1.0, smoothstep(1.0, 12.0, near)) - uTower.w * gap + uTower.y * tower * (0.55 + 0.9 * b.r);
     // The way home stays open: no tower before where the Earth stands.
@@ -155,7 +155,7 @@ void main() {
         for (int j = 0; j < SUNWARD; j++) { q = q + uSun * l; float tp; depth += thick(bodyAt(q, j < 2 ? 0.6 : 0.0, max(least, 0.3 * l), tp), t, least) * l; l *= 1.85; }
         vec3 T = sunAt(p);
         if (uVeil.y > 0.0 && uSun.z > 0.04) T *= exp(-1.1 * veilAt(p.xy + uSun.xy * (uVeil.x - p.z) / uSun.z, 2.0));
-        vec3 many = P.x * pow(uWhite, vec3(1.0)) * exp(-depth) + P.y * pow(uWhite, vec3(2.0)) * exp(-0.40 * depth) + P.z * pow(uWhite, vec3(4.0)) * exp(-0.13 * depth);
+        vec3 many = uWhite * (P.x * exp(-depth) + uWhite * (P.y * exp(-0.40 * depth) + uWhite * uWhite * (P.z * exp(-0.13 * depth))));
         float in_ = max(top + uDeck.w * 0.6 - (p.z + dot(p.xy, p.xy) / (2.0 * uR)), 0.0), ao = exp(-in_ / (0.75 * uDeck.w + 0.25)) * 0.90 + 0.10;
         vec3 c = T * many * 0.62 * (1.0 - 0.5 * exp(-2.5 * (depth + k * uForm.z))) + uSkyUp * uWhite * ao + uGlow * uWhite * (0.25 + 0.75 * exp(-0.55 * depth)) * ao;
         float e = 1.0 - exp(-s * dt);
@@ -171,7 +171,7 @@ void main() {
     sum = sum * D + air * (1.0 - D) * a;
     // The sheets above, behind all of it.
     if (uVeil.y > 0.0 && d.z > 0.004 && left > 0.01) {
-        float b = uR * d.z, tv = -b + sqrt(b * b + 2.0 * uR * uVeil.x + uVeil.x * uVeil.x), v = veilAt(d.xy * tv, tv * 0.0016 / max(d.z, 0.01)) * (1.0 - 0.7 * smoothstep(400.0, 1600.0, tv));
+        float b = uR * d.z, tv = -b + sqrt(max(b * b + 2.0 * uR * uVeil.x + uVeil.x * uVeil.x, 0.0)), v = veilAt(d.xy * tv, tv * 0.0016 / max(d.z, 0.01)) * (1.0 - 0.7 * smoothstep(400.0, 1600.0, tv));
         float e = 1.0 - exp(-v * (0.55 + 0.45 * min(1.0 / max(d.z, 0.12), 4.0)));
         // (Most of the haze lies under it: near the horizon it is all one sees. Out of the Sun it does not stand dark before the glow.)
         vec3 Dv = exp(-min(depthTo(0.0, d.z), vec3(40.0))), c = sunAt(vec3(d.xy * tv, uVeil.x)) * (0.17 * hg(0.66, cs) + 0.40) * 0.5 + uSkyUp * 0.6, sky = airLight(d, uSun);
@@ -214,7 +214,7 @@ void main() {
     vec4 c = textureLod(uSea, uv, 0.0);
     if (uMix.x < 1.0) c = mix(textureLod(uWas, uv, 0.0), c, uMix.x);
     // (Before the first map: the haze below.)
-    if (uMix.y < 1.0) c = alt < 0.0 ? vec4(airLight(normalize(vec3(d.xy, 0.01)), uSun), 1.0) * smoothstep(0.0, -0.6, alt) : vec4(0.0);
+    if (uMix.y < 1.0) c = alt < 0.0 ? vec4(airLight(normalize(vec3(d.xy, 0.01)), uSun), 1.0) * (1.0 - smoothstep(-0.6, 0.0, alt)) : vec4(0.0);
     c *= alt > HIGH * 0.72 ? 1.0 - smoothstep(HIGH * 0.72, HIGH - 0.1, alt) : 1.0;
     vec3 l = c.rgb * uLight * uTint;
     float b = dot(l, vec3(0.2126, 0.7152, 0.0722));

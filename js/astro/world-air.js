@@ -49,7 +49,7 @@ export const AIR = Object.freeze({
     }),
     uranus: Object.freeze({
         R: 25559, bar: 1, tempK: 76, made: 'H2 83 %, He 15 %, CH4 2.3 %',
-        layers: Object.freeze([gas(27, 0.19), haze(22, [0.16, 0.17, 0.18], [0.90, 0.985, 0.97], 0.60), haze(20, [0.26, 0.100, 0.006], [0, 0, 0], 0)]), key: 0.30, night: 4e-6,
+        layers: Object.freeze([gas(27, 0.19), haze(22, [0.16, 0.17, 0.18], [0.90, 0.985, 0.97], 0.60), haze(20, [0.26, 0.100, 0.006], [0, 0, 0], 0)]), key: 0.42, night: 4e-6,
     }),
     neptune: Object.freeze({
         R: 24764, bar: 1, tempK: 72, made: 'H2 80 %, He 19 %, CH4 about 4 %',
@@ -70,16 +70,17 @@ export function extinctionOf(id) {
     return a ? [0, 1, 2].map((c) => MAG * a.layers.reduce((s, l) => s + l.tau[c], 0)) : null;
 }
 
+/** How many times as long as straight up the way out is, for X scale heights of radius: Chapman's function by way of erfcx (Ren & MacKenzie 2007), within 1 %. mu ≥ 0. */
+const outward = (X, mu) => { const x = mu * Math.sqrt(Math.PI * X / 2); return Math.sqrt(Math.PI * X / 2) * 2.7889 / (1.7889 * x + Math.sqrt(x * x + 2.7889 ** 2)); };
 /**
- * How many times its vertical depth a layer's slant path has, outward from height `z`: Chapman's function in Schüler's form (GPU Pro 3, 2012),
- * good to a few percent, downward through the limb too. Huge where the way goes through the planet.
+ * How many times its vertical depth a layer's slant path has, outward from height `z`, downward past the limb too. Huge where the way goes through the planet.
  * @param {number} R planet's radius (km) @param {number} H scale height (km) @param {number} z height (km) @param {number} mu cosine of the angle from the zenith
  */
 export function slant(R, H, z, mu) {
-    const X = R / H, h = z / H, c = Math.sqrt(X + h);
-    if (mu >= 0) return (c / (c * mu + 1)) * Math.exp(-h);
-    const x0 = Math.sqrt(Math.max(1 - mu * mu, 0)) * (X + h);
-    return Math.max(2 * Math.sqrt(x0) * Math.exp(Math.min(X - x0, 60)) - (c / (1 - c * mu)) * Math.exp(-h), 0);
+    const X = (R + z) / H, here = Math.exp(-z / H);
+    if (mu >= 0) return outward(X, mu) * here;
+    const low = Math.sqrt(Math.max(1 - mu * mu, 0)) * X;
+    return Math.max(2 * outward(low, 0) * Math.exp(Math.min(R / H - low, 60)) - outward(X, -mu) * here, 0);
 }
 
 /** What comes through from outside along a direction: red, green, blue, 0…1. */
@@ -163,11 +164,12 @@ export function skyLight(id, sunAltDeg) {
 /** The eye gives back this much of what is missing (as a power), down to a full night. */
 const ADAPTS = 0.87;
 const curves = {};
-/** What the sky's light is multiplied with to be looked at, by the Sun's height: tabled once a world, half a degree apart. */
+/** What the sky's light is multiplied with to be looked at, by the Sun's height: worked out degree by degree as it is asked for. */
 export function exposureAt(id, sunAltDeg) {
     const a = AIR[id];
     if (!a) return 1;
-    const t = curves[id] ??= Float64Array.from({ length: 221 }, (_, i) => a.key / Math.pow(skyLight(id, i / 2 - 20) + a.night, ADAPTS) / Math.pow(skyLight(id, 45), 1 - ADAPTS));
-    const x = Math.min(219.999, Math.max(0, (sunAltDeg + 20) * 2)), i = Math.floor(x);
-    return t[i] * Math.pow(t[i + 1] / t[i], x - i);
+    const t = curves[id] ??= { at: new Float64Array(112), day: Math.pow(skyLight(id, 45), 1 - ADAPTS) };
+    const one = (i) => (t.at[i] ||= a.key / Math.pow(skyLight(id, i - 20) + a.night, ADAPTS) / t.day);
+    const x = Math.min(110.999, Math.max(0, sunAltDeg + 20)), i = Math.floor(x);
+    return one(i) * Math.pow(one(i + 1) / one(i), x - i);
 }

@@ -116,19 +116,21 @@ export function farHeight(f, x, y) {
     return f.h * k * k;
 }
 
-/** The skyline those make, degrees, for the labels and for what may be clicked: samples from north through east. */
+/** The skyline those make, degrees, for the labels and for what may be clicked: samples from north through east (worked out every two degrees, straight between). */
 export function skylineOf(land, out) {
-    const n = out.length, R = land.radiusKm * 1000;
-    for (let i = 0; i < n; i++) {
-        const t = Math.PI / 2 - (i / n) * 2 * Math.PI, c = Math.cos(t), s = Math.sin(t);
+    const n = out.length, R = land.radiusKm * 1000, N = 180, at = new Float64Array(N + 1);
+    for (let i = 0; i < N; i++) {
+        const t = Math.PI / 2 - (i / N) * 2 * Math.PI, c = Math.cos(t), s = Math.sin(t);
         let most = -0.0015;
-        for (let r = 300; r < REACH_M; r *= 1.07) {
+        for (let r = 300; r < REACH_M; r *= 1.13) {
             let h = 0;
             for (const f of land.far) h += farHeight(f, c * r, s * r);
             most = Math.max(most, (h * 0.93 - EYE_M - r * r / (2 * R)) / r);
         }
-        out[i] = Math.max(0, Math.atan(most) * 180 / Math.PI);
+        at[i] = Math.max(0, Math.atan(most) * 180 / Math.PI);
     }
+    at[N] = at[0];
+    for (let i = 0; i < n; i++) { const x = i / n * N, k = Math.floor(x); out[i] = at[k] + (at[k + 1] - at[k]) * (x - k); }
     return out;
 }
 
@@ -138,7 +140,9 @@ export const CRATER_N = 5;
  * The craters one can make out, the large ones first. None holds the eye itself but very shallow ones, and none stands between it and the near ground with a wall.
  * @param {ReturnType<typeof landAt>} L @param {number} most
  */
-export function cratersOf(L, most = 24000) {
+export function cratersOf(L, most) { const g = craterSteps(L, most); let s; do s = g.next(); while (!s.done); return s.value; }
+/** The same a size at a time. */
+export function* craterSteps(L, most = 24000) {
     const c = L.craters, out = [];
     if (!c) return new Float32Array(0);
     const rand = dice(L.seed ^ 0xc4a7);
@@ -151,8 +155,9 @@ export function cratersOf(L, most = 24000) {
             if (r < d * 0.95 + 0.8 || rand() < (r / R) ** 2) continue;
             out.push(r * Math.cos(t), r * Math.sin(t), d / 2, d > 120 ? fresh * 0.6 : fresh, id);
         }
+        yield out.length;
     }
-    return Float32Array.from(out);
+    return new Float32Array(out);
 }
 
 /** Widths the laws are tabled at: a twentieth of a doubling apart, from four millimetres up. */
@@ -187,7 +192,7 @@ function widthAt(law, n) {
     return WIDTHS[a] * 2 ** (0.05 * Math.min(1, Math.max(0, Math.log(t[a] / n) / Math.log(t[a] / t[b]))));
 }
 
-/** Numbers a stone takes: x, y, width (m), turn (rad), which shape (0…1), how deep it sits (of its height), its tone (−1…1), how far it leans. */
+/** Numbers a stone takes: x, y, width (m), turn (rad), which shape (0…1), how deep it sits (of its height), its tone (−1…1), how far it leans; and after them how far off it is. */
 export const STONE_N = 8;
 /**
  * The stones about one: of each distance those wide enough to be seen there, about `most` of them at most. Yields now and then; returns the list, nearest first.
@@ -211,20 +216,23 @@ export function* stoneSteps(L, most) {
             const D = Math.min(top, widthAt(law, few + (N - few) * (1 - rand())));
             // Nothing large right before one's feet or in one's face.
             if (r < 1.0 + D * 1.6 || (D > 0.5 && r < 6 * D)) continue;
-            list.push([x, y, D, rand() * 2 * Math.PI, rand(), 0.16 + 0.42 * rand() ** 1.5, rand() * 2 - 1, (rand() - 0.5) * 0.5]);
+            list.push([x, y, D, rand() * 2 * Math.PI, rand(), 0.16 + 0.42 * rand() ** 1.5, rand() * 2 - 1, (rand() - 0.5) * 0.5, r]);
         }
         yield list.length;
     }
     L.least = least;
     if (L.berries) {
         // Meridiani's hematite spherules ("blueberries"), some millimetres wide, by the hundred (Squyres et al. 2004).
-        for (let i = 0; i < 2600; i++) { const r = 1.1 + 3.4 * rand() ** 0.8, t = rand() * 2 * Math.PI; list.push([r * Math.cos(t), r * Math.sin(t), 0.005 + 0.004 * rand(), 0, rand(), 0.25, -1, 0]); }
+        for (let i = 0; i < 2600; i++) { const r = 1.1 + 3.4 * rand() ** 0.8, t = rand() * 2 * Math.PI; list.push([r * Math.cos(t), r * Math.sin(t), 0.005 + 0.004 * rand(), 0, rand(), 0.25, -1, 0, r]); }
     }
-    return list.sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
+    // (Ring by ring they came nearly in order.)
+    return list.sort((a, b) => a[STONE_N] - b[STONE_N]);
 }
 
-/** A ball of triangles: `level` times cut in four. @returns {{at:Float64Array, index:number[]}} unit vectors */
-export function ball(level) {
+const balls = [];
+/** A ball of triangles: `level` times cut in four, made once. @returns {{at:Float64Array, index:number[]}} unit vectors */
+export function ball(level) { return balls[level] ??= cutBall(level); }
+function cutBall(level) {
     const g = (1 + Math.sqrt(5)) / 2, at = [-1, g, 0, 1, g, 0, -1, -g, 0, 1, -g, 0, 0, -1, g, 0, 1, g, 0, -1, -g, 0, 1, -g, g, 0, -1, g, 0, 1, -g, 0, -1, -g, 0, 1];
     let index = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1];
     for (let i = 0; i < level; i++) {

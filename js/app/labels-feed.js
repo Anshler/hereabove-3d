@@ -604,6 +604,8 @@ export function buildAnchors(state, snap, catalog, trails, opts = {}) {
         return out;
     }
 
+    // From under the clouds of Venus nothing in the sky is ever seen: only the ground's own bearings are named.
+    if (sky && worldTraits(snap.host, snap.hostAt).veiled) { if (live) cardinalAnchors(out, live, false); return out; }
     bodyAnchors(out, state, snap, sky, live, opts, map ? 'map' : null);
     if (!map && opts.extras) opts.extrasPending = !extraAnchors(out, state, snap, opts.extras, sky, live);
     if (live && !sky && !opts.hideObserver) observerAnchor(out, state, live);

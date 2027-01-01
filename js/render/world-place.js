@@ -35,7 +35,7 @@ const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t
 const grade = (o) => ({ shade: [1, 1, 1], light: [1, 1, 1], lift: [0, 0, 0], sat: 1, expo: 1, bite: 1, rim: 0, glow: 0.2, film: 0.25, ...o });
 const GRADE = {
     moon: grade({ shade: [0.94, 0.98, 1.08], light: [1.01, 1.0, 0.975], bite: 1.10, rim: 0.05 }),
-    mercury: grade({ shade: [1.0, 0.96, 0.95], light: [1.05, 1.0, 0.90], bite: 1.16, rim: 0.08 }),
+    mercury: grade({ shade: [1.0, 0.95, 0.92], light: [1.05, 0.99, 0.89], bite: 1.20, rim: 0.10 }),
     venus: grade({ shade: [1.06, 0.97, 0.90], light: [1.0, 1.0, 1.0], sat: 0.96, bite: 1.05, glow: 0.7, rim: 0.10 }),
     mars: grade({ shade: [0.99, 0.98, 1.03], light: [1.01, 1.0, 0.985], expo: 1.55, bite: 1.04, sat: 0.97, glow: 0.4, rim: 0.05 }),
     jupiter: grade({ shade: [0.93, 0.97, 1.12], light: [1.03, 1.0, 0.95], sat: 1.14, expo: 1.08, glow: 0.7, rim: 0.05 }),
@@ -43,6 +43,12 @@ const GRADE = {
     uranus: grade({ shade: [0.93, 1.0, 1.05], light: [0.99, 1.0, 1.01], glow: 0.7, rim: 0.05 }),
     neptune: grade({ shade: [0.90, 0.97, 1.10], light: [0.98, 1.0, 1.03], sat: 1.04, glow: 0.6, rim: 0.06 }),
 };
+
+/** How much of the Sun's light the plain before one gives back, the Sun's height as its sine, at a phase angle of `g` degrees (shaders/world-ground.glsl.js dust). */
+function backOf(s, g) {
+    const m0 = Math.max(s, 0.03), L = clamp(1 - g * (0.019 - g * (0.242e-3 - g * 1.46e-6)), 0.05, 1);
+    return (L * 2 * m0 / (m0 + 0.18) + (1 - L) * m0) * (1.1 - 0.38 * smooth(0, 110, g)) * (1 + 0.55 / (1 + Math.tan(Math.min(g / 2, 85) * DEG) / 0.055));
+}
 
 /**
  * @param {object} rc RenderContext
@@ -59,7 +65,7 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
     const group = new THREE.Group(), v3 = (x = 0, y = 0, z = 0) => ({ value: new THREE.Vector3(x, y, z) });
     group.name = `place.${id}`;
     const axes = { uEast: v3(1), uNorth: v3(0, 0, -1), uUp: v3(0, 1), uSun: v3(0, 0, 1) };
-    const light = { uSun: axes.uSun, uKey: v3(0, 0, 1), uByHome: { value: 0 }, uSunE: v3(), uSkyE: v3(), uRimE: v3(), uHome: v3(0, 0, 1), uHomeE: v3(), uFog: v3(), uPx: { value: 1e-3 }, uSunR: { value: 0.00465 } };
+    const light = { uSun: axes.uSun, uKey: v3(0, 0, 1), uByHome: { value: 0 }, uSunE: v3(), uSkyE: v3(), uRimE: v3(), uHome: v3(0, 0, 1), uHomeE: v3(), uFog: v3(), uPx: { value: 1e-3 }, uSunR: { value: sunAngularRadius(1) } };
     const marsAir = { uSunDir: v3(1), uSunAltDeg: { value: -90 }, uDisplay: { value: 1 }, uDust: { value: 1 } };
     const quad = new FullScreenQuad();
     /** Draws a full-screen pass into a target, over what is there. */
@@ -83,7 +89,7 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
 
     const G = GRADE[id], mood = { k: 0, opaque: false, shadow: new THREE.Vector3(...G.shade), light: new THREE.Vector3(...G.light), lift: new THREE.Vector3(...G.lift), sat: G.sat, expo: G.expo, bite: G.bite, rim: G.rim, noon: 0, glow: G.glow, film: G.film, lens: 0.5, eyed: 0 };
     let cfg = null, sunAU = 1, here = false, graded = false, sunAlt = -90, phase = 1, homeAlt = -90, ground = null, spot = '', line = null, lineAt = -1;
-    const pole = new THREE.Vector3(), ext = [1, 1, 1], sunT = [1, 1, 1];
+    const airless = solid && !hasAir(id), sunS = new THREE.Vector3(), pole = new THREE.Vector3(), ext = [1, 1, 1], sunT = [1, 1, 1];
     const local = (d, out) => { const v = (a) => d[0] * a.x + d[1] * a.y + d[2] * a.z; return out.set(v(axes.uEast.value), v(axes.uNorth.value), v(axes.uUp.value)).normalize(); };
 
     /** Another place on the same world has another ground. */
@@ -115,7 +121,7 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
         const s = Math.sin(sunAlt * DEG), L = light;
         if (id === 'moon' || id === 'mercury') {
             // (The lower the Sun the less comes back from the plain, and the eye opens: most of that is made up for.)
-            const m0 = Math.max(s, 0.03), back = 0.19 * 2 * m0 / (m0 + 0.18) + 0.81 * m0, k = (id === 'moon' ? 1.95 : 2.35) / back ** 0.72, night = 1 - smooth(-2.5, 0.3, sunAlt), home = id === 'moon' ? smooth(-1, 3, homeAlt) * phase ** 1.3 : 0;
+            const k = 1.5 / backOf(s, 90) ** 0.72, night = 1 - smooth(-2.5, 0.3, sunAlt), home = id === 'moon' ? smooth(-1, 3, homeAlt) * phase ** 1.3 : 0;
             L.uSunE.value.set(1, 0.985, 0.955).multiplyScalar(k);
             // (Twelve times the full Moon's light on the Earth, and blue.)
             L.uHomeE.value.set(0.50, 0.70, 1.0).multiplyScalar(2.3 * night * home);
@@ -123,6 +129,7 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
             const fill = 0.030 * k * clamp(Math.max(s, 0) * 2.2 + 0.05, 0, 1) * (1 - night) + 0.045 * night;
             L.uSkyE.value.set(1, 0.98, 0.95).lerp(tmp.set(0.62, 0.78, 1.0), night).multiplyScalar(fill);
             L.uRimE.value.copy(L.uSkyE.value);
+            full.copy(L.uSunE.value);
             L.uFog.value.set(0, 0, 0);
         } else if (id === 'mars') {
             const disp = skyViewExposure(sunAlt, 1, 0), day = smooth(-3, 10, sunAlt), up = 0.18 + 0.82 * smooth(0, 35, sunAlt), dusk = smooth(-22, -1, sunAlt) * (1 - day) * Math.exp(Math.min(sunAlt, 0) / 6);
@@ -130,8 +137,8 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
             // (The eye opens for the long light of evening.)
             const k = 3.1 * disp * Math.pow(1 / clamp(s, 0.10, 1), 0.42), q = 0.55;
             L.uSunE.value.set(Math.pow(sunT[0], q), 0.90 * Math.pow(sunT[1], q), 0.80 * Math.pow(sunT[2], q)).multiplyScalar(k);
-            L.uSkyE.value.set(0.66, 0.46, 0.30).multiplyScalar(1.05 * (0.35 + 0.65 * up) * day).add(tmp.set(0.17, 0.165, 0.20).multiplyScalar(dusk)).multiplyScalar(disp).add(tmp.set(0.020, 0.020, 0.024));
-            L.uRimE.value.set(0.92, 0.62, 0.36).multiplyScalar(0.95 * (0.35 + 0.65 * up) * day).add(tmp.set(0.14, 0.18, 0.30).multiplyScalar(dusk)).multiplyScalar(disp).add(tmp.set(0.016, 0.016, 0.020));
+            L.uSkyE.value.set(0.66, 0.46, 0.30).multiplyScalar(1.05 * (0.35 + 0.65 * up) * day).add(tmp.set(0.17, 0.165, 0.20).multiplyScalar(dusk)).multiplyScalar(disp).add(tmp.set(0.046, 0.047, 0.060));
+            L.uRimE.value.set(0.92, 0.62, 0.36).multiplyScalar(0.95 * (0.35 + 0.65 * up) * day).add(tmp.set(0.14, 0.18, 0.30).multiplyScalar(dusk)).multiplyScalar(disp).add(tmp.set(0.034, 0.035, 0.046));
             L.uHomeE.value.set(0, 0, 0);
             L.uFog.value.set(0.040, 0.041, 0.045).multiplyScalar(1e-3);
         } else if (id === 'venus') {
@@ -144,7 +151,7 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
             L.uFog.value.set(a.tau[0], a.tau[1], a.tau[2]).multiplyScalar(1e-3 / a.H);
         }
     }
-    const tmp = new THREE.Vector3();
+    const tmp = new THREE.Vector3(), full = new THREE.Vector3(), fwd = new THREE.Vector3();
 
     function apply(snap) {
         here = !!snap && snap.host === id && snap.hostAt === 'ground';
@@ -167,6 +174,7 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
         light.uKey.value.copy(byHome ? light.uHome.value : axes.uSun.value);
         light.uSunR.value = byHome ? home.angDiamArcsec / 7200 * DEG : sunAngularRadius(sun.distAU);
         marsAir.uSunDir.value.fromArray(sun.dirS);
+        sunS.fromArray(sun.dirS);
         marsAir.uSunAltDeg.value = sunAlt;
         sky?.apply(snap, pole.set(0, Math.cos(o.latDeg * DEG), Math.sin(o.latDeg * DEG)));
         clouds?.apply(snap, light.uHome.value);
@@ -180,11 +188,17 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
 
     function update(fi) {
         mars?.update(fi);
-        const cam = fi?.camera ?? rc.camera, blend = Number.isFinite(fi?.skyBlend) ? clamp(fi.skyBlend, 0, 1) : 0, on = here && blend > 0.0005;
+        const cam = fi?.camera ?? rc.camera, blend = Number.isFinite(fi?.skyBlend) ? clamp(fi.skyBlend, 0, 1) : 0, on = here && blend > 0.0005 && !linking;
         group.visible = on;
         if (!on) { if (graded) { graded = false; rc.setMood?.(null); } return; }
         const now = performance.now();
         marsAir.uDisplay.value = skyViewExposure(sunAlt, blend, 0);
+        if (airless) {
+            // With the Sun at one's back the ground is several times brighter than against it: the eye follows, if not all the way.
+            cam.getWorldDirection(fwd);
+            const g = Math.acos(clamp(-(fwd.x * sunS.x + fwd.y * sunS.y + fwd.z * sunS.z), -1, 1)) / DEG, s = Math.sin(sunAlt * DEG);
+            light.uSunE.value.copy(full).multiplyScalar(clamp((backOf(s, 90) / backOf(s, g)) ** 0.72, 0.3, 1.9));
+        }
         let more = false;
         if (sky?.update(blend, fi.timeS ?? 0, !reducedMotion && lively())) more = true;
         if (clouds?.update(cam, blend, fi)) more = true;
@@ -208,6 +222,12 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
         if (more) rc.invalidate?.();
     }
     const ONE = [1, 1, 1];
+    /** The card gets its memory back; on coming back all is made anew. (So it is after a lost context, whose targets must go while it is gone.) */
+    function rest() { for (const p of [sky, ground, clouds, earth]) p?.rest(); }
+    const offLost = rc.onContextLost?.(rest);
+    // (… and its programs with it: linked again before anything is drawn with them.)
+    let linking = false;
+    const offBack = rc.onContextRestored?.(() => { if (!here) return; linking = true; rc.compile?.({ paced: true, quiet: true, only: { root: group } }).finally(() => { linking = false; rc.invalidate?.(); }); });
 
     return {
         object3d: group, apply, update,
@@ -215,12 +235,11 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
         setLayers(l) { mars?.setLayers(l); },
         setReducedMotion(on) { reducedMotion = !!on; mars?.setReducedMotion(on); clouds?.setReducedMotion(on); },
         setQuality(c) { if (!c) return; cfg = c; for (const p of [sky, ground, clouds]) p?.setQuality(c.name); earth.setQuality(c); },
-        /** Gone: the card gets its memory back. */
         setHost(host, at) {
             if (host === id && at !== 'orbit') return;
             here = false;
             group.visible = false;
-            for (const p of [sky, ground, clouds, earth]) p?.rest();
+            rest();
             if (graded) { graded = false; rc.setMood?.(null); }
         },
         /** Everything stands that there is to see here. */
@@ -228,6 +247,6 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
         /** Does anything move by itself (the clouds)? */
         get alive() { return here && !reducedMotion && (clouds?.alive ?? id === 'venus'); },
         animating() { return !!mars?.animating?.(); },
-        dispose() { for (const p of [sky, ground, clouds, earth, mars]) p?.dispose(); glare?.geometry.dispose(); glare?.material.dispose(); quad.dispose(); },
+        dispose() { offLost?.(); offBack?.(); for (const p of [sky, ground, clouds, earth, mars]) p?.dispose(); glare?.geometry.dispose(); glare?.material.dispose(); quad.dispose(); },
     };
 }

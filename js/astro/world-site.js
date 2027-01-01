@@ -52,17 +52,23 @@ export function siteForEarth(id, tMs) {
         const earthAltDeg = alt(e), sunAltDeg = alt(s);
         return { latDeg, lonDeg, name, earthAltDeg, sunAltDeg, off: Math.hypot(2 * (earthAltDeg - wantE), sunAltDeg - wantS) + (RINGS_LAT[id] ? 0.12 * Math.abs(latDeg - Math.sign(s[2]) * RINGS_LAT[id]) : 0.05 * Math.abs(latDeg)) };
     };
+    // (Once where the Sun rises and once where it sets: only on one of the two does the Earth stand over it, and close together as they are the first look cannot tell which.)
+    const noon = Math.atan2(s[1], s[0]) * RAD2DEG;
     let best = null;
-    for (const step of STEPS) {
-        const { latDeg: la, lonDeg: lo } = best ?? { latDeg: 0, lonDeg: 0 }, n = best ? 6 : 0;
-        for (let i = best ? -n : -LAT_MAX / step; i <= (n || LAT_MAX / step); i++) {
-            const lat = la + i * step;
-            if (Math.abs(lat) > LAT_MAX) continue;
-            for (let k = n ? -n : -180 / step; k < (n ? n + 1 : 180 / step); k++) {
-                const p = at(lat, ((lo + k * step + 540) % 360) - 180);
-                if (!best || p.off < best.off) best = p;
+    for (const side of [0, 180]) {
+        let here = null;
+        for (const step of STEPS) {
+            const n = here ? 6 : 0, la = here?.latDeg ?? 0, lo = here?.lonDeg ?? noon + side;
+            for (let i = n ? -n : -LAT_MAX / step; i <= (n || LAT_MAX / step); i++) {
+                const lat = la + i * step;
+                if (Math.abs(lat) > LAT_MAX) continue;
+                for (let k = n ? -n : 0; k < (n ? n + 1 : 180 / step); k++) {
+                    const p = at(lat, ((((lo + k * step + 180) % 360) + 360) % 360) - 180);
+                    if (!here || p.off < here.off) here = p;
+                }
             }
         }
+        if (!best || here.off < best.off) best = here;
     }
     if (id === 'mars') {
         // Where somebody has been, if the Earth is well up there and the Sun is down.
