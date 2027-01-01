@@ -168,7 +168,7 @@ export function mountBodyCard(root, ctx) {
             hidden: () => isExtraId(sel()) || worldOf(store.get()) === sel(), run: () => ui.act('seeEarthFrom', sel()) },
         { icon: 'target', name: t('Turn the globe toward it'), detail: t('Frame it beyond the Earth, with its beam'), hidden: () => mode() !== 'globe', run: () => ui.act('flyToBody', sel()) },
         { icon: 'compare', name: t('Compare from a second place…'), detail: t('Its own pin and beams, side by side in Up now'),
-            hidden: () => isExtraId(sel()) || ui.onMars?.(), run: () => ui.act('compareWith') },
+            hidden: () => isExtraId(sel()) || ui.away?.(), run: () => ui.act('compareWith') },
     ];
     const moreMenu = menu({ button: actMore, label: t('More actions'), items: moreItems, host: ui.root, placement: 'bottom' });
 
