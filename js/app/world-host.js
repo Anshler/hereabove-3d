@@ -3,7 +3,7 @@
  * and the render stack. Loaded by main.js (dynamic import) the first time somebody leaves, so the Earth-only visit never downloads
  * it; each world's own astronomy and drawing come with the first visit of their kind:
  *
- *   on Mars         astro/host-mars.js, render/mars-sky.js (dome, Phobos and Deimos, the light from home)
+ *   on a ground     astro/host-common.js (on Mars host-mars.js), render/world-place.js (the land or the clouds, the air, home in the sky)
  *   beside a planet astro/host-worlds.js, render/near-world.js (the globe, its air, rings and moons)
  *
  * enter():  the loop computes that world's snapshots, the render modules hear setHost(id, at) (ground: Mars's colours or none; bodies:
@@ -34,9 +34,17 @@ const PLACES = {
             const m = await import('../astro/host-mars.js');
             return { compute: (t, host, out, opt) => m.computeMarsSnapshot(t, host, out, opt), provider: () => m.createMarsMoonsProvider() };
         },
-        module: (rc, d) => import('../render/mars-sky.js').then((m) => m.createMarsSky(rc, { reducedMotion: d.reducedMotion })),
-        name: 'marsSky',
+        module: (rc, d) => import('../render/world-place.js').then((m) => m.createWorldPlace(rc, d)),
+        name: 'place.mars',
     },
+    ...Object.fromEntries(['moon', 'mercury', 'venus', 'jupiter', 'saturn', 'uranus', 'neptune'].map((id) => [id, {
+        async astro() {
+            const m = await import('../astro/host-common.js');
+            return { compute: (t, host, out, opt) => m.computeGroundSnapshot(t, host, out, opt) };
+        },
+        module: (rc, d) => import('../render/world-place.js').then((m) => m.createWorldPlace(rc, d)),
+        name: `place.${id}`,
+    }])),
     orbit: {
         async astro() {
             const m = await import('../astro/host-worlds.js');
@@ -103,7 +111,9 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
         const P = PLACES[key], L = loaded[key];
         if (L.moduleP || !R.rc) return L.moduleP ?? null;
         const rc = R.rc;
-        L.moduleP = P.module(rc, { textures: R.textures ?? null, reducedMotion: !!store.get().status.reducedMotion }).then(async (mod) => {
+        L.moduleP = P.module(rc, {
+            id: host().id, site: host(), textures: R.textures ?? null, reducedMotion: !!store.get().status.reducedMotion, horizon: R.horizon ?? null, lively: () => store.get().display?.lively !== false,
+        }).then(async (mod) => {
             const cfg = getTierCfg();
             if (cfg) loop.callModule(mod, 'setQuality', cfg);
             await rc.compile?.({ paced: true, quiet: true, only: { root: mod.object3d } });

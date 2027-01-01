@@ -460,13 +460,14 @@ export function createBodies(rc, deps = {}) {
         const p = iParams.array, limit = planetLimitMag(sunAltDeg, obscuration);
         for (let k = 0; k < N_GLYPHS; k++) {
             const i = k < N_PLANETS ? FIRST_PLANET + k : MOON;
-            const m = i === home && !world.ground ? Math.min(mags[i], HOME_MAG) : mags[i];
-            const w = k < N_PLANETS ? scopeW[i] : 0;
+            const m = i === home ? Math.min(mags[i], HOME_MAG) : mags[i];
+            const w = k < N_PLANETS || i === home ? scopeW[i] : 0;
             p[k * 4] = glyphSizePx(m);
             p[k * 4 + 1] = glyphIntensity(m) * (1 - w);
             p[k * 4 + 2] = spikesOn && m < -1.5 ? 1 : 0;
             // 1 at night; the nearer the daylight or the dusk brings it to the edge of sight, the more (GLYPH_VERT): 2 there, then gone.
-            p[k * 4 + 3] = haveSnap && w < 0.998 ? 1 + clamp(1 - (limit - m) / clamp(6 - m, 1, 7), 0, 1.2) : 0;
+            // (Home is what one came for: the dusk of another world never hides it altogether.)
+            p[k * 4 + 3] = haveSnap && w < 0.998 ? i === home ? 1 : 1 + clamp(1 - (limit - m) / clamp(6 - m, 1, 7), 0, 1.2) : 0;
         }
         iParams.needsUpdate = true;
     }
@@ -584,9 +585,12 @@ export function createBodies(rc, deps = {}) {
         // Telescope zoom: glyphs give way to true discs (render/planets.js draws them by the same weight).
         let scopeChanged = false;
         for (let i = FIRST_PLANET; i < BODIES.length; i++) {
+            if (i === home) continue;
             const w = skyBlend > 0.01 ? scopeBlend(eqR[i] * pxPerRad) * Math.min(1, skyBlend) : 0;
             if (Math.abs(w - scopeW[i]) > 1e-3 || (w === 0) !== (scopeW[i] === 0)) { scopeW[i] = w; scopeChanged = true; }
         }
+        // (Home as a ball is render/world-earth.js's.)
+        if (home >= 0 && Math.abs((rc.homeDisc ?? 0) - scopeW[home]) > 1e-3) { scopeW[home] = rc.homeDisc ?? 0; scopeChanged = true; }
         if (scopeChanged && haveSnap) writeGlyphParams();
 
         // Moon placement. Orbit view: the geocentric position. Sky view: where the observer sees

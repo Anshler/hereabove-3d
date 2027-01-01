@@ -646,8 +646,9 @@ export function createGround(rc, deps = {}) {
 
     /** Where the observer is (astro/bodies.js worldTraits): Mars colours and no Preetham dome, or no ground at all. */
     function setHost(id, at) {
+        // (What lies under other feet render/world-place.js draws.)
         const w = worldTraits(id, at), mars = w.ground !== 'earth';
-        afloat = !w.ground;
+        afloat = w.ground !== 'earth';
         if (mars === marsHost) return;
         marsHost = mars;
         groundMaterial.defines = landscapeDefines(cfg);

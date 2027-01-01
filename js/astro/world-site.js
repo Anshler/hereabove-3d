@@ -11,11 +11,19 @@ import { BODIES, BODY_INDEX } from './bodies.js';
 import { DEG2RAD, RAD2DEG, iauBodyMatrix } from './frames.js';
 import { MARS_SITES } from './mars-clock.js';
 
-/** How high the Earth should stand, and the Sun, in degrees: in dusk where there is air, by day where there is none or where no dusk is ever seen. */
-const WANT = Object.freeze({ moon: [22, 14], mercury: [20, 9], venus: [40, 35], mars: [16, -8], jupiter: [7, -4], saturn: [5, -2], uranus: [3, -1], neptune: [2, -1] });
+/**
+ * How high the Earth should stand, and the Sun, in degrees: in dusk where there is air, by day where there is none or where no dusk is ever seen. Where the Earth is never far
+ * from the Sun the two share what there is between them: it stands over the horizon with the larger part (UP) of its angle from the Sun, which has just set.
+ */
+const WANT = Object.freeze({ moon: [22, 14], mercury: [20, 9], venus: [40, 35], mars: [16, -8], jupiter: [6.5, -3], saturn: [4, -2], uranus: [2.2, -1], neptune: [1.5, -0.8] });
+const UP = 0.62;
+/** Saturn's rings are a thread from its equator and fill the sky from here (degrees from it, on the side the Sun shines on). */
+const RINGS_LAT = { saturn: 27 };
 /** Farther from the equator than this, the sky turns too flat. */
 const LAT_MAX = 60;
 const M = new Float64Array(9);
+/** From one look round to the next, finer one (degrees): from Neptune the two are never two degrees apart. */
+const STEPS = [3, 0.6, 0.12, 0.03];
 
 /** Unit vector (EQJ) from the body to the Earth or the Sun, as light shows it. */
 function seenFrom(ae, target, time) {
@@ -35,27 +43,34 @@ export function siteForEarth(id, tMs) {
     // Into the body's own axes: the matrix' columns are they (row-major: Mᵀ·v).
     const own = (v) => [0, 1, 2].map((k) => M[k] * v[0] + M[3 + k] * v[1] + M[6 + k] * v[2]);
     const e = own(seenFrom(ae, 'Earth', time)), s = own(seenFrom(ae, 'Sun', time));
-    const [wantE, wantS] = WANT[id];
+    // (They cannot be farther apart in height than they are in the sky.)
+    const apart = Math.acos(Math.max(-1, Math.min(1, e[0] * s[0] + e[1] * s[1] + e[2] * s[2]))) * RAD2DEG, dusk = WANT[id][1] < 0;
+    const wantE = dusk ? Math.min(WANT[id][0], UP * apart) : WANT[id][0], wantS = dusk ? Math.max(WANT[id][1], (UP - 1) * apart) : WANT[id][1];
     const at = (latDeg, lonDeg, name = '') => {
         const c = Math.cos(latDeg * DEG2RAD), z = [c * Math.cos(lonDeg * DEG2RAD), c * Math.sin(lonDeg * DEG2RAD), Math.sin(latDeg * DEG2RAD)];
         const alt = (v) => Math.asin(Math.max(-1, Math.min(1, z[0] * v[0] + z[1] * v[1] + z[2] * v[2]))) * RAD2DEG;
         const earthAltDeg = alt(e), sunAltDeg = alt(s);
-        return { latDeg, lonDeg, name, earthAltDeg, sunAltDeg, off: Math.hypot(2 * (earthAltDeg - wantE), sunAltDeg - wantS) + 0.05 * Math.abs(latDeg) };
+        return { latDeg, lonDeg, name, earthAltDeg, sunAltDeg, off: Math.hypot(2 * (earthAltDeg - wantE), sunAltDeg - wantS) + (RINGS_LAT[id] ? 0.12 * Math.abs(latDeg - Math.sign(s[2]) * RINGS_LAT[id]) : 0.05 * Math.abs(latDeg)) };
     };
     let best = null;
-    for (let lat = -LAT_MAX; lat <= LAT_MAX; lat += 3) {
-        for (let lon = -180; lon < 180; lon += 3) {
-            const p = at(lat, lon);
-            if (!best || p.off < best.off) best = p;
+    for (const step of STEPS) {
+        const { latDeg: la, lonDeg: lo } = best ?? { latDeg: 0, lonDeg: 0 }, n = best ? 6 : 0;
+        for (let i = best ? -n : -LAT_MAX / step; i <= (n || LAT_MAX / step); i++) {
+            const lat = la + i * step;
+            if (Math.abs(lat) > LAT_MAX) continue;
+            for (let k = n ? -n : -180 / step; k < (n ? n + 1 : 180 / step); k++) {
+                const p = at(lat, ((lo + k * step + 540) % 360) - 180);
+                if (!best || p.off < best.off) best = p;
+            }
         }
     }
     if (id === 'mars') {
         // Where somebody has been, if the Earth is well up there and the Sun is down.
         for (const site of MARS_SITES) {
             const p = at(site.latDeg, site.lonDeg, site.name);
-            if (p.earthAltDeg > 6 && p.earthAltDeg < 50 && p.sunAltDeg < -4 && (!best.name || p.off < best.off)) best = p;
+            if (p.earthAltDeg > 6 && p.earthAltDeg < 50 && p.sunAltDeg < -3 && p.sunAltDeg > -11 && (!best.name || p.off < best.off)) best = p;
         }
     }
-    const { off, ...place } = best;
-    return place;
+    const { off, ...place } = best, round = (x) => Math.round(x * 1000) / 1000;
+    return { ...place, latDeg: round(place.latDeg), lonDeg: round(place.lonDeg) };
 }

@@ -130,7 +130,16 @@ export const HOST_AT_DEFAULT = Object.freeze({
 const SPACE = Object.freeze({ ground: null, dome: null, refracts: false, ext: null, sunGlow: null, horizon: false });
 const GROUND_TRAITS = Object.freeze({
     earth: Object.freeze({ ground: 'earth', dome: 'earth', refracts: true, ext: Object.freeze([0.10, 0.17, 0.30]), sunGlow: null, horizon: true }),
-    mars: Object.freeze({ ground: 'mars', dome: 'mars', refracts: false, ext: Object.freeze([0.20, 0.21, 0.23]), sunGlow: Object.freeze([0.55, 0.72, 1.0]), horizon: true }),
+    // (render/world-place.js draws the rest. `veiled`: sixty kilometres of cloud; neither the Sun nor a star nor the Earth is ever seen from there.)
+    moon: Object.freeze({ ground: 'land', dome: null, refracts: false, ext: null, sunGlow: Object.freeze([0.14, 0.14, 0.14]), horizon: true }),
+    mercury: Object.freeze({ ground: 'land', dome: null, refracts: false, ext: null, sunGlow: Object.freeze([0.14, 0.137, 0.13]), horizon: true }),
+    venus: Object.freeze({ ground: 'land', dome: 'own', refracts: false, ext: Object.freeze([30, 30, 30]), sunGlow: null, horizon: true, veiled: true }),
+    mars: Object.freeze({ ground: 'land', dome: 'mars', refracts: false, ext: Object.freeze([0.20, 0.21, 0.23]), sunGlow: Object.freeze([0.55, 0.72, 1.0]), horizon: true }),
+    // (From astro/world-air.js extinctionOf, which its test holds these to.)
+    jupiter: Object.freeze({ ground: 'clouds', dome: 'own', refracts: false, ext: Object.freeze([0.17, 0.23, 0.39]), sunGlow: Object.freeze([1, 0.90, 0.74]), horizon: true }),
+    saturn: Object.freeze({ ground: 'clouds', dome: 'own', refracts: false, ext: Object.freeze([0.42, 0.61, 1.08]), sunGlow: Object.freeze([1, 0.86, 0.62]), horizon: true }),
+    uranus: Object.freeze({ ground: 'clouds', dome: 'own', refracts: false, ext: Object.freeze([0.54, 0.50, 0.71]), sunGlow: Object.freeze([0.86, 1, 0.98]), horizon: true }),
+    neptune: Object.freeze({ ground: 'clouds', dome: 'own', refracts: false, ext: Object.freeze([0.59, 0.41, 0.47]), sunGlow: Object.freeze([0.78, 0.94, 1]), horizon: true }),
 });
 
 /** Can one stand there (yet)? @param {string|{id:string}|null|undefined} host */

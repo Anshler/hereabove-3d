@@ -1676,7 +1676,7 @@ async function bootRender(ctx) {
         getTierCfg: () => currentCfg, horizon, mapHidden: [space, furnitureSpace],
         // A satellite up in sky view moves visibly at 1×: keep drawing (render/satellites.js).
         falling: () => clouds()?.animating === true,
-        alive: () => (R.mods.ground?.alive === true && !loop.isDisabled(R.mods.ground)) || aurora()?.alive === true,
+        alive: () => (R.mods.ground?.alive === true && !loop.isDisabled(R.mods.ground)) || aurora()?.alive === true || R.mods[`place.${store.get().host.id}`]?.alive === true,
         overcast: () => (clouds()?.shut ? 1 : clouds()?.veil ?? 0),
         liveMotion: (blend) => !!R.mods.satellites && !loop.isDisabled(R.mods.satellites) && R.mods.satellites.moving(blend),
         lift: R.lift,
