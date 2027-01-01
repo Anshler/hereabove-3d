@@ -28,6 +28,7 @@ import { extinctionRGB } from './bodies.js';
 import { maskKeyFor } from './textures.js';
 import { AU_KM, BODIES, sunAngularRadius } from '../astro/bodies.js';
 import { umbraHorizonGlow, createHorizonGlow } from '../astro/totality.js';
+import { worldTraits } from '../astro/bodies.js';
 import { eclipseDayGain, liftByRefraction, totalityShare } from '../astro/photometry.js';
 import { HORIZON_SAMPLES, buildHorizon, createHorizon, dipDeg, setSkyline } from '../geo/horizon.js';
 import { createSkyglowUniforms, applySkyglow } from './skyglow.js';
@@ -132,8 +133,9 @@ export function createGround(rc, deps = {}) {
     group.name = 'ground';
     let cfg = rc && rc.tier && typeof rc.tier === 'object' ? rc.tier : null;
     // Standing on Mars (setHost): the Mars dome (render/mars-sky.js) replaces Preetham's, and the
-    // ground takes Mars colours (GROUND_FRAG #define MARS) and a dry landscape.
-    let marsHost = false;
+    // ground takes Mars colours (GROUND_FRAG #define MARS) and a dry landscape. Floating beside a planet there is neither ground nor dome;
+    // `marsHost` then holds as well, so that nothing of the Earth's is asked for.
+    let marsHost = false, afloat = false;
 
     // --- Preetham dome --------------------------------------------------------------------------
     const sky = new Sky();
@@ -573,7 +575,7 @@ export function createGround(rc, deps = {}) {
         const cam = fi.camera || (rc && rc.camera);
         const on = blend > 0.0005;
         sky.visible = on && patched && !marsHost;
-        ground.visible = on;
+        ground.visible = on && !afloat;
         if (on && cam) sky.position.copy(cam.position);
         su.uFade.value = blend;
         gUniforms.uCover.value = groundCover(blend);
@@ -642,9 +644,10 @@ export function createGround(rc, deps = {}) {
         scenery?.setQuality(c);
     }
 
-    /** The world the observer stands on ('earth' | 'mars'): Mars colours and no Preetham dome. */
-    function setHost(id) {
-        const mars = id === 'mars';
+    /** Where the observer is (astro/bodies.js worldTraits): Mars colours and no Preetham dome, or no ground at all. */
+    function setHost(id, at) {
+        const w = worldTraits(id, at), mars = w.ground !== 'earth';
+        afloat = !w.ground;
         if (mars === marsHost) return;
         marsHost = mars;
         groundMaterial.defines = landscapeDefines(cfg);

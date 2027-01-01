@@ -22,7 +22,7 @@
  * @module ui/index
  */
 
-import { BODIES, BODY_INDEX, hostBodies } from '../astro/bodies.js';
+import { BODIES, BODY_INDEX, hostBodies, isAway, isOrbit, standsOn } from '../astro/bodies.js';
 import { APP_NAME } from '../version.js';
 import { createEmitter, prefersReducedMotion } from './dom.js';
 import { mountShell } from './shell.js';
@@ -364,11 +364,13 @@ export function createUiHub(ctx, rootEl) {
     // -- bodies -------------------------------------------------------------
     // Extra objects (astro/extras.js; ctx.extras, the registry) answer the same three questions.
     const extras = ctx.extras ?? null;
-    // Standing on Mars (store.host, ROADMAP stand-on-mars) slot 4 is the Earth (astro/bodies.js hostBodies).
-    const onMars = () => ctx.store?.get?.().host?.id === 'mars';
+    // Away from the Earth (store.host) that world's slot is the Earth (astro/bodies.js hostBodies): on Mars's ground, at any other world,
+    // or beside a planet, where nothing rises or sets (`afloat`: its id, or '').
+    const host = () => ctx.store?.get?.().host;
+    const onMars = () => standsOn(host(), 'mars'), away = () => isAway(host()), afloat = () => (isOrbit(host()) ? host().id : '');
     /** A body's name in the locale ('Mặt Trăng'); extra objects' names go through t() too. */
     const bodyName = (id) => {
-        const name = hostBodies(onMars() ? 'mars' : 'earth')[BODY_INDEX[id]]?.name ?? (isExtraId(id) ? extras?.meta?.(id)?.name : null);
+        const name = hostBodies(host())[BODY_INDEX[id]]?.name ?? (isExtraId(id) ? extras?.meta?.(id)?.name : null);
         return name ? t(name) : String(id);
     };
     /** "The Sun" / "the Moon" / "Mars". */
@@ -628,8 +630,8 @@ export function createUiHub(ctx, rootEl) {
      * `{riseMs, transitMs, setMs}` from the "day" window.
      */
     function riseSetFor(id, tm) {
-        // The almanac (astro worker) is the Earth observer's: from Mars there is none (phase 1).
-        if (onMars()) return { status: null, nextRiseMs: null, nextSetMs: null, riseMs: null, transitMs: null, setMs: null, transitAltDeg: null, known: false };
+        // The almanac (astro worker) is the Earth observer's: from another world there is none (phase 1).
+        if (away()) return { status: null, nextRiseMs: null, nextSetMs: null, riseMs: null, transitMs: null, setMs: null, transitAltDeg: null, known: false };
         const nx = alm.next?.data?.[id] || null;
         const dy = alm.day?.data?.[id] || null;
         const valid = (v) => Number.isFinite(v) && v >= tm - 60e3;
@@ -647,7 +649,7 @@ export function createUiHub(ctx, rootEl) {
 
     /** Tonight report for a body, if available. */
     function tonightFor(id) {
-        if (onMars()) return null;   // the Earth observer's night (astro worker)
+        if (away()) return null;   // the Earth observer's night (astro worker)
         const reps = alm.night?.tonight?.reports;
         if (!Array.isArray(reps)) return null;
         return reps.find((r) => r && r.id === id) || null;
@@ -669,7 +671,7 @@ export function createUiHub(ctx, rootEl) {
         fmt, act,
         displayTz, observerTz, zoned, toUtc, fmtClock, fmtDate, fmtDay, fmtStamp, fmtSpoken, fmtWhen, offsetText,
         latLonText, placeLabel, placeShort, placeName, nearestCityText, countryText,
-        bodyName, bodySubject, bodyOf, compass, compassWords, altAz, extras, onMars,
+        bodyName, bodySubject, bodyOf, compass, compassWords, altAz, extras, onMars, away, afloat,
         checkAlmanac, ingestAlmanac, ingestEvents, invalidateAlmanac, riseSetFor, tonightFor, observerKey, astroObserver,
         /** True when transitions should be cuts. */
         reducedMotion: () => !!(ctx.store.get().status?.reducedMotion || ctx.env?.reducedMotion || prefersReducedMotion()),

@@ -45,7 +45,37 @@ export const ASSETS = {
     moon: { url: 'assets/textures/moon_1024.jpg', bytes: 238e3, cs: 'srgb' },
     milkyway: { url: 'data/milkyway.png', bytes: 200e3, cs: 'linear', mipmaps: false },
     seasons: { url: 'data/seasons.png', bytes: 35e3, cs: 'linear', mipmaps: false },
+    // The other planets, each fetched when somebody goes there (worldKeysFor).
+    mercury2k: { url: 'assets/textures/mercury_2048.webp', bytes: 259e3, cs: 'srgb' },
+    mercury4k: { url: 'assets/textures/mercury_4096.webp', bytes: 1367e3, cs: 'srgb' },
+    venus2k: { url: 'assets/textures/venus_2048.webp', bytes: 86e3, cs: 'srgb' },
+    venus4k: { url: 'assets/textures/venus_4096.webp', bytes: 319e3, cs: 'srgb' },
+    mars2k: { url: 'assets/textures/mars_2048.webp', bytes: 142e3, cs: 'srgb' },
+    mars4k: { url: 'assets/textures/mars_4096.webp', bytes: 508e3, cs: 'srgb' },
+    jupiter2k: { url: 'assets/textures/jupiter_2048.webp', bytes: 138e3, cs: 'srgb' },
+    jupiter4k: { url: 'assets/textures/jupiter_4096.webp', bytes: 415e3, cs: 'srgb' },
+    saturn2k: { url: 'assets/textures/saturn_2048.webp', bytes: 89e3, cs: 'srgb' },
+    saturn4k: { url: 'assets/textures/saturn_4096.webp', bytes: 286e3, cs: 'srgb' },
+    uranus1k: { url: 'assets/textures/uranus_1024.webp', bytes: 7e3, cs: 'srgb' },
+    neptune2k: { url: 'assets/textures/neptune_2048.webp', bytes: 55e3, cs: 'srgb' },
 };
+
+/** The maps of the worlds the Earth is looked at from: every tier's, and the one max sharpens into where the source has more. */
+const WORLD_MAPS = Object.freeze({
+    mercury: ['mercury2k', 'mercury4k'], venus: ['venus2k', 'venus4k'], mars: ['mars2k', 'mars4k'], jupiter: ['jupiter2k', 'jupiter4k'],
+    saturn: ['saturn2k', 'saturn4k'], uranus: ['uranus1k'], neptune: ['neptune2k'],
+});
+
+/**
+ * The map keys of a world beside which one floats (render/near-world.js), in the order they are loaded; none for the Earth.
+ * @param {string} id
+ * @param {{name?:string}} cfg TierCfg
+ * @returns {string[]}
+ */
+export function worldKeysFor(id, cfg) {
+    const all = WORLD_MAPS[id] ?? [];
+    return cfg?.name === 'max' && maxTextureSize >= 4096 ? [...all] : all.slice(0, 1);
+}
 
 /** Fetched on every tier when all the rest is in: how long snow and sea ice lie (geo/seasons.js; no part of opening the page). */
 export const LATE_KEYS = Object.freeze(['seasons']);

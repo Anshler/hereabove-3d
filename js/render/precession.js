@@ -11,6 +11,7 @@
  * @module render/precession
  */
 import * as THREE from 'three';
+import { airBend } from '../astro/bodies.js';
 import { createLineLayer } from './sky.js';
 import { poleOnCircle, poleTrack, eclipticPole, POLE_STARS } from '../astro/precession.js';
 import { t } from '../core/i18n.js';
@@ -172,7 +173,7 @@ export function createPrecession(rc) {
         update(fi) {
             if (!fi) return;
             const k = Number.isFinite(fi.skyBlend) ? Math.max(0, Math.min(1, fi.skyBlend)) : 0;
-            refr.uRefrK.value = k;
+            refr.uRefrK.value = airBend(rc?.world, k);
             const r = rc?.renderer;
             if (r) {
                 r.getDrawingBufferSize(bufSize);

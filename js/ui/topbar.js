@@ -1,7 +1,8 @@
 /**
  * Top bar: the small wordmark and the location chip ("Hanoi, Vietnam · 21.03° N 105.85° E", pin
  * icon), which is the search: it opens the palette for places and the sky (⌕, and `/` on fine
- * pointers), marked 'approximate' while the place is the app's guess. On Mars, Back to Earth beside it.
+ * pointers), marked 'approximate' while the place is the app's guess. Away from the Earth it says where
+ * ('Jezero Crater, Mars', 'Above Saturn').
  *
  * @module ui/topbar
  */
@@ -10,6 +11,8 @@ import { APP_NAME } from '../version.js';
 import { h, s, on, setText, uid } from './dom.js';
 import { icon } from './icons.js';
 import { marsSiteNear } from '../astro/mars-clock.js';
+import { isAway, isOrbit } from '../astro/bodies.js';
+import { roundKm, worldName } from './afloat.js';
 import { isGuessedPlace } from '../core/store.js';
 import { t } from '../core/i18n.js';
 
@@ -53,20 +56,15 @@ export function mountTopbar(root, ctx) {
     h('span', { class: 'loc-chip__sep', 'aria-hidden': 'true' }, '·'), chipCoords,
     h('span', { class: 'loc-chip__find', 'aria-hidden': 'true' }, icon('search', { size: 17 }), h('kbd', { class: 'kbd kbd--ghost for-fine' }, '/')));
 
-    // Standing on Mars: the chip names the Martian site, and a button goes home.
-    const home = h('button', {
-        class: 'btn btn--soft glass topbar__home', type: 'button', hidden: true, 'data-tip': t('Back to the Earth'), 'data-tip-side': 'bottom',
-    }, icon('globe', { size: 16 }), h('span', null, t('Back to Earth')));
-    root.append(brand, h('div', { class: 'topbar__loc' }, chip, home));
-    offs.push(on(home, 'click', () => ui.act('leaveWorld')));
+    // (Away from the Earth it names that place; the way home is on the view's own chip: ui/worlds.js.)
+    root.append(brand, h('div', { class: 'topbar__loc' }, chip));
 
     offs.push(on(chip, 'click', () => ui.openPalette()));
 
     const render = () => {
         const host = store.get().host;
-        const mars = host?.id === 'mars';
-        const guess = !mars && isGuessedPlace(store.get().observer);
-        home.hidden = !mars;
+        const mars = ui.onMars(), away = isAway(host);
+        const guess = !away && isGuessedPlace(store.get().observer);
         chipGuess.hidden = !guess;
         if (mars) {
             const site = marsSiteNear(host.latDeg, host.lonDeg, 0.5);
@@ -77,6 +75,15 @@ export function mountTopbar(root, ctx) {
             setText(chipCoords, coords);
             chip.setAttribute('aria-label', t('Standing on Mars: {place}, {coords}. Choose a place on Mars', { place: label, coords }));
             chip.title = t('{place} · {coords} (planetocentric, east longitude)', { place: label, coords });
+            return;
+        }
+        if (isOrbit(host)) {
+            const label = t('Above {body}', { body: worldName(host.id) }), near = ui.snap?.host === host.id ? ui.snap.near : null;
+            const high = near ? `${ui.fmt('fmtInt', roundKm(near.heightKm))} km` : '';
+            setText(chipName, label);
+            setText(chipCoords, high);
+            chip.setAttribute('aria-label', t('Floating above {body}. Search places and the sky', { body: worldName(host.id) }));
+            chip.title = label;
             return;
         }
         const o = store.get().observer;
@@ -92,6 +99,8 @@ export function mountTopbar(root, ctx) {
     };
     offs.push(store.subscribe((st) => st.observer, render, { immediate: true }));
     offs.push(store.subscribe((st) => st.host, render));
+    // (How high one floats comes with the first snapshot from there.)
+    offs.push(ui.on('snap', () => { if (ui.afloat() && !chipCoords.textContent) render(); }));
     // Offline cities load after mount; a nameless observer can then say "near …".
     const retry = setInterval(() => {
         const c = ctx.services?.cities;

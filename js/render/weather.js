@@ -284,7 +284,7 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
     for (const m of [dome, fall]) { m.frustumCulled = false; m.matrixAutoUpdate = false; m.visible = false; group.add(m); }
     group.add(rain.plain);
 
-    let sample = null, layerOn = true, mars = false, blend = 0, shown = 0, veil = 0, lastMs = NaN, nowMs = 0, lastS = 0, landed = 0, place = 0;
+    let sample = null, layerOn = true, away = false, blend = 0, shown = 0, veil = 0, lastMs = NaN, nowMs = 0, lastS = 0, landed = 0, place = 0;
     let trail = null, trailAt = NaN, fitted = NaN, turns = 0;
     let sunAlt = -90, obsc = 0, byMoon = false, steps = null, noise = null, sorted = null;
     const cpu = { noise: null, mats: tapM, offs: tapO, weights: TAPS.map((t) => t[2]), billows: null, billO: scape.billowO };
@@ -599,7 +599,7 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
     function update(fi) {
         u.uFog.value = skyFog();
         blend = clamp(num(fi?.skyBlend), 0, 1);
-        const on = !!sample && !!noise && layerOn && !mars && blend > 0.01;
+        const on = !!sample && !!noise && layerOn && !away && blend > 0.01;
         // All meshes come with the first weather and hide through their materials: three uploads a mesh the
         // first time it is visible, which would be a hitch in the middle of a time-lapse.
         if (dome.visible !== on) { turns++; rc.invalidate?.(); }          // (the light probe is drawn before this: it sees that in the next frame)
@@ -685,13 +685,13 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
             rain.setQuality(tier);
             scape.setQuality(tier);
         },
-        setHost(id) { mars = id === 'mars'; },
+        setHost(id) { away = id !== 'earth'; },
         /** The clouds' material, which the light probe draws too. */
         domeMaterial: cloudMat,
         /** True while rain or snow falls and may move (it needs frames of its own, 30 a second; rain has more: app/loop.js). */
         get animating() { return fall.visible && rain.falls; },
         /** 0…1: how much of the sky the clouds hide on average. */
-        get veil() { return sample && layerOn && !mars ? veil : 0; },
+        get veil() { return sample && layerOn && !away ? veil : 0; },
         /** True under a closed deck: no star comes through it. */
         get shut() { return dome.visible && cover[0] > 0.985; },
         /** 0…1: how much of the Sun's and the Moon's light the clouds in front of them hold back now. */

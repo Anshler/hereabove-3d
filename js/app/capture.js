@@ -74,7 +74,7 @@ function segmentHitsSphere(cx, cy, cz, px, py, pz) {
  * @param {any} a LabelAnchor
  * @param {{mv:ArrayLike<number>, pm:ArrayLike<number>, pos:ArrayLike<number>, w:number, h:number}} V
  *   camera: world→view (matrixWorldInverse.elements), projection elements, position; viewport CSS px
- * @param {{refrK?:number, upS?:ArrayLike<number>|null, horizon?:boolean, landscape?:any, northS?:any, eastS?:any}} o
+ * @param {{refrK?:number, upS?:ArrayLike<number>|null, horizon?:boolean, near?:any, landscape?:any, northS?:any, eastS?:any}} o
  * @returns {{x:number, y:number}|null}
  */
 export function projectAnchor(a, V, o) {
@@ -106,7 +106,7 @@ export function projectAnchor(a, V, o) {
         Y = P[1] * vx + P[5] * vy + P[9] * vz + P[13];
         W = P[3] * vx + P[7] * vy + P[11] * vz + P[15];
         if (!(W > 1e-6)) return null;
-        if (segmentHitsSphere(cx, cy, cz, px, py, pz)) return null;
+        if (!o.near && segmentHitsSphere(cx, cy, cz, px, py, pz)) return null;
     } else if (a.dirS) {
         let d = a.dirS;
         if (!(Number.isFinite(d[0]) && Number.isFinite(d[1]) && Number.isFinite(d[2]))) return null;
@@ -119,7 +119,7 @@ export function projectAnchor(a, V, o) {
         Y = P[1] * vx + P[5] * vy + P[9] * vz;
         W = P[3] * vx + P[7] * vy + P[11] * vz;
         if (!(W > 1e-6)) return null;
-        if (rayHitsSphere(cx, cy, cz, dx, dy, dz)) return null;
+        if (o.near ? (a.kind === 'star' || a.kind === 'constellation') && o.near.gapOf(d) < 0 : rayHitsSphere(cx, cy, cz, dx, dy, dz)) return null;
         if (o.horizon && upS && (a.kind === 'star' || a.kind === 'constellation')) {
             let lim = HORIZON_SIN;
             if (o.landscape && o.landscape.enabled && o.northS && o.eastS) {
@@ -169,8 +169,8 @@ export function projectLabels(anchors, V, o, measure) {
             x0 = p.x - tw / 2;
             x1 = p.x + tw / 2;
         } else {
-            x0 = p.x - st.dot / 2;
-            x1 = p.x + st.dot / 2 + st.gap + tw;
+            x0 = p.x - st.dot / 2 - (a.left === true ? st.gap + tw : 0);
+            x1 = p.x + st.dot / 2 + (a.left === true ? 0 : st.gap + tw);
         }
         const box = [x0 - PAD, p.y - LINE_H / 2, x1 + PAD, p.y + LINE_H / 2];
         if (box[0] < EDGE || box[2] > V.w - EDGE || box[1] < EDGE || box[3] > yMax) continue;
@@ -255,8 +255,9 @@ export function paintLabels(ctx, placed, { daySky = false } = {}) {
         ctx.fillStyle = fill;
         ctx.shadowColor = dark ? 'rgba(255, 255, 255, .6)' : 'rgba(0, 0, 0, .9)';
         ctx.shadowBlur = dark ? 6 : 4;
-        ctx.textAlign = st.centre ? 'center' : 'left';
-        const tx = st.centre ? x : x + st.dot / 2 + st.gap;
+        const left = a.left === true;
+        ctx.textAlign = st.centre ? 'center' : left ? 'right' : 'left';
+        const tx = st.centre ? x : x + (left ? -1 : 1) * (st.dot / 2 + st.gap);
         ctx.fillText(labelText(a), tx, y);
         ctx.restore();
     }
@@ -324,7 +325,7 @@ export function createCapture({ getRc, getLoop, getFeed, credit = () => '', doc 
             return ctx.measureText(labelText(a)).width;
         };
         const placed = projectLabels(feed.anchors, V, {
-            cap: o.cap, refrK: o.refrK, upS: o.upS, horizon: o.horizon, landscape: o.landscape, northS: o.northS, eastS: o.eastS,
+            cap: o.cap, refrK: o.refrK, upS: o.upS, horizon: o.horizon, near: o.near, landscape: o.landscape, northS: o.northS, eastS: o.eastS,
             insetBottom,
         }, measure);
         ctx.save();

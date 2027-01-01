@@ -107,6 +107,21 @@ export const RECIPES = [
         path: 'assets/textures/moon_4096.webp', from: 'data/raw/textures/8k_moon.jpg',
         recipe: { size: [4096, 2048], colour: 'srgb', channel: 'rgb', type: 'image/webp', quality: 0.85 },
     },
+    // The other planets, looked at from beside them (render/near-world.js): 2048 px on every tier, 4096 on max where the source
+    // has it. Each is fetched only when somebody visits that world. Uranus has nothing to show at any size.
+    ...[['mercury', '8k_mercury.jpg', 0.6], ['venus', '4k_venus_atmosphere.jpg', 0.92], ['mars', '8k_mars.jpg', 0.75], ['jupiter', '8k_jupiter.jpg', 0.85], ['saturn', '8k_saturn.jpg', 0.94]]
+        .flatMap(([id, from, quality]) => [[2048, 1024], [4096, 2048]].map((size) => ({
+            path: `assets/textures/${id}_${size[0]}.webp`, from: `data/raw/textures/${from}`,
+            recipe: { size, colour: 'srgb', channel: 'rgb', type: 'image/webp', quality },
+        }))),
+    {
+        path: 'assets/textures/uranus_1024.webp', from: 'data/raw/textures/2k_uranus.jpg',
+        recipe: { size: [1024, 512], colour: 'srgb', channel: 'rgb', type: 'image/webp', quality: 0.96 },
+    },
+    {
+        path: 'assets/textures/neptune_2048.webp', from: 'data/raw/textures/2k_neptune.jpg',
+        recipe: { size: [2048, 1024], colour: 'srgb', channel: 'rgb', type: 'image/webp', quality: 0.94 },
+    },
 ];
 
 /** Sources that are gitignored downloads (fetch-vendor `cache` entries): --check skips them when absent. */

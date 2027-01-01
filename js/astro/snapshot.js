@@ -220,10 +220,13 @@ export function createSnapshot() {
         // The second place's snapshot at the same instant (ROADMAP two-observers), or null. Set by
         // the frame loop, never by computeSnapshot.
         second: null,
-        // The world the observer stands on: 'earth' here, 'mars' from astro/host-mars.js, which also
-        // fills `mars` (its clock, site and moons; created there on first use).
+        // The world the observer stands on or floats beside (`hostAt` 'ground' | 'orbit'): 'earth' here, 'mars' on its ground from
+        // astro/host-mars.js, which also fills `mars` (its clock, site and moons; created there on first use), a planet seen from
+        // beside it from astro/host-worlds.js, which fills `near` (the globe in the picture).
         host: 'earth',
+        hostAt: 'ground',
         mars: null,
+        near: null,
     };
 }
 
@@ -348,6 +351,8 @@ export function computeSnapshot(tMs, observer, out, opts) {
     out.jdUT = tMs / 86400000 + 2440587.5;
     out.detail = full ? 'full' : 'frame';
     out.host = 'earth';
+    out.hostAt = 'ground';
+    out.near = null;
 
     // Earth orientation: E = PN·Rz(GAST); earthMatrix = embed(S·E·Sᵀ).
     out.gastDeg = earthRotationM3(time, E3);

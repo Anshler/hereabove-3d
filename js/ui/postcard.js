@@ -19,6 +19,8 @@
  * @module ui/postcard
  */
 
+import { earthSlot, isAway } from '../astro/bodies.js';
+import { earthText, placeText, worldName } from './afloat.js';
 import { APP_NAME } from '../version.js';
 import { h, on, setText, trapFocus, segmented, clamp } from './dom.js';
 import { icon } from './icons.js';
@@ -113,9 +115,10 @@ export function cardWords(ctx) {
     const st = store.get();
     const at = Number.isFinite(snap?.tMs) ? snap.tMs : ctx.clock?.tMs;
     const stamp = `${ui.fmtDay(at)} · ${ui.fmtClock(at)} ${ui.offsetText(at)}`;
-    const place = ui.placeLabel(st.observer);
+    const near = snap?.near ?? null, away = isAway(st.host);
+    const place = near ? t('Above {body}', { body: worldName(near.id) }) : away ? t('{site}, Mars', { site: t(st.host.name || 'Mars') }) : ui.placeLabel(st.observer);
     const up = [];
-    for (const b of snap?.bodies ?? []) {
+    for (const b of near ? [] : snap?.bodies ?? []) {
         const { alt, az } = ui.altAz(b);
         if (Number.isFinite(alt) && alt > 0) up.push({ name: ui.bodyName(b.id), alt, dir: ui.compass(az) });
     }
@@ -127,7 +130,8 @@ export function cardWords(ctx) {
         const { alt, az } = ui.altAz(b);
         const con = b.constellation?.name || '';
         const subject = ui.bodySubject(id);
-        if (Number.isFinite(alt)) {
+        if (near) sentence = placeText(near, b, subject, con);
+        else if (Number.isFinite(alt)) {
             // The Details card's sentence (ui/body-card.js positionText), the same phrases.
             const v = { body: subject, deg: Math.abs(Math.round(alt)), dir: ui.compassWords(az), con };
             if (alt >= 80) sentence = con ? t('{body} is nearly overhead ({deg}°), in {con}.', v) : t('{body} is nearly overhead ({deg}°).', v);
@@ -135,10 +139,11 @@ export function cardWords(ctx) {
             else sentence = con ? t('{body} is {deg}° below the {dir} horizon, in {con}.', v) : t('{body} is {deg}° below the {dir} horizon.', v);
         }
     }
-    const sun = snap?.observer?.sunAltDeg, street = st.view.mode === 'sky' && st.host?.id !== 'mars' && st.status?.webgl !== false && Number.isFinite(sun);
+    const sun = snap?.observer?.sunAltDeg, street = st.view.mode === 'sky' && !away && st.status?.webgl !== false && Number.isFinite(sun);
     // (A clear night's picture is its sky, and so is an eclipse's.)
     const words = street && ((sun > -6 && !(snap.eclipse?.obscurationAtObserver > 0)) || hidesSky(ui.weather)) ? streetText({ light: lightNow(at, st.observer), sunAltDeg: sun, weather: ui.weather }) : upNowText(up);
-    return { stamp, place, up: words, sentence };
+    const light = near ? snap.bodies[earthSlot(snap.host)].lightTimeS : 0;
+    return { stamp, place, up: near ? t('The light from home takes {time}', { time: ui.fmt('fmtLightTime', Math.round(light / 60) * 60) }) : words, sentence: near && !sentence ? earthText(near) : sentence };
 }
 
 /** The brand mark (topbar.js brandMark) drawn at (x, y), `size` px square (also the video's stamp). */

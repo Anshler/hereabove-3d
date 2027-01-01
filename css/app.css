@@ -2424,13 +2424,13 @@ body.is-reduced-motion .ui .fade-overlay.is-on { animation-duration: 220ms !impo
 .rts__extra:empty { display: none; }
 .rts__msg { display: block; margin-top: 4px; color: var(--text-2); font-size: var(--fs-3); }
 
-/* ---- Standing on Mars (ROADMAP stand-on-mars) ------------------------------------------------- */
-/* Slot 4 is the Earth while the observer stands on Mars (astro/bodies.js EARTH_TARGET): its colour follows. */
-body.is-mars { --body-mars: #6fb6ff; }
+/* ---- Away from the Earth (ROADMAP stand-on-mars) ---------------------------------------------- */
+/* (That world's slot is the Earth then, astro/bodies.js hostBodies: main.js bindHost gives it the Earth's colour, --body-<slot>.) */
+/* Beside a planet nothing stands anywhere: a row of Up now has a distance and no compass. */
+.body-list.is-afloat .body-row__compass, .body-list.is-afloat .body-row__sep, .body-list.is-afloat .body-row__dir { display: none; }
+.body-list.is-afloat .body-row { grid-template-columns: minmax(0, 1fr) auto; }
 .tb-sol { padding: 2px 7px; border-radius: var(--r-s); background: rgba(255, 150, 90, .14); color: #ffc79e; font-size: var(--fs-2); font-weight: var(--fw-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ui[data-layout="mobile"] .tb-sol { font-size: var(--fs-2); padding: 1px 5px; }
-.topbar__home { height: 42px; padding: 0 14px; gap: 6px; white-space: nowrap; }
-.ui[data-layout="mobile"] .topbar__home span { display: none; }
 .palette__mars { padding: 0 0 6px; overflow-y: auto; }
 .palette__mars .palette__mode { color: #ffc79e; }
 .palette__mars > .note { margin: var(--sp-3) 14px var(--sp-1); }

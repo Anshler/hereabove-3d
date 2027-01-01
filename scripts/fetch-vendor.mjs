@@ -24,6 +24,8 @@
 // re-encoded as grey WebP, the Moon halved): those are `cache` entries, kept in the gitignored
 // data/raw/textures/ (25 MB that never ship). This script downloads them like any other file;
 // --check verifies them when present and skips them when not (CI checks the outputs' hashes).
+// The maps of the other planets and of Saturn's rings are the same author's, from their copies on Wikimedia Commons (CC BY 4.0 there
+// as well), and so are those two inputs by now (the same bytes): solarsystemscope.com has put a captcha before its downloads.
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -51,10 +53,13 @@ const texture = (pin, sub, file, license) => ({
 const SSS = 'CC-BY-4.0 (Solar System Scope, via three.js examples)';
 const THREE_EX = 'three.js examples (NASA-derived imagery; no separate licence stated)';
 const SSS8K = { version: 'Solar System Scope 8k', base: 'https://www.solarsystemscope.com/textures/download/', license: 'CC-BY-4.0 (Solar System Scope)' };
-/** An 8192 px Solar System Scope map: shipped as-is under assets/textures/, or (cache) a build input. */
-const sss8k = (file, dst, cache = false) => ({
-    name: `texture:${file}`, version: SSS8K.version, license: SSS8K.license, url: SSS8K.base + file, path: dst,
-    ...(cache ? { cache: true } : {}),
+/** An 8192 px Solar System Scope map, shipped as-is under assets/textures/. */
+const sss8k = (file, dst) => ({ name: `texture:${file}`, version: SSS8K.version, license: SSS8K.license, url: SSS8K.base + file, path: dst });
+
+/** A Solar System Scope map as Wikimedia Commons holds it (`dir`: Commons' own two-level folder): a build input only. */
+const commons = (dir, file) => ({
+    name: `texture:${file}`, version: 'Solar System Scope, Wikimedia Commons copy', license: SSS8K.license,
+    url: `https://upload.wikimedia.org/wikipedia/commons/${dir}/Solarsystemscope_texture_${file}`, path: `data/raw/textures/${file}`, cache: true,
 });
 
 /** The pinned download list (SPEC §G). Order is the order written to VENDOR.json. */
@@ -74,8 +79,9 @@ export const MANIFEST = [
     texture(TEX170, 'planets', 'moon_1024.jpg', THREE_EX),
     sss8k('8k_earth_daymap.jpg', 'assets/textures/earth_day_8192.jpg'),
     sss8k('8k_earth_nightmap.jpg', 'assets/textures/earth_night_8192.jpg'),
-    sss8k('8k_earth_clouds.jpg', 'data/raw/textures/8k_earth_clouds.jpg', true),
-    sss8k('8k_moon.jpg', 'data/raw/textures/8k_moon.jpg', true),
+    commons('7/7a', '8k_earth_clouds.jpg'), commons('d/d1', '8k_moon.jpg'),
+    commons('2/27', '8k_mercury.jpg'), commons('5/57', '4k_venus_atmosphere.jpg'), commons('7/70', '8k_mars.jpg'), commons('5/5e', '8k_jupiter.jpg'),
+    commons('1/1e', '8k_saturn.jpg'), commons('2/29', '8k_saturn_ring_alpha.png'), commons('9/95', '2k_uranus.jpg'), commons('1/1e', '2k_neptune.jpg'),
     ...['stars.6.json', 'constellations.lines.json', 'constellations.json', 'starnames.json', 'mw.json', 'messier.json'].map((f) => ({
         name: D3C.name, version: D3C.version, license: D3C.license, url: `${D3C.base}data/${f}`, path: `data/raw/${f}`,
     })),

@@ -46,8 +46,8 @@ test('body-card.js asks findIt only through showFind, after seeNow', () => {
     assert.equal(body.match(/\bfindIt\(/g).length, 2);
     assert.equal(body.match(/\(\) => findIt\(/g).length, 2, 'as a callback, for showFind to call');
     assert.equal(body.match(/= see && !why \? guide\?\.\(\) : null/g).length, 1, 'only when there is no reason not to look');
-    assert.match(body, /showFind\(id === 'sun' \? 'sun' : up && Number\.isFinite\(alt\) \? seeNow\(b, snap\) : null,/);
-    assert.match(body, /const see = st\.above && [^;]+ \? seeNow\(st, snap\) : null; showFind\(st\.mag < 6 \|\| see === 'glare' \? see : null,/);
+    assert.match(body, /showFind\(near \? null : id === 'sun' \? 'sun' : up && Number\.isFinite\(alt\) \? seeNow\(b, snap\) : null,/);
+    assert.match(body, /const see = st\.above && [^;]+ \? seeNow\(st, snap\) : null; showFind\(!near && \(st\.mag < 6 \|\| see === 'glare'\) \? see : null,/);
 });
 
 test('safety sweep: no place, season or hour points at anything within 15° of a Sun that is or may come up', () => {

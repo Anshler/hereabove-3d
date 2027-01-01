@@ -81,7 +81,7 @@ export function createPassBox(ctx) {
         const now = simNow();
         const all = ui.passes?.list;
         const mine = Array.isArray(all) ? all.filter((p) => p.id === id && p.endMs >= now).slice(0, MAX_CARD_PASSES) : null;
-        const k = `${id}|${ui.passes?.fromMs}|${mine?.length ?? -1}|${mine?.[0]?.startMs ?? ''}|${ui.displayTz()}|${!!ui.onMars?.()}`
+        const k = `${id}|${ui.passes?.fromMs}|${mine?.length ?? -1}|${mine?.[0]?.startMs ?? ''}|${ui.displayTz()}|${!!ui.away?.()}`
             + (mine && !mine.length ? `|${Math.floor(now / 86400e3)}` : '');
         if (k === key) return;
         key = k;
@@ -117,7 +117,7 @@ export function createPassBox(ctx) {
         const until = sat && Number.isFinite(sat.epochMs) ? sat.epochMs + days * 86400e3 : NaN;
         const to = Number.isFinite(ui.passes?.toMs) ? ui.passes.toMs : now + 10 * 86400e3;
         if (now >= until) return t('No predictions: the orbital elements are {n} days old (the limit is {days}).', { n: Math.floor((now - sat.epochMs) / 86400e3), days });
-        const mars = !!ui.onMars?.(), date = ui.fmtDay(until, { year: false });
+        const mars = !!ui.away?.(), date = ui.fmtDay(until, { year: false });
         if (until < to) {
             return mars ? t('No visible passes from your place on the Earth before predictions stop on {date}.', { date })
                 : t('No visible passes from here before predictions stop on {date}.', { date });
@@ -147,9 +147,9 @@ export function createPassBox(ctx) {
         const old = !Number.isFinite(age) ? t('Orbital elements') : age < 0
             ? (hrs ? t('Orbital elements {n} h ahead of their date', v) : t('Orbital elements {n} days ahead of their date', v))
             : hrs ? t('Orbital elements {n} h old', v) : t('Orbital elements {n} days old', v);
-        // Standing on Mars the passes are still the Earth place's: Watch takes you back there.
+        // Away from the Earth the passes are still the Earth place's: Watch takes you back there.
         const o = ctx.store?.get?.().observer;
-        const mars = ui.onMars?.() ? `${t('Passes over {place}; Watch this pass returns you to the Earth.', { place: ui.placeName(o?.name) || t('your place on the Earth') })} ` : '';
+        const mars = ui.away?.() ? `${t('Passes over {place}; Watch this pass returns you to the Earth.', { place: ui.placeName(o?.name) || t('your place on the Earth') })} ` : '';
         setText(head, mars + t('{elements}; predictions stop {date} ({days} days after them). Times in the time-bar zone.', { elements: old, date: ui.fmtDay(until, { year: false }), days }));
     }
 
