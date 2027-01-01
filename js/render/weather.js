@@ -369,11 +369,27 @@ export function createWeatherLayer(rc, { reducedMotion = false, onFlash = null, 
         }).catch((err) => { stormP = null; console.error('[weather] the lightning could not start', err); });
     }
 
+    /** What the last fit was for: the cover, the heaps' shape, and where the wind had them. */
+    const FOR = ['base', 'depth', 'slope', 'full', 'lump0', 'lump', 'fine', 'even', 'wide', 'leanX', 'leanY', 'edge', 'rough', 'sigma'], fitFor = new Float64Array(FOR.length + 3).fill(NaN);
+    /** So little of a change (a share of each number; km of drift) asks for no new fit: nobody sees it, and it takes some milliseconds. */
+    const FIT_LEAST = 0.006, FIT_KM = 0.6;
+    /** Is this sky, but for that little, the one it was fitted for? If not, it is from now on. */
+    function asFitted(c) {
+        const h = heaps, n = FOR.length, A = fitFor;
+        let same = Math.abs(c - A[n]) < FIT_LEAST && Math.hypot(far.o.x - A[n + 1], far.o.y - A[n + 2]) < FIT_KM;
+        for (let i = 0; i < n && same; i++) same = Math.abs(h[FOR[i]] - A[i]) <= FIT_LEAST * (Math.abs(A[i]) + 0.05);
+        if (same) return true;
+        for (let i = 0; i < n; i++) A[i] = h[FOR[i]];
+        A[n] = c; A[n + 1] = far.o.x; A[n + 2] = far.o.y;
+        return false;
+    }
+
     /** Finds the threshold at which this very sky is as covered as was measured. */
     function fit() {
         const c = cover[0], h = heaps;
         if (!(c > 0.01) || !cpu.billows) { h.thr = 9; return; }
         if (c > 0.985) { fitted = NaN; h.thr = sorted[0][0] - 0.42; return; }
+        if (asFitted(c) && Number.isFinite(fitted) && h.thr < 2) return;
         const near = Math.abs(c - fitted) < 0.04 && h.thr < 2;
         let lo = near ? h.thr - 0.05 : sorted[0][0] - 0.3, hi = near ? h.thr + 0.05 : sorted[0][sorted[0].length - 1];
         for (let i = near ? 4 : 7; i > 0; i--) {

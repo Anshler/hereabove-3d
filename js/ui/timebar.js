@@ -496,7 +496,7 @@ export function mountTimebar(root, ctx) {
     let lastStampAt = 0;
     let lastYear = NaN;
     let zoneText = '';               // the zone's long form: accessible names, the popover, announcements
-    let fitZone = () => {};
+    let fitZone = () => {}, stood = false;
     const refit = () => setTimeout(() => fitZone());
     function syncControls(force = false) {
         const { playing, live, rate, range } = clock;
@@ -562,7 +562,8 @@ export function mountTimebar(root, ctx) {
             do pl.textContent = `${place.slice(0, n).trimEnd()}…`; while (pl.scrollWidth >= w && --n > 5);
             if (n < 6) zoneLong.textContent = zoneShort.textContent;
         };
-        fitZone();
+        // (Measured once the bar stands: while the interface is being put together every question for a size lays it all out.)
+        if (stood) fitZone(); else refit();
     }
     function syncStamp(force) {
         const now = performance.now();
@@ -1080,12 +1081,20 @@ export function mountTimebar(root, ctx) {
     function continuous() {
         return !!drag || !!recenter || (typeof clock.isAnimating === 'function' ? clock.isAnimating() : (clock.playing && !clock.live));
     }
+    /** Less than this (CSS px) the bar has moved with the clock: the picture that is there will do. */
+    const LEAST_PX = 0.2;
+    let drawnMs = NaN, asked = true;
     function frame() {
         raf = 0;
-        try { draw(); } catch (err) { console.error('[ui] scrubber draw failed', err); return; }
+        stood = true;
+        try {
+            // (At 1× it moves a pixel in a minute and more; while the clock runs only the stamp changes with every frame.)
+            const moved = drag || recenter || !(Math.abs(clock.tMs - drawnMs) / Math.max(1, win.span) * cssW < LEAST_PX);
+            if (asked || moved) { asked = false; drawnMs = clock.tMs; draw(); } else syncStamp(false);
+        } catch (err) { console.error('[ui] scrubber draw failed', err); return; }
         if (continuous() && !document.hidden) raf = requestAnimationFrame(frame);
     }
-    function kick() { if (!raf) raf = requestAnimationFrame(frame); }
+    function kick() { asked = true; if (!raf) raf = requestAnimationFrame(frame); }
 
     // -- interaction ---------------------------------------------------------
     // The scrubber's left edge is read once per gesture (pointerenter / pointerdown), not per move.
