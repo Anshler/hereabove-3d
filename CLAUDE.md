@@ -20,6 +20,7 @@ npm run preload               # regenerate index.html's boot modulepreload lists
 npm run vendor                # re-fetch pinned vendor files, verify sha256 (vendor/VENDOR.json)
 npm run data                  # rebuild data/sky.json, data/milkyway.png, data/cities.json from data/raw
 node scripts/build-heights-index.mjs  # data/heights.json, data/footprints-head.bin: shortcuts into the big building files
+node scripts/build-rings.mjs  # js/astro/saturn-rings.js, from the ring map in data/raw/textures (npm run vendor fetches it)
 npm run textures              # re-encode the derived 2k textures in headless Chrome (vendor/DERIVED.json; --check in CI)
 ```
 
@@ -53,16 +54,16 @@ index.html      import map (three → vendor/three), inline loader, feature dete
 js/main.js      composition root: boot order, wiring, store→module subscriptions, window.__app
 js/app/         actions (the UI's only API) · loop (render-on-demand) · labels-feed · intro (the opening shot) ·
                 trips (light of the day, chase the sunset, beautiful places) · step (walking) · later (what loads after the start) ·
-                sound · fallback
+                world-host (away from the Earth) · sound · fallback
 js/core/        store · bus · clock · url-state · quality (tiers, governor) · prefs · tz · format ·
                 i18n (t/tn/N_, Intl)                                                               [pure]
 js/geo/         cities (offline) · geocode (online, optional) · coords · horizon · scenery (real
                 terrain and buildings from open map tiles, built in a worker) · quarters and land (how people build and what grows there)                      [pure]
-js/astro/       ae (astronomy-engine) · bodies · frames · snapshot · almanac · events · paths ·
-                shadow · photometry · worker + client                                              [pure]
+js/astro/       ae (astronomy-engine) · bodies (and the worlds one can be at) · frames · snapshot · host-* (other worlds' skies) ·
+                rings · almanac · events · paths · shadow · photometry · worker + client                                              [pure]
 js/data/        catalog (sky.json decoder)                                                         [pure]
 js/render/      context · postfx · textures · earth · atmosphere · sky · bodies · ground · beams ·
-                pin · labels · trails · flare · debug        (three.js; loaded with dynamic import)
+                pin · labels · trails · flare · near-world (the planet beside one) · debug        (three.js; loaded with dynamic import)
 js/camera/      rig (orbit / sky view / Earth-lock / fly-to) · picking
 js/audio/       soundscape (the place's sound, made in code; loaded when asked for)
 js/ui/          DOM interface; talks to the app only via store, clock, actions. Toolbar
@@ -121,7 +122,7 @@ data/i18n/      locale tables keyed by the English text (vi.json), fetched only 
   setSelection, setQuality, dispose}`. `main.js` adds them to the scene, and they never add
   themselves. Add a new one in `importRenderStack()` and the `create(...)` list in `main.js`, then
   run `npm run preload` (index.html preloads the boot graph; a repo test checks the list).
-- **State.** `store` holds observer, observer2 (the second place, `loc2=`), host (Earth or Mars),
+- **State.** `store` holds observer, observer2 (the second place, `loc2=`), host (the Earth, or another world: on its ground or beside it; `astro/bodies.js worldTraits` says what a place has),
   selection, view, layers, display, quality, ui and status.
   `clock` owns simulated time (Live, the rate ladder, tweens, range loops, clamped to 1000–3000).
   The URL hash mirrors both (`core/url-state.js`, throttled `replaceState`).

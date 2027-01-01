@@ -49,5 +49,5 @@ export function placeText(near, b, name, con) {
 /** What the ⓘ of the summary adds: why the Earth is where it is, and what is true of the picture. @param {any} near @returns {string[]} */
 export function whyTexts(near) {
     const drawn = t('Places, phases, sizes, rings and shadows are computed for this moment. The air is drawn about four times too tall, or it would be half a pixel, and the night side a little too bright.');
-    return ['mercury', 'venus'].includes(near.id) ? [drawn] : [t('From Mars outward the Earth never strays far from the Sun: at most 48° from Mars, 12° from Jupiter, 6° from Saturn, 3° from Uranus and 2° from Neptune. From the giants it shows only while the planet hides the Sun, as Cassini saw it from behind Saturn in July 2013.'), drawn];
+    return ['mercury', 'venus'].includes(near.id) ? [drawn] : [t('From Mars outward the Earth never strays far from the Sun: at most 47° from Mars, 12° from Jupiter, 6° from Saturn, 3° from Uranus and 2° from Neptune. From the giants it shows only while the planet hides the Sun, as Cassini saw it from behind Saturn in July 2013.'), drawn];
 }

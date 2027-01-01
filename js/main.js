@@ -1652,8 +1652,9 @@ async function bootRender(ctx) {
         if (hash.cam) rig.setView?.(hash.cam);
         R.actions?.scopeFromLink?.(hash.cam);
         rig.update?.(0, snap);
-        if (!hash.cam && st0.view.mode === 'sky') {
-            // (A link from another world: its snapshot can still be the Earth's here, the rig's own look then; beside a planet app/world-host.js aims.)
+        // (Beside a planet app/world-host.js aims, once that world is there: a look given here would stand in its way.)
+        if (!hash.cam && st0.view.mode === 'sky' && !isOrbit(st0.host)) {
+            // (A link to Mars: the snapshot can still be the Earth's here, the rig's own look then.)
             const now = snap.host === store.get().host.id ? snap : null;
             R.skyAim = viewModeLook('sky', 'boot', store.get().selection, now);
             settle(rig.setMode?.('sky', { animate: false, look: R.skyAim }));
