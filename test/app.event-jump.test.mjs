@@ -83,6 +83,12 @@ test('the eye stands above the roofs, rises while the skyline hides the event, a
     skyline = 5;
     s.readout(snap);
     assert.equal(s.lift.held, 0);
+    // Another event chosen on the way up stops it, too.
+    skyline = 40;
+    s.readout(snap);
+    assert.equal(s.lift.held, 1);
+    s.actions.jumpToEvent(find((e) => e.kind === 'opposition' && e.visibleHere));
+    assert.equal(s.lift.held, 0);
 });
 
 test('the chip goes with its premise: another view, place or selection, its own Done, or time gone on', () => {

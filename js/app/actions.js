@@ -1274,7 +1274,7 @@ export function createActions(deps) {
      */
     let show = null, showP = null, asked = 0;
     const makeShow = (m) => (show ??= m.createEventJump({
-        store, clock, bus, rig, has3d, reducedMotion, settle, select, toast, say, setObserver, standInPath, setEclipseFocus, telescopeFov, cities,
+        store, clock, bus, rig, has3d, reducedMotion, settle, select, toast, setObserver, standInPath, setEclipseFocus, telescopeFov, cities,
         stopChase: () => chase.stop(), leaveWorld, astro: () => deps.astro ?? null, lift: () => deps.lift ?? null, skylineAt: deps.skylineAt ?? (() => 0),
     }));
     if (deps.eventJump) makeShow(deps.eventJump);

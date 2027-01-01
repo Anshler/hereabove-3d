@@ -103,7 +103,7 @@ export function spaceCamera(kind, snap, out = [0, 0, 0]) {
 
 /**
  * @param {{store:any, clock:any, bus:any, rig:()=>any, has3d:()=>boolean, reducedMotion:()=>boolean, settle:(p:any)=>any,
- *   select:(id:string|null)=>void, stopChase:()=>void, leaveWorld:()=>void, setEclipseFocus:(ev:any)=>void, toast:(m:string, k?:string)=>void, say:(m:string)=>void,
+ *   select:(id:string|null)=>void, stopChase:()=>void, leaveWorld:()=>void, setEclipseFocus:(ev:any)=>void, toast:(m:string, k?:string)=>void,
  *   setObserver:(o:any, opts?:any)=>any, standInPath:(ev:any, opts?:any)=>Promise<any>, cities:any, astro:()=>any,
  *   lift:()=>any, skylineAt:(azDeg:number)=>number, telescopeFov:(id:string, snap:any, aspect:number)=>number|null}} d
  */
@@ -125,6 +125,7 @@ export function createEventJump(d) {
         const plan = eventFraming(ev);
         if (!plan) return;
         d.stopChase();
+        if (now?.rising) d.lift()?.release();
         now = null;
         if (store.get().host?.id !== 'earth') d.leaveWorld();
         const view = store.get().view, space = spaceOf(ev), here = seenHere(ev), sky = ev.view === 'sky' || here;
