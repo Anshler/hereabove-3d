@@ -1117,6 +1117,8 @@ export function mountTimebar(root, ctx) {
                 if (clock.playing && !win.range) { clock.pause(); drag.paused = true; }
             }
             setFromX(x);
+            // (The label goes along, and where the drag ends the pointer hovers on.)
+            if (e.pointerType === 'mouse') { hoverX = x; showTip(x); }
             kick();
             return;
         }

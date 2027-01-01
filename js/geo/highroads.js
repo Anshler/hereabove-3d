@@ -197,10 +197,10 @@ const CONCRETE = [170, 167, 159], TAR = [84, 84, 87], PAINT = [208, 206, 198];
 
 /** So far (m) off they are built more simply, and more simply still: as geo/works.js' viaducts. */
 const FARTHER = [320, 750];
-/** Builds them. @param {object} o geo/works.js; `works.high`: the ways, `works.elev`, `ground`: the land over the viewer's feet @returns {{props:number[][], over:object[]}} what stands on the ground; what hangs over it */
-export function highways({ map, plan, reach, m, ground, works: { high = [], elev, z0, drop, sea = -Infinity } }) {
+/** Builds them. @param {object} o geo/works.js; `works.high`: the ways, `works.elev`, `ground`: the land over the viewer's feet @returns {{props:number[][], over:object[]}} what stands on the ground; what hangs over it; `hung(x, y)`: where towers or an arch carry it */
+export function highways({ map, plan, reach, m, ground, lat = 0, lon = 0, w = { hx: 0, hy: 0 }, works: { high = [], elev, z0, drop, sea = -Infinity } }) {
     const props = [], over = [];
-    if (!high.length) return { props, over };
+    if (!high.length) return { props, over, hung: () => false };
     const far = 1.9 * reach.roofs, close = (reach.street || 40) * 1.6, tracks = high.map((way, k) => {
         // (Its two directions are two lines of the map, and a ramp is one lane and its margins.)
         const wide = way.foot ? way.half + 0.4 : way.ramp ? 3.2 : way.one ? min(way.half, 5.4) : way.half, half = wide + 0.5, step = 8;
@@ -220,7 +220,7 @@ export function highways({ map, plan, reach, m, ground, works: { high = [], elev
     const borne = (x, y, z) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const { p, t } of near.get(key(x + i * C, y + j * C)) ?? []) if (!t.way.foot && abs(p.z - z) < 2.5 && abs((x - p.x) * p.u + (y - p.y) * p.v) < 5.5 && abs((y - p.y) * p.u - (x - p.x) * p.v) < t.half + 5) return true; return false; };
     const joined = (x, y, z, own) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const { p, t } of near.get(key(x + i * C, y + j * C)) ?? []) if (t !== own && abs(p.z - z) < 1.3 && abs((x - p.x) * p.u + (y - p.y) * p.v) < 5.5 && abs((y - p.y) * p.u - (x - p.x) * p.v) < t.half - 0.2) return true; return false; };
     // What hangs from towers stands on nothing else between them.
-    const { hung, lines } = towers(tracks, map.buildings ?? [], z0);
+    const { hung, lines } = towers(tracks, map.buildings ?? [], z0, (x, y) => ARCHED.find(([la, lo]) => hypot((lat - la) * 111320 + y - w.hy, ((lon - lo) * 111320) * Math.cos(la * Math.PI / 180) + x - w.hx) < 350)?.[2] ?? 0);
     for (const [A, B, c, r] of lines) { m.at((A[0] + B[0]) / 2, (A[1] + B[1]) / 2, hypot(B[0] - A[0], B[1] - A[1]) / 2 + 1).as(c); rope(m, A, B, r); }
     for (const track of tracks) {
         const { way, half, P, wide } = track, foot = way.foot, { span } = way.high, H = foot ? 1.05 : 0.85, lanes = max(1, round(2 * wide / 3.6));
@@ -280,22 +280,55 @@ export function highways({ map, plan, reach, m, ground, works: { high = [], elev
             beam(min(r ?? 0, -half * 0.62) - 0.6, max(l ?? 0, half * 0.62) + 0.6);
         }
     }
-    return { props, over };
+    return { props, over, hung };
 }
 
 /** A rope as a beam of four sides from A to B (m), r thick. */
 function rope(m, A, B, r) {
-    const d = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], l = hypot(...d) || 1, h = hypot(d[0], d[1]) || 1, sx = -d[1] / h * r, sy = d[0] / h * r, ux = -d[0] * d[2] / (h * l) * r, uy = -d[1] * d[2] / (h * l) * r, uz = h / l * r, c = [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([a, b]) => [sx * a + ux * b, sy * a + uy * b, uz * b]);
+    // (One that stands upright has no side of its own: east, and north.)
+    const d = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], l = hypot(...d) || 1, h0 = hypot(d[0], d[1]), up = h0 < 1e-3 * l, h = h0 || 1, sx = up ? r : -d[1] / h * r, sy = up ? 0 : d[0] / h * r, ux = up ? 0 : -d[0] * d[2] / (h * l) * r, uy = up ? r : -d[1] * d[2] / (h * l) * r, uz = up ? 0 : h / l * r, c = [[1, 0], [0, 1], [-1, 0], [0, -1]].map(([a, b]) => [sx * a + ux * b, sy * a + uy * b, uz * b]);
     for (let k = 0; k < 4; k++) { const p = c[k], q = c[(k + 1) % 4]; m.poly([A[0] + p[0], A[1] + p[1], A[2] + p[2]], [B[0] + p[0], B[1] + p[1], B[2] + p[2]], [B[0] + q[0], B[1] + q[1], B[2] + q[2]], [A[0] + q[0], A[1] + q[1], A[2] + q[2]]); }
 }
 
 /** A tower stands this much (m) over the deck it carries; two of them so far apart have a deck hung between them. */
 const TOWER = 35, APART = [180, 2200];
 /**
+ * Towers that carry nothing: they stand at the ends of an arch. The map does not say so, and these are the two: the middle of the span, and how far (m) the crown stands over the deck.
+ * (Sydney Harbour Bridge; Hell Gate Bridge, New York.) Of the arch, as parts of its span: how deep it is at the crown, how far its chords stand over and under the deck at its feet.
+ */
+const ARCHED = [[-33.8523, 151.2108, 82], [40.7826, -73.9217, 52]], ARCH = { deep: 0.036, foot: 0.082, head: 0.03 }, STEEL = [104, 110, 112];
+/**
+ * A steel arch through which the deck runs: two ribs, each of an upper and a lower chord with posts and ties between them, hangers down to the deck and braces across the top.
+ * @param {any[]} lines @param {number} L the span @param {number} crown how far it stands over the deck @param {(s:number, o:number, z:number) => number[]} Q along, across, up @param {(s:number) => number|null} deck its height there
+ */
+function arch(lines, L, crown, Q, deck, left, right) {
+    const mid = deck(L / 2), top = crown / L, n = max(12, 2 * round(L / 36)), bow = (t) => 1 - (2 * t - 1) ** 2, k = L / 500;
+    const up = (t) => mid + L * (ARCH.head + (top - ARCH.head) * bow(t)), low = (t) => mid + L * (-ARCH.foot + (top - ARCH.deep + ARCH.foot) * bow(t));
+    const beam = (p, q, r) => lines.push([p, q, STEEL, r * max(0.5, k)]);
+    for (let i = 0; i <= n; i++) {
+        const t = i / n, s = L * t, t1 = (i + 1) / n, s1 = L * t1, road = deck(s);
+        for (const o of [left, right]) {
+            beam(Q(s, o, low(t)), Q(s, o, up(t)), 0.55);
+            if (road !== null && low(t) > road + 3) beam(Q(s, o, road + 0.3), Q(s, o, low(t)), 0.28);
+            if (i === n) continue;
+            beam(Q(s, o, up(t)), Q(s1, o, up(t1)), 1.25);
+            beam(Q(s, o, low(t)), Q(s1, o, low(t1)), 1.25);
+            // The ties lean toward the crown.
+            if (t < 0.5) beam(Q(s, o, up(t)), Q(s1, o, low(t1)), 0.42); else beam(Q(s, o, low(t)), Q(s1, o, up(t1)), 0.42);
+        }
+        // Across: clear of whatever drives below.
+        if (road === null || up(t) < road + 9) continue;
+        beam(Q(s, left, up(t)), Q(s, right, up(t)), 0.5);
+        if (i < n) { beam(Q(s, left, up(t)), Q(s1, right, up(t1)), 0.3); beam(Q(s, right, up(t)), Q(s1, left, up(t1)), 0.3); }
+    }
+}
+
+/**
  * The bridges that hang from towers the map has: between two of them a cable goes down to the deck and up again, and from each outward to where the deck is on land, or half as far. No pier is where they carry.
+ * Those of ARCHED stand at the ends of an arch.
  * @returns {{hung:(x:number, y:number, z:number) => boolean, lines:[number[], number[], number[], number][]}} `lines`: from, to, colour, thickness
  */
-function towers(tracks, buildings, z0) {
+function towers(tracks, buildings, z0, arched = () => 0) {
     const lines = [], hung = [], high = buildings.filter((b) => b.h > TOWER + 20 && !b.look), spans = tracks.filter(({ way }) => way.high.span && !way.foot);
     if (!high.length || !spans.length) return { hung: () => false, lines };
     const nearest = (x, y) => { let best = null; for (const t of spans) for (const p of t.P) { const d = hypot(p.x - x, p.y - y); if (!best || d < best.d) best = { d, p, t }; } return best; };
@@ -317,6 +350,12 @@ function towers(tracks, buildings, z0) {
         const deck = (s) => { const q = nearest(a.x + u * s, a.y + v * s); return q.d < 45 ? q.p.z : null; }, reach = (out) => { let s = 0; while (s < min(0.42 * L, 420) && deck(out > 0 ? L + s + 20 : -s - 20) !== null) s += 20; return s; }, from = -reach(-1), to = L + reach(1), c = (a.c ?? CONCRETE).slice(0, 3);
         let left = 4, right = -4;
         for (const { half, P } of spans) for (const p of P) { const X = p.x - a.x, Y = p.y - a.y, s = X * u + Y * v, o = Y * u - X * v; if (s > 0 && s < L && abs(o) < 45) { left = max(left, o + half); right = min(right, o - half); } }
+        const crown = arched((a.x + b.x) / 2, (a.y + b.y) / 2);
+        if (crown) {
+            hung.push({ x: a.x, y: a.y, u, v, from: 0, to: L });
+            arch(lines, L, crown, (s, o, h) => [a.x + u * s - v * o, a.y + v * s + u * o, h], deck, left + 1, right - 1);
+            continue;
+        }
         hung.push({ x: a.x, y: a.y, u, v, from, to });
         const A = a.top - 1.5, B = b.top - 1.5, mid = deck(L / 2) + 3, z = (s) => {
             if (s < 0) return A + ((deck(from) ?? a.z) + 1 - A) * s / (from || -1);
