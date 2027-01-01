@@ -6,7 +6,7 @@
  * - one VEVENT per event: a stable UID (the event's id and the place); DTSTAMP; DTSTART in UTC,
  *   with DTEND where the event lasts (an eclipse's contacts, a transit, a satellite pass, a meteor
  *   shower's best hour), else an instant;
- * - SUMMARY (the title), DESCRIPTION (the detail, the place the times are for, and a deep link
+ * - SUMMARY (the title), DESCRIPTION (the detail, when and where to look, the place the times are for, and a deep link
  *   to that sky), URL and a display VALARM 30 minutes before; the words follow the interface's
  *   language (core/i18n.js), the structure, dates and UIDs stay RFC 5545's;
  * - TEXT values escaped (\ ; , and newlines) and every content line folded at 75 octets of
@@ -117,6 +117,7 @@ export function veventLines(ev, { nowMs, url = '', place = '', placeKey = '', al
     const uidPlace = String(placeKey).replace(/[^A-Za-z0-9:+._-]/g, '_');
     const parts = [];
     if (ev?.detail) parts.push(String(ev.detail));
+    if (ev?.see) parts.push(String(ev.see));
     if (place) parts.push(t('Times and visibility for {place}.', { place }));
     if (url) parts.push(t('See this sky: {url}', { url }));
     const lines = [

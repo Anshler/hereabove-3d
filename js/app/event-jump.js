@@ -159,7 +159,8 @@ export function createEventJump(d) {
         if (mode === 'sky') {
             // Nothing else may turn the view away from the event.
             patch.track = 'none';
-            if (store.get().layers.landscape !== false && !(patch.eyeM >= EYE_M_LEAST)) patch.eyeM = EYE_M_LEAST;
+            // (A tour stands where it says.)
+            if (store.get().layers.landscape !== false && !store.get().ui.tour && !(patch.eyeM >= EYE_M_LEAST)) patch.eyeM = EYE_M_LEAST;
         }
         if (view.mode !== mode || view.vantage !== 'none' || mode === 'sky') store.set({ view: patch }, 'event');
     }
