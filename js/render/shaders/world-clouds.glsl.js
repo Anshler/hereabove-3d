@@ -1,8 +1,9 @@
 /**
- * GLSL for the sea of clouds of the giant planets (render/world-clouds.js): real shapes, marched once into a map that goes round the eye, tile by tile, and then only looked up.
- * Kilometres in local axes, the eye at 0. Seen from kilometres off a cloud is solid: a look ends within some tens of metres of it, so here it ends at the surface, and only
- * the outline is soft, by a texel or the cloud's own fuzz. Light goes in deeper: the Sun's through the air (astro/world-air.js) and on through the cloud, scattered many times
- * over in the manner of Wrenninge's octaves; the sky's by the way the surface faces and how far it is hemmed in; and between the cloud and the eye the same air again.
+ * GLSL for the sea of clouds of the giant planets (render/world-clouds.js): marched once into a map that goes round the eye, tile by tile, and then only looked up.
+ * Kilometres in local axes, the eye at 0. A cloud is a body known by how deep a point lies in it (bodyAt), gnawed at its skin by heads on heads, each size a third of the last, as the
+ * Earth's own clouds are (cloudscape.glsl.js). A look goes up to it in strides, feels for the skin and then on into it by fractions of what it can see through, until nothing behind can show:
+ * soft at the edge, and shut a few hundred metres in. At the steps within, light comes from the Sun through the air (astro/world-air.js) and on through the cloud, straight and after
+ * many scatterings; from the sky, by how open it lies; and from the glow at the horizon. Between the cloud and the eye is the same air again.
  */
 import { AIR_CHUNK, LOOK_CHUNK } from './world-sky.glsl.js';
 import { INFINITY_VERT_CHUNK } from './sky.glsl.js';
@@ -14,6 +15,7 @@ precision highp float;
 precision highp int;
 varying vec2 vUv;
 uniform float uLayer;
+uniform int uMany;            // large: a loop with this in its bound is not unrolled
 uvec3 h3(ivec3 p) { uvec3 v = uvec3(p) * 1664525u + 1013904223u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; v ^= v >> 16u; v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y; return v; }
 vec3 r3(ivec3 p, int n, int s) { ivec3 q = ((p % n) + n) % n; return vec3(h3(q + s * 61) >> 8u) * (1.0 / 16777216.0); }
 float heap(vec3 x, int n, int s, float round_) {
@@ -21,7 +23,7 @@ float heap(vec3 x, int n, int s, float round_) {
     ivec3 i = ivec3(floor(x));
     vec3 f = x - vec3(i);
     float d = 9.0;
-    for (int k = -1; k <= 1; k++) for (int j = -1; j <= 1; j++) for (int l = -1; l <= 1; l++) { ivec3 o = ivec3(l, j, k); vec3 r = vec3(o) + r3(i + o, n, s) - f; d = min(d, dot(r, r)); }
+    for (int k = 0; k < min(27, uMany); k++) { ivec3 o = ivec3(k % 3, (k / 3) % 3, k / 9) - 1; vec3 r = vec3(o) + r3(i + o, n, s) - f; d = min(d, dot(r, r)); }
     return 1.0 - min(mix(sqrt(max(d, 0.0)), d, round_), 1.0);
 }
 float soft(vec3 x, int n, int s) {
@@ -64,10 +66,11 @@ precision highp sampler3D;
 varying vec2 vAt;
 uniform sampler3D uHeaps;
 uniform vec3 uSun;
-uniform vec4 uDeck;           // the clouds' top (km), how far it goes up and down, the heaps' size and how far they stand out
-uniform vec4 uTower;          // how many towers, how high (km), how near; how deep the gaps are
-uniform vec4 uForm;           // how drawn out along the wind, how wide its fuzz is (km), how dense it is to the light in it (1/km), the finest heaps' size (km)
+uniform vec4 uDeck;           // the sea's mean top (km), how high its heaps stand, how wide they are, how far the whole swells
+uniform vec4 uTower;          // how many towers, how high (km), how near, how wide
+uniform vec4 uForm;           // how drawn out along the wind, how soft its skin is (km), how dense it is (1/km), how knobbly (1: cauliflower, 0: a sheet of fog)
 uniform int uMany;            // large: a loop with this in its bound is not unrolled
+uniform ivec2 uSteps;         // at most so many along a look, so many on toward the Sun
 uniform vec4 uVeil;           // the high sheets: how high (km), how much, how long their threads, how many
 uniform vec3 uWhite;          // what the cloud gives back
 uniform vec3 uDeep;           // the glow from below, through the gaps
@@ -76,37 +79,66 @@ uniform vec3 uGlow;           // … and from the bright horizon under which the
 uniform vec3 uHazeK;          // how much the air takes a kilometre
 uniform vec3 uClear;          // which way the Earth stood when one came, and how high the clouds may reach there (slope)
 uniform vec2 uShift;          // where in the endless sea one hangs
+uniform float uGain;          // how much brighter the map is kept than the light is: a night would drown in the last bits of half a float
 ${AIR_CHUNK}${LOOK_CHUNK}${BAND_CHUNK}
 vec4 heaps(vec3 p) { return textureLod(uHeaps, p, 0.0); }
-// How high the clouds stand under (or over) a spot.
-float topAt(vec2 q) {
-    vec2 p = q + uShift, w = vec2(p.x * uForm.x, p.y);
-    vec4 a = heaps(vec3(w / 74.0, 0.17)), b = heaps(vec3(w.yx / 27.0 + 0.31, 0.63)), c = heaps(vec3(w / 190.0 + 0.57, 0.41));
-    float n = 0.46 * a.r + 0.30 * b.r + 0.24 * c.a, near = length(q);
-    float gap = (1.0 - smoothstep(0.30, 0.50, 0.55 * c.r + 0.45 * b.a)) * smoothstep(2.0, 9.0, near);
-    float tower = smoothstep(1.0 - uTower.x, 1.12 - uTower.x, 0.62 * a.g + 0.50 * c.a + 0.10 * b.g) * smoothstep(uTower.z, uTower.z * 2.4, near);
-    float h = uDeck.x + uDeck.y * (n - 0.5) * 2.0 * mix(0.45, 1.0, smoothstep(1.0, 12.0, near)) - uTower.w * gap + uTower.y * tower * (0.55 + 0.9 * b.r);
-    // The way home stays open: no tower before where the Earth stands.
-    float way = smoothstep(0.955, 0.988, dot(q, uClear.xy) / max(near, 1e-3)), low = max(near * uClear.z - uDeck.w, uDeck.x);
-    return h > low ? mix(h, low + 0.15 * (h - low), way) : h;
+// What changes only over tens of kilometres: looked up once for all that lies close by.
+void wide(vec2 p, out vec4 c, out vec4 b) {
+    vec2 w = (p + uShift) * vec2(uForm.x, 1.0) / uDeck.z;
+    c = heaps(vec3(w / 41.0 + 0.57, 0.41));
+    b = heaps(vec3(w.yx / 19.0 + 0.31, 0.63));
 }
-// How deep inside the cloud a point lies (km; negative: outside, about how far from it).
-// (stride: how long the steps are there, km; what is finer than they can hold is left out.)
-float bodyAt(vec3 p, float fine, float stride, out float top) {
-    float z = p.z + dot(p.xy, p.xy) / (2.0 * uR);
+// How deep inside the cloud a point lies (km; negative: outside). foot: what is smaller than that is left out.
+// crease: how deep in the folds between its heads (0 … 1); how soft the skin is there.
+// c, b: what wide() says of the place.
+float bodyAt(vec3 p, float foot, vec4 c, vec4 b, out vec2 crease) {
+    float z = p.z + dot(p.xy, p.xy) / (2.0 * uR), W = uDeck.z, near = length(p.xy);
     vec3 q = vec3(p.xy + uShift, z);
-    // (Heaps lean over and swell: the outline moves sideways, too.)
-    vec4 s = heaps(q / uDeck.z + vec3(0.0, 0.0, 0.2));
-    top = topAt(p.xy + uDeck.w * 1.4 * (vec2(s.a, s.r) - 0.5));
-    float d = top - z + (s.g - 0.42) * uDeck.w * 2.0;
-    if (fine > 0.0 && abs(d) < 1.3 * uDeck.w) {
-        // (Billows on billows, each about as high as half its width.)
-        float a = 1.0 - smoothstep(0.05, 0.16, stride / uForm.w), b = 1.0 - smoothstep(0.05, 0.16, stride / (uForm.w * 0.29));
-        d += fine * (heaps(q / (uForm.w * 3.1) + 0.11).b - 0.68) * 0.95 * uDeck.w;
-        if (a > 0.0) d += fine * a * (heaps(q / uForm.w + 0.37).b - 0.68) * 0.30 * uDeck.w;
-        if (b > 0.0) d += fine * b * (heaps(q / (uForm.w * 0.29)).b - 0.68) * 0.10 * uDeck.w;
-        if (stride < 0.026 * uForm.w) d += fine * (1.0 - smoothstep(0.008, 0.026, stride / uForm.w)) * (heaps(q / (uForm.w * 0.083) + 0.7).b - 0.68) * 0.032 * uDeck.w;
+    vec2 w = vec2(q.x * uForm.x, q.y);
+    crease = vec2(0.0);
+    vec4 s = heaps(q / (W * 3.7) + 0.19);
+    // The sea: round heads side by side, two sizes of them, over a broad swell that also bends their rows; where it lies low it opens into lanes.
+    w += W * 1.9 * (vec2(c.a, b.a) - 0.5) * 2.0 + uDeck.y * 1.2 * (vec2(s.a, s.r) - 0.5);
+    vec4 a = heaps(vec3(w / (W * 8.0), 0.17));
+    float calm = smoothstep(0.38, 0.62, c.r), lane = 1.0 - smoothstep(0.30, 0.50, 0.6 * b.r + 0.4 * c.a);
+    crease.y = calm;
+    float top = uDeck.x + uDeck.y * ((a.b - 0.62) * mix(2.3, 0.9, calm) + (b.b - 0.62) * 1.6 - 1.8 * lane) + uDeck.w * (c.a - 0.5) * 2.0;
+    // The way home stays open: nothing high before where the Earth stands.
+    float way = smoothstep(0.86, 0.99, dot(normalize(p.xy / max(near, 1e-3) + 0.34 * (vec2(c.a, b.r) - 0.5)), uClear.xy));
+    float d = (min(top, mix(99.0, max(near * uClear.z - 1.5, uDeck.x), way)) - z) * 0.75;
+    // The towers: a field read as the distance to their flanks, a dome over it, grown together with the sea at their feet.
+    vec4 e = heaps(vec3((q.xy + 2.2 * (s.xy - 0.5)) / (uTower.w * 8.0), 0.83));
+    float k = (0.62 * e.b + 0.38 * c.a - 0.66 + uTower.x) * uTower.w - 0.35 * uTower.w * way - 0.3 * uTower.w * (1.0 - smoothstep(uTower.z * 0.6, uTower.z * 1.4, near));
+    float climbs = 0.0;
+    if (k > -3.0) {
+        float up = z - uDeck.x, H = uTower.y * (0.45 + 1.1 * b.a), g = clamp(k / (0.17 * uTower.w), 0.004, 1.0), dome = (H * sqrt(max(g * (2.0 - g), 0.0)) - up) * inversesqrt(max(1.2 + 0.43 * H * H / (uTower.w * (g + 0.08)), 1.2));
+        float t = min(k * (k > 0.0 ? 2.0 : 1.1), dome * (dome > 0.0 ? 1.15 : 1.0));
+        float m = max(1.4 - abs(d - t), 0.0);
+        d = max(d, t) + m * m * 0.18;
+        climbs = smoothstep(-1.2, 0.6, t - d + 0.6) * smoothstep(0.2, 1.4, up);
+        crease.y *= 1.0 - climbs;
     }
+    // (Too far out to matter, or deeper in than any head is carved: a surface left uncarved would stand there as a wall.)
+    if (d < -2.6 || d > 7.0) return d;
+    // Heads on heads on heads, each a third of the last: cauliflower where the cloud climbs.
+    float S = min(0.50 * W, 3.2), amp = 0.66 * mix(uForm.w, 1.0, climbs);
+    q.x *= sqrt(max(uForm.x, 0.0));
+    vec3 o = vec3(0.11, 0.37, 0.71), bend = (s.xyz - 0.5) * 0.5 * S;
+    // (A tower's own great heads, before those the sea has too.)
+    if (climbs > 0.0) { float big = 1.0 - heaps((q + 2.0 * bend) / (18.0 * S) + 0.43).b; d -= climbs * big * 1.15 * S * (0.35 + 0.65 * smoothstep(0.0, 2.5, d)); crease.x += 0.35 * climbs * big; }
+    for (int i = 0; i < min(5, uMany); i++) {
+        float f = 1.0 - smoothstep(0.30, 0.95, foot / S);
+        if (f <= 0.0 || d < -0.9 * amp * S - 0.15) break;
+        vec4 n = heaps((q + bend) / (8.0 * S) + o);
+        float in_ = 1.0 - n.b;
+        d -= f * amp * S * in_ * (i > 0 ? 0.70 + 0.30 * climbs - 0.30 * crease.y : 1.0);
+        crease.x += f * in_ * uForm.w * (i == 0 ? 0.55 : i == 1 ? 0.45 : 0.06);
+        bend = bend * 0.5 + (n.xyz - 0.5) * 0.35 * S;
+        o = o.yzx + 0.23;
+        S *= 0.33;
+        amp *= mix(0.80, i == 0 ? 0.95 : 0.66, climbs);
+    }
+    crease.y = 0.6 + 3.4 * crease.y - 0.6 * climbs;
     return d;
 }
 // The high sheets: combed out along the wind, torn across it; blur (km): how coarse a look sees them, the far ones only as their mean.
@@ -124,73 +156,83 @@ vec3 sunAt(vec3 p) {
     float z = p.z + dot(p.xy, p.xy) / (2.0 * uR), mu = clamp(uSun.z + dot(p.xy, uSun.xy) / uR, -1.0, 1.0);
     return exp(-min(depthTo(max(z, -6.0), mu), vec3(60.0)));
 }
-/** What a spot of the surface sends to the eye, before the air takes its share: n outward, P the Sun's light by its angle. */
-vec3 shine(vec3 p, float k, float least, vec3 P) {
-    // Which way it faces: how the depth grows along each axis, over half a kilometre: what light does within a cloud takes the edge off anything smaller.
-    float e = max(0.07 * uForm.w, 1.4 * least), tp, depth = 0.0, shut = 0.0;
-    vec3 n = vec3(0.0);
-    for (int i = 0; i < min(6, uMany); i++) { vec3 o = vec3(i % 3 == 0, i % 3 == 1, i % 3 == 2) * (i < 3 ? 1.0 : -1.0); n -= o * bodyAt(p + o * e, 0.8, e * 0.3, tp); }
-    n = normalize(n + vec3(0.0, 0.0, 1e-5));
-    // How far it is hemmed in: how much nearer than free air would have it other cloud is, out along the normal. Then on toward the Sun through the cloud.
-    // (One loop for both, as elsewhere here: each call pasted in takes Direct3D's compiler a fifth of a second.)
-    vec3 q = p + n * 0.5 * e, out_ = n * 0.8 + vec3(0.0, 0.0, 0.2);
-    float l = 0.035 * uDeck.z;
-    for (int i = 0; i < min(4 + SUNWARD, uMany); i++) {
-        bool hem = i < 4;
-        float far = 0.45 * exp2(1.25 * float(i));
-        if (!hem) q += uSun * l;
-        float b = bodyAt(hem ? p + out_ * far : q, hem || i > 5 ? 0.0 : 0.6, hem ? far : max(least, 0.3 * l), tp);
-        if (hem) shut += clamp(1.0 + b / far, 0.0, 1.5) * (i == 0 ? 0.20 : 0.27);
-        else { depth += clamp(b * 2.5, 0.0, 1.0) * uForm.z * l; l *= 1.85; }
-    }
-    float open = exp(-1.35 * shut);
-    vec3 T = sunAt(p);
-    if (uVeil.y > 0.0 && uSun.z > 0.04) T *= exp(-1.1 * veilAt(p.xy + uSun.xy * (uVeil.x - p.z) / uSun.z, 2.0));
-    vec3 many = uWhite * (P.x * exp(-depth) + uWhite * (P.y * exp(-0.40 * depth) + uWhite * uWhite * (P.z * exp(-0.13 * depth))));
-    float to = dot(n, uSun), side = 0.5 + 0.5 * dot(n.xy, normalize(uSun.xy + 1e-5));
-    return T * many * 0.40 * (0.22 + 0.78 * smoothstep(-0.35, 0.75, to)) * (0.35 + 0.65 * open)
-        + uSkyUp * uWhite * (0.34 + 0.66 * (0.5 + 0.5 * n.z)) * 1.16 * open + uGlow * uWhite * (0.20 + 0.80 * exp(-0.55 * depth)) * (0.12 + 2.3 * side * side) * (0.35 + 0.65 * open);
-}
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 void main() {
     float az = vAt.x * 6.28318531, alt = radians(altOf(vAt.y));
     vec3 d = vec3(cos(az) * cos(alt), sin(az) * cos(alt), sin(alt)), sum = vec3(0.0);
     float left = 1.0, cs = clamp(dot(d, uSun), -1.0, 1.0);
     // What the air gives on the way: the sky's own light about the horizon that way.
-    vec3 air = airLight(normalize(vec3(d.xy, max(d.z, 0.012))), uSun);
-    float flat_ = max(length(d.xy), 1e-3), floor_ = uDeck.x - uDeck.y - uDeck.w - uTower.w - 3.0, roof = uDeck.x + uDeck.y + uDeck.w * 1.5 + uTower.y * 1.5;
-    float t = max(0.25, d.z < -0.02 ? (uDeck.x + uDeck.y + uDeck.w * 1.6) / d.z * 0.55 : 0.25), far = min(520.0, 0.0 < d.z ? roof / d.z : 520.0), meanT = 0.0, meanW = 0.0;
-    // Light thrown forward and a little back, thrice over: each time with less of its direction and less lost on the way.
-    vec3 P = vec3(0.0);
-    for (int k = 0; k < 3; k++) { float g = k == 0 ? 0.78 : k == 1 ? 0.45 : 0.18; P[k] = (0.72 * hg(g, cs) + 0.28 * hg(-0.35 * g, cs)) * (k == 0 ? 1.0 : k == 1 ? 0.62 : 0.42); }
-    float was = -9.0, step_ = 0.0, lo = 0.0, hi = 0.0, texel = max(abs(dFdx(az)) * cos(alt), abs(dFdy(alt)));
-    int seek = 0;
-    for (int i = 0; i < STEPS; i++) {
-        if (t > far || left < 0.01) break;
+    vec3 air = airLight(normalize(vec3(d.xy, max(d.z, 0.0))), uSun);
+    float high = uDeck.x + 1.8 * uDeck.y + uDeck.w, roof = high + uTower.y * 1.5, floor_ = uDeck.x - 4.5 * uDeck.y - uDeck.w - 4.0;
+    // (Nothing stands before the sea's tops, nor before the nearest tower.)
+    float t = max(0.25, min(min(0.0, high) / min(d.z, -1e-4) * 0.9, uTower.z * 0.4)), far = min(520.0, 0.0 < d.z ? roof / d.z : 520.0), meanT = 0.0, meanW = 0.0;
+    vec2 crease, none;
+    vec3 P = vec3(0.0), S = (0.6 * uSkyUp + 0.4 * uGlow) * uWhite;
+    vec4 c, b, c1, b1;
+    float texel = max(abs(dFdx(az)) * cos(alt), abs(dFdy(alt))), n = ign(gl_FragCoord.xy), was = 0.0, careful = 0.0, out1 = 0.0;
+    int in_ = 0;                // steps since one came in
+    bool felt = false;
+    // Light thrown forward through thin edges, and the light that has gone from drop to drop: each time with less of its direction, and less lost.
+    for (int k = 0; k < 3; k++) { float g = k == 0 ? 0.80 : k == 1 ? 0.36 : 0.06; P[k] = 0.74 * hg(g, cs) + 0.26 * hg(k == 0 ? -0.5 : k == 1 ? -0.36 : -0.14, cs); }
+    P.x = min(P.x, 9.0);
+    for (int i = 0; i < uSteps.x; i++) {
+        if (t > far || left < 0.04) break;
+        // (Along the tops at a flat angle the steps run short: the last ones are long ones.)
+        float hurry = float(i) / float(uSteps.x);
         vec3 p = d * t;
-        float top, least = (0.0075 * t + 0.022) * COARSE, k = bodyAt(p, 1.0, least, top), fuzz = max(0.75 * texel * t, uForm.y);
-        if (seek > 0) {
-            if (k > 0.0) hi = t; else lo = t;
-            seek--;
-            t = seek > 0 ? 0.5 * (lo + hi) : hi;
-            if (seek > 0) continue;
-            p = d * t;
-            k = fuzz;
-        } else if (p.z < floor_) {
-            // Down through a gap: the warm dark below.
-            sum += left * uDeep * sunAt(p) * max(uSun.z + 0.15, 0.06);
-            meanT += left * t; meanW += left;
-            left = 0.0;
-            break;
+        wide(p.xy, c, b);
+        float foot = texel * t, least = max(0.30 / uForm.z, 0.8 * foot), k = bodyAt(p, foot, c, b, crease), w = max(uForm.y * (1.0 + crease.y), foot);
+        if (felt) { k = max(k, 0.002); was = 0.0; felt = false; }
+        if (k <= 0.0) {
+            if (p.z + dot(p.xy, p.xy) / (2.0 * uR) < floor_) { sum += left * uDeep * sunAt(p) * max(uSun.z + 0.15, 0.06); meanT += left * t; meanW += left; left = 0.0; break; }
+            was = careful > 0.0 ? max(-k * (0.3 + 0.4 * hurry), least * (0.5 + 3.0 * hurry)) : max(-k * 0.55, 0.02 + t * 0.006) * (1.0 + 5.0 * hurry * hurry);
+            careful -= 1.0;
+            out1 = k;
+            in_ = 0;
+            t += was;
+            continue;
         }
-        // (k says how far below one the cloud stands; a tower's wall is four times nearer than that. Strides that pass through a spur here and not there would fray it.)
-        if (k <= -fuzz) { was = k; step_ = max(min((-k - fuzz) * 0.24, 0.25 + 0.05 * t), max(least, 0.011 * COARSE * t)); t += step_; continue; }
-        // Come in from outside: back to where the surface is, half the way each time, or the steps would show on it.
-        if (was < -fuzz && k > 0.0 && k != fuzz) { lo = t - step_; hi = t; seek = 6; t = 0.5 * (lo + hi); was = 0.0; continue; }
-        was = k;
-        float here = left - 1.0 + smoothstep(-fuzz, fuzz, k);
-        if (here > 0.03) { sum += here * shine(p, k, least, P); meanT += here * t; meanW += here; left -= here; }
-        t += max(0.5 * fuzz, 0.6 * least);
+        // Came in with a stride: go back and feel for the skin, then to just where it lies.
+        if (was > 0.0) {
+            felt = was <= least || careful > 0.0;
+            t -= felt ? was * 0.9 * k / max(k - out1, 1e-4) : was;
+            if (!felt) { was = 0.0; careful = 16.0 - 10.0 * hurry; }
+            continue;
+        }
+        float dt = least * (0.9 + 0.2 * n) * (1.0 + 2.0 * (1.0 - left)), a = 1.0 - exp(-uForm.z * smoothstep(0.0, w, k) * dt);
+        // The light at the skin step by step, further in at every second one.
+        if (in_ < 2 || (in_ & 1) == 1) {
+            // Toward the Sun through the cloud, in growing strides; then up and out, how open it lies to the sky. (One loop for both: each call pasted in takes Direct3D's compiler a while.)
+            float tau = 0.0, g = 0.022, from = 0.0, shut = 0.0, by = 0.0;
+            for (int j = 0; j < uSteps.y + 3; j++) {
+                bool sky = j >= uSteps.y;
+                float r = sky ? 0.10 * exp2(1.9 * float(j - uSteps.y)) : g, m = sky ? r : from + 0.5 * g;
+                vec3 o = p + (sky ? vec3(-0.25 * d.xy, 1.0) * r : uSun * m);
+                if (m > 3.0) wide(o.xy, c1, b1); else { c1 = c; b1 = b; }
+                float f = clamp(bodyAt(o, max(foot, 0.4 * r), c1, b1, none) / (w + 0.6 * r) + 0.08, 0.0, 1.0);
+                if (sky) shut += f * (j == uSteps.y ? 0.5 : 0.8);
+                else { tau += f * g; if (from < 0.8) by = tau; from += g; g *= 2.15; }
+            }
+            tau *= uForm.z;
+            by *= uForm.z;
+            // (In the folds between two heads the light has lost its way: that is what gives them their round form.)
+            float fold = clamp(crease.x, 0.0, 1.0), open = exp(-1.1 * shut) * (1.0 - 0.45 * fold);
+            vec3 T = sunAt(p);
+            if (uVeil.y > 0.0 && uSun.z > 0.04) T *= exp(-1.1 * veilAt(p.xy + uSun.xy * (uVeil.x - p.z) / uSun.z, 2.0));
+            vec3 many = uWhite * (0.11 * P.x * exp(-tau) + (1.0 - 0.58 * fold) * uWhite * (0.30 * P.y * exp(-0.32 * tau) + uWhite * uWhite * 0.48 * P.z * exp(-0.11 * tau)));
+            S = T * many + uSkyUp * uWhite * (0.08 + 0.92 * open) * 0.85 + uGlow * uWhite * (0.06 + 0.94 * exp(-0.22 * by)) * (0.25 + 0.75 * open);
+        }
+        in_++;
+        float here = left * a;
+        sum += here * S;
+        meanT += here * t; meanW += here;
+        left -= here;
+        t += dt;
     }
+    // (Out of steps within the sea, along a crest: the rest is like what was seen last.)
+    if (left > 0.04 && t < far && d.z < -0.006) { sum += left * S; meanT += left * t; meanW += left; left = 0.0; }
+    // (So deep in that nothing behind can show: what is missing is like what was seen.)
+    if (left < 0.04) { sum /= 1.0 - left; left = 0.0; }
     // (Past the last of the tops, or out of steps along them: what is left is far off in the haze. It comes in over a third of a degree, or it would begin with a line.)
     if (d.z < 0.0) { float e = left * (1.0 - smoothstep(-0.006, 0.0, d.z)); sum += e * air; meanT += e * 400.0; meanW += e; left -= e; }
     float a = 1.0 - left;
@@ -207,7 +249,7 @@ void main() {
         sum += left * e * c;
         left *= 1.0 - e;
     }
-    gl_FragColor = vec4(sum, 1.0 - left);
+    gl_FragColor = vec4(min(sum * uGain, vec3(6e4)), 1.0 - left);
 }
 `;
 
@@ -228,6 +270,7 @@ varying vec3 vDir;
 uniform sampler2D uSea;
 uniform sampler2D uWas;       // the map before this one, as long as it still shows
 uniform vec2 uMix;            // how far the new one is in; is there any
+uniform vec2 uDim;            // what each of the two is kept brighter by, undone
 uniform float uLight;
 uniform vec3 uTint;
 uniform float uFade;
@@ -238,8 +281,8 @@ void main() {
     float alt = degrees(atan(d.z, max(length(d.xy), 1e-5)));
     vec2 uv = vec2(fract(atan(d.y, d.x) / 6.28318531), bandOf(alt));
     if (alt > HIGH - 0.05) discard;
-    vec4 c = textureLod(uSea, uv, 0.0);
-    if (uMix.x < 1.0) c = mix(textureLod(uWas, uv, 0.0), c, uMix.x);
+    vec4 c = textureLod(uSea, uv, 0.0) * vec4(vec3(uDim.x), 1.0);
+    if (uMix.x < 1.0) c = mix(textureLod(uWas, uv, 0.0) * vec4(vec3(uDim.y), 1.0), c, uMix.x);
     // (Before the first map: the haze below.)
     if (uMix.y < 1.0) c = alt < 0.0 ? vec4(airLight(normalize(vec3(d.xy, 0.01)), uSun), 1.0) * (1.0 - smoothstep(-0.6, 0.0, alt)) : vec4(0.0);
     c *= alt > HIGH * 0.72 ? 1.0 - smoothstep(HIGH * 0.72, HIGH - 0.1, alt) : 1.0;

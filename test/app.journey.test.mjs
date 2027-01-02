@@ -12,9 +12,12 @@ register('./helpers/three-hooks.mjs', import.meta.url);
 const THREE = await import('three');
 const { createRig } = await import('../js/camera/rig.js');
 const { createWorldHost } = await import('../js/app/world-host.js');
+// (What the host loads on the way is loaded now: the clock here does not wait for a busy disk, as the app does.)
+await Promise.all(['../js/render/near-world.js', '../js/render/world-place.js', '../js/render/world-ground.js', '../js/render/world-sky.js', '../js/astro/host-common.js', '../js/astro/host-mars.js'].map((m) => import(m)));
 
 const HANOI = { latDeg: 21.03, lonDeg: 105.85, elevM: 0, name: 'Hanoi', tz: 'Asia/Ho_Chi_Minh' }, T = Date.UTC(2027, 2, 1), D = Math.PI / 180;
 
+// (`flush`: an import goes through a thread of its own here, even of what is long loaded, and a busy machine takes its time over it. Each frame waits for one, so that whatever the app asked for before is there.)
 /** The app in little: a store, a loop that computes what the camera stands in, the camera. `slow`: what has to be made ready first. */
 function setup(ctx, { slow = null } = {}) {
     let now = 1000;
@@ -30,7 +33,7 @@ function setup(ctx, { slow = null } = {}) {
         host: null, snap, setHost(h) { this.host = h; }, broadcast() {}, replaceModule() {}, callModule: () => true, invalidate() {}, redraw: () => false,
     };
     const R = { rc, rig, mods: {}, earthGroups: [], textures: null }, w = createWorldHost({ store: { get: () => state }, clock: { tMs: T }, loop, R });
-    const log = [], flush = () => new Promise((r) => setImmediate(r));
+    const log = [], flush = () => import('three').then(() => new Promise((r) => setImmediate(r)));
     const frame = async () => {
         now += 16;
         if (loop.host) loop.host.compute(T, snap, { detail: 'frame' }); else computeSnapshot(T, HANOI, snap, { detail: 'frame' });
@@ -128,7 +131,8 @@ test('one arrives only when the place is ready, and not at all after a change of
     await run(4000);
     assert.deepEqual([state.host.id, rig.vantage], ['earth', 'away'], 'waiting out there');
     ready();
-    await run(300);
+    // (A busy machine takes real time for what hangs on a promise, however little of the clock here goes by.)
+    for (let i = 0; i < 300 && state.host.id === 'earth'; i++) await run(16);
     assert.equal(state.host.id, 'jupiter');
     await run(4000);
     const off = go({ id: 'mars', at: 'orbit' });

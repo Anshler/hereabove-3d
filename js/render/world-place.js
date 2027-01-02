@@ -247,6 +247,7 @@ export async function createWorldPlace(rc, { id, site, textures = null, reducedM
             apply(snap);
             await settling;
             apply(snap);
+            sky?.update(0, 0, false);       // (The clouds are seen through its air: without it they would stand black before a dark horizon.)
             for (const p of [ground, clouds]) while (p?.ahead(5)) await new Promise((r) => setTimeout(r, 4));
             here = false;
         },
