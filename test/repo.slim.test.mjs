@@ -14,13 +14,18 @@ const own = siteFiles().filter((f) => /^js\/.*\.js$/.test(f));
 test('what a comment, a text and a template are', () => {
     assert.equal(slimJs("    const a = 'x // y';   // z\n\t/* b\n   c */ d();\n"), "const a = 'x // y';\n\nd();\n");
     assert.equal(slimJs('const s = `\n    a // kept  \n  ${ b /* gone */ }  \n`;   '), 'const s = `\n    a // kept  \n  ${ b            }  \n`;');
+    // A shader, marked as one, loses them as well: in its text, not in what it is put together from, and not where a comment runs on into that.
+    assert.equal(slimJs('const s = /* glsl */`\n    a; // gone  \n  ${ b ? `  // kept  \n  ` : \'//\' } c; /* gone\n   too */ d;\n\t#define E 1 // f\n    `;'), 'const s =           `\na;\n${ b ? `  // kept  \n  ` : \'//\' } c;\nd;\n#define E 1\n`;');
+    assert.equal(slimJs('const s = /* glsl */`\n    // until ${ N } here\n    a;`, t = /* glsl */ x(`\n    // kept`);'), 'const s =           `\n// until ${ N } here\na;`, t =            x(`\n    // kept`);');
     assert.equal(slimJs('x = a / b; // c\n  y = /\\/\\/[/]/.test(z);'), 'x = a / b;\ny = /\\/\\/[/]/.test(z);');
 });
 
 test('every module is published as the same program, its lines where they were', () => {
     const child = `
         const fs = require('node:fs'), path = require('node:path'), acorn = require('internal/deps/acorn/acorn/dist/acorn');
-        const read = (src) => { const out = []; for (const t of acorn.tokenizer(src, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowHashBang: true })) out.push(t.type.label + ' ' + t.loc.start.line + ' ' + (t.type.label === 'regexp' ? t.value.pattern + t.value.flags : String(t.value))); return out; };
+        // (What a shader says, without its comments and blanks; any other text says the same with and without them.)
+        const bare = (s) => s.replace(/\\/\\/[^\\n]*|\\/\\*[\\s\\S]*?\\*\\//g, (c) => ' ' + c.replace(/[^\\n]/g, '')).replace(/[ \\t]*\\n[ \\t]*/g, '\\n').replace(/[ \\t]+/g, ' ').trim();
+        const read = (src) => { const out = []; for (const t of acorn.tokenizer(src, { ecmaVersion: 'latest', sourceType: 'module', locations: true, allowHashBang: true })) out.push(t.type.label + ' ' + t.loc.start.line + ' ' + (t.type.label === 'regexp' ? t.value.pattern + t.value.flags : (t.type.label === 'template' ? bare(t.value) : String(t.value)))); return out; };
         import(process.argv[1]).then(({ slimJs }) => {
             const bad = [];
             for (const f of JSON.parse(fs.readFileSync(0, 'utf8'))) {
