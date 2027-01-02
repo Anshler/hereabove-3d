@@ -17,13 +17,15 @@ const blank = (ch) => (ch === '\n' || ch === '\r' ? ch : ' ');
 /**
  * Splits a source file into a comment-free view and a code-only view.
  * @param {string} src
- * @returns {{noComments:string, code:string, held:Set<number>}} held: where a line begins inside a template's text (its blanks are part of that text)
+ * @returns {{noComments:string, code:string, held:Set<number>, glsl:number[][]}} held: where a line begins inside a template's text (its blanks are part of that text);
+ *   glsl: from where to where the text of templates marked as shaders (a comment that says glsl, right before the backtick) goes, without what stands in their ${…}
  */
 export function scanJs(src) {
     const nc = [];      // noComments
     const cd = [];      // code
-    const held = new Set();
-    const stack = [];   // template nesting: brace depth at which each ${ … } returns to its template
+    const held = new Set(), glsl = [];
+    const stack = [];   // template nesting: brace depth at which each ${ … } returns to its template, and whether that is a shader
+    let marked = false; // the last thing read was the mark of a shader
     let depth = 0;
     let lastSig = '';   // last significant char in code ('w' = identifier/number, ')' = operand)
     let lastWord = '';  // last identifier/keyword in code
@@ -63,7 +65,8 @@ export function scanJs(src) {
 
     // Reads template text (just after a backtick or a closing ${ … }) up to the closing
     // backtick (the template is then an operand) or the next ${ (code resumes).
-    const readTemplate = () => {
+    const readTemplate = (shader) => {
+        const from = i;
         while (i < n) {
             const ch = src[i];
             if (ch === '\\' && i + 1 < n) {
@@ -72,15 +75,17 @@ export function scanJs(src) {
                 i += 2;
                 if (src[i - 1] === '\n') held.add(i);
             } else if (ch === BACKTICK) {
+                if (shader) glsl.push([from, i]);
                 emit(ch);
                 i++;
                 operand();
                 return;
             } else if (ch === '$' && src[i + 1] === '{') {
+                if (shader) glsl.push([from, i]);
                 emit('$');
                 emit('{');
                 i += 2;
-                stack.push(depth);
+                stack.push([depth, shader]);
                 depth++;
                 lastSig = '{';
                 lastWord = '';
@@ -126,11 +131,11 @@ export function scanJs(src) {
         if (ch === '{') depth++;
         if (ch === '}') {
             depth--;
-            if (stack.length && stack.at(-1) === depth) {   // end of a template ${ … }
-                stack.pop();
+            if (stack.length && stack.at(-1)[0] === depth) {   // end of a template ${ … }
+                const [, shader] = stack.pop();
                 emit('}');
                 i++;
-                readTemplate();
+                readTemplate(shader);
                 return;
             }
         }
@@ -153,32 +158,49 @@ export function scanJs(src) {
         } else if (ch === '/' && next === '*') {
             const end = src.indexOf('*/', i + 2);
             const stop = end < 0 ? n : end + 2;
+            marked = src.slice(i, stop) === '/* glsl */' && src[stop] === BACKTICK;
             while (i < stop) emitComment(src[i++]);
         } else if (ch === '\'' || ch === '"') {
             readQuoted(ch);
         } else if (ch === BACKTICK) {
+            const shader = marked;
+            marked = false;
             emit(ch);
             i++;
-            readTemplate();
+            readTemplate(shader);
         } else if (ch === '/' && (PUNCT_BEFORE_REGEX.has(lastSig) || KEYWORDS_BEFORE_REGEX.has(lastWord))) {
             readRegex();
         } else {
             readCodeChar(ch);
         }
     }
-    return { noComments: nc.join(''), code: cd.join(''), held };
+    return { noComments: nc.join(''), code: cd.join(''), held, glsl };
+}
+
+/** A shader's text without its comments, in the same length. (One that goes on past a ${…} stays: what is in there is code.) */
+function bareGlsl(text, open) {
+    return text.replace(/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, (c, at) => (open && at + c.length === text.length ? c : c.replace(/[^\n]/g, ' ')));
 }
 
 /**
  * The same module without its comments, its indentation and the blanks at the ends of its lines: what the published site sends (scripts/stage-site.mjs).
- * Every line stays where it is, so that an error there still names the line here. What a template literal holds is left as it is.
+ * Every line stays where it is, so that an error there still names the line here. What a template literal holds is left as it is, but for shaders
+ * (marked as such, `glsl`, right before the backtick): they lose their comments and indentation too, which were a quarter of them.
  * @param {string} src
  * @returns {string}
  */
 export function slimJs(src) {
-    const { noComments, held } = scanJs(src);
-    let at = 0;
-    return noComments.split('\n').map((line) => {
+    const { noComments, held, glsl } = scanJs(src);
+    let text = '', at = 0;
+    for (const [from, to] of glsl) {
+        text += noComments.slice(at, from) + bareGlsl(noComments.slice(from, to), src[to] === '$');
+        at = to;
+        // (A line that begins in a shader is no longer held: its blanks say nothing there.)
+        for (let i = src.indexOf('\n', from); i >= 0 && i < to; i = src.indexOf('\n', i + 1)) held.delete(i + 1);
+    }
+    text += noComments.slice(at);
+    at = 0;
+    return text.split('\n').map((line) => {
         const from = at, to = at + line.length;
         at = to + 1;
         // (A line that ends inside a text keeps its end; `to + 1` is where the next begins.)

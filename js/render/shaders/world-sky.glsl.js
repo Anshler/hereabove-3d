@@ -179,12 +179,20 @@ void main() {
     vec4 ring = ringsSeen(d, uSun);
     if (ring.a <= 0.0 && dot(ring.rgb, vec3(1.0)) <= 0.0) discard;
     vec3 both = shown(c + ring.rgb * exp(-uAirTau / max(d.z + 0.012, 0.012)));
-    gl_FragColor = vec4(pcFinite((both - (1.0 - ring.a) * shown(c)) * uFade), ring.a * uFade);
+    gl_FragColor = vec4(pcFinite(both), 1.0);
     #else
     gl_FragColor = vec4(pcFinite(shown(c) * uFade), 1.0);
     #endif
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
+    #ifdef RINGS
+    // Less the sky they stand before, which is there already: taken after the curve, or on the direct path, which mixes what has been through it, a trace of light by day would burn.
+    vec4 sky = vec4(pcFinite(shown(c)), 1.0);
+    #ifdef TONE_MAPPING
+    sky.rgb = toneMapping(sky.rgb);
+    #endif
+    gl_FragColor = vec4(gl_FragColor.rgb - (1.0 - ring.a) * linearToOutputTexel(sky).rgb, ring.a) * uFade;
+    #endif
 }
 `;
 

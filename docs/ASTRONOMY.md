@@ -1493,8 +1493,12 @@ seen from there (`worldTraits('venus', 'ground').veiled`). The faint drift of th
 spherules). Round the landing sites stands what stands there, as smooth bodies with bearings, distances and heights from the missions' maps: Mount Sharp (37 km at 140°, 5.3 km) and
 Gale's rim, Jezero's delta front, Kodiak and rim, the Twin Peaks (0.9 and 1.0 km, some 35 m). Its slopes, beds and every single stone are made up; elsewhere on Mars so are the hills.
 
-**The giants' clouds** are invented altogether: colours from outside, sizes from the scale heights, methane ice high over Neptune and its shadow on the deck as Voyager 2 saw them. No
-tower stands before the Earth where it was when one came.
+**The giants' clouds.** No camera has been among them. The finest pictures show half a kilometre (Cassini, Saturn) to eleven (Voyager 2, Neptune) a pixel, so every shape smaller than that is
+made up. What is known gives each planet its character. Jupiter has broad sheets of ammonia cloud whose thickness changes over some tens of kilometres (Banfield et al. 1998), and here and there groups of "pop-ups" that stand
+3 to 13 km over them by their shadows (Orton et al. 2020): soft sheets here, with a few groups of towers from some 30 km off. Saturn has long threads, and puffs "resembling terrestrial cumulus" under its haze (Ingersoll et al. 2018). On Uranus and
+Neptune the layers below are haze with methane ice, not a closed deck (Irwin et al. 2022): a low swell, no towers; over Neptune streaks of methane ice hang some 50 km up and throw shadows, as Voyager 2 saw. Ammonia and methane ice are white; the
+tint is the air's. Two liberties are taken, the same on all four: the deck is some ten times denser than what has been measured of it (8 to 14 a kilometre at its core), and one hangs closer over it, for a mist of the measured density, seen from within, has no shape at all.
+No tower stands before the Earth where it was when one came.
 
 ---
 

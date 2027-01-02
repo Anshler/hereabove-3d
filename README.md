@@ -12,7 +12,7 @@
 
 [Any place](#-any-place-at-any-moment) · [Any weather](#-any-weather) · [Solar system](#-and-above-it-the-solar-system) · [Under the hood](#-under-the-hood) · [Run it](#-run-it-yourself) · [Guide](docs/GUIDE.md)
 
-[![Introduction video](docs/images/hero.jpg "34.4105, 133.2030")](https://github.com/user-attachments/assets/d48139ef-4fd7-4591-b2ff-dc9644f17106)
+[![Introduction video](docs/images/hero.jpg "34.4105, 133.2030")](https://github.com/user-attachments/assets/d7eb7dec-c8ad-48a5-b226-6988dac0f3ac)
 
 </div>
 
