@@ -795,6 +795,9 @@ async function boot() {
         skylineAt: (azDeg) => (R.horizon?.enabled ? horizonAltDeg(R.horizon, azDeg) : 0),
         arriving: (on) => { R.landing = on; },
         warmWorld: (h, o) => (R.rc ? R.worldHost().then((w) => w.warm(h, o)) : Promise.resolve()),
+        depart: (h, o) => R.worldHost().then((w) => w.depart(h, o)),
+        homeward: (arrive, land) => R.worldHost().then((w) => w.homeward(arrive, land)),
+        comeBack: () => settle(R.hostP?.then((w) => w.comeBack())),
         warmWorlds: () => { if (R.rc) R.worldHost().then((w) => w.code()).catch(noop); },
         descend: (start) => playDescent({ rig: R.rig, pace: R.pace, start, ms: DESCENT.tripMs, ready: placeSettled }),
         sound: (on) => sound.ask(on),
@@ -937,7 +940,7 @@ function bindHost({ store, bus, clock, loop, extras, cam }) {
     store.subscribe((s) => s.host.id, (id, was) => { if (isAway(was) && isAway(id) && store.get().selection === was) store.set({ selection: id }, 'host'); });
     const worldHost = R.worldHost = () => (R.hostP ??= import('./app/world-host.js').then((m) => m.createWorldHost({
         store, bus, clock, loop, extras, R, cam, getLayers: () => drawnLayers(store.get()), getTierCfg: () => currentCfg,
-    })));
+    })).catch((err) => { R.hostP = null; throw err; }));      // (the next trip tries again)
     store.subscribe((s) => `${s.host.id}@${hostAt(s.host)}`, () => {
         const h = store.get().host, away = isAway(h), cl = document.body.classList;
         cl.toggle('is-mars', h.id === 'mars' && !isOrbit(h));
@@ -1323,7 +1326,7 @@ function createLaterModules(d) {
     // Meteor showers (sky view): radiants near their peak and illustrative meteors; the radiant labels go to the feed.
     add('meteors', () => import('./render/meteors.js'), (m) => m.createMeteors(rc, {
         clock, store, reducedMotion: rm(), onAnchors: () => R.labelsFeed?.markDirty(),
-        onPicture: () => { if (!(R.mods.weather?.veil > 0.8)) R.notice?.('meteors', 'meteors'); },
+        onPicture: () => { if (!(R.mods.weather?.veil > 0.8) && !isAway(st().host)) R.notice?.('meteors', 'meteors'); },
     }), at.earthScene, inSky, () => R.labelsFeed?.markDirty());
     // Satellites (astro/satellites.js): dots, ground track and beams on the globe, star-like points in sky view.
     add('satellites', () => import('./render/satellites.js'), (m) => m.createSatellites(rc, { extras: R.extras, sky: d.sky }), at.earthSpace, () => picked('sat'));
@@ -1658,11 +1661,9 @@ async function bootRender(ctx) {
         if (hash.cam) rig.setView?.(hash.cam);
         R.actions?.scopeFromLink?.(hash.cam);
         rig.update?.(0, snap);
-        // (Beside a planet app/world-host.js aims, once that world is there: a look given here would stand in its way.)
-        if (!hash.cam && st0.view.mode === 'sky' && !isOrbit(st0.host)) {
-            // (A link to Mars: the snapshot can still be the Earth's here, the rig's own look then.)
-            const now = snap.host === store.get().host.id ? snap : null;
-            R.skyAim = viewModeLook('sky', 'boot', store.get().selection, now);
+        // (On another world app/world-host.js aims, once that world is there: a look given here would stand in its way.)
+        if (!hash.cam && st0.view.mode === 'sky' && !isAway(st0.host)) {
+            R.skyAim = viewModeLook('sky', 'boot', store.get().selection, snap);
             settle(rig.setMode?.('sky', { animate: false, look: R.skyAim }));
         }
         // The flat map from the link (view=map): unrolled at once (its `cam` is m:lat,lon,dist).
@@ -1750,7 +1751,9 @@ async function bootRender(ctx) {
     bus.on('readout', later.look);
     window.addEventListener('online', later.again);
     // Somebody looking at the globe may well step down into the sky view next: its code and shaders by then.
-    settle(Promise.resolve(filmP).then(() => Promise.all([later.open(), warmInterface()])).then(() => idle(() => { if (!env.webdriver) R.mods.ground?.prepare?.(); }, 6000)));
+    // (Not while the camera is on its way somewhere: the driver holds pictures back over programs as long as these.)
+    const prepareGround = () => { if (R.rig?.tweening || R.loop?.host?.moving) setTimeout(prepareGround, 1000); else if (!env.webdriver) R.mods.ground?.prepare?.(); };
+    settle(Promise.resolve(filmP).then(() => Promise.all([later.open(), warmInterface()])).then(() => idle(prepareGround, 6000)));
     if (hash.debug) settle(setDebug(true));
 }
 
@@ -2271,8 +2274,8 @@ function bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, lab
         if (mode !== 'sky') R.aim?.stop('view');
         // The map draws its own layers (drawnLayers: sub-points on, no star chart).
         if (mode === 'map' || prev === 'map') loop.broadcast('setLayers', drawnLayers(store.get()));
-        // Beside a planet the camera is cut to its place once that world is there (bindWorldAim).
-        if (mode === 'sky' && isOrbit(store.get().host)) return;
+        // On another world the camera is its own (app/world-host.js).
+        if (mode === 'sky' && isAway(store.get().host)) return;
         try {
             const from = prev === 'sky' && snap.host === 'earth' ? rig.getView?.() : null;
             if (from?.mode === 'sky') {
@@ -2291,10 +2294,10 @@ function bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, lab
             console.error('[main] view change failed', err);
         }
     });
-    // Back on a ground from beside a planet: that look means nothing here.
+    // Back in one's own sky from another world, at once: that look means nothing here.
     store.subscribe((s) => s.host, (h, prev) => {
-        if (!isOrbit(prev) || isOrbit(h) || store.get().view.mode !== 'sky') return;
-        const look = isAway(h) ? null : viewModeLook('sky', 'host', store.get().selection, skyNow(), lastLook?.key === placeKey() ? lastLook : null, streetLook());
+        if (!isAway(prev) || isAway(h) || store.get().view.mode !== 'sky') return;
+        const look = viewModeLook('sky', 'host', store.get().selection, skyNow(), lastLook?.key === placeKey() ? lastLook : null, streetLook());
         rig.setView?.({ mode: 'sky', ...(look ?? rig.homeLook), fovDeg: GROUND_FOV });
     });
     /** Above the roofs (a chase after the light always is) the street's walls no longer say where the light is best. */
@@ -2344,25 +2347,25 @@ function bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, lab
         settle(rig.setMode?.('sky', { ...o, look: R.skyAim }));
     });
     // Vantage points (after the view.mode subscriber, so a switch to sky view leads): the rig flies
-    // there and back; the observer's furniture and the labels go as the flight starts and return
-    // once the camera is home. Another camera move ending a vantage clears it here.
+    // there and back; the observer's furniture and the labels go as one sets out, there or to another
+    // world, and return once the camera is home. Another camera move ending a vantage clears it here.
+    let furnished = true;
     const showFurniture = (on) => {
+        furnished = on;
         if (R.furniture) R.furniture.visible = on;
-        document.body.classList.toggle('is-vantage', !on);
+        // (The names come back with the next picture: till then they stand where they were put away.)
+        const names = () => document.body.classList.toggle('is-vantage', !furnished);
+        if (on) requestAnimationFrame(names); else names();
         loop.broadcast('setLayers', drawnLayers(store.get()));
     };
     showFurniture(store.get().view.vantage === 'none');
+    rig.onVantage?.((out) => showFurniture(!out));
     store.subscribe((s) => s.view.vantage, (vt) => {
-        if (vt !== 'none') showFurniture(false);
-        let p = null;
         try {
-            p = rig.setVantage?.(vt, { animate: !store.get().status.reducedMotion });
+            settle(rig.setVantage?.(vt, { animate: !store.get().status.reducedMotion }));
         } catch (err) {
             console.error('[main] vantage change failed', err);
         }
-        Promise.resolve(p).catch(() => false).then(() => {
-            if (store.get().view.vantage === 'none' && rig.vantage === 'none') showFurniture(true);
-        });
     });
     // The solar-system zoom: view.system (the UI's caption) and a body class follow the crossfade.
     const showSystem = (shown) => {
@@ -2712,8 +2715,11 @@ function pickDrawn({ rc, rig, snap, pick, ndc, camera }) {
  * the ground one clicks (app/step.js), and a double-click on empty sky centres it.
  */
 function handleSceneClick({ store, rc, rig, snap, pick, ndc, dbl, touch }) {
-    // A vantage point is a camera, not a map: nothing to pick from 1.5 million km.
-    if (store.get().view.vantage !== 'none' || (rig.vantage ?? 'none') !== 'none') return;
+    // A vantage point is a camera, not a map: nothing to pick from 1.5 million km. A double-click looks there, as in the sky.
+    if (store.get().view.vantage !== 'none' || (rig.vantage ?? 'none') !== 'none') {
+        if (dbl) settle(rig.centerAt?.(ndc.x, ndc.y));
+        return;
+    }
     const camera = rig.camera ?? rc.camera;
     if (store.get().ui.ruler && store.get().view.mode === 'sky' && R.mods.ruler) {
         rulerTap({ rc, camera, snap, pick, ndc });
@@ -3177,8 +3183,8 @@ function applyHash(p) {
     if (p.view) actions.setViewMode(p.view);
     // (After the place and the view: a new place starts on the ground.)
     store.set({ view: { eyeM: (store.get().view.mode === 'sky' && p.eyeM) || EYE_M.min } }, 'url');
-    if (p.host?.id === 'mars' && !isOrbit(p.host)) { actions.standOnMars?.(p.host); if (p.cam) R.hostP?.then((w) => w.keepLook()); } else if (isAway(p.host)) {
-        store.set({ host: { ...p.host, at: hostAt(p.host) }, view: { mode: 'sky', vantage: 'none', track: 'none' } }, 'url');
+    if (isAway(p.host)) {
+        store.set({ host: { ...DEFAULT_STATE.host, ...p.host, at: hostAt(p.host) }, view: { mode: 'sky', vantage: 'none', track: 'none' } }, 'url');
         // (A look of the link's own, set below, is to stay; without one the view is composed.)
         if (p.cam) R.hostP?.then((w) => w.keepLook());
     } else if (isAway(store.get().host)) store.set({ host: { id: 'earth' } }, 'url');

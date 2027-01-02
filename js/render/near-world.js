@@ -4,7 +4,8 @@
  * every pixel (shaders/near.glsl.js). It lies over the sky (the stars, the Milky Way, the Sun and the planets are drawn before it) and
  * under everything that is written on it, and hides what is behind it: fully behind the globe, as far as they are dense behind the rings.
  *
- * - The map (core/texture-plan.js worldKeysFor) is fetched when somebody comes; until it is there, or if it never is, the schematic
+ * - Who flies there comes past it (app/world-host.js): then the quad is the whole picture, for that second.
+ * - The map (core/texture-plan.js worldKeysFor) is fetched when somebody sets out (`ahead`) or comes; until it is there, or if it never is, the schematic
  *   belts of shaders/planets.glsl.js stand in, and the map fades in over them.
  * - The rings are two numbers along the radius (astro/rings.js), as a half-float line with mip levels of its own, so that a thousand
  *   ringlets neither shimmer nor vanish from afar.
@@ -20,7 +21,7 @@ import { NEAR_VERT, NEAR_FRAG, NEAR_MOON_VERT, NEAR_MOON_FRAG } from './shaders/
 import { PLANET_KIND, planetUniforms, grsLongitudeDeg } from './shaders/planets.glsl.js';
 import { worldKeysFor } from './textures.js';
 import { createWorldEarth } from './world-earth.js';
-import { limbAngle } from '../astro/host-worlds.js';
+import { limbAngle, WORLDS } from '../astro/host-worlds.js';
 import { RING_SYSTEMS, ringProfile } from '../astro/rings.js';
 
 const DEG = Math.PI / 180;
@@ -30,6 +31,8 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const RING_N = 2048, MOONS = 4;
 /** The world comes up out of the dark, and its map over the belts, in so many ms. */
 const COME_MS = 1400, MAP_MS = 900;
+/** From so many radii on, a planet behind the camera and its rings are out of any picture. */
+const BEHIND_R = 3.5;
 /** A moon is never drawn smaller than this radius, CSS px (but fainter, the smaller it is). */
 const MOON_PX = 1.3;
 /** Sunlight on a moon: mostly a thin crescent, which has to be seen. */
@@ -94,7 +97,7 @@ export function createNearWorld(rc, deps = {}) {
     const blank = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat);
     blank.needsUpdate = true;
     const u = {
-        uRight: v3(1), uUp: v3(0, 1), uAhead: v3(0, 0, -1), uExt: { value: 1 },
+        uRight: v3(1), uUp: v3(0, 1), uAhead: v3(0, 0, -1), uExt: { value: 1 }, uWide: { value: 0 },
         uDist: { value: 4 }, uPx: { value: 1e-3 }, uKind: { value: 0 }, uStretch: { value: 1 },
         uPole: v3(0, 1), uPrime: v3(1), uLight: v3(0, 0, 1), uSunR: { value: 1e-3 },
         uMap: { value: blank }, uMapK: { value: 0 }, uLonOff: { value: 0 }, uTint: v3(1, 1, 1), uSat: { value: 1 }, uGain: { value: 1 },
@@ -134,7 +137,7 @@ export function createNearWorld(rc, deps = {}) {
     const ringLines = new Map();
     const right = new Float64Array(3), up = new Float64Array(3), W = new Float64Array(3), A = new Float64Array(3), B = new Float64Array(3);
     const size = new THREE.Vector2();
-    let near = null, id = '', skyBlend = 0, shownMs = 0, mapMs = 0, mapIn = false, offMap = null, mapKeyNow = '';
+    let near = null, id = '', soon = '', soonP = Promise.resolve(), skyBlend = 0, shownMs = 0, mapMs = 0, mapIn = false, offMap = null, mapKeyNow = '';
     const invalidateSoon = () => { rc?.invalidate?.(); };
 
     /** A scene vector in the quad's frame. */
@@ -200,6 +203,13 @@ export function createNearWorld(rc, deps = {}) {
     }
     detail();
 
+    /** The maps of a world somebody set out for and did not come to go back too, as soon as they are here. */
+    function letGo() {
+        const gone = soon, keys = worldKeysFor(gone, cfg);
+        soon = '';
+        if (gone) soonP.then(() => { if (id !== gone && soon !== gone) textures?.drop?.(keys); });
+    }
+
     /** Its maps go back to the card: six worlds' are 70 MB, on max 290. */
     function leave() {
         offMap?.();
@@ -213,7 +223,7 @@ export function createNearWorld(rc, deps = {}) {
     function apply(snap) {
         near = snap?.hostAt === 'orbit' ? snap.near : null;
         if (!near) { if (id) leave(); return; }
-        if (near.id !== id) { if (id) leave(); id = near.id; dress(); }
+        if (near.id !== id) { if (id) leave(); id = near.id; soon = ''; dress(); }
         earth.setWorld(id);
         earth.apply(snap);
         // The frame: up is the sky view's, right × up = ahead (so that cross products hold: "right" points to the picture's left).
@@ -227,6 +237,7 @@ export function createNearWorld(rc, deps = {}) {
         u.uUp.value.fromArray(up);
         u.uAhead.value.fromArray(c);
         u.uDist.value = near.distR;
+        u.uWide.value = near.distR < 0.97 * WORLDS[id].dist ? 1 : 0;
         u.uStretch.value = 1 / (1 - near.flattening);
         toFrame(near.poleS, u.uPole.value);
         toFrame(near.primeS, u.uPrime.value);
@@ -244,19 +255,22 @@ export function createNearWorld(rc, deps = {}) {
         const t = Math.tan(limbAngle(c, W, near.poleS, near.flattening, near.distR));
         u.uBurst.value.set(dot(W, right) * t, dot(W, up) * t, near.sunHidden * Math.exp(Math.min(near.sunGapDeg, 0) / 0.55));
         // (Beside the Sun itself no corona is seen.)
-        u.uCorona.value = PAINT[id].corona * (0.25 + 0.75 * near.sunHidden);
+        u.uCorona.value = PAINT[id].corona * (0.25 + 0.75 * near.sunHidden) * clamp(2 - near.distR / WORLDS[id].dist, 0, 1);
         u.uFill.value.set(dot(W, right) * 0.8, dot(W, up) * 0.8, -0.6);
     }
 
     function update(fi) {
         skyBlend = Number.isFinite(fi?.skyBlend) ? clamp(fi.skyBlend, 0, 1) : 0;
         const on = !!near && skyBlend > 0.002, cam = fi?.camera || rc?.camera;
-        globe.visible = on;
+        // (Still behind, and so far that its rings are too: there is nothing of it to be seen.)
+        const e = cam?.matrixWorld?.elements, d0 = near?.dirS, behind = on && (near.distR > BEHIND_R && e && -(e[8] * d0[0] + e[9] * d0[1] + e[10] * d0[2]) < 0);
+        globe.visible = on && !behind;
         for (const m of moons) m.mesh.visible = false;
         if (!on || !cam) { shownMs = 0; return; }
         earth.update(cam, near.earthHidden ? 0 : skyBlend, 1.0, 0.35, ONE);
         const dt = Number.isFinite(fi.dtMs) ? fi.dtMs : 16;
-        shownMs = reducedMotion ? COME_MS : Math.min(COME_MS, shownMs + dt);
+        // (Who flies there sees it come into the picture: it is as solid then as it will be.)
+        shownMs = reducedMotion || behind || u.uWide.value > 0 ? COME_MS : Math.min(COME_MS, shownMs + dt);
         if (mapIn) mapMs = reducedMotion ? MAP_MS : Math.min(MAP_MS, mapMs + dt);
         const ease = (x) => x * x * (3 - 2 * x);
         u.uFade.value = ease(shownMs / COME_MS) * skyBlend;
@@ -303,6 +317,16 @@ export function createNearWorld(rc, deps = {}) {
         apply, update,
         setViewMode(mode, blend) { if (Number.isFinite(blend)) skyBlend = clamp(blend, 0, 1); },
         setReducedMotion(on) { reducedMotion = !!on; },
+        /** Somebody has set out for that world: its maps are on their way before he is. */
+        ahead(snap) {
+            if (soon !== snap.near.id) letGo();
+            soon = snap.near.id;
+            soonP = Promise.resolve(textures?.load?.(worldKeysFor(soon, cfg))).catch(() => {});
+        },
+        /** He went elsewhere: the card gets its memory back. */
+        setHost(host, at) {
+            if (!(at === 'orbit' && host === soon)) letGo();
+        },
         setQuality(c) {
             if (!c) return;
             cfg = c;

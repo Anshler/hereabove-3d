@@ -1503,6 +1503,9 @@ tower stands before the Earth where it was when one came.
 Seven worlds (Mercury, Venus, Mars, Jupiter, Saturn, Uranus, Neptune) can be looked past from space, the Earth just
 off their edge. The model is Cassini's mosaic of 19 July 2013, "The Day the Earth Smiled".
 
+**The way there** (`back`) is the straight line from the Earth to that place: on it the Earth's direction never changes, every other body's is computed from where the
+camera is, and the planet appears where it would. Only the speed is invented (from 0.3 AU off the Earth to the planet in a second).
+
 **Why the planet must hide the Sun.** Seen from a planet outside its orbit the Earth is never further from the Sun than asin(r⊕/r): at most 47° from
 Mars, 12° from Jupiter, 6° from Saturn, 3° from Uranus, 2° from Neptune. From the giants it can only be seen
 while something covers the Sun.

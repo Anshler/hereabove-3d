@@ -58,7 +58,7 @@ the UI and the render stack with literal `import('./…')` calls, so:
 | | `sw.js` | The service worker (classic script; §9 'The service worker'). In the repo it is the dev worker (network first); the deploy stamps a content-hashed `VERSION` into its staged copy, which installs each version atomically from `sw-manifest.json`. |
 | App glue | `js/app/actions.js` | `createActions(deps)`: the only API the UI calls besides `store` and `clock` (read-only queries too, such as `getView()`, the camera's field for the Sky dome, and `shareUrl({event})`, a link to an event's sky). Also `normalizeObserver`, `eclipseFocusExpired`, `eclipsePlayRange` and `lookSpanning`. |
 | | `js/app/event-framing.js`, `event-jump.js` | `eventFraming` and `seenHere` (pure: how an event looks from the ground; links use them too); what shows an event, from the ground or from space (`createEventJump`, loaded with the Events tab or the first event chosen). |
-| | `js/app/world-host.js` | `createWorldHost(deps)`: away from the Earth (loaded by `main.js bindHost` the first time `store.host` leaves it). `enter()` hands the loop that world's snapshot source (`loop.setHost`), broadcasts `setHost(id, at)`, hides the Earth-only groups (`R.earthGroups`), registers the place's extras, and loads, compiles out of sight and adds its render module once a renderer exists; `leave()` undoes it. Beside a planet it aims the camera (cut to `worldLook`, then follows while nobody turns the view; `keepLook()` for a link's own). A new kind of place is an entry in `PLACES`. No three.js. |
+| | `js/app/world-host.js` | `createWorldHost(deps)`: away from the Earth (loaded by `main.js bindHost` the first time `store.host` leaves it). `enter()` hands the loop that world's snapshot source (`loop.setHost`), broadcasts `setHost(id, at)`, hides the Earth-only groups (`R.earthGroups`), registers the place's extras, and loads, compiles out of sight and adds its render module once a renderer exists; `leave()` undoes it. Beside a planet it aims the camera (`worldLook`, then follows while nobody turns the view; `keepLook()` for a link's own). It also flies there and back: `depart(host)`, `homeward(arrive, land)`, `comeBack()` (§4, See the Earth from…). A new kind of place is an entry in `PLACES`. No three.js. |
 | | `js/app/eclipse-chase.js` | `ribbonPlan` (which eclipse the globe's path ribbon shows), `chaseLegs`/`chaseTarget` and `createEclipseChase` (the shadow chase behind `actions.chaseEclipse`). No three.js. |
 | | `js/app/loop.js` | `createLoop(deps)`: the frame loop with render-on-demand, guarded module calls and strikes, governor sampling, the 4 Hz readout and idle supersampling (extra jittered frames once nothing moves, `core/sampling.js`). `redraw()` draws one frame on demand (captures); `step(now, dt, io)` runs one whole frame on a caller's time base (video sessions). |
 | | `js/app/tier-switch.js` | `createTierSwitch(hooks)`: the staged tier switch's sequencing (pause, stage, compile, commit, resume; DPR steps at once; a newer request replaces a staged one; a 10 s cap), driven by `main.js makeTierSwitch` (§8, Applying a tier). No three.js. |
@@ -868,12 +868,14 @@ critical CSS read them.
   `astro/vantage.js` and flies there in 4 s (a cut with reduced motion or from a link), the pose
   then recomputed from every frame snapshot: L1 looks back from 235 R sunward at 0.7°; the
   Earthrise orbiter keeps orbiting with sim time from the orbit planned at entry (the Earth 2.2°
-  over the limb, rising ~2.9° a minute), so time-lapse makes the Earth rise and set. Controls,
-  picking and input are off; `getView()` (the url `cam`) reports the orbit pose it returns to. The
+  over the limb, rising ~2.9° a minute), so time-lapse makes the Earth rise and set. A pose is a stand
+  with a horizon of its own (`pos`, `north`, `up`, and the composed look), and the sky view's look controller turns
+  and zooms there (`rig looking()`); until somebody does, the composed look follows the window, and
+  'Reset the view' (`lookIn('home')`) brings it back. Picking is off; `getView()` (the url `cam`) reports the orbit pose it returns to. The
   furniture group (beams, pin, medallions, trails, the eclipse ribbon, the flare), the labels
   (`body.is-vantage`) and the chart layers (constellation figures, grids, ecliptic, footprint,
-  sub-points: `drawnLayers`) go when the flight starts and come back when the flight home has
-  landed; the store keeps the user's layers. Any other camera move (a fly-to, sky view, the intro,
+  sub-points: `drawnLayers`) go when one sets out, there or to another world, and come back when the flight home has
+  landed (`rig.onVantage`); the store keeps the user's layers. Any other camera move (a fly-to, sky view, the intro,
   the chase, a sky-view event) ends the vantage, and `rig.onVantageEnd` clears the store. A
   solar eclipse's jump keeps it: from L1 its shadow crosses the disc.
 - **See the Earth from…** (`ui/worlds.js`): one list of worlds for Tools (a second page of its menu), a body's
@@ -881,6 +883,13 @@ critical CSS read them.
   points above; a planet, and any ground, is the store's `host`. A chip says where one is, how far the Earth
   is and how old its light, goes from orbit to the ground and back, and leads home (`leaveWorld`: to the view one
   left from). `astro/world-site.js` finds the place on the ground from which the Earth is up at that moment.
+  One flies there, the same way between all of them (`app/world-host.js`): everybody looks at the Earth, and two places meet where
+  both show it in the middle of the picture, equally wide; a copy of the last picture fades over the next (`hold`).
+  From the globe that is 45 R out on the line to the other world (the rig's third vantage, `'away'`, never in the store or the URL); beside a
+  planet one comes along that line (`computeWorldSnapshot(…, back)`, a snapshot for every frame while `loop.host.moving`): the Sun and the planets draw together round the
+  Earth, then the planet passes from behind and hides the Sun. To a ground the look comes down from the Earth; the Moon's is reached from its orbit. The place is made ready on the
+  way; what takes longer waits out there and says so. Choosing anything else calls the trip off (`actions stay()`). Links, tours, events and reduced motion cut.
+  `test/app.journey.test.mjs` flies all of it with the real camera and the real skies.
 - **Finding it in the real sky** (sky view; none of it is in the URL).
   - *Off-screen pointers* (`render/edge-chips.js`, a module for its per-frame hook): each body above
     the horizon that the eye can find now (`chipMagLimit` against the Sun's altitude; the selection

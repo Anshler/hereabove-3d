@@ -654,7 +654,7 @@ export function createGround(rc, deps = {}) {
         groundMaterial.defines = landscapeDefines(cfg);
         groundMaterial.needsUpdate = true;
         built.la = NaN;   // rebuild the profile (Mars: dry, with a ridge) at the next apply
-        syncScenery();
+        inSky = null;     // the next picture says whether one stands here at all: who comes home to the globe needs no street
     }
 
     function dispose() {

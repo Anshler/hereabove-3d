@@ -16,6 +16,8 @@
  *    free beside the limb and the Earth is lost in its glare (`near.sunHidden`, `near.earthLost`).
  *  - The local frame has the Earth at its origin: north points to it, up is ecliptic north. So altitude and azimuth are small
  *    numbers about the Earth, and the planet stays where it was composed while time runs.
+ *  - On the way (app/world-host.js) one is still `back` radii from that place, on the line toward the Earth: so the Earth stands still
+ *    in the picture, the Sun and the other planets draw together round it, and the planet comes past from behind.
  *  - Nothing sets. `above` means "not behind the planet or the dense part of its rings"; the Sun's altitude reads −90°, so every
  *    rule of the night holds (stars, exposure, labels).
  *
@@ -49,6 +51,8 @@ export const WORLDS = Object.freeze({
 });
 /** The gap's and the Sun's depth's share of the Earth's angle from the Sun, and the deepest it is put behind the limb. */
 const GAP_K = 0.55, DEEP_K = 0.25, DEEP_MAX = 0.8 * DEG2RAD;
+/** On the way one comes no nearer to the planet's surface than this (radii from its centre, as if it were a sphere): any lower one would look through its air as if from within. */
+const PASS_MIN = 1.08;
 /** The planet stands no further toward the Sun than this (the cosine of its position angle at the Earth). */
 const LEAN_MAX = 0.8;
 /** Nearer the Sun than this (degrees) the Earth cannot be made out while the Sun stands free. */
@@ -61,6 +65,7 @@ const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 // Scratch.
 const E = new Float64Array(3), S = new Float64Array(3), C = new Float64Array(3);      // EQJ → scene unit vectors: Earth, Sun, planet
 const UPV = new Float64Array(3), EASTV = new Float64Array(3), W = new Float64Array(3), T = new Float64Array(3);
+const P = new Float64Array(3);      // the planet's centre from the camera, in its radii
 const OFF = new Float64Array(3), B3 = new Float64Array(9), ALTAZ = { altDeg: 0, azDeg: 0 };
 /** Jupiter as computeGalilean wants it: seen from beside it its light takes no time. */
 const JUP = { dirS: S, lightS: S, poleS: S, lightTimeS: 0 };
@@ -143,9 +148,10 @@ const unit = (v, out) => setSceneUnit(out, v.x, v.y, v.z);
  * @param {string} hostId a planet other than the Earth
  * @param {import('../core/types.js').Snapshot} out a snapshot from createSnapshot()
  * @param {{detail?:'frame'|'full'}} [opts]
+ * @param {number} [back] so many of the planet's radii nearer to the Earth than the place beside it
  * @returns {import('../core/types.js').Snapshot} out
  */
-export function computeWorldSnapshot(tMs, hostId, out, opts) {
+export function computeWorldSnapshot(tMs, hostId, out, opts, back = 0) {
     if (!out || !out.bodies || out.bodies.length !== N) throw new TypeError('computeWorldSnapshot: `out` must come from createSnapshot()');
     const world = WORLDS[hostId];
     if (!Number.isFinite(tMs) || !world || !hasOrbit(hostId)) return out;
@@ -159,7 +165,6 @@ export function computeWorldSnapshot(tMs, hostId, out, opts) {
     near.distR = D;
     near.angRadius = Math.asin(1 / D);
     near.flattening = shape.flattening;
-    near.distKm = D * shape.eqRadiusKm;
     const ax = AE.RotationAxis(ae, time);
     iauBodyMatrix(ax.ra, ax.dec, ax.spin, B3);
     setSceneUnit(near.poleS, B3[2], B3[5], B3[8]);
@@ -168,23 +173,30 @@ export function computeWorldSnapshot(tMs, hostId, out, opts) {
 
     // The Earth and the Sun as the planet sees them; then again from the camera, whose own place hangs on them.
     const ev = AE.BackdatePosition(time, ae, 'Earth', true), sv = AE.BackdatePosition(time, ae, 'Sun', true);
-    const kAU = (D * shape.eqRadiusKm) / AU_KM;
+    const kAU = shape.eqRadiusKm / AU_KM;
+    P.fill(0);
     unit(ev, E);
     unit(sv, S);
     for (let pass = 0; pass < 2; pass++) {
         level();
         place(near, world);
-        // Camera = centre − dirS·D radii; scene (x, y, z) = EQJ (x, z, −y).
-        OFF[0] = -C[0] * kAU; OFF[1] = C[2] * kAU; OFF[2] = -C[1] * kAU;
+        for (let k = 0; k < 3; k++) P[k] = C[k] * D - E[k] * (pass ? back : 0);
+        if (pass && back > 0) passBy(near);
+        // Camera = centre − P; scene (x, y, z) = EQJ (x, z, −y).
+        OFF[0] = -P[0] * kAU; OFF[1] = P[2] * kAU; OFF[2] = -P[1] * kAU;
         setSceneUnit(E, ev.x - OFF[0], ev.y - OFF[1], ev.z - OFF[2]);
         setSceneUnit(S, sv.x - OFF[0], sv.y - OFF[1], sv.z - OFF[2]);
     }
     level();
+    near.distR = Math.hypot(P[0], P[1], P[2]);
+    near.distKm = near.distR * shape.eqRadiusKm;
+    near.angRadius = Math.asin(Math.min(1, 1 / near.distR));
+    for (let k = 0; k < 3; k++) near.dirS[k] = P[k] / near.distR;
     setSceneUnit(near.lightS, sv.x, sv.y, sv.z);
     near.litFrac = (1 - dot(near.lightS, near.dirS)) / 2;
     // Height over the clouds along the line of sight to the centre.
-    const cp = dot(C, near.poleS), s = 1 / (1 - shape.flattening);
-    near.heightKm = (D - 1 / Math.sqrt(1 + (s * s - 1) * cp * cp)) * shape.eqRadiusKm;
+    const cp = dot(near.dirS, near.poleS), s = 1 / (1 - shape.flattening);
+    near.heightKm = (near.distR - 1 / Math.sqrt(1 + (s * s - 1) * cp * cp)) * shape.eqRadiusKm;
 
     // The local frame: the Earth ahead on the "horizon", ecliptic north overhead.
     const o = out.observer;
@@ -215,6 +227,12 @@ export function computeWorldSnapshot(tMs, hostId, out, opts) {
     else near.moons.length = 0;
     worldLook(out, 16 / 9, near.look);
     return out;
+}
+
+/** Pushes P out to PASS_MIN. */
+function passBy(near) {
+    const s = 1 / (1 - near.flattening), k = dot(P, near.poleS), r = Math.sqrt(dot(P, P) + (s * s - 1) * k * k), m = PASS_MIN / r;
+    if (m > 1) for (let i = 0; i < 3; i++) P[i] *= m;
 }
 
 /** The share of the Sun's disc past the globe's limb (as a circle of the limb's own curvature there). */
@@ -283,7 +301,7 @@ function fillMoons(near, out, time) {
     }
     const R = SHAPES.jupiter.eqRadiusKm;
     for (let k = 0; k < 4; k++) {
-        const m = near.moons[k], x = C[0] * D + g.offS[k * 3], y = C[1] * D + g.offS[k * 3 + 1], z = C[2] * D + g.offS[k * 3 + 2];
+        const m = near.moons[k], x = P[0] + g.offS[k * 3], y = P[1] + g.offS[k * 3 + 1], z = P[2] + g.offS[k * 3 + 2];
         const d = Math.hypot(x, y, z);
         m.dirS[0] = x / d; m.dirS[1] = y / d; m.dirS[2] = z / d;
         m.distKm = d * R;

@@ -14,24 +14,33 @@
 import { FINITE_CHUNK } from './common.glsl.js';
 import { PLANET_CHUNK } from './planets.glsl.js';
 
-/** The quad: uRight, uUp, uAhead are the planet's frame in the scene, uExt the tangent of its half-width. At infinity, before the sky. */
+/**
+ * The quad: uRight, uUp, uAhead are the planet's frame in the scene, uExt the tangent of its half-width. At infinity, before the sky.
+ * uWide: the whole picture instead, for who comes by so close that the globe or its rings stand all round (vD: the ray, in the planet's frame).
+ */
 export const NEAR_VERT = /* glsl */`
 uniform vec3 uRight;
 uniform vec3 uUp;
 uniform vec3 uAhead;
 uniform float uExt;
-varying vec2 vP;
+uniform float uWide;
+varying vec3 vD;
 void main() {
-    vP = position.xy * uExt;
-    vec3 d = uAhead + uRight * vP.x + uUp * vP.y;
-    vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * d, 1.0);
+    if (uWide > 0.5) {
+        vec3 ray = vec3((position.x + projectionMatrix[2][0]) / projectionMatrix[0][0], (position.y + projectionMatrix[2][1]) / projectionMatrix[1][1], -1.0) * mat3(viewMatrix);
+        vD = vec3(dot(ray, uRight), dot(ray, uUp), dot(ray, uAhead));
+        gl_Position = vec4(position.xy, 0.99999, 1.0);
+        return;
+    }
+    vD = vec3(position.xy * uExt, 1.0);
+    vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * (uAhead + uRight * vD.x + uUp * vD.y), 1.0);
     gl_Position = vec4(p.xy, p.w * 0.99999, p.w);
 }
 `;
 
 export const NEAR_FRAG = /* glsl */`
 uniform float uDist;
-uniform float uPx;          // one device pixel, in units of vP
+uniform float uPx;          // one device pixel, as a tangent
 uniform float uKind;
 uniform float uStretch;     // 1 / (1 - flattening)
 uniform vec3 uPole;
@@ -64,7 +73,7 @@ uniform vec2 uRingGain;     // (the main rings, the dust)
 uniform float uShine;       // ring light on the night side
 uniform float uFade;
 uniform float uDither;
-varying vec2 vP;
+varying vec3 vD;
 ${FINITE_CHUNK}
 ${PLANET_CHUNK}
 const float NPI = 3.14159265358979;
@@ -110,14 +119,15 @@ vec3 ringLight(vec3 q, float r, float fw, vec3 d, float a, out float tr) {
 }
 
 void main() {
-    vec3 d = normalize(vec3(vP, 1.0));
+    vec3 d = normalize(vD);
     vec3 O = vec3(0.0, 0.0, -uDist);
     vec3 o = st(O), e = st(d);
     float ee = dot(e, e), b = dot(o, e);
     vec3 cr = cross(o, e);
-    float miss = sqrt(dot(cr, cr) / ee);         // the ray's least distance from the centre, 1 on the limb
-    float h = miss - 1.0;
-    float aa = uPx * uDist * d.z * d.z * d.z;    // a pixel, in radii at the limb
+    // The ray's least distance from the centre, 1 on the limb (the camera's own where it looks away).
+    float miss = b < 0.0 ? sqrt(dot(cr, cr) / ee) : length(o);
+    float h = miss - 1.0, dz = max(d.z, 0.15);
+    float aa = uPx * uDist * dz * dz * dz;       // a pixel, in radii at the limb
     float a = 2.0 * asin(clamp(0.5 * length(d - uLight), 0.0, 1.0));       // the ray's angle from the Sun
     float globe = clamp(0.5 - h / aa, 0.0, 1.0);
     float tHit = (-b - sqrt(max(b * b - ee * (dot(o, o) - 1.0), 0.0))) / ee;
@@ -180,7 +190,7 @@ void main() {
         float ch = sqrt(max(NPI / (2.0 * H), 1.0));
         // The share of the whole grazing path that lies before the globe, or all of it beyond the limb.
         float path = mix(exp(-hc / H), 0.5 / ((ch - 1.0) * mu + 1.0) * 2.0, globe);
-        vec3 nT = globe > 0.5 ? n : normalize(st(st(O - d * (b / ee))));
+        vec3 nT = globe > 0.5 ? n : normalize(st(st(O - d * (min(b, 0.0) / ee))));
         float ms = dot(nT, uLight);
         // How deep the sunlight that lights this air has dipped on its way there.
         float dip = ms < 0.0 ? hc - (1.0 + hc) * (1.0 - sqrt(max(1.0 - ms * ms, 0.0))) : hc;
@@ -222,7 +232,7 @@ void main() {
     al = 1.0 - (1.0 - al) * ringTr;
 
     // The dazzle of the Sun's last light over the edge.
-    float bd = length((vP - uBurst.xy) * d.z);
+    float bd = d.z > 0.0 ? length(d.xy - uBurst.xy * d.z) : 1.0;
     c += uSpill * uBurst.z * (exp(-bd / 0.006) + 0.16 * exp(-bd / 0.03));
 
     c = c * uFade;

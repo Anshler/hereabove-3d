@@ -796,7 +796,7 @@ export function createTourRunner(deps) {
     async function start(id) {
         if (!isTourId(id)) return false;
         // (A tour tells of the sky over one's place: from another world one comes home first.)
-        if (isAway(store.get().host)) actions.leaveWorld?.();
+        if (isAway(store.get().host)) actions.leaveWorld?.({ cut: true });
         // A tour started from another keeps the state the first one found.
         const saved = run ? run.saved : capture();
         if (run) finish(run, 'restart');
