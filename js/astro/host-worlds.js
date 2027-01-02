@@ -51,6 +51,8 @@ export const WORLDS = Object.freeze({
 });
 /** The gap's and the Sun's depth's share of the Earth's angle from the Sun, and the deepest it is put behind the limb. */
 const GAP_K = 0.55, DEEP_K = 0.25, DEEP_MAX = 0.8 * DEG2RAD;
+/** On the way one comes no nearer to the planet's surface than this (radii from its centre, as if it were a sphere): any lower one would look through its air as if from within. */
+const PASS_MIN = 1.08;
 /** The planet stands no further toward the Sun than this (the cosine of its position angle at the Earth). */
 const LEAN_MAX = 0.8;
 /** Nearer the Sun than this (degrees) the Earth cannot be made out while the Sun stands free. */
@@ -179,6 +181,7 @@ export function computeWorldSnapshot(tMs, hostId, out, opts, back = 0) {
         level();
         place(near, world);
         for (let k = 0; k < 3; k++) P[k] = C[k] * D - E[k] * (pass ? back : 0);
+        if (pass && back > 0) passBy(near);
         // Camera = centre − P; scene (x, y, z) = EQJ (x, z, −y).
         OFF[0] = -P[0] * kAU; OFF[1] = P[2] * kAU; OFF[2] = -P[1] * kAU;
         setSceneUnit(E, ev.x - OFF[0], ev.y - OFF[1], ev.z - OFF[2]);
@@ -224,6 +227,12 @@ export function computeWorldSnapshot(tMs, hostId, out, opts, back = 0) {
     else near.moons.length = 0;
     worldLook(out, 16 / 9, near.look);
     return out;
+}
+
+/** Pushes P out to PASS_MIN. */
+function passBy(near) {
+    const s = 1 / (1 - near.flattening), k = dot(P, near.poleS), r = Math.sqrt(dot(P, P) + (s * s - 1) * k * k), m = PASS_MIN / r;
+    if (m > 1) for (let i = 0; i < 3; i++) P[i] *= m;
 }
 
 /** The share of the Sun's disc past the globe's limb (as a circle of the limb's own curvature there). */

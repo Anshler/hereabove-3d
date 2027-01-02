@@ -42,11 +42,13 @@ function setup(ctx, { slow = null } = {}) {
         await flush();
     };
     const run = async (ms) => { for (let k = 0; k < ms / 16; k++) await frame(); };
+    /** Animation frames in which the card is still busy: nothing is computed or drawn. */
+    const idle = async (n) => { for (let k = 0; k < n; k++) { now += 16; for (const g of frames.splice(0)) g(now); await flush(); } };
     /** What the actions do when one has arrived. */
     const go = (h) => w.depart(h).then(async (there) => { if (there) { state.host = h; state.view = { mode: 'sky', vantage: 'none' }; await w.enter(); } return there; });
     const home = (view = { mode: 'orbit', vantage: 'none' }) => w.homeward(() => { const own = state.host.id === view.vantage; state.host = { id: 'earth' }; state.view = own ? view : { mode: 'orbit', vantage: 'none' }; w.leave(); },
         () => { state.view = view; if (view.vantage !== 'none') rig.setVantage(view.vantage); });
-    return { w, rig, camera, state, loop, log, run, go, home };
+    return { w, rig, camera, state, loop, log, run, idle, go, home };
 }
 /** The last frame before and the first after every change of place. */
 const seams = (log) => log.flatMap((f, i) => (i && f.at !== log[i - 1].at ? [[log[i - 1], f]] : []));
@@ -135,4 +137,56 @@ test('one arrives only when the place is ready, and not at all after a change of
     await run(4000);
     assert.equal(await off, false);
     assert.deepEqual([state.host.id, rig.mode], ['jupiter', 'sky'], 'where one was');
+});
+
+test('a slow machine: the way home begins out there, however long the first picture of the Earth takes', async (ctx) => {
+    const { rig, w, run, idle, home, state, log, camera } = setup(ctx);
+    state.host = { id: 'saturn', at: 'orbit' };
+    state.view = { mode: 'sky', vantage: 'none' };
+    await w.enter();
+    await run(200);
+    home();
+    while (state.host.id !== 'earth') await run(16);
+    await idle(12);
+    assert.ok(camera.position.length() < 1.1, 'nothing has been drawn yet');
+    const n = log.length;
+    await run(7000);
+    assert.ok(log[n].r > 40 && log[n + 3].r > 30, `begins at ${log[n].r}, ${log[n + 3].r}`);
+    assert.equal(rig.vantage, 'none');
+    assert.ok(Math.abs(rig.getView().distance - 3.4) < 1e-6);
+});
+
+test('a change of mind while one still climbs out of the sky, or on the way to the ground of the Moon: back at the globe', async (ctx) => {
+    for (const [h, view, ms] of [[{ id: 'saturn', at: 'orbit' }, 's:180,20,60', 600], [{ id: 'moon', at: 'ground', latDeg: 10, lonDeg: 20 }, 'o:21,105,3.4', 1500]]) {
+        const { w, rig, run, go, state } = setup(ctx);
+        w.warm = async () => {};
+        await run(50);
+        rig.setView(view);
+        await run(50);
+        rig.setMode('orbit');
+        go(h);
+        await run(ms);
+        w.comeBack();
+        await run(9000);
+        assert.deepEqual([state.host.id, rig.vantage, rig.mode, rig.tweening], ['earth', 'none', 'orbit', false], h.id);
+        assert.ok(Math.abs(rig.getView().distance - 3.4) < 1e-6, `${h.id}: ${rig.getView().distance}`);
+    }
+});
+
+test('the globe chosen on the way home keeps the camera: nothing turns back to the planet', async (ctx) => {
+    const { w, rig, run, home, state } = setup(ctx);
+    state.host = { id: 'saturn', at: 'orbit' };
+    state.view = { mode: 'sky', vantage: 'none' };
+    await w.enter();
+    await run(200);
+    home();
+    await run(800);
+    // (The store's subscribers: the Earth is the host again, the rig goes up to the globe; then the actions call the journey off.)
+    state.host = { id: 'earth' };
+    state.view = { mode: 'orbit', vantage: 'none' };
+    rig.setMode('orbit');
+    w.comeBack();
+    w.leave();
+    await run(5000);
+    assert.deepEqual([rig.mode, rig.vantage, rig.tweening], ['orbit', 'none', false]);
 });

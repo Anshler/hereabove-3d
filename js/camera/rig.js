@@ -482,10 +482,13 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         pending: null,
         pose: null,             // 'away': the stand as given
         alt: 0, fov: 0,         // the composed look as last taken: whoever looks elsewhere has turned
-        cut: null,              // cutVantage: {fovDeg}, until the next frame's snapshot
+        cut: null,              // cutVantage: {fovDeg, done}, until the next frame's snapshot
         out: false,
     };
     const vantEndCbs = new Set(), vantCbs = new Set();
+    /** Where the look controller stands, and its horizon: the observer's, or a vantage's own (what flies to a place on the globe goes on reading the observer's). */
+    const here = { pos: posW, north: northW, up: upW, east: eastW }, afar = { pos: new THREE.Vector3(), north: new THREE.Vector3(), up: new THREE.Vector3(), east: new THREE.Vector3() };
+    const stand = () => (vant.kind !== 'none' ? afar : here);
     /** Does the look controller (drag, pinch, wheel, keys) have the camera? In sky view, and wherever one stands out there. */
     const looking = () => mode === 'sky' || vant.kind !== 'none';
     /** A body or the stars hold the aim (sky view only). */
@@ -625,14 +628,14 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
     }
 
     function applySkyCamera() {
-        const out = vant.kind !== 'none';
-        camera.position.copy(posW).multiplyScalar(out ? 1 : EYE_R);
+        const st = stand();
+        camera.position.copy(st.pos).multiplyScalar(st === afar ? 1 : EYE_R);
         const a = sky.az * DEG, h = sky.alt * DEG;
-        _v1.copy(northW).multiplyScalar(Math.cos(a)).addScaledVector(eastW, Math.sin(a)).multiplyScalar(Math.cos(h))
-            .addScaledVector(upW, Math.sin(h));
-        basisQuat(_v1, upW, camera.quaternion);
-        camera.up.copy(upW);
-        if (out) setVantageNear(curSnap);
+        _v1.copy(st.north).multiplyScalar(Math.cos(a)).addScaledVector(st.east, Math.sin(a)).multiplyScalar(Math.cos(h))
+            .addScaledVector(st.up, Math.sin(h));
+        basisQuat(_v1, st.up, camera.quaternion);
+        camera.up.copy(st.up);
+        if (st === afar) setVantageNear(curSnap);
         else if (Math.abs(camera.near - 0.01) > 1e-6) {
             camera.near = 0.01;
             camera.updateProjectionMatrix();
@@ -686,7 +689,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
     function anchoredLook(fov, out, refAz = sky.az, refAlt = sky.alt) {
         camRay(anchor.x, anchor.y, fov, _ray);
         skyLookFor(anchor.az, anchor.alt, _ray.x, _ray.y, _ray.z, out, refAz, refAlt);
-        out.alt = clamp(out.alt, SKY_ALT_MIN, altCeil());
+        out.alt = clamp(out.alt, altFloor(), altCeil());
         return out;
     }
 
@@ -801,6 +804,8 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
     }
 
     function rememberOrbitPose() {
+        // (Opened on another world: that one's horizon says nothing of a place over the Earth.)
+        if (curSnap?.host && curSnap.host !== 'earth') return;
         // From a vantage (or a flight home from one, cut short), 'Globe' later returns to the orbit pose the vantage was entered from.
         if (vant.hasRet) toLocal(vantageReturn(_v4), orbitReturnL);
         else toLocal(camera.position, orbitReturnL);
@@ -986,8 +991,8 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
     }
 
     function startToOrbit({ targetL, animate }) {
-        const dest = targetL ? targetL.clone()
-            : hasOrbitReturn ? orbitReturnL.clone() : homePosL(new THREE.Vector3());
+        // (None yet: over one's place, as the first frame's snapshot has it; this one may be another world's.)
+        const dest = targetL ? targetL.clone() : hasOrbitReturn ? orbitReturnL.clone() : null;
         mode = 'orbit';
         setControlsEnabled(false);
         return startTween({
@@ -999,6 +1004,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
 
     function stepToOrbit(t, u) {
         const e = easeInOutCubic(u);
+        t.destL ??= homePosL(new THREE.Vector3());
         if (t.hdT === undefined) {
             // Heading of the destination view's screen-up, projected at the observer.
             toWorld(t.destL, _v2);
@@ -1116,7 +1122,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         // setMode flies a system zoom back first (viaGlobe); this is the fallback cut to the globe's range.
         if (sys.on) exitSystem();
         captureMapFrame();
-        toLocal(camera.position, mapv.retL);
+        if (vant.hasRet) toLocal(vantageReturn(_v4), mapv.retL); else toLocal(camera.position, mapv.retL);
         mapv.hasRet = true;
         mapv.moved = false;
         mapv.x = mapv.xT = 0;
@@ -1260,12 +1266,9 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
     }
 
     function startLook(azDeg, altDeg, { animate, durationMs, fovDeg }) {
-        const az1 = wrap360(azDeg), alt1 = clamp(altDeg, SKY_ALT_MIN, SKY_ALT_MAX);
-        _v1.copy(northW).multiplyScalar(Math.cos(sky.az * DEG)).addScaledVector(eastW, Math.sin(sky.az * DEG))
-            .multiplyScalar(Math.cos(sky.alt * DEG)).addScaledVector(upW, Math.sin(sky.alt * DEG));
-        _v2.copy(northW).multiplyScalar(Math.cos(az1 * DEG)).addScaledVector(eastW, Math.sin(az1 * DEG))
-            .multiplyScalar(Math.cos(alt1 * DEG)).addScaledVector(upW, Math.sin(alt1 * DEG));
-        const arc = Math.acos(clamp(_v1.dot(_v2), -1, 1));
+        const az1 = wrap360(azDeg), alt1 = clamp(altDeg, altFloor(), SKY_ALT_MAX);
+        const s0 = Math.sin(sky.alt * DEG) * Math.sin(alt1 * DEG), c0 = Math.cos(sky.alt * DEG) * Math.cos(alt1 * DEG);
+        const arc = Math.acos(clamp(s0 + c0 * Math.cos((az1 - sky.az) * DEG), -1, 1));
         const fov1 = Number.isFinite(fovDeg) ? clamp(fovDeg, SKY_FOV_MIN, SKY_FOV_MAX) : sky.fov;
         // A deep zoom (56° → 5° is ~3.5 octaves) gets 250 ms per octave on top of the turn.
         const zoomMs = 250 * Math.abs(Math.log2(fov1 / Math.max(sky.fov, 1e-6)));
@@ -1402,6 +1405,13 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         vant.hasRet = true;
     }
 
+    /** A cut (cutVantage) has landed, or never will. */
+    function endCut(landed) {
+        const c = vant.cut;
+        vant.cut = null;
+        c?.done(landed);
+    }
+
     /** One sets out, or is back at the globe. */
     function setOut(out) {
         if (vant.out === out) return;
@@ -1417,7 +1427,8 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         vant.kind = 'none';
         vant.front = false;
         vant.hasRet = false;
-        vant.pending = vant.cut = null;
+        vant.pending = null;
+        endCut(false);
         setOut(false);
         if (kind === 'none') return;
         const info = { reason, kind };
@@ -1443,12 +1454,12 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         return kind === 'l1' ? vlib.l1Pose(snap, aspect, vpose) : vlib.lunarOrbitPose(vant.plan ??= vlib.planLunarOrbit(snap), snap, aspect, vpose);
     }
 
-    /** One stands there: its horizon is the look controller's until the next snapshot is read. */
+    /** One stands there. */
     function standAt(p) {
-        posW.fromArray(p.pos);
-        northW.fromArray(p.north);
-        upW.fromArray(p.up);
-        eastW.crossVectors(northW, upW);
+        afar.pos.fromArray(p.pos);
+        afar.north.fromArray(p.north);
+        afar.up.fromArray(p.up);
+        afar.east.crossVectors(afar.north, afar.up);
     }
 
     /** The look a stand is composed with. */
@@ -1459,12 +1470,12 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         sky.vAz = sky.vAlt = 0;
     }
 
-    /** Where the Earth's centre stands over this stand's horizon, into out {az, alt}. */
-    function earthLook(out) {
-        _v1.copy(posW).normalize().negate();
-        out.az = wrap360(Math.atan2(_v1.dot(eastW), _v1.dot(northW)) / DEG);
-        out.alt = Math.asin(clamp(_v1.dot(upW), -1, 1)) / DEG;
-        return out;
+    /** Where the Earth's centre stands over a vantage's horizon, into L {az, alt}. */
+    function earthLook(L) {
+        _v1.copy(afar.pos).normalize().negate();
+        L.az = wrap360(Math.atan2(_v1.dot(afar.east), _v1.dot(afar.north)) / DEG);
+        L.alt = Math.asin(clamp(_v1.dot(afar.up), -1, 1)) / DEG;
+        return L;
     }
 
     /** Near plane (and the Moon-in-front flag) for the camera far out: see astro/vantage.js. */
@@ -1493,7 +1504,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         _v3.copy(camera.position);
         _q1.copy(camera.quaternion);
         const f0 = camera.fov;
-        if (Math.abs(wrap180(sky.azT)) + Math.abs(sky.altT - vant.alt) + Math.abs(sky.fovT - vant.fov) < 1e-6) composeLook(p);
+        if (Math.max(Math.abs(wrap180(sky.azT)), Math.abs(wrap180(sky.az)), Math.abs(sky.altT - vant.alt), Math.abs(sky.alt - vant.alt), Math.abs(sky.fovT - vant.fov), Math.abs(sky.fov - vant.fov)) < 1e-6) composeLook(p);
         return stepSkyLook(dt) || !!skyDrag || !!pinch || camera.position.distanceToSquared(_v3) > 1e-14 || Math.abs(camera.fov - f0) > 1e-9
             || 1 - Math.abs(_q1.dot(camera.quaternion)) > 1e-15;
     }
@@ -1616,7 +1627,8 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         vant.kind = 'none';
         vant.front = false;
         vant.hasRet = false;
-        vant.pending = vant.cut = null;
+        vant.pending = null;
+        endCut(false);
         mode = 'orbit';
         skyBlend = 0;
         setControlsEnabled(true);
@@ -1632,7 +1644,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
             vant.pending = { kind: k, animate };
             return Promise.resolve(true);
         }
-        if (k === vant.kind) return Promise.resolve(true);
+        if (k === vant.kind) return underway() ? tween.promise : Promise.resolve(true);
         if (k === 'none') {
             if (!vantageOwns()) return Promise.resolve(true);
             if (!vant.hasRet) {
@@ -1687,6 +1699,11 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
      */
     function altCeil() {
         return Math.max(SKY_ALT_MAX, Math.min(sky.alt, SKY_ALT_TRACKED_MAX));
+    }
+
+    /** … and its floor: on a ground not far below the horizon, out there as far down as up. */
+    function altFloor() {
+        return vant.kind !== 'none' || !sets() ? -SKY_ALT_MAX : SKY_ALT_MIN;
     }
 
     /** Sky look (az/alt targets included) from the camera's current forward, e.g. after tracking. */
@@ -1836,7 +1853,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
         let moved = false;
         if (!skyDrag && !pinch && (sky.vAz !== 0 || sky.vAlt !== 0)) {
             sky.azT = wrap360(sky.azT + sky.vAz * dt);
-            sky.altT = clamp(sky.altT + sky.vAlt * dt, SKY_ALT_MIN, altCeil());
+            sky.altT = clamp(sky.altT + sky.vAlt * dt, altFloor(), altCeil());
             const decay = Math.exp(-dt / 220);
             sky.vAz *= decay;
             sky.vAlt *= decay;
@@ -2138,7 +2155,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
                 sky.azT = sky.az;
                 sky.altT = sky.alt;
                 sky.fov = sky.fovT = vant.cut.fovDeg;
-                vant.cut = null;
+                endCut(true);
             }
         } else if (!skyDefaulted) {
             // Until sky view has been used, keep its look at the equator-facing default.
@@ -2346,7 +2363,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
                 return;
             }
             sky.az = sky.azT = wrap360(sky.az + dAz);
-            sky.alt = sky.altT = clamp(sky.alt + dAlt, SKY_ALT_MIN, altCeil());
+            sky.alt = sky.altT = clamp(sky.alt + dAlt, altFloor(), altCeil());
             // Velocity (deg/ms) for inertia, smoothed.
             sky.vAz = 0.6 * sky.vAz + 0.4 * (dAz / dtm);
             sky.vAlt = 0.6 * sky.vAlt + 0.4 * (dAlt / dtm);
@@ -2748,7 +2765,7 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
             trackTurn(-dxDeg * kf, dyDeg * kf);
         } else if (looking()) {
             sky.azT = wrap360(sky.azT + dxDeg * kf);
-            sky.altT = clamp(sky.altT + dyDeg * kf, SKY_ALT_MIN, altCeil());
+            sky.altT = clamp(sky.altT + dyDeg * kf, altFloor(), altCeil());
         } else if (sys.on) {
             cancelSysTween();
             sys.lon -= dxDeg * DEG;
@@ -3072,7 +3089,9 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
             const req = ++vantReq;
             if (k !== 'none' && sys.on) return viaGlobe(() => (req === vantReq ? api.setVantage(k, opts) : false), opts?.animate !== false);
             if (k === 'none' && !vantageOwns()) {
+                // (One that still waited for its turn is withdrawn: nobody has set out.)
                 vant.pending = null;
+                setOut(false);
                 return Promise.resolve(true);
             }
             if (k === 'none' && (opts?.animate === false || reduced)) {
@@ -3101,11 +3120,13 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
          * Another world hands over to the globe view: with the next snapshot, the Earth's own, one stands out there and looks at the
          * Earth, `fovDeg` wide; no flight. What was the sky view goes back to the orbit pose it was entered from.
          * @param {'moon'|'away'} kind @param {{pose?:object, fovDeg:number}} opts
-         * @returns {boolean} false: astro/vantage.js is not there yet (loadVantage)
+         * @returns {Promise<boolean>} true once one stands there (a slow machine draws it some frames later); false when another move
+         *   came first, or astro/vantage.js is not there yet (loadVantage)
          */
         cutVantage(kind, { pose = null, fovDeg }) {
-            if (!vlib) return false;
+            if (!vlib) return Promise.resolve(false);
             vantReq++;
+            endCut(false);
             if (tween) finishTween(false);
             if (mode === 'sky') {
                 vant.ret.copy(orbitReturnL);
@@ -3119,10 +3140,9 @@ export function createRig(rc, { dom = null, reducedMotion, now = nowMs } = {}) {
             vant.kind = kind;
             vant.pose = pose;
             vant.plan = null;
-            vant.cut = { fovDeg };
             setOut(true);
             rc.invalidate?.();
-            return true;
+            return new Promise((done) => { vant.cut = { fovDeg, done }; });
         },
         /**
          * Turns the look at a vantage: to the Earth, or home to the one it is composed with.

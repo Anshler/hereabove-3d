@@ -16,14 +16,14 @@ const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 
 function setup(view = {}, more = {}) {
     const store = createStore({ view: { mode: 'orbit', ...view }, status: { reducedMotion: true, webgl: true } });
-    const toasts = [], done = () => Promise.resolve(true);
+    const toasts = [], said = [], done = () => Promise.resolve(true);
     const clock = { tMs: T0, tweening: false, pause() {}, play() {}, setRate() {}, setRange() {}, setTime(t) { this.tMs = t; } };
     const rig = { camera: { aspect: 1.6 }, setMode: done, setSystem: done, flyToLatLon: done, getView: () => null };
     const actions = createActions({
-        store, clock, bus: { emit: (k, v) => { if (k === 'toast') toasts.push(v); }, on() {} },
+        store, clock, bus: { emit: (k, v) => { if (k === 'toast') toasts.push(v); else if (k === 'announce') said.push(v); }, on() {} },
         prefs: { load: (_k, d) => d, save() {}, remove() {} }, render: { rig }, ...more,
     });
-    return { store, actions, toasts, host: () => store.get().host, view: () => store.get().view };
+    return { store, actions, toasts, said, host: () => store.get().host, view: () => store.get().view };
 }
 /** A place that takes as long as the test likes. */
 function slowWorlds() {
@@ -146,4 +146,72 @@ test('the chosen place: the Earth over the horizon as the sky there is computed,
             assert.ok(Math.abs(sun.altDeg - s.sunAltDeg) < 0.5, `${when}: the Sun ${s.sunAltDeg}, the sky ${sun.altDeg}`);
         }
     }
+});
+
+/** The actions with a journey that only tells what it is asked for. */
+function flying(view = {}) {
+    const calls = [], legs = [];
+    const s = setup(view, { depart: (h) => new Promise((ok, no) => legs.push({ h, ok, no })), homeward: (arrive, land) => new Promise((ok, no) => legs.push({ home: true, arrive, land: () => { land(); ok(); }, no })), comeBack: () => calls.push('back') });
+    s.store.set({ status: { reducedMotion: false } });
+    return { ...s, calls, legs };
+}
+
+test('home is the view one left from: pressed twice, called off for another world, chosen anew on the way out', async () => {
+    const a = flying({ mode: 'orbit' });
+    a.actions.seeEarthFrom('saturn');
+    a.legs[0].ok(true);
+    await tick();
+    a.actions.leaveWorld();
+    a.actions.leaveWorld();
+    assert.equal(a.legs.length, 2, 'one way home');
+    a.legs[1].arrive();
+    assert.ok(!a.said.includes('Back on the Earth'), 'not before one is');
+    a.legs[1].land();
+    assert.equal(a.said.at(-1), 'Back on the Earth');
+    await tick();
+    assert.deepEqual([a.host().id, a.view().mode], ['earth', 'orbit']);
+
+    const b = flying({ mode: 'sky' });
+    b.actions.seeEarthFrom('saturn');
+    assert.equal(b.view().mode, 'orbit', 'up to the globe first');
+    b.actions.seeEarthFrom('jupiter');
+    assert.deepEqual(b.calls, ['back']);
+    b.legs[1].ok(true);
+    await tick();
+    b.actions.leaveWorld();
+    b.actions.seeEarthFrom('mars');
+    assert.deepEqual([b.calls.length, b.host().id], [2, 'jupiter']);
+    b.legs[3].ok(true);
+    await tick();
+    b.actions.leaveWorld();
+    b.legs[4].arrive();
+    b.legs[4].land();
+    await tick();
+    assert.deepEqual([b.host().id, b.view().mode], ['earth', 'sky'], 'the sky one first left from');
+});
+
+test('nobody looks after a body on the way; a journey that fails or has nobody to draw it ends where it was going', async (ctx) => {
+    ctx.mock.method(console, 'error', () => {});
+    const a = flying({ mode: 'sky' });
+    a.actions.seeEarthFrom('saturn');
+    a.legs[0].ok(true);
+    await tick();
+    a.store.set({ view: { ...a.view(), track: 'body' } });
+    a.actions.leaveWorld();
+    assert.equal(a.view().track, 'none');
+    a.legs[1].no(new Error('no'));
+    await tick();
+    assert.deepEqual([a.host().id, a.view().mode], ['earth', 'sky'], 'at once, then');
+    // Out of the sky to a world that cannot be had: back in the sky.
+    a.actions.seeEarthFrom('uranus');
+    a.legs[2].no(new Error('no'));
+    await tick(5);
+    assert.deepEqual([a.host().id, a.view().mode, a.toasts.at(-1).kind], ['earth', 'sky', 'warn']);
+    // The graphics are lost for good on the way home: one is there.
+    a.actions.seeEarthFrom('saturn');
+    a.legs[3].ok(true);
+    await tick();
+    a.actions.leaveWorld();
+    a.store.set({ status: { webgl: false } });
+    assert.deepEqual([a.host().id, a.view().mode], ['earth', 'sky']);
 });

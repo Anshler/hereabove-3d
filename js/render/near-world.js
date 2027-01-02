@@ -137,7 +137,7 @@ export function createNearWorld(rc, deps = {}) {
     const ringLines = new Map();
     const right = new Float64Array(3), up = new Float64Array(3), W = new Float64Array(3), A = new Float64Array(3), B = new Float64Array(3);
     const size = new THREE.Vector2();
-    let near = null, id = '', soon = '', skyBlend = 0, shownMs = 0, mapMs = 0, mapIn = false, offMap = null, mapKeyNow = '';
+    let near = null, id = '', soon = '', soonP = Promise.resolve(), skyBlend = 0, shownMs = 0, mapMs = 0, mapIn = false, offMap = null, mapKeyNow = '';
     const invalidateSoon = () => { rc?.invalidate?.(); };
 
     /** A scene vector in the quad's frame. */
@@ -202,6 +202,13 @@ export function createNearWorld(rc, deps = {}) {
         u.uDither.value = cfg?.finalPass ? 0 : 1 / 255;
     }
     detail();
+
+    /** The maps of a world somebody set out for and did not come to go back too, as soon as they are here. */
+    function letGo() {
+        const gone = soon, keys = worldKeysFor(gone, cfg);
+        soon = '';
+        if (gone) soonP.then(() => { if (id !== gone && soon !== gone) textures?.drop?.(keys); });
+    }
 
     /** Its maps go back to the card: six worlds' are 70 MB, on max 290. */
     function leave() {
@@ -312,12 +319,13 @@ export function createNearWorld(rc, deps = {}) {
         setReducedMotion(on) { reducedMotion = !!on; },
         /** Somebody has set out for that world: its maps are on their way before he is. */
         ahead(snap) {
+            if (soon !== snap.near.id) letGo();
             soon = snap.near.id;
-            textures?.load?.(worldKeysFor(soon, cfg))?.catch?.(() => {});
+            soonP = Promise.resolve(textures?.load?.(worldKeysFor(soon, cfg))).catch(() => {});
         },
         /** He went elsewhere: the card gets its memory back. */
         setHost(host, at) {
-            if (soon && soon !== id && !(at === 'orbit' && host === soon)) { textures?.drop?.(worldKeysFor(soon, cfg)); soon = ''; }
+            if (!(at === 'orbit' && host === soon)) letGo();
         },
         setQuality(c) {
             if (!c) return;

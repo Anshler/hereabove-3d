@@ -95,6 +95,8 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
     const still = () => !!store.get().status.reducedMotion;
     /** Journeys are counted: a later one, or a change of mind, ends the one before. `flown`: {fovDeg, near, fade}, one has come to where the next place begins. */
     let journey = 0, flown = null;
+    /** The journey that is just coming home: leaving the other world is its own doing. */
+    let landing = 0;
     /** How far one still is from the place beside a planet, on the line to the Earth (its radii), and the leg one is on: {still, t0, ms, at(u), done}. */
     let back = 0, leg = null;
 
@@ -227,8 +229,6 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
         src.after(c);
         return () => void c.animate([{ opacity: 1 }, { opacity: 0 }], { duration: DISSOLVE_MS, easing: 'ease-in-out' }).finished.catch(() => {}).then(() => { c.remove(); c.width = 0; });
     }
-    /** The next frame has been drawn. */
-    const drawn = () => new Promise((r) => { loop.invalidate(); requestAnimationFrame(() => requestAnimationFrame(r)); });
 
     /** Cuts to the composed look on arrival; later follows it, unless somebody has turned the view or brought his own. */
     function aim() {
@@ -299,11 +299,13 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
             module?.catch?.(() => {});
             if (astro) L.astro ??= await astro;
             const mod = await module;
-            if (!whole || !mod?.ahead || active === key) return;
+            const shown = () => active === key && (key !== 'orbit' || host().id === h.id);
+            if (!whole || !mod?.ahead || shown()) return;
             L.astro.compute(clock?.tMs ?? loop.snap.tMs, h, L.soon ??= createSnapshot(), { detail: 'full' });
             await mod.ahead(L.soon);
             // (Nobody came after all: the card gets its memory back.)
-            setTimeout(() => { if (active !== key) loop.callModule(mod, 'setHost', 'earth', 'ground'); }, UNUSED_MS);
+            clearTimeout(L.unused);
+            L.unused = setTimeout(() => { if (!shown() && (active !== key || key === 'orbit')) loop.callModule(mod, 'setHost', 'earth', 'ground'); }, UNUSED_MS);
         },
         /** The code of the worlds seen from beside them, before one is chosen (the list of them is open). */
         code() { PLACES.orbit.astro().catch(() => {}); import('../render/near-world.js').catch(() => {}); },
@@ -328,7 +330,7 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
                 if (active) {
                     if (!(await turnAway(fovDeg, from.id === h.id))) return false;
                 } else if (h.id === 'moon') {
-                    if (rig.vantage !== 'moon' && !(await rig.setVantage('moon'))) return false;
+                    if (!(await rig.setVantage('moon'))) return false;      // (there already, or still on the way)
                     await rig.lookIn('earth', { durationMs: TURN_MS, fovDeg });
                 } else if (!(await rig.setVantage('away', { pose: meetPose(h, fovDeg), durationMs: OUT_MS }))) return false;
                 if (my !== journey) return false;
@@ -356,10 +358,11 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
                 if (!(await along(BETWEEN_MS, (u) => way(1 - u))) || my !== journey) return;
             }
             const pose = h.id === 'moon' ? null : meetPose(h, fovDeg), fade = hold();
-            rig.cutVantage(h.id === 'moon' ? 'moon' : 'away', { pose, fovDeg });
+            const there = rig.cutVantage(h.id === 'moon' ? 'moon' : 'away', { pose, fovDeg });
+            landing = my;
             arrive();
             fade();
-            await drawn();
+            if (!(await there) || my !== journey) return;
             land();
             // (To the sky or another vantage the store's subscribers fly.)
             const v = store.get().view;
@@ -368,11 +371,13 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
         /** Somebody has changed his mind on the way, or the place cannot be had: back to where one was. */
         comeBack() {
             anew();
+            // (Home by now, or about to be: what was chosen instead has the camera.)
+            if (active && !isAway(host())) return;
             if (active) {
                 const b0 = back;
                 if (b0 > 0 || leg) along(PAST_MS * 0.7, (u) => b0 * (1 - u) ** 2.4);
                 this.lookAgain();
-            } else if (R.rig?.vantage === 'away') R.rig.setVantage('none', { animate: !still() });
+            } else if ((store.get().view.vantage ?? 'none') === 'none') R.rig?.setVantage('none', { animate: !still() });      // (also one that still waits its turn)
         },
         /** Goes to the store's host. Resolves once it can be seen (its module drawn), or as far as that is possible yet. */
         async enter() {
@@ -400,7 +405,7 @@ export function createWorldHost({ store, bus = null, clock = null, loop, extras 
         },
         leave() {
             if (!active) return;
-            anew();
+            if (landing !== journey) anew();
             stand();
             active = aimedAt = '';
             loop.setHost(null);

@@ -174,6 +174,84 @@ test('over the Moon one turns and zooms as in the sky view: the horizon level, t
     assert.ok(camera.fov > 18.5, 'and it follows the window again');
 });
 
+test('a request called off before one has set out is over: nobody is told to keep the names away', async () => {
+    for (const from of ['s:180,20,70', 'o:20,40,3.4']) {
+        const { rig, run } = makeRig(), snap = snapAt(T_ORDINARY), told = [];
+        rig.update(0, snap);
+        rig.setView(from);
+        rig.update(0, snap);
+        rig.onVantage((out) => told.push(out));
+        rig.setVantage('l1');
+        run(600, snap);
+        await tick();
+        if (from[0] === 's') assert.equal(rig.vantage, 'none', 'still climbing');
+        rig.setVantage('none');
+        for (let i = 0; i < 400; i++) { run(16, snap); if (i % 20 === 0) await tick(); }
+        assert.deepEqual([told[0], told.at(-1), rig.vantage], [true, false, 'none'], from);
+    }
+});
+
+test('from a vantage one flies to a place as from the globe, and the map leads back to the globe', async () => {
+    const snap = snapAt(T_ORDINARY), sun = snap.sunDirS, ends = [];
+    for (const from of ['none', 'moon', 'l1']) {
+        const { rig, camera, run } = makeRig();
+        rig.update(0, snap);
+        if (from !== 'none') { rig.setVantage(from, { animate: false }); await settle(rig, from); }
+        run(64, snap);
+        rig.frameDir(sun, { animate: false });
+        run(64, snap);
+        ends.push(camera.position.clone().normalize());
+        assert.ok(ends[0].angleTo(ends.at(-1)) / D < 0.5, `${from}: the same side of the globe`);
+    }
+    const { rig, run } = makeRig();
+    rig.update(0, snap);
+    rig.setView('o:10,20,3.4');
+    rig.update(0, snap);
+    rig.setVantage('l1', { animate: false });
+    await settle(rig, 'l1');
+    run(64, snap);
+    rig.setMode('map', { animate: false });
+    run(64, snap);
+    rig.setMode('orbit', { animate: false });
+    run(64, snap);
+    const v = rig.getView();
+    assert.ok(Math.abs(v.distance - 3.4) < 1e-6 && Math.abs(v.latDeg - 10) < 1e-6, JSON.stringify(v));
+});
+
+test('over the Moon the way back to the composed look is eased too, and one can look straight down', async () => {
+    const { rig, camera, run } = makeRig(), snap = snapAt(T_ORDINARY), fov = [];
+    rig.update(0, snap);
+    rig.setVantage('moon', { animate: false });
+    await settle(rig, 'moon');
+    run(16, snap);
+    rig.zoom(0.8);
+    run(1200, snap);
+    rig.zoom(1.25);
+    for (let i = 0; i < 5; i++) { run(16, snap); fov.push(camera.fov); }
+    assert.ok(fov[0] < 16 && fov[4] > fov[0] && fov[4] < 18, fov.join(' '));
+    run(1200, snap);
+    near(camera.fov, 18, 1e-3, 'there in the end');
+    rig.nudge(0, -400);
+    run(1500, snap);
+    const down = new THREE.Vector3(...snap.moonPosS).sub(camera.position).normalize();
+    assert.ok(new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).angleTo(down) / D < 1.5, 'the ground below');
+});
+
+test('asked for the Moon again on the way there: the same flight', async () => {
+    const { rig, camera, run } = makeRig(), snap = snapAt(T_ORDINARY);
+    rig.update(0, snap);
+    rig.setVantage('moon');
+    await settle(rig, 'moon');
+    run(800, snap);
+    let there = false;
+    rig.setVantage('moon').then(() => { there = true; });
+    for (let i = 0; i < 20; i++) await tick();
+    assert.equal(there, false);
+    run(4000, snap);
+    for (let i = 0; i < 20 && !there; i++) await tick();
+    assert.ok(there && camera.position.length() > 55);
+});
+
 test('a flight out to the Moon never enters the Earth or the Moon, from behind the Earth too', async () => {
     const snap = snapAt(T_ORDINARY);
     const m = new THREE.Vector3(...snap.moonPosS);

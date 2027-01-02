@@ -447,7 +447,10 @@ export function createActions(deps) {
     const has3d = () => !!render.rig && store.get().status?.webgl !== false;
 
     function camDistance(fallback = 3.4) {
-        const p = rig()?.camera?.position;
+        const r = rig();
+        // (Out at a vantage, or on the way to another world: the distance one comes back to.)
+        if ((r?.vantage ?? 'none') !== 'none') return r.getView?.()?.distance ?? fallback;
+        const p = r?.camera?.position;
         const d = p ? Math.hypot(p.x, p.y, p.z) : NaN;
         return Number.isFinite(d) && d > 1.05 ? d : fallback;
     }
@@ -548,6 +551,7 @@ export function createActions(deps) {
     function undoObserver() {
         const prev = undoStack.pop();
         if (!prev) return;
+        stay();
         store.set({ observer: { ...NOWHERE, ...prev } }, 'actions');
         persistObserver(prev);
         const r = rig();
@@ -656,7 +660,7 @@ export function createActions(deps) {
      * @returns {boolean} standing on Mars now
      */
     function standOnMars(site) {
-        stay();
+        const left = stay();
         if (!has3d()) {
             toast(t('Standing on Mars needs the 3D view.'), 'info');
             return false;
@@ -675,7 +679,7 @@ export function createActions(deps) {
             store.set({ host: { ...cur, ...there } }, 'actions');
             say(t('Moved on Mars to {place}', { place: name ? t(name) : t('the new site') }));
         } else {
-            setOut('mars', 'ground', there, () => say(name ? t('Standing on Mars in {place}. Leave the sky view to return to the Earth.', { place: t(name) })
+            setOut('mars', 'ground', there, left, () => say(name ? t('Standing on Mars in {place}. Leave the sky view to return to the Earth.', { place: t(name) })
                 : t('Standing on Mars. Leave the sky view to return to the Earth.')));
         }
         return true;
@@ -683,35 +687,50 @@ export function createActions(deps) {
 
     /** The view one had on the Earth before one left for another world: leaving gives it back. */
     let leftFrom = null;
-    /** Counts the journeys: only the last one chosen arrives. `trip`: the one still on its way, or 0. */
-    let bound = 0, trip = 0;
-    /** Somebody has chosen something else meanwhile (a place, a view, an event): nobody is carried off any more. */
+    /**
+     * Counts the journeys: only the last one chosen arrives. `trip`: the one still on its way, or null: {left}, the view of the Earth it set
+     * out from, or the one home: {home}, where to.
+     */
+    let bound = 0, trip = null;
+    /**
+     * Somebody has chosen something else meanwhile (a place, a view, an event): nobody is carried off any more.
+     * @returns {string|null} the view of the Earth which the journey called off had set out from
+     */
     function stay() {
-        if (!trip) return;
+        if (!trip) return null;
+        const { left = null } = trip;
         bound++;
-        trip = 0;
+        trip = null;
         bus.emit('toast', { key: 'trip' });
         deps.comeBack?.();
+        return left;
     }
+    // Nothing is drawn any more (text mode), so nobody flies any more: who was on the way home is there.
+    store.subscribe?.((s) => s.status?.webgl !== false, (drawn) => {
+        if (drawn || !trip) return;
+        const { home } = trip;
+        stay();
+        if (home) leaveWorld({ ...home, cut: true });
+    });
     /** Does one fly there (app/world-host.js), or is one there at once? */
-    const flies = () => !!deps.depart && !reducedMotion();
+    const flies = () => !!deps.depart && has3d() && !reducedMotion();
 
     /**
      * Sets out for another world: one flies while the place is made ready, and is there when both are done.
      * @param {string} id @param {'orbit'|'ground'} at
      * @param {{latDeg:number, lonDeg:number, name:string}|null} site null: on a ground, a place from which the Earth is to be seen now
+     * @param {string|null} left the view of the Earth one had before a journey that was just called off (stay)
      * @param {() => void} [done]
      */
-    function setOut(id, at, site, done) {
+    function setOut(id, at, site, left, done) {
         chase.stop();
-        const my = trip = ++bound, from = store.get().view;
-        if (store.get().host.id === 'earth') {
-            leftFrom = from.mode;
-            // (From the sky one goes up to the globe first; the Moon's ground is reached from its orbit.)
-            if (flies()) store.set({ view: { ...from, mode: 'orbit', vantage: id === 'moon' ? from.vantage : 'none', track: 'none' } }, 'actions');
-        }
+        const my = ++bound, from = store.get().view, home = store.get().host.id === 'earth';
+        if (home) leftFrom = left ?? from.mode;
+        trip = { left: home ? leftFrom : null };
+        // (From the sky one goes up to the globe first; the Moon's ground is reached from its orbit. Nobody looks after a body on the way.)
+        if (flies()) store.set({ view: { ...from, ...(home && { mode: 'orbit', vantage: id === 'moon' ? from.vantage : 'none' }), track: 'none' } }, 'actions');
         const arrive = (place) => {
-            trip = 0;
+            trip = null;
             const s = store.get();
             store.set({ host: { ...s.host, id, at, ...place }, view: { ...s.view, mode: 'sky', vantage: 'none', track: 'none' }, selection: id }, 'actions');
             if (at === 'orbit') groundAhead(id);
@@ -723,13 +742,16 @@ export function createActions(deps) {
             // What keeps one waiting says so: before one sets out, and out there.
             const waiting = () => { if (my === bound) toast(t('On the way to {place}…', { place: id === 'moon' ? t('the Moon') : t(bodyById(id).name) }), 'info', { key: 'trip', timeoutMs: 0 }); };
             const late = setTimeout(waiting, LEAVE_SAY_MS), flying = () => { clearTimeout(late); if (my === bound) bus.emit('toast', { key: 'trip' }); };
-            return deps.depart({ id, at, ...place }, { waiting, flying }).then((there) => { if (there !== false && my === bound) arrive(place); }).finally(flying);
+            return deps.depart({ id, at, ...place }, { waiting, flying }).then((there) => {
+                if (my !== bound) return;
+                if (there === false) trip = null; else arrive(place);
+            }).finally(flying);
         };
         const failed = (err) => {
             console.error('[actions] another world could not be reached', err);
             if (my !== bound) return;
-            stay();
-            if (store.get().host.id === 'earth' && store.get().view.mode !== from.mode) store.set({ view: { ...store.get().view, mode: from.mode } }, 'actions');
+            const mode = stay();
+            if (mode && store.get().view.mode !== mode) store.set({ view: { ...store.get().view, mode } }, 'actions');
             toast(t("The view from there couldn't load."), 'warn');
         };
         // (Where nothing has to be waited for one is there now.)
@@ -759,9 +781,8 @@ export function createActions(deps) {
             return false;
         }
         if (store.get().status.introPlaying) return false;
-        stay();
-        const h = store.get().host;
-        if (h.id !== id || h.at !== at) setOut(id, at, null);
+        const left = stay(), h = store.get().host;
+        if (h.id !== id || h.at !== at) setOut(id, at, null, left);
         return true;
     }
     const siteOn = (id) => import('../astro/world-site.js').then((m) => { const { latDeg, lonDeg, name } = m.siteForEarth(id, clock.tMs); return { latDeg, lonDeg, name }; });
@@ -777,22 +798,30 @@ export function createActions(deps) {
      * @param {{cut?:boolean, mode?:'orbit'|'sky'|'map', vantage?:'none'|'l1'|'moon'}} [o]
      */
     function leaveWorld({ cut = false, mode = leftFrom ?? 'sky', vantage = 'none' } = {}) {
+        const flying = !cut && !!deps.homeward && flies();
+        if (flying && trip?.home?.mode === mode && trip.home.vantage === vantage) return;      // (on the way there)
         stay();
-        const { host } = store.get();
+        const { host, view } = store.get();
         if (host.id === 'earth') return;
-        leftFrom = null;
         // (The Earth stood in the planet's slot: selected on, it would be the planet.)
-        const home = (view) => store.set({ host: { ...store.get().host, id: 'earth' }, view: { ...store.get().view, track: 'none', ...view }, selection: null }, 'actions');
-        if (cut || !deps.homeward || reducedMotion()) home({ mode, vantage });
-        else {
-            const my = trip = ++bound;
-            deps.homeward(() => home({ mode: 'orbit', vantage: host.id === vantage ? vantage : 'none' }), () => {
-                if (my !== bound) return;
-                trip = 0;
-                store.set({ view: { ...store.get().view, mode, vantage } }, 'actions');
-            });
-        }
-        say(vantage === 'none' ? t('Back on the Earth') : t('{name}: {detail}', { name: t(VANTAGES[vantage].name), detail: t(VANTAGES[vantage].detail) }));
+        const home = (v) => store.set({ host: { ...store.get().host, id: 'earth' }, view: { ...store.get().view, track: 'none', ...v }, selection: null }, 'actions');
+        const there = () => {
+            leftFrom = null;
+            say(vantage === 'none' ? t('Back on the Earth') : t('{name}: {detail}', { name: t(VANTAGES[vantage].name), detail: t(VANTAGES[vantage].detail) }));
+        };
+        const atOnce = () => { home({ mode, vantage }); there(); };
+        if (!flying) { atOnce(); return; }
+        const my = ++bound;
+        trip = { home: { mode, vantage } };
+        if ((view.track ?? 'none') !== 'none') store.set({ view: { ...view, track: 'none' } }, 'actions');
+        Promise.resolve(deps.homeward(() => home({ mode: 'orbit', vantage: host.id === vantage ? vantage : 'none' }), () => {
+            if (my !== bound) return;
+            store.set({ view: { ...store.get().view, mode, vantage } }, 'actions');
+            there();
+        })).catch((err) => {
+            console.error('[actions] the way home failed', err);
+            if (my === bound) atOnce();
+        }).finally(() => { if (my === bound) trip = null; });
     }
 
     /** M: the flat map and back to the globe. @returns {boolean} the map is (being) shown */

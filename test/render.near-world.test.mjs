@@ -190,6 +190,40 @@ test('on the way there: the Earth stands still, the planet comes from behind, pa
     }
 });
 
+test('on the way one never comes into the air of a planet, on any day', () => {
+    const snap = createSnapshot();
+    for (const id of Object.keys(WORLDS)) {
+        for (let d = 0; d < 1000; d += 23) {
+            let least = Infinity, last = null;
+            for (let b = 0; b <= WORLDS[id].dist + 5; b += 0.25) {
+                computeWorldSnapshot(Date.UTC(2026, 0, 1) + d * 864e5, id, snap, { detail: 'frame' }, b);
+                const n = snap.near, s = 1 / (1 - n.flattening), c = n.dirS, k = c[0] * n.poleS[0] + c[1] * n.poleS[1] + c[2] * n.poleS[2];
+                least = Math.min(least, n.distR * Math.sqrt(1 + (s * s - 1) * k * k));
+                if (last) assert.ok(Math.abs(n.distR - last) < 0.27, `${id} day ${d}: no jump at ${b}`);
+                last = n.distR;
+            }
+            assert.ok(least > 1.0799, `${id} day ${d}: ${least}`);
+        }
+    }
+});
+
+test('the maps of a world one did not come to go back to the card, whatever is chosen instead', async () => {
+    const live = new Set(), textures = { drop: (keys) => keys.forEach((k) => live.delete(k)), onReady: () => () => {}, load: async (keys) => { await null; keys.forEach((k) => live.add(k)); } };
+    const m = createNearWorld(fakeRc(), { textures }), snap = createSnapshot(), at = (id) => { computeWorldSnapshot(Date.UTC(2027, 2, 1), id, snap); return snap; }, settled = () => new Promise((r) => setTimeout(r, 0));
+    m.ahead(at('saturn'));
+    m.ahead(at('jupiter'));                 // called off before Saturn's map was here
+    await settled();
+    assert.deepEqual([...live], ['jupiter2k']);
+    m.setHost('jupiter', 'orbit');
+    m.apply(at('jupiter'));
+    await settled();
+    assert.deepEqual([...live], ['jupiter2k'], 'shown');
+    m.ahead(at('mars'));
+    m.setHost('earth', 'ground');
+    await settled();
+    assert.deepEqual([...live], ['jupiter2k'], 'Mars goes, Jupiter stays until one leaves it');
+});
+
 test('no per-frame allocation (R5)', () => {
     const src = readFileSync(new URL('../js/render/near-world.js', import.meta.url), 'utf8');
     const body = src.slice(src.indexOf('    function apply(snap)'), src.indexOf('    return {\n        object3d: group'));

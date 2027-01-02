@@ -796,8 +796,8 @@ async function boot() {
         arriving: (on) => { R.landing = on; },
         warmWorld: (h, o) => (R.rc ? R.worldHost().then((w) => w.warm(h, o)) : Promise.resolve()),
         depart: (h, o) => R.worldHost().then((w) => w.depart(h, o)),
-        homeward: (arrive, land) => settle(R.worldHost().then((w) => w.homeward(arrive, land))),
-        comeBack: () => R.hostP?.then((w) => w.comeBack()),
+        homeward: (arrive, land) => R.worldHost().then((w) => w.homeward(arrive, land)),
+        comeBack: () => settle(R.hostP?.then((w) => w.comeBack())),
         warmWorlds: () => { if (R.rc) R.worldHost().then((w) => w.code()).catch(noop); },
         descend: (start) => playDescent({ rig: R.rig, pace: R.pace, start, ms: DESCENT.tripMs, ready: placeSettled }),
         sound: (on) => sound.ask(on),
@@ -940,7 +940,7 @@ function bindHost({ store, bus, clock, loop, extras, cam }) {
     store.subscribe((s) => s.host.id, (id, was) => { if (isAway(was) && isAway(id) && store.get().selection === was) store.set({ selection: id }, 'host'); });
     const worldHost = R.worldHost = () => (R.hostP ??= import('./app/world-host.js').then((m) => m.createWorldHost({
         store, bus, clock, loop, extras, R, cam, getLayers: () => drawnLayers(store.get()), getTierCfg: () => currentCfg,
-    })));
+    })).catch((err) => { R.hostP = null; throw err; }));      // (the next trip tries again)
     store.subscribe((s) => `${s.host.id}@${hostAt(s.host)}`, () => {
         const h = store.get().host, away = isAway(h), cl = document.body.classList;
         cl.toggle('is-mars', h.id === 'mars' && !isOrbit(h));
@@ -2294,9 +2294,9 @@ function bindRenderState({ store, bus, clock, rc, rig, loop, snap, astro, m, lab
             console.error('[main] view change failed', err);
         }
     });
-    // Back in one's own sky from beside a planet, at once: that look means nothing here.
+    // Back in one's own sky from another world, at once: that look means nothing here.
     store.subscribe((s) => s.host, (h, prev) => {
-        if (!isOrbit(prev) || isAway(h) || store.get().view.mode !== 'sky') return;
+        if (!isAway(prev) || isAway(h) || store.get().view.mode !== 'sky') return;
         const look = viewModeLook('sky', 'host', store.get().selection, skyNow(), lastLook?.key === placeKey() ? lastLook : null, streetLook());
         rig.setView?.({ mode: 'sky', ...(look ?? rig.homeLook), fovDeg: GROUND_FOV });
     });
